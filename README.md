@@ -1,0 +1,100 @@
+# spidder
+
+Build web UIs in pure Python. Compiled ahead of time to surgical DOM updates — no virtual DOM, no Python interpreter in the browser.
+
+```python
+from spidder import component, state, div, h1, button
+
+
+@component
+def Counter():
+    count, set_count = state(0)
+
+    return div(
+        className="flex flex-col items-center gap-4",
+        children=[
+            h1("Clicks: " + count, className="text-4xl font-bold"),
+            button(
+                "Increment",
+                className="rounded bg-blue-600 px-4 py-2 text-white",
+                on_click=lambda: set_count(count + 1),
+            ),
+        ],
+    )
+```
+
+```sh
+spidderc examples/counter.py --out-dir dist
+```
+
+## How it works
+
+```
+your.py
+  → ruff_python_parser      parse Python          (off the shelf)
+  → analyse                 ComponentIR           ← the hard part
+  → codegen                 JavaScript (V1)
+                            WebAssembly (V2)
+```
+
+The compiler works out at build time which DOM node each value feeds. When a
+value changes, exactly that node is written. The component body runs **once**,
+at construction — it is never re-run, so nothing is diffed and no virtual tree
+exists. This is the Solid.js / Leptos model, reached from Python.
+
+Compare the generated output for the counter above: the `<h1>` text gets its own
+text node and its own effect, while the static `"Increment"` label gets neither.
+
+## Status
+
+Pre-alpha. V1 compiles a deliberately small subset: components, `state`,
+nested elements, static `className`, static attributes, text children,
+`+` concatenation, f-strings, and `on_*` handlers that call a setter.
+
+Anything outside that subset is **rejected with a Python line number**, never
+silently miscompiled:
+
+```
+error: `mising` is not defined in this component
+  --> app.py:5:20
+  |
+5 |         h1("Hi " + mising),
+  |                    ^
+```
+
+Not yet supported — these are the next milestones, roughly in order:
+conditional rendering, keyed lists, props and component composition,
+lifecycle hooks, a router, and the WASM backend.
+
+## Why JavaScript first
+
+V1 emits readable JavaScript on purpose. It is debuggable in DevTools and
+validates the whole developer experience at a fraction of the cost of a WASM
+backend, while the rendering model is already final. Because the analyser and
+the IR are independent of the emitter, moving to WASM changes one stage.
+
+Worth being precise about why: the speed win over React comes from skipping
+the virtual DOM, **not** from WASM. WASM cannot touch the DOM directly — it
+reaches it through a JS glue layer either way. WASM's real benefit is
+near-native speed for compute *between* DOM updates.
+
+## Honest trade-offs
+
+- The UI layer is a **typed subset** of Python, not the full dynamic language.
+- `pandas`, `numpy` and `PyTorch` are C/Fortran-backed and cannot be compiled
+  to the browser. They run server-side and the UI calls them. This is the
+  normal shape for data and ML apps, and it is the price of a small bundle.
+- A thin auto-generated JS glue layer ships. The promise is "no JavaScript
+  *you* write," not "no JavaScript ships."
+
+## Development
+
+```sh
+cargo test                                      # 15 compiler tests
+cargo run --bin spidderc -- examples/counter.py     # compile the example
+python3 -m http.server -d dist                  # then open localhost:8000
+```
+
+## License
+
+MIT

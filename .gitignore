@@ -1,0 +1,10 @@
+/target
+/dist
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+node_modules/
+
+# Internal pitch and proposal documents — kept local, not published.
+/docs/proposals/

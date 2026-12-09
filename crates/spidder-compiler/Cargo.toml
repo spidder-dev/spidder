@@ -1,0 +1,17 @@
+[package]
+name = "spidder-compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Compiles a typed subset of Python UI components to surgical-DOM JavaScript."
+
+[lib]
+name = "spidder_compiler"
+crate-type = ["rlib"]
+
+[dependencies]
+ruff_python_parser = "0.0.23"
+ruff_python_ast = "0.0.23"
+ruff_text_size = "0.0.23"
+thiserror = "2"

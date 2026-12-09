@@ -1,0 +1,90 @@
+"""spidder — build web UIs in pure Python.
+
+These names exist so component files import, type-check and autocomplete in an
+editor. They are *declarations*, not an implementation: the compiler reads your
+source and generates the real DOM code ahead of time, so these functions are
+never called at run time.
+
+    from spidder import component, state, div, h1, button
+
+    @component
+    def Counter():
+        count, set_count = state(0)
+        return div(
+            h1("Clicks: " + count),
+            button("Go", on_click=lambda: set_count(count + 1)),
+        )
+"""
+
+from __future__ import annotations
+
+from .elements import (
+    a,
+    button,
+    div,
+    footer,
+    form,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    header,
+    img,
+    input,
+    label,
+    li,
+    main,
+    nav,
+    ol,
+    p,
+    section,
+    span,
+    table,
+    tbody,
+    td,
+    textarea,
+    th,
+    thead,
+    tr,
+    ul,
+)
+from .reactive import component, state
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "component",
+    "state",
+    "a",
+    "button",
+    "div",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "img",
+    "input",
+    "label",
+    "li",
+    "main",
+    "nav",
+    "ol",
+    "p",
+    "section",
+    "span",
+    "table",
+    "tbody",
+    "td",
+    "textarea",
+    "th",
+    "thead",
+    "tr",
+    "ul",
+]

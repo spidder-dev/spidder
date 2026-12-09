@@ -1,0 +1,30 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "spidder"
+version = "0.1.0"
+description = "Build web UIs in pure Python. Compiled, surgical DOM, no virtual DOM."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+keywords = ["ui", "frontend", "web", "wasm", "reactive", "compiler"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Rust",
+  "Topic :: Software Development :: User Interfaces",
+]
+
+[project.urls]
+Repository = "https://github.com/OWNER/spidder"
+
+# maturin ships the Rust compiler as a binary inside the wheel, so users get the
+# whole toolchain from `pip install spidder` and never install Rust themselves.
+# Without this, adoption dies at the first install.
+[tool.maturin]
+manifest-path = "crates/spidder-compiler/Cargo.toml"
+python-source = "python"
+module-name = "spidder._native"
+bindings = "bin"
