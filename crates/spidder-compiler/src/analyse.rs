@@ -9,7 +9,7 @@ use ruff_python_ast::{self as ast, Expr as PyExpr, Stmt};
 use ruff_text_size::{Ranged, TextSize};
 
 use crate::error::{CompileError, ErrorKind};
-use crate::ir::{ComponentIR, Expr, Handler, Node, Signal};
+use crate::ir::{CompareOp, ComponentIR, Expr, Handler, LogicalOp, Node, Signal};
 
 /// HTML elements supported in V1.
 const ELEMENTS: &[&str] = &[
@@ -153,8 +153,27 @@ impl Analyser {
     fn node(&self, expr: &PyExpr) -> Result<Node, CompileError> {
         match expr {
             PyExpr::Call(call) => self.element(call),
+            // When both branches are plain values (`"On" if x else "Off"`),
+            // keep one text node and rewrite it, rather than swapping nodes.
+            PyExpr::If(cond) if is_text_value(&cond.body) && is_text_value(&cond.orelse) => {
+                Ok(Node::Text(self.expr(expr)?))
+            }
+            // Otherwise `a if test else b` in child position swaps subtrees.
+            PyExpr::If(cond) => Ok(Node::Show {
+                test: self.expr(&cond.test)?,
+                then: self.branch(&cond.body)?,
+                otherwise: self.branch(&cond.orelse)?,
+            }),
             // A bare literal or name in child position is text.
             _ => Ok(Node::Text(self.expr(expr)?)),
+        }
+    }
+
+    /// Analyse one branch of a conditional. `None` means "render nothing".
+    fn branch(&self, expr: &PyExpr) -> Result<Option<Box<Node>>, CompileError> {
+        match expr {
+            PyExpr::NoneLiteral(_) => Ok(None),
+            other => Ok(Some(Box::new(self.node(other)?))),
         }
     }
 
@@ -307,6 +326,50 @@ impl Analyser {
                 Ok(Expr::Concat(parts))
             }
 
+            // `count > 0`, `a == b`, and chains like `0 < x < 10`.
+            PyExpr::Compare(compare) => {
+                let mut pairs = Vec::new();
+                // ruff stores every operand in one slice; `operands[0]` is the left side.
+                let mut left = self.expr(&compare.operands[0])?;
+                for (op, right) in compare.ops.iter().zip(compare.comparators()) {
+                    let right = self.expr(right)?;
+                    pairs.push(Expr::Compare {
+                        left: Box::new(left),
+                        op: compare_op(*op, offset)?,
+                        right: Box::new(right.clone()),
+                    });
+                    left = right;
+                }
+                // Python's `a < b < c` means `a < b and b < c`.
+                Ok(if pairs.len() == 1 {
+                    pairs.pop().expect("one comparison")
+                } else {
+                    Expr::Logical { op: LogicalOp::And, operands: pairs }
+                })
+            }
+
+            PyExpr::UnaryOp(unary) if matches!(unary.op, ast::UnaryOp::Not) => {
+                Ok(Expr::Not(Box::new(self.expr(&unary.operand)?)))
+            }
+
+            PyExpr::BoolOp(boolop) => Ok(Expr::Logical {
+                op: match boolop.op {
+                    ast::BoolOp::And => LogicalOp::And,
+                    ast::BoolOp::Or => LogicalOp::Or,
+                },
+                operands: boolop
+                    .values
+                    .iter()
+                    .map(|value| self.expr(value))
+                    .collect::<Result<_, _>>()?,
+            }),
+
+            PyExpr::If(cond) => Ok(Expr::Cond {
+                test: Box::new(self.expr(&cond.test)?),
+                then: Box::new(self.expr(&cond.body)?),
+                otherwise: Box::new(self.expr(&cond.orelse)?),
+            }),
+
             PyExpr::FString(fstring) => {
                 let mut parts = Vec::new();
                 for element in fstring.value.elements() {
@@ -347,9 +410,40 @@ impl Analyser {
     }
 }
 
+/// Whether a branch is a plain value that renders as text.
+///
+/// Excludes element calls, nested conditionals, and `None` — a `None` branch
+/// means "render nothing", which a text node cannot express.
+fn is_text_value(expr: &PyExpr) -> bool {
+    !matches!(expr, PyExpr::Call(_) | PyExpr::If(_) | PyExpr::NoneLiteral(_))
+}
+
+/// Map a Python comparison operator, rejecting the ones we cannot honour.
+fn compare_op(op: ast::CmpOp, offset: TextSize) -> Result<CompareOp, CompileError> {
+    Ok(match op {
+        ast::CmpOp::Eq => CompareOp::Eq,
+        ast::CmpOp::NotEq => CompareOp::NotEq,
+        ast::CmpOp::Lt => CompareOp::Lt,
+        ast::CmpOp::LtE => CompareOp::LtE,
+        ast::CmpOp::Gt => CompareOp::Gt,
+        ast::CmpOp::GtE => CompareOp::GtE,
+        ast::CmpOp::Is => CompareOp::Is,
+        ast::CmpOp::IsNot => CompareOp::IsNot,
+        ast::CmpOp::In | ast::CmpOp::NotIn => {
+            return Err(CompileError::new(
+                ErrorKind::UnsupportedExpr { found: "`in` (membership tests arrive with lists)" },
+                offset,
+            ));
+        }
+    })
+}
+
 fn stmt_label(stmt: &Stmt) -> &'static str {
     match stmt {
-        Stmt::If(_) => "`if` (conditional rendering lands in V2)",
+        Stmt::If(_) => {
+            "an `if` statement. A component body runs once, so branch in the view \
+             instead: `p(\"Open\") if is_open else p(\"Closed\")`"
+        }
         Stmt::For(_) => "`for` (list rendering lands in V2)",
         Stmt::While(_) => "`while`",
         Stmt::FunctionDef(_) => "a nested function",
@@ -368,8 +462,6 @@ fn expr_label(expr: &PyExpr) -> &'static str {
         PyExpr::List(_) => "a list",
         PyExpr::Dict(_) => "a dict",
         PyExpr::Lambda(_) => "a lambda",
-        PyExpr::If(_) => "a conditional expression",
-        PyExpr::Compare(_) => "a comparison",
         PyExpr::BinOp(_) => "an operator other than `+`",
         _ => "this expression",
     }

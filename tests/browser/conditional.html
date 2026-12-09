@@ -1,0 +1,125 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder conditional rendering tests</title>
+<div id="app"></div>
+<div id="nested"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Runs the real compiled output against Chrome's real DOM.
+  import { Toggle } from "../../dist/toggle.js";
+  import { Nested } from "../../dist/nested.js";
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const has = (root, text) => root.textContent.includes(text);
+  const buttons = (root) => [...root.querySelectorAll("button")];
+
+  try {
+    // ---- Toggle: the compiled example ----------------------------------
+    const app = document.getElementById("app");
+    Toggle(app);
+    await settle();
+    const [toggleBtn, addBtn] = buttons(app);
+    const root = app.firstElementChild;
+
+    check(has(app, "Details are hidden."), "starts closed: fallback branch is shown");
+    check(!has(app, "Count is"), "starts closed: open branch is not in the DOM");
+    check(!app.querySelector(".text-amber-600"), "`else None` renders nothing initially");
+    check(toggleBtn.textContent === "Show details", "button label starts as \"Show details\"");
+
+    const labelNode = toggleBtn.firstChild;
+    toggleBtn.click();
+    await settle();
+    check(has(app, "Count is 0, open is True"), "opening shows the branch");
+    check(!has(app, "Details are hidden."), "opening removes the fallback from the DOM");
+    check(toggleBtn.textContent === "Hide details", "button label flips to \"Hide details\"");
+    check(toggleBtn.firstChild === labelNode,
+      "text-only ternary rewrites one text node instead of swapping nodes");
+    check(has(app, "open is True") && !has(app, "open is true"),
+      "booleans display Python-style (True, not true)");
+
+    const panel = root.children[1];
+    check(panel?.className === "rounded bg-slate-100 p-4",
+      "branch is inserted in source order (second child), not appended at the end");
+
+    const panelText = panel.querySelector("p").firstChild;
+    addBtn.click();
+    await settle();
+    check(has(app, "Count is 1, open is True"), "state inside an open branch updates");
+    check(root.children[1] === panel,
+      "updating inside a branch does not rebuild the branch (same element)");
+
+    addBtn.click(); addBtn.click();
+    await settle();
+    const warning = app.querySelector(".text-amber-600");
+    check(!!warning, "`count >= 3` shows the warning at 3");
+    addBtn.click();
+    await settle();
+    check(app.querySelector(".text-amber-600") === warning,
+      "condition staying true (3 -> 4) leaves the branch untouched");
+
+    // The ownership test: a closed branch's effects must be disposed, or
+    // they keep writing to nodes that have left the page.
+    toggleBtn.click();
+    await settle();
+    check(!panel.isConnected, "closing removes the branch from the document");
+    check(has(app, "Details are hidden."), "closing restores the fallback");
+    const before = panelText.data;
+    addBtn.click();
+    await settle();
+    check(panelText.data === before,
+      `a removed branch receives no further updates (text stayed "${before}")`);
+
+    // Churn: many flips must not accumulate nodes or markers.
+    const settledCount = root.childNodes.length;
+    for (let i = 0; i < 100; i++) {
+      toggleBtn.click();
+      await settle();
+    }
+    check(root.childNodes.length === settledCount,
+      `100 flips leave the node count unchanged (${settledCount} -> ${root.childNodes.length})`);
+
+    // ---- Nested: a conditional whose branch is itself a conditional ------
+    const nested = document.getElementById("nested");
+    Nested(nested);
+    await settle();
+    const [outerBtn, innerBtn] = buttons(nested);
+
+    check(nested.querySelector(".shadow")?.textContent === "shadow check",
+      "a state named `effect` does not shadow the runtime");
+    check(!!nested.querySelector(".ia") && !nested.querySelector(".ib"), "nested: starts on A");
+
+    innerBtn.click();
+    await settle();
+    check(!nested.querySelector(".ia") && !!nested.querySelector(".ib"),
+      "nested: inner flip swaps A for B");
+
+    outerBtn.click();
+    await settle();
+    check(!nested.querySelector(".ia") && !nested.querySelector(".ib"),
+      "nested: closing outer removes the inner branch mounted after it opened");
+
+    innerBtn.click();
+    await settle();
+    check(!nested.querySelector(".ia") && !nested.querySelector(".ib"),
+      "nested: inner flips while outer is closed render nothing");
+
+    outerBtn.click();
+    await settle();
+    check(!!nested.querySelector(".ia") && !nested.querySelector(".ib"),
+      "nested: reopening outer shows the current inner state (A)");
+    check(nested.querySelectorAll(".ia, .ib").length === 1,
+      "nested: exactly one inner branch is mounted");
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error && error.stack || error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

@@ -18,8 +18,8 @@ pub struct Signal {
 /// An expression in a component body.
 ///
 /// Deliberately small: V1 supports literals, signal reads, string
-/// concatenation and f-strings. Anything else is rejected with a clear error
-/// rather than silently miscompiled.
+/// concatenation, f-strings, comparisons and boolean logic. Anything else is
+/// rejected with a clear error rather than silently miscompiled.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     /// A string literal.
@@ -36,6 +36,64 @@ pub enum Expr {
     VarRead(String),
     /// Concatenation of parts, from `+` or an f-string.
     Concat(Vec<Expr>),
+    /// A comparison, e.g. `count > 0`.
+    Compare { left: Box<Expr>, op: CompareOp, right: Box<Expr> },
+    /// `not value`.
+    Not(Box<Expr>),
+    /// `a and b` / `a or b`, over two or more operands.
+    Logical { op: LogicalOp, operands: Vec<Expr> },
+    /// `then if test else otherwise`, in value position (e.g. a handler
+    /// argument). In child position the same syntax becomes `Node::Show`.
+    Cond { test: Box<Expr>, then: Box<Expr>, otherwise: Box<Expr> },
+}
+
+/// A comparison operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompareOp {
+    Eq,
+    NotEq,
+    Lt,
+    LtE,
+    Gt,
+    GtE,
+    /// `is`. Our values are primitives or `None`, so identity is `===`.
+    Is,
+    IsNot,
+}
+
+impl CompareOp {
+    /// The equivalent JavaScript operator.
+    ///
+    /// Python `==` becomes `===` so `0 == ""` does not become true in the
+    /// output when it is false in the source.
+    pub fn as_js(self) -> &'static str {
+        match self {
+            CompareOp::Eq => "===",
+            CompareOp::NotEq => "!==",
+            CompareOp::Lt => "<",
+            CompareOp::LtE => "<=",
+            CompareOp::Gt => ">",
+            CompareOp::GtE => ">=",
+            CompareOp::Is => "===",
+            CompareOp::IsNot => "!==",
+        }
+    }
+}
+
+/// A boolean connective.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogicalOp {
+    And,
+    Or,
+}
+
+impl LogicalOp {
+    pub fn as_js(self) -> &'static str {
+        match self {
+            LogicalOp::And => "&&",
+            LogicalOp::Or => "||",
+        }
+    }
 }
 
 impl Expr {
@@ -56,10 +114,20 @@ impl Expr {
                     found.push(name.clone());
                 }
             }
-            Expr::Concat(parts) => {
+            Expr::Concat(parts) | Expr::Logical { operands: parts, .. } => {
                 for part in parts {
                     part.collect_deps(found);
                 }
+            }
+            Expr::Compare { left, right, .. } => {
+                left.collect_deps(found);
+                right.collect_deps(found);
+            }
+            Expr::Not(inner) => inner.collect_deps(found),
+            Expr::Cond { test, then, otherwise } => {
+                test.collect_deps(found);
+                then.collect_deps(found);
+                otherwise.collect_deps(found);
             }
             _ => {}
         }
@@ -100,6 +168,16 @@ pub enum Node {
     },
     /// A text child. Dynamic text becomes an effect over one text node.
     Text(Expr),
+    /// Conditional rendering: `then if test else otherwise` in child position.
+    ///
+    /// Only the *truthiness* of `test` is tracked. `count > 0` going from 1 to
+    /// 2 leaves the branch alone; only a flip between true and false swaps it.
+    /// A branch of `None` renders nothing.
+    Show {
+        test: Expr,
+        then: Option<Box<Node>>,
+        otherwise: Option<Box<Node>>,
+    },
 }
 
 /// A fully analysed component, ready for code generation.

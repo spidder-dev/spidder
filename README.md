@@ -45,11 +45,37 @@ exists. This is the Solid.js / Leptos model, reached from Python.
 Compare the generated output for the counter above: the `<h1>` text gets its own
 text node and its own effect, while the static `"Increment"` label gets neither.
 
+## Conditional rendering
+
+Use Python's own conditional expression. There is no new syntax to learn.
+
+```python
+div(
+    p("Details") if is_open else p("Hidden"),      # swap subtrees
+    span("Too many clicks") if count >= 3 else None,  # None renders nothing
+    button("Hide" if is_open else "Show"),          # text only: one node, rewritten
+)
+```
+
+Only the condition's *truthiness* is tracked: when `count` goes from 3 to 4,
+`count >= 3` stays true and the branch is left alone. A hidden branch is never
+built. A removed branch's effects are disposed, so they stop updating.
+
+A statement-level `if` is rejected, because a component body runs only once:
+
+```
+error: statement not supported in a component body: an `if` statement. A component
+body runs once, so branch in the view instead: `p("Open") if is_open else p("Closed")`
+  --> panel.py:4:5
+```
+
 ## Status
 
-Pre-alpha. V1 compiles a deliberately small subset: components, `state`,
-nested elements, static `className`, static attributes, text children,
-`+` concatenation, f-strings, and `on_*` handlers that call a setter.
+Pre-alpha. The compiler accepts a deliberately small subset: components,
+`state`, nested elements, static `className` and attributes, text children,
+`+` concatenation, f-strings, comparisons (including chains like
+`0 < n < 10`), `not`, `and`/`or`, `is None`, conditional rendering, and `on_*`
+handlers that call a setter.
 
 Anything outside that subset is **rejected with a Python line number**, never
 silently miscompiled:
@@ -62,9 +88,9 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — these are the next milestones, roughly in order:
-conditional rendering, keyed lists, props and component composition,
-lifecycle hooks, a router, and the WASM backend.
+Not yet supported — the next milestones, roughly in order: keyed lists, props
+and component composition, arithmetic beyond `+`, lifecycle hooks, a router,
+and the WASM backend.
 
 ## Why JavaScript first
 
@@ -97,10 +123,14 @@ near-native speed for compute *between* DOM updates.
 ## Development
 
 ```sh
-cargo test                                      # 15 compiler tests
-cargo run --bin spidderc -- examples/counter.py     # compile the example
-python3 -m http.server -d dist                  # then open localhost:8000
+cargo test                                        # 29 compiler tests
+./tests/run-browser.sh                            # 25 checks in headless Chrome
+node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
+cargo run --bin spidderc -- examples/toggle.py    # compile an example
+python3 -m http.server -d dist                    # then open localhost:8000
 ```
+
+The browser suite runs the real compiled output against Chrome's real DOM.
 
 ## License
 
