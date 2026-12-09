@@ -87,6 +87,11 @@ near-native speed for compute *between* DOM updates.
 - A thin auto-generated JS glue layer ships. The promise is "no JavaScript
   *you* write," not "no JavaScript ships."
 
+## Documentation
+
+- [docs/PHASE-0.md](docs/PHASE-0.md) — what Phase 0 built and why, in depth.
+  Start here if you are joining the project.
+
 ## Development
 
 ```sh
