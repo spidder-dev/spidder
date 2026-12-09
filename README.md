@@ -27,6 +27,15 @@ def Counter():
 spidderc examples/counter.py --out-dir dist
 ```
 
+While you work, serve it instead. Saving the file recompiles it and reloads
+the browser, and a compile error shows in the page with its Python line:
+
+```sh
+spidderc dev examples/counter.py        # http://127.0.0.1:8000/
+```
+
+To use a build in your own page:
+
 ```js
 import { mount } from "./runtime.js";
 import { Counter } from "./counter.js";
@@ -282,10 +291,11 @@ python3 tools/sync-doc-snippets.py docs/PHASE-2.md   # refresh quoted code
 ## Development
 
 ```sh
-cargo test                                        # 79 compiler tests
-./tests/run-browser.sh                            # 101 checks in headless Chrome
+cargo test                                        # 86 compiler and dev-server tests
+./tests/run-browser.sh                            # 106 checks in headless Chrome
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidderc -- examples/tasks.py     # compile an example
+cargo run --bin spidderc -- dev examples/tasks.py # serve it with live reload
 python3 -m http.server -d dist                    # then open localhost:8000
 ```
 

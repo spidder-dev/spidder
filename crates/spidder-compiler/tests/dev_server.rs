@@ -1,0 +1,172 @@
+//! End-to-end test of `spidderc dev`: the real binary, over real HTTP.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Stops the server even when an assertion fails.
+struct Server {
+    child: Child,
+    address: String,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn start(file: &Path, extra: &[&str]) -> Server {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_spidderc"))
+        .arg("dev")
+        .arg(file)
+        .args(["--port", "0"])
+        .args(extra)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start spidderc dev");
+    let stdout = child.stdout.take().expect("stdout");
+    let mut lines = BufReader::new(stdout).lines();
+    let address = loop {
+        let line = lines.next().expect("server printed its address").expect("utf-8");
+        if let Some(rest) = line.split("http://").nth(1) {
+            break rest.trim_end_matches('/').to_string();
+        }
+    };
+    // Keep draining stdout so the server never blocks on a full pipe.
+    std::thread::spawn(move || for _ in lines {});
+    Server { child, address }
+}
+
+/// GET `path`, returning the status line and body.
+fn get(server: &Server, path: &str) -> (String, String) {
+    let mut stream = TcpStream::connect(&server.address).expect("connect");
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("read response");
+    let (head, body) = response.split_once("\r\n\r\n").expect("headers end");
+    (head.lines().next().unwrap_or_default().to_string(), body.to_string())
+}
+
+/// The page's live-reload version, from `/__events?v=N`.
+fn version(page: &str) -> u64 {
+    let start = page.find("/__events?v=").expect("reload hook") + "/__events?v=".len();
+    page[start..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
+}
+
+/// Wait until the server reports a build newer than `since`.
+fn wait_for_reload(server: &Server, since: u64) {
+    let mut stream = TcpStream::connect(&server.address).expect("connect");
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    write!(stream, "GET /__events?v={since} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+    let mut seen = String::new();
+    let mut buffer = [0u8; 256];
+    while !seen.contains("data: reload") {
+        let read = stream.read(&mut buffer).expect("event stream stays open until a change");
+        assert!(read > 0, "event stream closed without a reload:\n{seen}");
+        seen.push_str(&String::from_utf8_lossy(&buffer[..read]));
+    }
+}
+
+/// Write `source`, making sure the modification time moves on.
+fn save(file: &Path, source: &str) {
+    let before = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        std::fs::write(file, source).unwrap();
+        let after = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+        if after != before || Instant::now() > deadline {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn temp_file(name: &str, source: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("spidder-dev-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("app.py");
+    std::fs::write(&file, source).unwrap();
+    file
+}
+
+const APP: &str = r#"
+@component
+def Badge(label: str):
+    return span(label)
+
+@component
+def App():
+    count, set_count = state(0)
+    return div(Badge(f"Count {count}"), button("Add", on_click=lambda: set_count(count + 1)))
+"#;
+
+#[test]
+fn serves_recompiles_and_reports_errors() {
+    let file = temp_file("main", APP);
+    let server = start(&file, &[]);
+
+    // The page mounts the last component, the app.
+    let (status, page) = get(&server, "/");
+    assert!(status.contains("200"), "{status}");
+    assert!(page.contains("import { App } from \"/app.js\""), "{page}");
+    assert!(page.contains("mount(App,"), "{page}");
+
+    let (_, module) = get(&server, "/app.js");
+    assert!(module.contains("export function App()"), "{module}");
+    let (_, runtime) = get(&server, "/runtime.js");
+    assert!(runtime.contains("export function mount("), "runtime is served");
+    let (status, _) = get(&server, "/nope");
+    assert!(status.contains("404"), "{status}");
+
+    // Saving the file recompiles it and tells the open page to reload.
+    let first = version(&page);
+    save(&file, &APP.replace("\"Add\"", "\"Add one\""));
+    wait_for_reload(&server, first);
+    let (_, module) = get(&server, "/app.js");
+    assert!(module.contains("\"Add one\""), "the new source is served:\n{module}");
+
+    // A compile error replaces the page with the report, Python line and all.
+    let (_, page) = get(&server, "/");
+    let second = version(&page);
+    assert!(second > first);
+    save(&file, &APP.replace("count + 1", "count + mising"));
+    wait_for_reload(&server, second);
+    let (_, page) = get(&server, "/");
+    assert!(page.contains("`mising` is not defined in this component"), "{page}");
+    assert!(page.contains("app.py:9:"), "the report names the line:\n{page}");
+    assert!(!page.contains("mount("), "a broken build mounts nothing:\n{page}");
+    let (status, _) = get(&server, "/app.js");
+    assert!(status.contains("503"), "{status}");
+
+    // Fixing it brings the app back.
+    let third = version(&page);
+    save(&file, APP);
+    wait_for_reload(&server, third);
+    let (_, page) = get(&server, "/");
+    assert!(page.contains("mount(App,"), "{page}");
+}
+
+#[test]
+fn component_can_be_chosen() {
+    let file = temp_file("choose", APP);
+    let server = start(&file, &["--component", "Badge"]);
+    let (_, page) = get(&server, "/");
+    assert!(page.contains("mount(Badge,"), "{page}");
+}
+
+#[test]
+fn error_reports_are_escaped() {
+    // `<` in the source must not become markup in the error page.
+    let source = "@component\ndef App():\n    return p(\"<b>\" + nope)\n";
+    let file = temp_file("escape", source);
+    let server = start(&file, &[]);
+    let (_, page) = get(&server, "/");
+    assert!(page.contains("&lt;b&gt;"), "{page}");
+    assert!(!page.contains("\"<b>\""), "{page}");
+}
