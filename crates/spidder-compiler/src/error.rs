@@ -81,13 +81,19 @@ pub enum ErrorKind {
     UnknownName { name: String },
 
     #[error(
-        "event handler `{event}` must be a lambda calling a state setter, \
-         e.g. `on_click=lambda: set_count(count + 1)`"
+        "`{name}` must be a lambda calling a state setter or a callback prop, \
+         e.g. `{name}=lambda: set_count(count + 1)`"
     )]
-    UnsupportedHandler { event: String },
+    UnsupportedHandler { name: String },
 
-    #[error("`{setter}` is not a state setter declared in this component")]
+    #[error("`{setter}` is not a state setter or callback prop of this component")]
     UnknownSetter { setter: String },
+
+    #[error(
+        "an element's event handler takes no parameters yet; \
+         use `lambda: ...`"
+    )]
+    HandlerParams,
 
     #[error("statement not supported in a component body: {found}")]
     UnsupportedStatement { found: &'static str },
@@ -130,4 +136,88 @@ pub enum ErrorKind {
 
     #[error("`{name}()` is not supported. Supported builtins: len, list, reversed, sorted")]
     UnsupportedCall { name: String },
+
+    // --- Components and props ---------------------------------------------
+
+    #[error("there are two components named `{name}`")]
+    DuplicateComponent { name: String },
+
+    #[error("a component cannot be named `{name}`: that name is {taken}")]
+    ReservedComponentName { name: String, taken: &'static str },
+
+    #[error("unsupported component parameter: {found}")]
+    UnsupportedParam { found: &'static str },
+
+    #[error(
+        "`{name}` is both a prop and a state value in this component; \
+         rename one of them"
+    )]
+    PropShadowed { name: String },
+
+    #[error("`{component}()` has no parameter `{name}` (it takes: {params})")]
+    UnknownProp { component: String, name: String, params: String },
+
+    #[error("`{component}()` takes at most {max} positional argument(s), found {found}")]
+    TooManyArgs { component: String, max: usize, found: usize },
+
+    #[error("`{component}()` is missing the argument `{name}`")]
+    MissingProp { component: String, name: String },
+
+    #[error("`{component}()` got two values for `{name}`")]
+    DuplicateProp { component: String, name: String },
+
+    #[error(
+        "`{name}` takes a value, not elements. Only a parameter named \
+         `children` can hold elements"
+    )]
+    ElementsInValueProp { name: String },
+
+    #[error(
+        "`{name}` is not a callback prop, so it cannot take a lambda. \
+         Name it `on_{name}` or annotate it `Callable`"
+    )]
+    NotACallback { name: String },
+
+    #[error(
+        "callback prop `{name}` takes a lambda or another callback prop, \
+         e.g. `{name}=lambda: set_count(count + 1)`"
+    )]
+    CallbackExpected { name: String },
+
+    #[error("callback `{name}` takes {expected} argument(s), found {found}")]
+    CallbackArity { name: String, expected: usize, found: usize },
+
+    #[error("callback prop `{name}` can only default to `None`")]
+    CallbackDefault { name: String },
+
+    #[error("`children` can only default to `None` or `[]`")]
+    ChildrenDefault,
+
+    /// `expected` is the parameter with its type hint, e.g. `` `label: str` ``.
+    #[error("`{component}()` expects {expected}, found {found}")]
+    PropKind { component: String, expected: String, found: &'static str },
+
+    #[error(
+        "`{name}` holds elements, so it can only be placed in the view, \
+         e.g. `div({name})`"
+    )]
+    ChildrenAsValue { name: String },
+
+    #[error(
+        "`{name}` is a callback, so it can only be called in a handler or passed on, \
+         e.g. `on_click=lambda: {name}()`"
+    )]
+    CallbackAsValue { name: String },
+
+    #[error(
+        "`{name}` is a component, so it renders elements: use it in the view, \
+         not inside a value"
+    )]
+    ComponentInValue { name: String },
+
+    #[error(
+        "`{name}` cannot be a list row: a row must be exactly one element, \
+         but `{name}` does not return a single element"
+    )]
+    ComponentRowRoot { name: String },
 }

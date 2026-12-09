@@ -1,0 +1,160 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder props and composition tests</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Runs the real compiled output of tests/fixtures/components.py against
+  // Chrome's real DOM.
+  import { mount } from "../../dist/runtime.js";
+  import { Components } from "../../dist/components.js";
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  // Count elements created during a block, to prove updates build nothing.
+  let created = 0;
+  const createElement = document.createElement.bind(document);
+  document.createElement = (tag) => {
+    created++;
+    return createElement(tag);
+  };
+
+  try {
+    const app = document.getElementById("app");
+    const unmount = mount(Components, app);
+    await settle();
+    const $ = (selector) => app.querySelector(selector);
+    const $$ = (selector) => [...app.querySelectorAll(selector)];
+    const click = async (selector) => {
+      $(selector).click();
+      await settle();
+    };
+
+    // ---- Value props ---------------------------------------------------
+    const [label, staticLabel] = $$(".label");
+    check(label.textContent === "Count 0", "a prop renders the parent's value");
+    const labelText = label.firstChild;
+
+    const before = created;
+    await click(".app-inc");
+    check(label.textContent === "Count 1", "a prop follows the parent's state");
+    check(label.firstChild === labelText && $$(".label")[0] === label,
+      "a prop update rewrites the child's text node in place (same node, same element)");
+    check(created === before, `a prop update creates no elements (created ${created - before})`);
+
+    check(label.className === "label tone-slate", "a prop can drive a dynamic className");
+    await click(".app-inc");
+    await click(".app-inc");
+    check(label.className === "label tone-red", "className follows the prop when it changes (count 3)");
+    const attributeWrites = [];
+    const observer = new MutationObserver((records) => attributeWrites.push(...records));
+    observer.observe(app, { subtree: true, attributes: true });
+    await click(".app-inc");
+    observer.disconnect();
+    check(attributeWrites.length === 0 && label.className === "label tone-red",
+      `a class effect that recomputes the same value writes nothing (${attributeWrites.length} writes)`);
+    check(staticLabel.textContent === "static" && staticLabel.className === "label tone-slate",
+      "a prop that is not passed takes its default");
+
+    // ---- Each instance owns its state ------------------------------------
+    const counters = $$(".counter");
+    counters[0].querySelector(".inc").click();
+    await settle();
+    check(counters[0].querySelector(".value").textContent === "1",
+      "a child's own state updates");
+    check(counters[1].querySelector(".value").textContent === "10",
+      "two instances do not share state, and `start=10` seeded the second");
+
+    // ---- children ------------------------------------------------------
+    const body = $(".panel .body");
+    check(!!body && body.children.length === 2, "`children` renders every element passed");
+    check(body.children[0].className === "inside" && body.children[1].className === "second",
+      "`children` keeps the caller's order");
+    const inside = $(".inside");
+    check(inside.textContent === "inside 4", "children read the caller's state");
+    await click(".app-inc");
+    check(inside.textContent === "inside 5" && $(".inside") === inside,
+      "children update in place when the caller's state changes");
+
+    await click(".toggle");
+    check(!$(".panel .body") && !inside.isConnected,
+      "a prop can hide `children`, removing them from the page");
+    await click(".app-inc");
+    check(inside.textContent === "inside 5",
+      "hidden children are disposed: they get no further updates");
+    await click(".toggle");
+    check($(".inside")?.textContent === "inside 6" && $(".inside") !== inside,
+      "showing them again builds them fresh, with the current value");
+
+    // ---- Callbacks -----------------------------------------------------
+    check($(".picked").textContent === "picked none", "callback target starts empty");
+    const pickB = $$(".picker button").find((b) => b.textContent === "b");
+    pickB.click();
+    await settle();
+    check($(".picked").textContent === "picked b",
+      "a callback passed through two components receives its argument");
+    check(!!$(".empty") && $(".empty").textContent === "No items",
+      "`not items` on an empty list prop is true, as in Python");
+
+    // ---- Components as list rows ---------------------------------------
+    const rows = () => $$(".rows > li");
+    const original = rows();
+    check(original.length === 3 && original.map((r) => r.textContent).join() === "onex,twox,threex",
+      "a component can be a keyed list row");
+    check(original.map((r) => r.firstChild.className).join() === "open,done,open",
+      "row components read their item through a prop");
+
+    await click(".reverse");
+    const reversed = rows();
+    check(reversed.map((r) => r.textContent).join() === "threex,twox,onex", "rows reorder");
+    check(reversed[0] === original[2] && reversed[2] === original[0],
+      "reordering moves the existing component rows instead of rebuilding them");
+
+    const createdBefore = created;
+    await click(".finish");
+    check(rows().map((r) => r.firstChild.className).join() === "done,done,done",
+      "replacing items updates each row's prop in place");
+    check(created === createdBefore && rows()[0] === reversed[0],
+      `updating row items creates no elements (created ${created - createdBefore})`);
+
+    original[1].querySelector(".remove").click();
+    await settle();
+    check(rows().length === 2 && !original[1].isConnected,
+      "a row's callback receives its own id and removes that row");
+    check(rows().map((r) => r.textContent).join() === "threex,onex", "the other rows stay");
+
+    // ---- Dynamic attributes --------------------------------------------
+    const save = $(".save");
+    check(!save.hasAttribute("disabled") && save.getAttribute("aria-label") === "save now",
+      "`disabled=False` leaves the attribute off; a string sets it");
+    await click(".save");
+    check(save.getAttribute("disabled") === "" && save.disabled,
+      "`disabled=True` sets the boolean attribute");
+    check(!save.hasAttribute("aria-label"), "an attribute set to None is removed");
+    await click(".unbusy");
+    check(!save.disabled && save.getAttribute("aria-label") === "save now",
+      "attributes follow state back");
+
+    // ---- Unmount -------------------------------------------------------
+    const incButton = $(".app-inc");
+    const value = label.textContent;
+    unmount();
+    check(app.childNodes.length === 0, "unmounting removes every node");
+    incButton.click();
+    await settle();
+    check(label.textContent === value,
+      "after unmounting, effects are stopped (a detached button changes nothing)");
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

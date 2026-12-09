@@ -6,6 +6,7 @@
 <pre id="results">RUNNING</pre>
 <script type="module">
   // Runs the real compiled output against Chrome's real DOM.
+  import { mount } from "../../dist/runtime.js";
   import { Toggle } from "../../dist/toggle.js";
   import { Nested } from "../../dist/nested.js";
 
@@ -22,7 +23,7 @@
   try {
     // ---- Toggle: the compiled example ----------------------------------
     const app = document.getElementById("app");
-    Toggle(app);
+    mount(Toggle, app);
     await settle();
     const [toggleBtn, addBtn] = buttons(app);
     const root = app.firstElementChild;
@@ -86,7 +87,7 @@
 
     // ---- Nested: a conditional whose branch is itself a conditional ------
     const nested = document.getElementById("nested");
-    Nested(nested);
+    mount(Nested, nested);
     await settle();
     const [outerBtn, innerBtn] = buttons(nested);
 

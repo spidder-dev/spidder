@@ -22,7 +22,7 @@
   try {
     // ---- 1. The compiled todo example, driven through its buttons ------
     const app = document.getElementById("app");
-    Todos(app);
+    rt.mount(Todos, app);
     await settle();
     const button = (label) => [...app.querySelectorAll("button")].find((b) => b.textContent === label);
     const rows = () => [...app.querySelectorAll("li")];
@@ -88,7 +88,7 @@
     // ---- 1b. Python truthiness for collections -----------------------
     const box = document.createElement("div");
     document.body.appendChild(box);
-    Truthiness(box);
+    rt.mount(Truthiness, box);
     await settle();
     const find = (selector) => box.querySelector(selector);
     check(!!find(".none") && !find(".has"), "`x if items else y`: an empty list is falsy");

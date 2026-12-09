@@ -1,6 +1,6 @@
 // Verifies the architectural claim against generated output: one DOM write per
 // update, and zero element re-creation. Run after `spidderc`:  node tests/surgical-dom.mjs
-import { signal, effect } from "../dist/runtime.js";
+import { signal, effect, mount } from "../dist/runtime.js";
 import { Counter } from "../dist/counter.js";
 
 let created = 0, textWrites = 0;
@@ -25,7 +25,7 @@ globalThis.document = {
 };
 
 const root = new Node();
-Counter(root);
+mount(Counter, root);
 await new Promise(r => queueMicrotask(r));
 
 const find = (n, p) => n instanceof Txt && p(n.data) ? n

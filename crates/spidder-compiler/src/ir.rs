@@ -38,8 +38,14 @@ pub enum Expr {
     /// Reads are what create subscriptions.
     SignalRead(String),
     /// A read of a plain, non-reactive value: a setter, or a loop variable in
-    /// a value-position comprehension or a key function.
+    /// a value-position comprehension, a key function or a lambda parameter.
     VarRead(String),
+    /// A read of one of the component's props.
+    ///
+    /// Props are passed as getters, so a read inside an effect subscribes to
+    /// whatever the parent's expression reads: when the parent's state
+    /// changes, only the child's nodes that read the prop update.
+    PropRead(String),
     /// String concatenation or numeric addition, from `+` or an f-string.
     Concat(Vec<Expr>),
     /// List concatenation, from `+` where an operand is a list.
@@ -188,7 +194,7 @@ impl Expr {
 
     fn collect_deps(&self, found: &mut Vec<String>) {
         match self {
-            Expr::SignalRead(name) => {
+            Expr::SignalRead(name) | Expr::PropRead(name) => {
                 if !found.iter().any(|existing| existing == name) {
                     found.push(name.clone());
                 }
@@ -246,15 +252,63 @@ impl Expr {
     }
 }
 
-/// An event handler, e.g. `on_click=lambda: set_count(count + 1)`.
+/// An element's event handler, e.g. `on_click=lambda: set_count(count + 1)`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Handler {
     /// DOM event name, e.g. `click`.
     pub event: String,
-    /// Setter being called.
-    pub setter: String,
-    /// Argument passed to the setter.
-    pub arg: Expr,
+    /// What runs when the event fires. Always takes no parameters.
+    pub callback: Callback,
+}
+
+/// A function value: an element's handler, or a callback prop's argument.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Callback {
+    /// `lambda a, b: action`.
+    Lambda { params: Vec<String>, action: Action },
+    /// A callback prop passed on unchanged, e.g. `on_click=on_save`.
+    Forward(String),
+}
+
+/// The body of a lambda: one call that tells some state about the event.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// `set_count(count + 1)`.
+    Set { setter: String, arg: Expr },
+    /// `on_select(item["id"])`: a callback prop, called with arguments.
+    Call { callback: String, args: Vec<Expr> },
+}
+
+/// What a component's parameter receives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropRole {
+    /// A value, read through a getter.
+    Value,
+    /// A function to call: named `on_*` or annotated `Callable`.
+    Callback,
+    /// Elements to place in the component's view: the `children` parameter.
+    Children,
+}
+
+/// One of a component's parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prop {
+    pub name: String,
+    pub role: PropRole,
+    /// The default, used when the caller does not pass this prop. Always a
+    /// constant: it is analysed with nothing in scope.
+    pub default: Option<Expr>,
+}
+
+/// An argument passed to a component, already bound to its parameter.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Arg {
+    /// Passed as a getter, so the child tracks the parent's state.
+    Value(Expr),
+    Callback(Callback),
+    /// Built by the child, wherever it places `children`, inside the child's
+    /// scope: a hidden slot is never built, and a removed one is disposed.
+    Children(Vec<Node>),
 }
 
 /// A node in the component's view tree.
@@ -263,10 +317,13 @@ pub enum Node {
     Element {
         /// HTML tag, e.g. `div`.
         tag: String,
-        /// Tailwind utility classes, applied once at construction.
-        class_name: Option<String>,
-        /// Static attributes such as `placeholder`.
-        attrs: Vec<(String, String)>,
+        /// Tailwind utility classes. A constant is written once at
+        /// construction; an expression that reads state gets one effect.
+        class_name: Option<Expr>,
+        /// Other attributes such as `placeholder` or `disabled`, static or
+        /// dynamic like `class_name`. `None` and `False` omit the attribute;
+        /// `True` sets it empty, as HTML boolean attributes expect.
+        attrs: Vec<(String, Expr)>,
         handlers: Vec<Handler>,
         children: Vec<Node>,
     },
@@ -297,16 +354,39 @@ pub enum Node {
         /// Key function body over a plain `var`. `None` keys by the item
         /// itself.
         key: Option<Expr>,
-        /// The row template. Always an element or a text node, so a row is
-        /// exactly one DOM node.
+        /// The row template. Always an element, a text node, or a component
+        /// whose root is an element, so a row is exactly one DOM node.
         row: Box<Node>,
     },
+    /// Another component, built in place. Its body runs once, here.
+    Component {
+        name: String,
+        /// Arguments bound to parameter names, as Python would bind them.
+        /// Parameters left out take their default inside the component.
+        args: Vec<(String, Arg)>,
+    },
+    /// Where a component places the `children` it was given.
+    Slot(String),
 }
 
 /// A fully analysed component, ready for code generation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComponentIR {
     pub name: String,
+    pub props: Vec<Prop>,
     pub signals: Vec<Signal>,
     pub root: Node,
+}
+
+/// Every component in one source file, in source order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModuleIR {
+    pub components: Vec<ComponentIR>,
+}
+
+impl ModuleIR {
+    /// The component with this name.
+    pub fn component(&self, name: &str) -> Option<&ComponentIR> {
+        self.components.iter().find(|component| component.name == name)
+    }
 }

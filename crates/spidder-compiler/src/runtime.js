@@ -233,6 +233,45 @@ export function each(source, keyOf, buildRow) {
 }
 
 /**
+ * Put a component on the page.
+ *
+ * Builds `component(props)` inside its own scope and appends it to `target`.
+ * Returns a function that unmounts it: every effect inside stops, and its
+ * nodes are removed. Props are getters (`{ label: () => "Hi" }`), as the
+ * compiler passes them; callbacks and `children` are plain functions.
+ */
+export function mount(component, target, props = {}) {
+  const [node, dispose] = scope(() => untrack(() => component(props)));
+  // A component can render a fragment (a conditional, a list); record its
+  // nodes before appending empties it.
+  const nodes = node.nodeType === 11 ? [...node.childNodes] : [node];
+  target.appendChild(node);
+  return () => {
+    dispose();
+    for (const child of nodes) child.remove();
+  };
+}
+
+/**
+ * Set an attribute the way Python values read: `None` and `False` remove it,
+ * `True` sets it empty (as HTML boolean attributes expect), and anything else
+ * is written as Python's `str()` would print it.
+ *
+ * Skips the write when the attribute already holds that value. An effect
+ * re-runs whenever anything it reads changes: with 1,000 rows reading a
+ * shared `selected` prop, all 1,000 re-run, and this keeps the DOM writes
+ * to the two rows whose class actually changed.
+ */
+export function attr(el, name, value) {
+  if (value === null || value === undefined || value === false) {
+    if (el.hasAttribute(name)) el.removeAttribute(name);
+    return;
+  }
+  const next = value === true ? "" : str(value);
+  if (el.getAttribute(name) !== next) el.setAttribute(name, next);
+}
+
+/**
  * Mark the positions forming a longest strictly increasing subsequence of
  * `values`, ignoring negative entries (new rows). O(n log n).
  */

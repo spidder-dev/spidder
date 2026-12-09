@@ -7,14 +7,20 @@
 //!
 //! The analyser also decides where Python and JavaScript semantics differ —
 //! truthiness, equality, the meaning of `+` — using a small kind inference:
-//! a signal's kind comes from its initial value, so `state([])` holds a list.
+//! a signal's kind comes from its initial value, so `state([])` holds a list,
+//! and a prop's kind comes from its type hint, so `items: list` holds one too.
+//!
+//! A file may hold several components. Their signatures are collected first,
+//! so a component can use one defined further down, as Python allows, and
+//! every call is checked against the signature it calls.
 
 use ruff_python_ast::{self as ast, Expr as PyExpr, Stmt};
 use ruff_text_size::{Ranged, TextSize};
 
 use crate::error::{CompileError, ErrorKind};
 use crate::ir::{
-    Builtin, CompareOp, ComponentIR, DictEntry, Expr, Handler, Index, LogicalOp, Node, Signal,
+    Action, Arg, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Handler, Index,
+    LogicalOp, ModuleIR, Node, Prop, PropRole, Signal,
 };
 
 /// HTML elements supported in V1.
@@ -47,19 +53,245 @@ const MUTATORS: &[&str] = &[
     "setdefault", "popitem", "add", "discard",
 ];
 
-/// Parse `source` and analyse the first `@component` function it contains.
-pub fn analyse(source: &str) -> Result<ComponentIR, CompileError> {
+/// Parse `source` and analyse every `@component` function it contains.
+pub fn analyse(source: &str) -> Result<ModuleIR, CompileError> {
     let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
         CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
     })?;
 
     let suite = parsed.into_suite();
+    let mut functions = Vec::new();
     for stmt in &suite {
         if let Some(func) = component_function(stmt)? {
-            return Analyser::new().component(func);
+            functions.push(func);
         }
     }
-    Err(CompileError::new(ErrorKind::NoComponent, TextSize::new(0)))
+    if functions.is_empty() {
+        return Err(CompileError::new(ErrorKind::NoComponent, TextSize::new(0)));
+    }
+
+    // Pass 1: every signature, so calls can be checked in any order.
+    let mut signatures: Vec<Signature> = Vec::new();
+    for func in &functions {
+        let signature = signature(func, source)?;
+        if signatures.iter().any(|existing| existing.name == signature.name) {
+            return Err(CompileError::new(
+                ErrorKind::DuplicateComponent { name: signature.name },
+                func.range().start(),
+            ));
+        }
+        signatures.push(signature);
+    }
+
+    // Pass 2: every body.
+    let components = functions
+        .iter()
+        .zip(&signatures)
+        .map(|(func, signature)| Analyser::new(&signatures).component(func, signature))
+        .collect::<Result<_, _>>()?;
+    Ok(ModuleIR { components })
+}
+
+/// What a caller needs to know about a component, before its body is read.
+struct Signature {
+    name: String,
+    params: Vec<Param>,
+    /// The function the component's `return` calls, if it returns a call.
+    /// Decides whether the component renders exactly one element.
+    returns: Option<String>,
+}
+
+/// One parameter of a component.
+struct Param {
+    name: String,
+    role: PropRole,
+    /// From the type hint, else from the default.
+    kind: Kind,
+    /// The number of arguments a callback takes, from `Callable[[A, B], R]`.
+    arity: Option<usize>,
+    /// The type hint as written, for diagnostics.
+    hint: Option<String>,
+    default: Option<Expr>,
+    /// Declared after `*`, so it can only be passed by keyword.
+    keyword_only: bool,
+}
+
+impl Signature {
+    fn param(&self, name: &str) -> Option<&Param> {
+        self.params.iter().find(|param| param.name == name)
+    }
+
+    fn props(&self) -> Vec<Prop> {
+        self.params
+            .iter()
+            .map(|param| Prop {
+                name: param.name.clone(),
+                role: param.role,
+                default: param.default.clone(),
+            })
+            .collect()
+    }
+}
+
+/// Read a component's name and parameters.
+fn signature(func: &ast::StmtFunctionDef, source: &str) -> Result<Signature, CompileError> {
+    let name = func.name.to_string();
+    let offset = func.range().start();
+    let taken = if ELEMENTS.contains(&name.as_str()) {
+        Some("an HTML element")
+    } else if BUILTINS.contains(&name.as_str()) || OTHER_PYTHON_BUILTINS.contains(&name.as_str()) {
+        Some("a Python builtin")
+    } else if matches!(name.as_str(), "state" | "component") {
+        Some("part of spidder")
+    } else {
+        None
+    };
+    if let Some(taken) = taken {
+        return Err(CompileError::new(ErrorKind::ReservedComponentName { name, taken }, offset));
+    }
+
+    let parameters = &func.parameters;
+    let unsupported = |found, at: TextSize| {
+        Err(CompileError::new(ErrorKind::UnsupportedParam { found }, at))
+    };
+    if let Some(param) = parameters.posonlyargs.first() {
+        return unsupported("positional-only parameters (`/`)", param.range().start());
+    }
+    if let Some(param) = &parameters.vararg {
+        return unsupported("`*args`", param.range().start());
+    }
+    if let Some(param) = &parameters.kwarg {
+        return unsupported("`**kwargs`", param.range().start());
+    }
+
+    let mut params = Vec::new();
+    let declared = parameters.args.iter().map(|param| (param, false));
+    let keyword_only = parameters.kwonlyargs.iter().map(|param| (param, true));
+    for (param, keyword_only) in declared.chain(keyword_only) {
+        params.push(read_param(param, keyword_only, source)?);
+    }
+
+    let returns = func.body.iter().find_map(|stmt| match stmt {
+        Stmt::Return(ast::StmtReturn { value: Some(value), .. }) => match value.as_ref() {
+            PyExpr::Call(call) => match call.func.as_ref() {
+                PyExpr::Name(callee) => Some(callee.id.to_string()),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    });
+
+    Ok(Signature { name, params, returns })
+}
+
+/// Read one parameter: its role, kind, arity and default.
+fn read_param(
+    param: &ast::ParameterWithDefault,
+    keyword_only: bool,
+    source: &str,
+) -> Result<Param, CompileError> {
+    let name = param.parameter.name.to_string();
+    let offset = param.range().start();
+    if name == "key" {
+        return Err(CompileError::new(
+            ErrorKind::UnsupportedParam {
+                found: "a parameter named `key` (it is reserved for list rows)",
+            },
+            offset,
+        ));
+    }
+    let annotation = param.parameter.annotation.as_deref();
+    let role = if name == "children" {
+        PropRole::Children
+    } else if name.starts_with("on_") || annotation.is_some_and(is_callable) {
+        PropRole::Callback
+    } else {
+        PropRole::Value
+    };
+
+    match (role, param.default.as_deref()) {
+        (PropRole::Children, Some(default))
+            if !matches!(default, PyExpr::NoneLiteral(_))
+                && !matches!(default, PyExpr::List(list) if list.elts.is_empty()) =>
+        {
+            return Err(CompileError::new(ErrorKind::ChildrenDefault, offset));
+        }
+        (PropRole::Callback, Some(default)) if !matches!(default, PyExpr::NoneLiteral(_)) => {
+            return Err(CompileError::new(ErrorKind::CallbackDefault { name }, offset));
+        }
+        _ => {}
+    }
+    // A default is a constant: nothing is in scope while it is analysed.
+    let default = match param.default.as_deref() {
+        None => None,
+        Some(value) => Some(Analyser::new(&[]).expr(value)?),
+    };
+
+    let kind = match (annotation, &default) {
+        (Some(annotation), _) => annotation_kind(annotation),
+        (None, Some(Expr::None)) | (None, None) => Kind::Unknown,
+        (None, Some(default)) => Analyser::new(&[]).kind(default),
+    };
+    let arity = annotation.and_then(callable_arity);
+    let hint = annotation.map(|annotation| source[annotation.range()].to_string());
+    Ok(Param { name, role, kind, arity, hint, default, keyword_only })
+}
+
+/// Whether a type hint names `Callable`, bare or subscripted, from `typing`
+/// or `collections.abc`.
+fn is_callable(annotation: &PyExpr) -> bool {
+    match annotation {
+        PyExpr::Name(name) => name.id.as_str() == "Callable",
+        PyExpr::Attribute(attribute) => attribute.attr.as_str() == "Callable",
+        PyExpr::Subscript(subscript) => is_callable(&subscript.value),
+        _ => false,
+    }
+}
+
+/// The argument count of `Callable[[A, B], R]`; `None` for `Callable[..., R]`.
+fn callable_arity(annotation: &PyExpr) -> Option<usize> {
+    let PyExpr::Subscript(subscript) = annotation else { return None };
+    if !is_callable(&subscript.value) {
+        return None;
+    }
+    let PyExpr::Tuple(parts) = subscript.slice.as_ref() else { return None };
+    match parts.elts.first() {
+        Some(PyExpr::List(args)) => Some(args.elts.len()),
+        _ => None,
+    }
+}
+
+/// The kind a type hint promises. Unrecognised hints promise nothing.
+fn annotation_kind(annotation: &PyExpr) -> Kind {
+    let named = |name: &str| match name {
+        "str" | "int" | "float" | "bool" | "None" => Kind::Scalar,
+        "list" | "List" => Kind::List,
+        "dict" | "Dict" => Kind::Dict,
+        _ => Kind::Unknown,
+    };
+    match annotation {
+        PyExpr::Name(name) => named(name.id.as_str()),
+        PyExpr::NoneLiteral(_) => Kind::Scalar,
+        // `list[str]`, `Optional[str]`.
+        PyExpr::Subscript(subscript) => match subscript.value.as_ref() {
+            PyExpr::Name(name) if name.id.as_str() == "Optional" => {
+                join_kinds(annotation_kind(&subscript.slice), Kind::Scalar)
+            }
+            PyExpr::Name(name) => named(name.id.as_str()),
+            _ => Kind::Unknown,
+        },
+        // `str | None`. `None` is a scalar, so this stays a scalar.
+        PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::BitOr) => {
+            join_kinds(annotation_kind(&binop.left), annotation_kind(&binop.right))
+        }
+        _ => Kind::Unknown,
+    }
+}
+
+/// The kind of a value that is one of two kinds.
+fn join_kinds(a: Kind, b: Kind) -> Kind {
+    if a == b { a } else { Kind::Unknown }
 }
 
 /// If `stmt` carries an `@component` decorator, return the function it decorates.
@@ -107,6 +339,18 @@ enum Kind {
     Unknown,
 }
 
+impl Kind {
+    /// The Python type names, for diagnostics.
+    fn describe(self) -> &'static str {
+        match self {
+            Kind::Scalar => "a str, number, bool or None",
+            Kind::List => "a list",
+            Kind::Dict => "a dict",
+            Kind::Unknown => "a value",
+        }
+    }
+}
+
 /// How a loop variable is bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LocalKind {
@@ -116,17 +360,48 @@ enum LocalKind {
     Value,
 }
 
-/// The signals and loop variables in scope while walking one component.
+/// What is in scope while walking one component: its props, signals and
+/// loop variables, and the signatures of every component it may call.
 #[derive(Clone)]
-struct Analyser {
+struct Analyser<'a> {
+    components: &'a [Signature],
+    /// The component being analysed, whose parameters are its props.
+    current: Option<&'a Signature>,
     signals: Vec<Signal>,
     /// Innermost last, so inner loop variables shadow outer names.
     locals: Vec<(String, LocalKind)>,
 }
 
-impl Analyser {
-    fn new() -> Self {
-        Self { signals: Vec::new(), locals: Vec::new() }
+impl<'a> Analyser<'a> {
+    fn new(components: &'a [Signature]) -> Self {
+        Self { components, current: None, signals: Vec::new(), locals: Vec::new() }
+    }
+
+    /// The current component's prop with this name, unless a loop variable
+    /// shadows it.
+    fn prop(&self, name: &str) -> Option<&'a Param> {
+        if self.local(name).is_some() {
+            return None;
+        }
+        self.current?.param(name)
+    }
+
+    fn signature(&self, name: &str) -> Option<&'a Signature> {
+        self.components.iter().find(|signature| signature.name == name)
+    }
+
+    /// Whether a component's view is exactly one element, so it can be a
+    /// list row. Follows components that return another component.
+    fn single_element(&self, name: &str, visited: &mut Vec<String>) -> bool {
+        if visited.iter().any(|seen| seen == name) {
+            return false;
+        }
+        visited.push(name.to_string());
+        match self.signature(name).and_then(|signature| signature.returns.as_deref()) {
+            Some(callee) if ELEMENTS.contains(&callee) => true,
+            Some(callee) => self.single_element(callee, visited),
+            None => false,
+        }
     }
 
     /// A copy of this scope with one more loop variable.
@@ -140,7 +415,12 @@ impl Analyser {
         self.locals.iter().rev().find(|(local, _)| local == name).map(|(_, kind)| *kind)
     }
 
-    fn component(mut self, func: &ast::StmtFunctionDef) -> Result<ComponentIR, CompileError> {
+    fn component(
+        mut self,
+        func: &ast::StmtFunctionDef,
+        signature: &'a Signature,
+    ) -> Result<ComponentIR, CompileError> {
+        self.current = Some(signature);
         let mut root = None;
 
         for stmt in &func.body {
@@ -148,6 +428,14 @@ impl Analyser {
                 // `count, set_count = state(0)` declares a signal.
                 Stmt::Assign(assign) if is_state_call(&assign.value) => {
                     let signal = self.signal(assign)?;
+                    for name in [&signal.name, &signal.setter] {
+                        if signature.param(name).is_some() {
+                            return Err(CompileError::new(
+                                ErrorKind::PropShadowed { name: name.clone() },
+                                assign.range().start(),
+                            ));
+                        }
+                    }
                     self.signals.push(signal);
                 }
                 Stmt::Return(ret) => {
@@ -177,7 +465,12 @@ impl Analyser {
             )
         })?;
 
-        Ok(ComponentIR { name: func.name.to_string(), signals: self.signals, root })
+        Ok(ComponentIR {
+            name: func.name.to_string(),
+            props: signature.props(),
+            signals: self.signals,
+            root,
+        })
     }
 
     /// Analyse `value, setter = state(initial)`.
@@ -216,15 +509,21 @@ impl Analyser {
             // `len(items)` and friends in child position are text.
             PyExpr::Call(call) if builtin_name(call).is_some() => Ok(Node::Text(self.expr(expr)?)),
             PyExpr::Call(call) => {
-                let (node, key) = self.element(call)?;
+                let (node, key) = self.call_node(call)?;
                 if let Some(key) = key {
                     return Err(CompileError::new(ErrorKind::KeyOutsideList, key.range().start()));
                 }
                 Ok(node)
             }
+            // `children` in child position: where the caller's elements go.
+            PyExpr::Name(name) if self.is_slot(name.id.as_str()) => {
+                Ok(Node::Slot(name.id.to_string()))
+            }
             // When both branches are plain values (`"On" if x else "Off"`),
             // keep one text node and rewrite it, rather than swapping nodes.
-            PyExpr::If(cond) if is_text_value(&cond.body) && is_text_value(&cond.orelse) => {
+            PyExpr::If(cond)
+                if self.is_text_value(&cond.body) && self.is_text_value(&cond.orelse) =>
+            {
                 Ok(Node::Text(self.expr(expr)?))
             }
             // Otherwise `a if test else b` in child position swaps subtrees.
@@ -268,7 +567,19 @@ impl Analyser {
         // only the nodes that read it.
         let row_scope = self.with_local(&var, LocalKind::Row);
         let (row, key) = match comp.elt.as_ref() {
-            PyExpr::Call(call) if builtin_name(call).is_none() => row_scope.element(call)?,
+            PyExpr::Call(call) if builtin_name(call).is_none() => {
+                let (row, key) = row_scope.call_node(call)?;
+                // A row is moved as one DOM node, so a component row must
+                // render exactly one element.
+                if let Node::Component { name, .. } = &row
+                    && !self.single_element(name, &mut Vec::new()) {
+                        return Err(CompileError::new(
+                            ErrorKind::ComponentRowRoot { name: name.clone() },
+                            call.range().start(),
+                        ));
+                    }
+                (row, key)
+            }
             PyExpr::If(_) => {
                 return Err(CompileError::new(
                     ErrorKind::RowRoot { found: "a conditional" },
@@ -343,14 +654,230 @@ impl Analyser {
         Ok((var, source, conditions))
     }
 
+    /// Analyse a call in the view: a component, or an element.
+    fn call_node<'c>(
+        &self,
+        call: &'c ast::ExprCall,
+    ) -> Result<(Node, Option<&'c ast::Keyword>), CompileError> {
+        match call.func.as_ref() {
+            PyExpr::Name(callee) if self.signature(callee.id.as_str()).is_some() => {
+                self.component_call(call)
+            }
+            _ => self.element(call),
+        }
+    }
+
+    /// Analyse `Badge("New", tone="green")`: bind the arguments to the
+    /// component's parameters the way Python would, and check each one.
+    fn component_call<'c>(
+        &self,
+        call: &'c ast::ExprCall,
+    ) -> Result<(Node, Option<&'c ast::Keyword>), CompileError> {
+        let offset = call.range().start();
+        let PyExpr::Name(callee) = call.func.as_ref() else {
+            return Err(self.call_error(call));
+        };
+        let signature = self.signature(callee.id.as_str()).expect("caller checked");
+        let component = signature.name.clone();
+
+        // Positional arguments bind to parameters in order, skipping the
+        // keyword-only ones.
+        let positional: Vec<&Param> =
+            signature.params.iter().filter(|param| !param.keyword_only).collect();
+        if call.arguments.args.len() > positional.len() {
+            return Err(CompileError::new(
+                ErrorKind::TooManyArgs {
+                    component,
+                    max: positional.len(),
+                    found: call.arguments.args.len(),
+                },
+                call.arguments.args[positional.len()].range().start(),
+            ));
+        }
+        let mut bound: Vec<(&Param, &PyExpr)> =
+            positional.into_iter().zip(call.arguments.args.iter()).collect();
+
+        let mut key = None;
+        for keyword in &call.arguments.keywords {
+            let Some(name) = keyword.arg.as_ref().map(|id| id.as_str()) else {
+                return Err(CompileError::new(
+                    ErrorKind::UnsupportedExpr { found: "**kwargs" },
+                    keyword.range().start(),
+                ));
+            };
+            if name == "key" {
+                key = Some(keyword);
+                continue;
+            }
+            let Some(param) = signature.param(name) else {
+                let params: Vec<&str> =
+                    signature.params.iter().map(|param| param.name.as_str()).collect();
+                return Err(CompileError::new(
+                    ErrorKind::UnknownProp {
+                        component,
+                        name: name.to_string(),
+                        params: if params.is_empty() {
+                            "no arguments".into()
+                        } else {
+                            params.join(", ")
+                        },
+                    },
+                    keyword.range().start(),
+                ));
+            };
+            if bound.iter().any(|(existing, _)| existing.name == name) {
+                return Err(CompileError::new(
+                    ErrorKind::DuplicateProp { component, name: name.to_string() },
+                    keyword.range().start(),
+                ));
+            }
+            bound.push((param, &keyword.value));
+        }
+
+        for param in &signature.params {
+            if param.default.is_none() && !bound.iter().any(|(bound, _)| bound.name == param.name)
+            {
+                return Err(CompileError::new(
+                    ErrorKind::MissingProp { component, name: param.name.clone() },
+                    offset,
+                ));
+            }
+        }
+
+        // Keep the parameters' order, so generated code reads like the
+        // signature.
+        bound.sort_by_key(|(param, _)| {
+            signature.params.iter().position(|candidate| candidate.name == param.name)
+        });
+        let args = bound
+            .into_iter()
+            .map(|(param, value)| Ok((param.name.clone(), self.argument(&component, param, value)?)))
+            .collect::<Result<_, CompileError>>()?;
+
+        Ok((Node::Component { name: component, args }, key))
+    }
+
+    /// Analyse one argument to a component, according to the parameter's role.
+    fn argument(&self, component: &str, param: &Param, value: &PyExpr) -> Result<Arg, CompileError> {
+        let offset = value.range().start();
+        match param.role {
+            PropRole::Children => Ok(Arg::Children(match value {
+                PyExpr::List(list) => {
+                    list.elts.iter().map(|child| self.node(child)).collect::<Result<_, _>>()?
+                }
+                other => vec![self.node(other)?],
+            })),
+
+            PropRole::Callback => match value {
+                PyExpr::Lambda(lambda) => {
+                    // Arity first: a wrong count is the likelier mistake.
+                    let found = lambda.parameters.as_ref().map_or(0, |params| params.len());
+                    if let Some(expected) = param.arity.filter(|expected| *expected != found) {
+                        return Err(CompileError::new(
+                            ErrorKind::CallbackArity { name: param.name.clone(), expected, found },
+                            offset,
+                        ));
+                    }
+                    let (params, action) = self.lambda(&param.name, lambda)?;
+                    Ok(Arg::Callback(Callback::Lambda { params, action }))
+                }
+                PyExpr::Name(name)
+                    if self.prop(name.id.as_str())
+                        .is_some_and(|prop| prop.role == PropRole::Callback) =>
+                {
+                    let forwarded = self.prop(name.id.as_str()).expect("checked");
+                    if let (Some(expected), Some(found)) = (param.arity, forwarded.arity)
+                        && expected != found {
+                            return Err(CompileError::new(
+                                ErrorKind::CallbackArity {
+                                    name: param.name.clone(),
+                                    expected,
+                                    found,
+                                },
+                                offset,
+                            ));
+                        }
+                    Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
+                }
+                _ => Err(CompileError::new(
+                    ErrorKind::CallbackExpected { name: param.name.clone() },
+                    offset,
+                )),
+            },
+
+            PropRole::Value => {
+                match value {
+                    PyExpr::Lambda(_) => {
+                        return Err(CompileError::new(
+                            ErrorKind::NotACallback { name: param.name.clone() },
+                            offset,
+                        ));
+                    }
+                    PyExpr::Call(call) if self.renders(call) => {
+                        return Err(CompileError::new(
+                            ErrorKind::ElementsInValueProp { name: param.name.clone() },
+                            offset,
+                        ));
+                    }
+                    _ => {}
+                }
+                let expr = self.expr(value)?;
+                let found = self.kind(&expr);
+                if param.kind != Kind::Unknown && found != Kind::Unknown && found != param.kind {
+                    return Err(CompileError::new(
+                        ErrorKind::PropKind {
+                            component: component.to_string(),
+                            expected: match &param.hint {
+                                Some(hint) => format!("`{}: {hint}`", param.name),
+                                None => format!("`{}` to be {}", param.name, param.kind.describe()),
+                            },
+                            found: found.describe(),
+                        },
+                        offset,
+                    ));
+                }
+                Ok(Arg::Value(expr))
+            }
+        }
+    }
+
+    /// Whether a call builds view nodes (an element or a component) rather
+    /// than computing a value.
+    fn renders(&self, call: &ast::ExprCall) -> bool {
+        match call.func.as_ref() {
+            PyExpr::Name(name) => {
+                ELEMENTS.contains(&name.id.as_str()) || self.signature(name.id.as_str()).is_some()
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `name` is the current component's `children`.
+    fn is_slot(&self, name: &str) -> bool {
+        self.prop(name).is_some_and(|prop| prop.role == PropRole::Children)
+    }
+
+    /// Whether a conditional's branch is a plain value that renders as text.
+    ///
+    /// Excludes element and component calls, nested conditionals, lists,
+    /// `children`, and `None` — a `None` branch means "render nothing", which
+    /// a text node cannot express.
+    fn is_text_value(&self, expr: &PyExpr) -> bool {
+        match expr {
+            PyExpr::Call(_) | PyExpr::If(_) | PyExpr::NoneLiteral(_) | PyExpr::ListComp(_) => false,
+            PyExpr::Name(name) => !self.is_slot(name.id.as_str()),
+            _ => true,
+        }
+    }
+
     /// Analyse `div(...)`, `button(...)` and friends.
     ///
     /// Returns the node and, separately, any `key=` keyword: only a list's
     /// row may carry one, and the caller decides whether that is the case.
-    fn element<'a>(
+    fn element<'c>(
         &self,
-        call: &'a ast::ExprCall,
-    ) -> Result<(Node, Option<&'a ast::Keyword>), CompileError> {
+        call: &'c ast::ExprCall,
+    ) -> Result<(Node, Option<&'c ast::Keyword>), CompileError> {
         let offset = call.range().start();
         let PyExpr::Name(callee) = call.func.as_ref() else {
             return Err(self.call_error(call));
@@ -389,17 +916,9 @@ impl Analyser {
             match name {
                 "key" => key = Some(keyword),
                 "className" | "class_name" => {
-                    // Classes are static in V1, so they are written once at
-                    // construction and never become an effect.
-                    class_name = Some(match self.expr(&keyword.value)? {
-                        Expr::Str(text) => text,
-                        _ => {
-                            return Err(CompileError::new(
-                                ErrorKind::UnsupportedExpr { found: "dynamic className" },
-                                keyword.range().start(),
-                            ));
-                        }
-                    });
+                    // Constant classes are written once; classes that read
+                    // state get one effect, like dynamic text.
+                    class_name = Some(self.expr(&keyword.value)?);
                 }
                 "children" => match &keyword.value {
                     PyExpr::List(list) => {
@@ -408,6 +927,9 @@ impl Analyser {
                         }
                     }
                     comp @ PyExpr::ListComp(_) => children.push(self.node(comp)?),
+                    PyExpr::Name(name) if self.is_slot(name.id.as_str()) => {
+                        children.push(Node::Slot(name.id.to_string()));
+                    }
                     _ => {
                         return Err(CompileError::new(
                             ErrorKind::UnsupportedExpr { found: "non-list children" },
@@ -419,11 +941,9 @@ impl Analyser {
                     handlers.push(self.handler(handler, &keyword.value)?);
                 }
                 attr if PASSTHROUGH_ATTRS.contains(&attr) => {
-                    if let Expr::Str(text) = self.expr(&keyword.value)? {
-                        // `for_` exists because `for` is a Python keyword.
-                        let rendered = attr.trim_end_matches('_').replace('_', "-");
-                        attrs.push((rendered, text));
-                    }
+                    // `for_` exists because `for` is a Python keyword.
+                    let rendered = attr.trim_end_matches('_').replace('_', "-");
+                    attrs.push((rendered, self.expr(&keyword.value)?));
                 }
                 _ => {
                     return Err(CompileError::new(
@@ -437,36 +957,112 @@ impl Analyser {
         Ok((Node::Element { tag, class_name, attrs, handlers, children }, key))
     }
 
-    /// Analyse `on_click=lambda: set_count(count + 1)`.
+    /// Analyse an element's `on_click=lambda: set_count(count + 1)`, or
+    /// `on_click=on_save` passing on a callback prop.
     fn handler(&self, name: &str, value: &PyExpr) -> Result<Handler, CompileError> {
         let offset = value.range().start();
         let event = name.trim_start_matches("on_").to_string();
-        let unsupported =
-            || CompileError::new(ErrorKind::UnsupportedHandler { event: event.clone() }, offset);
 
-        let PyExpr::Lambda(lambda) = value else {
-            return Err(unsupported());
+        let callback = match value {
+            PyExpr::Lambda(lambda) => {
+                let (params, action) = self.lambda(name, lambda)?;
+                if !params.is_empty() {
+                    return Err(CompileError::new(ErrorKind::HandlerParams, offset));
+                }
+                Callback::Lambda { params, action }
+            }
+            PyExpr::Name(callee)
+                if self.prop(callee.id.as_str())
+                    .is_some_and(|prop| prop.role == PropRole::Callback) =>
+            {
+                let prop = self.prop(callee.id.as_str()).expect("checked");
+                if let Some(arity) = prop.arity.filter(|arity| *arity != 0) {
+                    return Err(CompileError::new(
+                        ErrorKind::CallbackArity { name: prop.name.clone(), expected: arity, found: 0 },
+                        offset,
+                    ));
+                }
+                Callback::Forward(callee.id.to_string())
+            }
+            _ => {
+                return Err(CompileError::new(
+                    ErrorKind::UnsupportedHandler { name: name.to_string() },
+                    offset,
+                ));
+            }
         };
+        Ok(Handler { event, callback })
+    }
+
+    /// Analyse `lambda a, b: set_x(...)` or `lambda: on_select(...)`.
+    ///
+    /// `name` is the handler or callback prop it is passed to, for errors.
+    /// Parameters are plain values inside the body.
+    fn lambda(
+        &self,
+        name: &str,
+        lambda: &ast::ExprLambda,
+    ) -> Result<(Vec<String>, Action), CompileError> {
+        let offset = lambda.range().start();
+        let unsupported =
+            || CompileError::new(ErrorKind::UnsupportedHandler { name: name.to_string() }, offset);
+
+        let mut params = Vec::new();
+        let mut scope = self.clone();
+        if let Some(parameters) = &lambda.parameters {
+            if parameters.vararg.is_some()
+                || parameters.kwarg.is_some()
+                || !parameters.posonlyargs.is_empty()
+                || !parameters.kwonlyargs.is_empty()
+                || parameters.args.iter().any(|param| param.default.is_some())
+            {
+                return Err(unsupported());
+            }
+            for param in &parameters.args {
+                let param = param.parameter.name.to_string();
+                scope = scope.with_local(&param, LocalKind::Value);
+                params.push(param);
+            }
+        }
+
         let PyExpr::Call(call) = lambda.body.as_ref() else {
             return Err(unsupported());
         };
         // `lambda: todos.append(x)` is the classic bug; explain it.
-        if let Some(err) = self.mutation_error(call) {
+        if let Some(err) = scope.mutation_error(call) {
             return Err(err);
         }
         let PyExpr::Name(callee) = call.func.as_ref() else {
             return Err(unsupported());
         };
-        if call.arguments.args.len() != 1 {
+        if !call.arguments.keywords.is_empty() {
             return Err(unsupported());
         }
+        let callee = callee.id.to_string();
+        let args = call
+            .arguments
+            .args
+            .iter()
+            .map(|arg| scope.expr(arg))
+            .collect::<Result<Vec<_>, _>>()?;
 
-        let setter = callee.id.to_string();
-        if !self.signals.iter().any(|signal| signal.setter == setter) {
-            return Err(CompileError::new(ErrorKind::UnknownSetter { setter }, offset));
+        if let Some(prop) = scope.prop(&callee).filter(|prop| prop.role == PropRole::Callback) {
+            if let Some(expected) = prop.arity
+                && args.len() != expected {
+                    return Err(CompileError::new(
+                        ErrorKind::CallbackArity { name: callee, expected, found: args.len() },
+                        call.range().start(),
+                    ));
+                }
+            return Ok((params, Action::Call { callback: callee, args }));
         }
-
-        Ok(Handler { event, setter, arg: self.expr(&call.arguments.args[0])? })
+        if scope.local(&callee).is_none()
+            && scope.signals.iter().any(|signal| signal.setter == callee)
+        {
+            let [arg] = <[Expr; 1]>::try_from(args).map_err(|_| unsupported())?;
+            return Ok((params, Action::Set { setter: callee, arg }));
+        }
+        Err(CompileError::new(ErrorKind::UnknownSetter { setter: callee }, offset))
     }
 
     // --- Values ---------------------------------------------------------
@@ -497,6 +1093,18 @@ impl Analyser {
                     // A row's item is reactive; a plain loop value is not.
                     Some(LocalKind::Row) => Ok(Expr::SignalRead(id)),
                     Some(LocalKind::Value) => Ok(Expr::VarRead(id)),
+                    None if self.current.and_then(|current| current.param(&id)).is_some() => {
+                        let prop = self.prop(&id).expect("not shadowed");
+                        match prop.role {
+                            PropRole::Value => Ok(Expr::PropRead(id)),
+                            PropRole::Callback => {
+                                Err(CompileError::new(ErrorKind::CallbackAsValue { name: id }, offset))
+                            }
+                            PropRole::Children => {
+                                Err(CompileError::new(ErrorKind::ChildrenAsValue { name: id }, offset))
+                            }
+                        }
+                    }
                     None if self.signals.iter().any(|signal| signal.name == id) => {
                         // A read inside a dynamic position is what creates
                         // the subscription — this is the whole dependency graph.
@@ -625,6 +1233,13 @@ impl Analyser {
                     return Err(err);
                 }
                 let Some(func) = builtin_name(call) else {
+                    if let PyExpr::Name(name) = call.func.as_ref()
+                        && self.signature(name.id.as_str()).is_some() {
+                            return Err(CompileError::new(
+                                ErrorKind::ComponentInValue { name: name.id.to_string() },
+                                offset,
+                            ));
+                        }
                     return Err(self.call_error(call));
                 };
                 if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
@@ -767,6 +1382,7 @@ impl Analyser {
                     None => Kind::Unknown,
                 }
             }
+            Expr::PropRead(name) => self.prop(name).map_or(Kind::Unknown, |prop| prop.kind),
             Expr::Logical { native: true, .. } => Kind::Scalar,
             Expr::Cond { then, otherwise, .. } => {
                 let (then, otherwise) = (self.kind(then), self.kind(otherwise));
@@ -896,17 +1512,6 @@ fn index(slice: &PyExpr) -> Result<Index, CompileError> {
 /// Whether an expression is a literal string, number, boolean or `None`.
 fn is_scalar_literal(expr: &Expr) -> bool {
     matches!(expr, Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None)
-}
-
-/// Whether a branch is a plain value that renders as text.
-///
-/// Excludes element calls, nested conditionals, lists and `None` — a `None`
-/// branch means "render nothing", which a text node cannot express.
-fn is_text_value(expr: &PyExpr) -> bool {
-    !matches!(
-        expr,
-        PyExpr::Call(_) | PyExpr::If(_) | PyExpr::NoneLiteral(_) | PyExpr::ListComp(_)
-    )
 }
 
 fn stmt_label(stmt: &Stmt) -> &'static str {

@@ -6,7 +6,7 @@
 //! ```text
 //! Python source
 //!   -> ruff_python_parser   (off the shelf)
-//!   -> analyse::analyse     ComponentIR  <- the moat
+//!   -> analyse::analyse     ModuleIR: one ComponentIR per component  <- the moat
 //!   -> codegen::emit        JavaScript (V1) / WASM (V2)
 //! ```
 //!
@@ -21,12 +21,13 @@ pub mod error;
 pub mod ir;
 
 pub use error::{CompileError, ErrorKind};
-pub use ir::ComponentIR;
+pub use ir::{ComponentIR, ModuleIR};
 
-/// Compile Python component source to a JavaScript ES module.
+/// Compile Python component source to a JavaScript ES module exporting one
+/// function per component.
 pub fn compile(source: &str) -> Result<String, CompileError> {
-    let ir = analyse::analyse(source)?;
-    Ok(codegen::emit(&ir))
+    let module = analyse::analyse(source)?;
+    Ok(codegen::emit(&module))
 }
 
 /// Compile, rendering any error as a report with the Python line and column.

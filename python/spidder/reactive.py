@@ -15,6 +15,15 @@ def component(func: F) -> F:
     function component, the body runs exactly once — at construction — to build
     real DOM nodes and wire up effects. It is never re-run, which is why updates
     touch only the nodes that actually changed.
+
+    Parameters are props. Type hints are read by the compiler: ``items: list``
+    gives ``items`` Python's list semantics, and a parameter named ``on_*`` or
+    annotated ``Callable`` is a callback. A parameter named ``children`` holds
+    the elements a caller passes in::
+
+        @component
+        def Card(title: str, children=None):
+            return div(h2(title), children)
     """
     func.__spidder_component__ = True  # type: ignore[attr-defined]
     return func

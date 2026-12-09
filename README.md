@@ -13,7 +13,7 @@ def Counter():
     return div(
         className="flex flex-col items-center gap-4",
         children=[
-            h1("Clicks: " + count, className="text-4xl font-bold"),
+            h1(f"Clicks: {count}", className="text-4xl font-bold"),
             button(
                 "Increment",
                 className="rounded bg-blue-600 px-4 py-2 text-white",
@@ -25,6 +25,13 @@ def Counter():
 
 ```sh
 spidderc examples/counter.py --out-dir dist
+```
+
+```js
+import { mount } from "./runtime.js";
+import { Counter } from "./counter.js";
+
+const unmount = mount(Counter, document.getElementById("app"));
 ```
 
 ## How it works
@@ -111,6 +118,81 @@ Python's rules apply where JavaScript differs: an empty list is falsy, `==`
 compares lists and dicts by value, `sorted()` orders numbers numerically, and
 values display as Python prints them (`['x']`, `True`, `None`).
 
+## Components and props
+
+A component is a function, and its props are its parameters. Several
+components can live in one file, in any order.
+
+```python
+from typing import Callable
+
+
+@component
+def Badge(label: str, tone: str = "slate"):
+    return span(label, className=f"rounded px-2 bg-{tone}-100 text-{tone}-700")
+
+
+@component
+def Card(title: str, children=None):
+    return div(h2(title), children, className="rounded-xl border p-6")
+
+
+@component
+def TaskRow(task: dict, on_delete: Callable[[int], None]):
+    return li(
+        span(task["text"], className="line-through" if task["done"] else ""),
+        Badge("done" if task["done"] else "open"),
+        button("Delete", on_click=lambda: on_delete(task["id"])),
+    )
+```
+
+```python
+Card("Tasks", children=[
+    ul([TaskRow(t, key=t["id"], on_delete=lambda id: set_tasks([x for x in tasks if x["id"] != id]))
+        for t in tasks]),
+])
+```
+
+- **Props stay surgical.** `Badge(f"Count {count}")` passes a getter, not a
+  value. When `count` changes, the badge's one text node is rewritten; the
+  badge's body does not run again.
+- **`children`** is the parameter that holds elements. The component builds
+  them where it places them, so `children if is_open else None` never builds
+  hidden children, and disposes them when they are hidden again.
+- **Callbacks** are parameters named `on_*` or annotated `Callable`. They take
+  a lambda, which can have parameters, or another component's callback
+  passed on unchanged.
+- **Type hints count.** `items: list` makes `not items` true for an empty
+  list, as in Python. `Callable[[int], None]` makes calling it with the wrong
+  number of arguments a compile error.
+- **Components can be list rows**, keyed like elements, as long as they
+  render exactly one element.
+
+Calls are checked against the signature, at compile time:
+
+```
+error: `Badge()` has no parameter `color` (it takes: label, tone)
+  --> app.py:11:25
+   |
+11 |     return Badge("New", color="green")
+   |                         ^
+```
+
+## Dynamic attributes
+
+`className` and the other attributes take any expression. A constant is
+written once; an expression that reads state gets one effect, which writes
+only when the value actually changes.
+
+```python
+span(t["text"], className="line-through" if t["done"] else "")
+span("x", className=f"text-{tone}-600")
+button("Save", disabled=busy, aria_label=None if busy else "Save now")
+```
+
+`None` and `False` leave an attribute off, and `True` sets it empty, as HTML
+boolean attributes expect.
+
 ## Status
 
 Pre-alpha. The compiler accepts a deliberately small subset: components,
@@ -119,7 +201,9 @@ f-strings, `+` (strings, numbers and lists), comparisons including chains and
 `in`, `not`/`and`/`or`, conditional expressions, list and dict literals
 (including `{**d}`), literal indexing (`d["k"]`, `xs[-1]`), list
 comprehensions with `if` filters, `len`/`list`/`reversed`/`sorted`,
-conditional rendering, keyed lists, and `on_*` handlers that call a setter.
+conditional rendering, keyed lists, dynamic attributes, components with
+props, callbacks and `children`, and `on_*` handlers that call a setter or a
+callback prop.
 
 Anything outside that subset is **rejected with a Python line number**, never
 silently miscompiled:
@@ -132,15 +216,20 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: props and
-component composition, dynamic `className`, arithmetic beyond `+`, `enumerate`,
-lifecycle hooks, a router, and the WASM backend.
+Not yet supported — the next milestones, roughly in order: importing
+components from another file, importing only the runtime an app uses (and
+minifying), a component library, arithmetic beyond `+`, `enumerate`, event
+objects and form input, lifecycle hooks, a router, and the WASM backend.
 
 Known gaps worth knowing about:
 
-- **Bundle size.** Every app ships the whole runtime unminified: about 5 KB
-  gzipped today (about 2.6 KB without comments). The compiler should import
-  only what an app uses, and the build should minify.
+- **Bundle size.** Every app ships the whole runtime unminified: about 5.3 KB
+  gzipped today. The compiler should import only what an app uses, and the
+  build should minify.
+- **Components live in one file.** A component cannot yet be imported from
+  another `.py` file, which a shared component library will need.
+- **A prop read always costs an effect**, even when the caller passes a
+  constant, because the child is compiled once for every caller.
 - **`+` on two values of unknown type** (e.g. `a["tags"] + b["tags"]`) uses
   JavaScript's `+`, which is wrong if both are lists. Literals and `state([])`
   values are handled.
@@ -177,7 +266,6 @@ Written for someone joining the project: assumes Python, not Rust.
 - [docs/PHASE-1.md](docs/PHASE-1.md) — conditional rendering and keyed lists:
   the ownership model, the list-update algorithm, Python semantics, and how the
   tests were checked by breaking the code on purpose.
-
 Both are also PDFs in `docs/`. Code listings in the docs are quoted from real
 compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
 of date. To refresh them after a change:
@@ -190,10 +278,10 @@ python3 tools/sync-doc-snippets.py docs/PHASE-1.md   # refresh quoted code
 ## Development
 
 ```sh
-cargo test                                        # 48 compiler tests
-./tests/run-browser.sh                            # 56 checks in headless Chrome
+cargo test                                        # 79 compiler tests
+./tests/run-browser.sh                            # 101 checks in headless Chrome
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
-cargo run --bin spidderc -- examples/toggle.py    # compile an example
+cargo run --bin spidderc -- examples/tasks.py     # compile an example
 python3 -m http.server -d dist                    # then open localhost:8000
 ```
 

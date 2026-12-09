@@ -1,7 +1,13 @@
 //! End-to-end compiler tests: analysis, codegen and error quality.
 
 use spidder_compiler::ir::{CompareOp, Expr, LogicalOp, Node};
-use spidder_compiler::{analyse, compile};
+use spidder_compiler::{ComponentIR, analyse, compile};
+
+/// Analyse `source` and return its first component.
+fn first(source: &str) -> ComponentIR {
+    let module = analyse::analyse(source).expect("should analyse");
+    module.components.into_iter().next().expect("at least one component")
+}
 
 const COUNTER: &str = r#"
 @component
@@ -18,7 +24,7 @@ def Counter():
 
 #[test]
 fn discovers_signals_and_setters() {
-    let ir = analyse::analyse(COUNTER).expect("should analyse");
+    let ir = first(COUNTER);
     assert_eq!(ir.name, "Counter");
     assert_eq!(ir.signals.len(), 1);
     assert_eq!(ir.signals[0].name, "count");
@@ -85,7 +91,7 @@ def Label():
     name, set_name = state("Sam")
     return h1(f"Hi {name}!")
 "#;
-    let ir = analyse::analyse(source).expect("should analyse");
+    let ir = first(source);
     let Node::Element { children, .. } = &ir.root else { panic!("expected an element") };
     let Node::Text(expr) = &children[0] else { panic!("expected text") };
     assert_eq!(expr.dependencies(), vec!["name".to_string()]);
@@ -196,7 +202,7 @@ fn children(ir: &spidder_compiler::ComponentIR) -> &[Node] {
 
 #[test]
 fn ternary_in_child_position_becomes_show() {
-    let ir = analyse::analyse(TOGGLE).expect("should analyse");
+    let ir = first(TOGGLE);
     let Node::Show { test, then, otherwise } = &children(&ir)[1] else {
         panic!("expected a Show node, got {:?}", children(&ir)[1]);
     };
@@ -212,7 +218,7 @@ def Warn():
     n, set_n = state(0)
     return div(span("Too many") if n > 3 else None)
 "#;
-    let ir = analyse::analyse(source).expect("should analyse");
+    let ir = first(source);
     let Node::Show { otherwise, .. } = &children(&ir)[0] else { panic!("expected Show") };
     assert!(otherwise.is_none());
     let js = compile(source).expect("should compile");
@@ -263,7 +269,7 @@ def Range():
     n, set_n = state(5)
     return div(p("in range") if 0 < n < 10 else None)
 "#;
-    let ir = analyse::analyse(source).expect("should analyse");
+    let ir = first(source);
     let Node::Show { test, .. } = &children(&ir)[0] else { panic!("expected Show") };
     let Expr::Logical { op: LogicalOp::And, operands, .. } = test else {
         panic!("`0 < n < 10` should become an `and`, got {test:?}");
@@ -329,7 +335,7 @@ def Nested():
     b, set_b = state(True)
     return div((p("A") if b else p("B")) if a else None)
 "#;
-    let ir = analyse::analyse(source).expect("should analyse");
+    let ir = first(source);
     let Node::Show { then: Some(inner), .. } = &children(&ir)[0] else { panic!("outer Show") };
     assert!(matches!(inner.as_ref(), Node::Show { .. }), "inner should be Show");
     let js = compile(source).expect("should compile");
@@ -392,7 +398,7 @@ def Todos():
 
 #[test]
 fn comprehension_in_child_position_becomes_each() {
-    let ir = analyse::analyse(TODOS).expect("should analyse");
+    let ir = first(TODOS);
     let Node::Each { source, var, key, row } = &children(&ir)[0] else {
         panic!("expected Each, got {:?}", children(&ir)[0]);
     };
@@ -436,7 +442,7 @@ def Words():
     words, set_words = state(["a"])
     return p([w for w in words])
 "#;
-    let ir = analyse::analyse(source).expect("should analyse");
+    let ir = first(source);
     let Node::Each { row, .. } = &children(&ir)[0] else { panic!("expected Each") };
     assert!(matches!(row.as_ref(), Node::Text(_)));
 }
@@ -465,7 +471,7 @@ def Shadow():
     items, set_items = state(["a"])
     return ul([li(item) for item in items])
 "#;
-    let ir = analyse::analyse(source).expect("should analyse");
+    let ir = first(source);
     let Node::Each { row, .. } = &children(&ir)[0] else { panic!("expected Each") };
     let Node::Element { children: row_children, .. } = row.as_ref() else { panic!("row") };
     // Inside the row, `item` is the row's item, as in Python.
@@ -637,4 +643,389 @@ fn unsupported_calls_name_the_supported_builtins() {
     let source = "@component\ndef U():\n    return p(max(1, 2))\n";
     let err = compile(source).expect_err("should reject");
     assert!(err.to_string().contains("len, list, reversed, sorted"), "{err}");
+}
+
+// --- Dynamic attributes ---------------------------------------------------
+
+#[test]
+fn constant_classes_are_written_once() {
+    let js = compile(COUNTER).expect("should compile");
+    assert!(js.contains(r#".className = "wrap";"#));
+    assert!(!js.contains("__rt.attr("), "{js}");
+}
+
+#[test]
+fn dynamic_classes_get_one_effect() {
+    let source = r#"
+@component
+def Item():
+    done, set_done = state(False)
+    return span("Task", className="line-through" if done else "")
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(
+        js.contains(r#"__rt.effect(() => __rt.attr(__el1, "class", (done.get() ? "line-through" : "")));"#),
+        "{js}"
+    );
+    assert_eq!(js.matches("effect(").count(), 1, "the static label must not get an effect");
+}
+
+#[test]
+fn fstring_classes_are_dynamic() {
+    let source = r#"
+@component
+def Item():
+    tone, set_tone = state("red")
+    return span("x", className=f"text-{tone}-600")
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"__rt.attr(__el1, "class", ("text-" + __rt.str(tone.get()) + "-600"))"#), "{js}");
+}
+
+#[test]
+fn boolean_and_none_attributes_follow_html_rules() {
+    let source = r#"
+@component
+def Form():
+    busy, set_busy = state(False)
+    return div(
+        button("a", disabled=True),
+        button("b", disabled=False, aria_label=None),
+        button("c", disabled=busy),
+        textarea(rows=3),
+    )
+"#;
+    let js = compile(source).expect("should compile");
+    // Before Phase 2 every one of these was silently dropped.
+    assert!(js.contains(r#".setAttribute("disabled", "");"#), "{js}");
+    assert_eq!(js.matches(r#""disabled""#).count(), 2, "False must not set the attribute:\n{js}");
+    assert!(!js.contains("aria-label"), "None must not set the attribute:\n{js}");
+    assert!(js.contains(r#"__rt.effect(() => __rt.attr(__el6, "disabled", busy.get()));"#), "{js}");
+    assert!(js.contains(r#".setAttribute("rows", "3");"#), "{js}");
+}
+
+// --- Components and props -------------------------------------------------
+
+const COMPOSED: &str = r#"
+from typing import Callable
+
+@component
+def App():
+    count, set_count = state(0)
+    return div(
+        Badge(f"Count {count}", tone="red"),
+        Badge("Static"),
+        Button("Add", on_click=lambda: set_count(count + 1)),
+    )
+
+@component
+def Badge(label: str, tone: str = "slate"):
+    return span(label, className=f"badge-{tone}")
+
+@component
+def Button(label: str, on_click: Callable[[], None]):
+    return button(label, on_click=on_click)
+"#;
+
+#[test]
+fn every_component_is_exported_in_source_order() {
+    let module = analyse::analyse(COMPOSED).expect("should analyse");
+    let names: Vec<&str> = module.components.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["App", "Badge", "Button"]);
+
+    let js = compile(COMPOSED).expect("should compile");
+    assert!(js.contains("export function App() {"));
+    assert!(js.contains("export function Badge(__props = {}) {"));
+    // Components return their root; `mount` puts it on the page.
+    assert!(!js.contains("__target"), "{js}");
+}
+
+#[test]
+fn a_component_can_use_one_defined_later() {
+    // App calls Badge before Badge's definition, as Python allows.
+    assert!(compile(COMPOSED).is_ok());
+}
+
+#[test]
+fn props_are_getters_with_defaults() {
+    let js = compile(COMPOSED).expect("should compile");
+    assert!(js.contains("const label = __props.label;"), "{js}");
+    assert!(js.contains(r#"const tone = __props.tone ?? (() => "slate");"#), "{js}");
+    // Reading a prop calls its getter, which is what subscribes.
+    assert!(js.contains("__rt.str(label())"), "{js}");
+}
+
+#[test]
+fn arguments_are_passed_as_getters_and_bound_by_name() {
+    let js = compile(COMPOSED).expect("should compile");
+    assert!(
+        js.contains(r#"Badge({ label: () => ("Count " + __rt.str(count.get())), tone: () => "red" })"#),
+        "{js}"
+    );
+    // A prop left out is not passed: the child applies its default.
+    assert!(js.contains(r#"Badge({ label: () => "Static" })"#), "{js}");
+}
+
+#[test]
+fn prop_reads_are_dynamic() {
+    let module = analyse::analyse(COMPOSED).expect("should analyse");
+    let badge = module.component("Badge").expect("Badge");
+    let Node::Element { children, .. } = &badge.root else { panic!("expected an element") };
+    let Node::Text(expr) = &children[0] else { panic!("expected text") };
+    assert_eq!(expr, &Expr::PropRead("label".into()));
+    assert!(expr.is_dynamic(), "the parent may pass state, so the child must track it");
+}
+
+#[test]
+fn callbacks_are_plain_functions() {
+    let js = compile(COMPOSED).expect("should compile");
+    assert!(js.contains("on_click: () => set_count((count.get() + 1))"), "{js}");
+    // Bound on the element without passing the DOM event on.
+    assert!(js.contains(r#"addEventListener("click", () => on_click());"#), "{js}");
+}
+
+#[test]
+fn callbacks_take_arguments_and_can_be_forwarded() {
+    let source = r#"
+from typing import Callable
+
+@component
+def App():
+    picked, set_picked = state("")
+    return Toolbar(on_pick=lambda value: set_picked(value))
+
+@component
+def Toolbar(on_pick: Callable[[str], None]):
+    return Picker(on_pick=on_pick)
+
+@component
+def Picker(on_pick: Callable[[str], None]):
+    return button("A", on_click=lambda: on_pick("a"))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("Toolbar({ on_pick: (value) => set_picked(value) })"), "{js}");
+    assert!(js.contains("Picker({ on_pick: on_pick })"), "{js}");
+    assert!(js.contains(r#"addEventListener("click", () => on_pick("a"))"#), "{js}");
+}
+
+#[test]
+fn lambda_parameters_shadow_state() {
+    let source = r#"
+@component
+def App():
+    value, set_value = state(0)
+    return Child(on_set=lambda value: set_value(value))
+
+@component
+def Child(on_set):
+    return button("x", on_click=lambda: on_set(1))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("on_set: (value) => set_value(value)"), "{js}");
+}
+
+#[test]
+fn children_are_built_by_the_child() {
+    let source = r#"
+@component
+def App():
+    count, set_count = state(0)
+    return Card("Title", children=[p(f"{count}"), p("two")])
+
+@component
+def Card(title: str, children=None):
+    return div(h2(title), div(children))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("const children = __props.children ?? null;"), "{js}");
+    assert!(
+        js.contains("const __slot5 = children ? children() : document.createDocumentFragment();"),
+        "{js}"
+    );
+    // Several children arrive as one fragment, built lazily.
+    assert!(js.contains("children: () => {"), "{js}");
+    assert!(js.contains("document.createDocumentFragment();\n"), "{js}");
+}
+
+#[test]
+fn positional_and_keyword_only_parameters_bind_like_python() {
+    let source = r#"
+@component
+def App():
+    return Pair("a", "b", third="c")
+
+@component
+def Pair(first, second, *, third="z"):
+    return p(f"{first}{second}{third}")
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"Pair({ first: () => "a", second: () => "b", third: () => "c" })"#), "{js}");
+
+    let too_many = source.replace(r#"Pair("a", "b", third="c")"#, r#"Pair("a", "b", "c")"#);
+    let err = compile(&too_many).expect_err("third is keyword-only");
+    assert!(err.to_string().contains("takes at most 2 positional"), "{err}");
+}
+
+#[test]
+fn type_hints_decide_python_semantics() {
+    let source = r#"
+@component
+def App():
+    return div(Child("x", []))
+
+@component
+def Child(name: str, items: list):
+    return div(
+        p("no name") if not name else None,
+        p("no items") if not items else None,
+    )
+"#;
+    let js = compile(source).expect("should compile");
+    // A `str` agrees with JavaScript's truthiness; a `list` does not.
+    assert!(js.contains("(!name())"), "{js}");
+    assert!(js.contains("(!__rt.truthy(items()))"), "{js}");
+}
+
+#[test]
+fn optional_hints_are_still_scalars() {
+    for hint in ["Optional[str]", "str | None"] {
+        let source = format!(
+            "@component\ndef App():\n    return Child(None)\n\n@component\ndef Child(name: {hint}):\n    return p(\"x\") if name else None\n"
+        );
+        let js = compile(&source).expect("should compile");
+        assert!(js.contains("__rt.when(() => name()"), "{hint}:\n{js}");
+    }
+}
+
+#[test]
+fn component_rows_are_keyed() {
+    let source = r#"
+@component
+def App():
+    items, set_items = state([{"id": 1, "name": "a"}])
+    return ul([Row(item, key=item["id"]) for item in items])
+
+@component
+def Row(item: dict):
+    return li(item["name"])
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"__rt.each(() => items.get(), (item) => item["id"], (item) => {"#), "{js}");
+    // The row's item is reactive, so the child's prop tracks it.
+    assert!(js.contains("Row({ item: () => item.get() })"), "{js}");
+}
+
+// --- Component errors -------------------------------------------------------
+
+/// Compile `source`, expecting an error whose message contains `expected`,
+/// reported on `line`.
+fn rejects(source: &str, expected: &str, line: usize) {
+    let err = compile(source).expect_err("should reject");
+    let report = err.report(source, "app.py");
+    assert!(err.to_string().contains(expected), "expected `{expected}`, got:\n{report}");
+    assert!(report.contains(&format!("app.py:{line}:")), "expected line {line}:\n{report}");
+}
+
+const BADGE: &str = "@component\ndef Badge(label: str, tone: str = \"slate\"):\n    return span(label)\n";
+
+#[test]
+fn unknown_props_name_the_parameters() {
+    let source = format!("{BADGE}\n@component\ndef App():\n    return Badge(\"x\", colour=\"red\")\n");
+    rejects(&source, "`Badge()` has no parameter `colour` (it takes: label, tone)", 7);
+}
+
+#[test]
+fn missing_props_are_reported() {
+    let source = format!("{BADGE}\n@component\ndef App():\n    return Badge(tone=\"red\")\n");
+    rejects(&source, "`Badge()` is missing the argument `label`", 7);
+}
+
+#[test]
+fn duplicate_props_are_reported() {
+    let source = format!("{BADGE}\n@component\ndef App():\n    return Badge(\"x\", label=\"y\")\n");
+    rejects(&source, "`Badge()` got two values for `label`", 7);
+}
+
+#[test]
+fn prop_types_are_checked_at_the_call() {
+    let source = format!("{BADGE}\n@component\ndef App():\n    return Badge([\"x\"])\n");
+    rejects(&source, "`Badge()` expects `label: str`, found a list", 7);
+
+    // Without a hint, the default's kind is the promise.
+    let source = "@component\ndef Tag(names=[]):\n    return p(\"x\")\n\n@component\ndef App():\n    return Tag(\"a\")\n";
+    rejects(source, "`Tag()` expects `names` to be a list, found a str, number, bool or None", 7);
+}
+
+#[test]
+fn only_children_can_hold_elements() {
+    let source = format!("{BADGE}\n@component\ndef App():\n    return Badge(b(\"x\"))\n");
+    let source = source.replace("b(\"x\")", "span(\"x\")");
+    rejects(&source, "`label` takes a value, not elements", 7);
+}
+
+#[test]
+fn lambdas_need_a_callback_prop() {
+    let source = format!("{BADGE}\n@component\ndef App():\n    n, set_n = state(0)\n    return Badge(lambda: set_n(1))\n");
+    rejects(&source, "`label` is not a callback prop", 8);
+}
+
+#[test]
+fn callback_props_need_a_function() {
+    let source = "@component\ndef Button(on_click):\n    return button(\"x\", on_click=on_click)\n\n@component\ndef App():\n    return Button(on_click=\"go\")\n";
+    rejects(source, "callback prop `on_click` takes a lambda or another callback prop", 7);
+}
+
+#[test]
+fn callback_arity_is_checked_against_the_hint() {
+    let source = "from typing import Callable\n\n@component\ndef Picker(on_pick: Callable[[str], None]):\n    return button(\"x\", on_click=lambda: on_pick())\n";
+    rejects(source, "callback `on_pick` takes 1 argument(s), found 0", 5);
+
+    let source = "from typing import Callable\n\n@component\ndef Picker(on_pick: Callable[[str], None]):\n    return button(\"x\", on_click=on_pick)\n";
+    rejects(source, "callback `on_pick` takes 1 argument(s), found 0", 5);
+
+    let source = "from typing import Callable\n\n@component\ndef Picker(on_pick: Callable[[str], None]):\n    return p(\"x\")\n\n@component\ndef App():\n    return Picker(on_pick=lambda: None)\n";
+    rejects(source, "callback `on_pick` takes 1 argument(s), found 0", 9);
+}
+
+#[test]
+fn element_handlers_take_no_parameters() {
+    let source = "@component\ndef App():\n    n, set_n = state(0)\n    return button(\"x\", on_click=lambda e: set_n(1))\n";
+    rejects(source, "an element's event handler takes no parameters yet", 4);
+}
+
+#[test]
+fn state_cannot_shadow_a_prop() {
+    let source = "@component\ndef Counter(count):\n    count, set_count = state(0)\n    return p(count)\n";
+    rejects(source, "`count` is both a prop and a state value", 3);
+}
+
+#[test]
+fn children_and_callbacks_are_not_values() {
+    let source = "@component\ndef Card(children):\n    return p(f\"{len(children)}\")\n";
+    rejects(source, "`children` holds elements, so it can only be placed in the view", 3);
+
+    let source = "@component\ndef Button(on_click):\n    return p(on_click)\n";
+    rejects(source, "`on_click` is a callback", 3);
+}
+
+#[test]
+fn components_are_not_values() {
+    let source = format!("{BADGE}\n@component\ndef App():\n    return p(len(Badge(\"x\")))\n");
+    rejects(&source, "`Badge` is a component, so it renders elements", 7);
+}
+
+#[test]
+fn component_rows_must_render_one_element() {
+    let source = "@component\ndef Maybe(item):\n    return p(item) if item else None\n\n@component\ndef App():\n    items, set_items = state([1])\n    return ul([Maybe(i) for i in items])\n";
+    rejects(source, "`Maybe` cannot be a list row", 8);
+}
+
+#[test]
+fn component_definitions_are_checked() {
+    rejects("@component\ndef A():\n    return p(\"a\")\n\n@component\ndef A():\n    return p(\"b\")\n", "two components named `A`", 5);
+    rejects("@component\ndef div():\n    return p(\"a\")\n", "cannot be named `div`: that name is an HTML element", 1);
+    rejects("@component\ndef A(*items):\n    return p(\"a\")\n", "unsupported component parameter: `*args`", 2);
+    rejects("@component\ndef A(key):\n    return p(key)\n", "reserved for list rows", 2);
+    rejects("@component\ndef A(on_click=print):\n    return p(\"a\")\n", "callback prop `on_click` can only default to `None`", 2);
+    rejects("@component\ndef A(children=\"x\"):\n    return p(\"a\")\n", "`children` can only default to `None` or `[]`", 2);
 }

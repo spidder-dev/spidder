@@ -11,7 +11,7 @@ never called at run time.
     def Counter():
         count, set_count = state(0)
         return div(
-            h1("Clicks: " + count),
+            h1(f"Clicks: {count}"),
             button("Go", on_click=lambda: set_count(count + 1)),
         )
 """

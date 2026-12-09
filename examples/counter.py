@@ -8,7 +8,7 @@ def Counter():
     return div(
         className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50",
         children=[
-            h1("Clicks: " + count, className="text-4xl font-bold text-slate-800"),
+            h1(f"Clicks: {count}", className="text-4xl font-bold text-slate-800"),
             button(
                 "Increment",
                 className="rounded bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700",

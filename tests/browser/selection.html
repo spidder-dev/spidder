@@ -1,0 +1,104 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder: DOM work through props, 1,000 rows</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/selection.py from JavaScript, passing props as
+  // getters over signals, and asserts the exact DOM work of each change.
+  import * as rt from "../../dist/runtime.js";
+  import { Selection } from "../../dist/selection.js";
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  let created = 0;
+  const createElement = document.createElement.bind(document);
+  document.createElement = (tag) => {
+    created++;
+    return createElement(tag);
+  };
+
+  try {
+    const rows = rt.signal(Array.from({ length: 1000 }, (_, i) => ({ id: i, label: `row ${i}` })));
+    const selected = rt.signal(-1);
+    let picked = null;
+    const app = document.getElementById("app");
+    rt.mount(Selection, app, {
+      rows: () => rows.get(),
+      selected: () => selected.get(),
+      on_pick: (id) => {
+        picked = id;
+        selected.set(id);
+      },
+    });
+    await settle();
+    const items = () => [...app.querySelectorAll("li")];
+    check(items().length === 1000, "1,000 component rows render");
+
+    // Records every DOM change during `change()`. A move shows up as one
+    // removal and one insertion of the same node.
+    const measure = async (change) => {
+      const counts = { attributes: 0, text: 0, inserted: 0, removed: 0, created: 0 };
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type === "attributes") counts.attributes++;
+          else if (record.type === "characterData") counts.text++;
+          else {
+            counts.inserted += record.addedNodes.length;
+            counts.removed += record.removedNodes.length;
+          }
+        }
+      });
+      observer.observe(app, { subtree: true, childList: true, attributes: true, characterData: true });
+      created = 0;
+      change();
+      await settle(); // Mutation records are delivered before this resolves.
+      observer.disconnect();
+      counts.created = created;
+      return counts;
+    };
+    const exactly = (counts, expected, name) => {
+      const ok = Object.keys(expected).every((key) => counts[key] === expected[key]);
+      check(ok, `${name}: ${JSON.stringify(counts)}`);
+    };
+    const none = { attributes: 0, text: 0, inserted: 0, removed: 0, created: 0 };
+
+    exactly(await measure(() => selected.set(500)), { ...none, attributes: 1 },
+      "select a row: 1,000 rows read the prop, 1 class is written");
+    exactly(await measure(() => selected.set(10)), { ...none, attributes: 2 },
+      "select another row: 2 classes written");
+    check(items()[10].className === "selected" && items()[500].className === "",
+      "the right rows carry the class");
+
+    exactly(await measure(() => items()[42].querySelector("button").click()),
+      { ...none, attributes: 2 }, "a row's callback, passed from JavaScript, selects that row");
+    check(picked === 42, "the callback received the row's id");
+
+    exactly(await measure(() => rows.set(rows.get().map((r) => (r.id === 7 ? { ...r, label: "seven" } : r)))),
+      { ...none, text: 1 }, "edit one row's label: 1 text write");
+    check(items()[7].textContent === "sevenpick", "the edited row shows its new label");
+
+    const before = items();
+    exactly(await measure(() => {
+      const next = [...rows.get()];
+      [next[1], next[998]] = [next[998], next[1]];
+      rows.set(next);
+    }), { ...none, inserted: 2, removed: 2 }, "swap two rows: 2 moves");
+    check(items()[1] === before[998] && items()[998] === before[1], "swapped rows are the same elements");
+
+    exactly(await measure(() => rows.set([...rows.get(), { id: 1000, label: "row 1000" }])),
+      { ...none, inserted: 1, created: 3 }, "append one row: 1 insertion, 3 elements (li, span, button)");
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>
