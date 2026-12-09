@@ -8,13 +8,16 @@ import markdown
 src, out_html, title = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 text = src.read_text()
 
-# Strip the H1 and the status line; they are rebuilt as a cover block so the
-# document opens with a proper title rather than a heading mid-flow.
+# The title, the status line and the introduction (everything before the
+# first section) become the cover page, so the document opens with a proper
+# title page and the introduction is not repeated on page two.
 lines = text.split("\n")
 h1 = next(l[2:].strip() for l in lines if l.startswith("# "))
-body_start = next(i for i, l in enumerate(lines) if l.startswith("**Status:**"))
-status = lines[body_start]
-body = "\n".join(lines[body_start + 1:]).lstrip("\n")
+status_at = next(i for i, l in enumerate(lines) if l.startswith("**Status:**"))
+status = lines[status_at]
+first_section = next(i for i, l in enumerate(lines) if l.startswith("## "))
+intro = "\n".join(lines[status_at + 1:first_section]).strip()
+body = "\n".join(lines[first_section:])
 
 html_body = markdown.markdown(
     body,
@@ -28,10 +31,11 @@ html_body = markdown.markdown(
 # stranded before a page break renders as an otherwise empty page.
 html_body = html_body.replace("<hr />", "").replace("<hr>", "")
 html_body = re.sub(r'<h2 id=', '<h2 class="pagebreak" id=', html_body)
-html_body = html_body.replace('<h2 class="pagebreak" id="1-what-phase-0-was-supposed-to-answer"',
-                              '<h2 id="1-what-phase-0-was-supposed-to-answer"', 1)
+# The cover already ends with a page break, so the first section does not.
+html_body = html_body.replace('<h2 class="pagebreak" id=', '<h2 id=', 1)
 
 status_html = markdown.markdown(status)
+intro_html = markdown.markdown(intro)
 
 doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>{title}</title>
@@ -54,6 +58,8 @@ doc = f"""<!doctype html>
   .cover .meta {{ font-size: 9.6pt; color: #3d444e; }}
   .cover .meta p {{ margin: 0 0 2.5mm; }}
   .cover .meta code {{ background: #eef1f6; }}
+  .cover .note p {{ margin: 0 0 2.6mm; }}
+  .cover .note p:last-child {{ margin-bottom: 0; }}
   .cover .note {{
     margin-top: 13mm; padding: 5mm 6mm; border-left: 3px solid #cfd6e2;
     background: #f7f9fc; font-size: 9.3pt; color: #39404a;
@@ -109,11 +115,7 @@ doc = f"""<!doctype html>
     <div class="rule"></div>
     <h1>{h1}</h1>
     <div class="meta">{status_html}</div>
-    <div class="note">
-      For a co-founder joining now. Assumes strong Python and no Rust.
-      If you read only two sections, read <strong>&sect;2 (the result)</strong>
-      and <strong>&sect;8 (what this does not prove)</strong>.
-    </div>
+    <div class="note">{intro_html}</div>
   </div>
   {html_body}
 </body></html>"""

@@ -170,10 +170,22 @@ near-native speed for compute *between* DOM updates.
 
 ## Documentation
 
-- [docs/PHASE-0.md](docs/PHASE-0.md) — what Phase 0 built and why, in depth.
-  Start here if you are joining the project.
-  Also as a PDF: [docs/PHASE-0.pdf](docs/PHASE-0.pdf) (17 pages, A4).
-  Regenerate it with `./tools/build-pdf.sh` after editing the Markdown.
+Written for someone joining the project: assumes Python, not Rust.
+
+- [docs/PHASE-0.md](docs/PHASE-0.md) — the compiler spike: what was built, how
+  each stage works, and what it does not prove. Start here.
+- [docs/PHASE-1.md](docs/PHASE-1.md) — conditional rendering and keyed lists:
+  the ownership model, the list-update algorithm, Python semantics, and how the
+  tests were checked by breaking the code on purpose.
+
+Both are also PDFs in `docs/`. Code listings in the docs are quoted from real
+compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
+of date. To refresh them after a change:
+
+```sh
+python3 tools/sync-doc-snippets.py docs/PHASE-1.md   # refresh quoted code
+./tools/build-pdf.sh                                 # rebuild the PDFs
+```
 
 ## Development
 

@@ -7,7 +7,7 @@ and have never written Rust. It explains what exists, how to run it, how each
 piece works, what we deliberately left out, and what we learned that changes
 the plan.
 
-If you read only one section, read **§2 (the result)** and **§8 (what this does
+If you read only two sections, read **§2 (the result)** and **§8 (what this does
 not prove)**.
 
 ---
