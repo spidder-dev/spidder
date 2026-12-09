@@ -1,7 +1,7 @@
 # Exercises props and composition in a real browser: tests/browser/components.html.
 from typing import Callable
 
-from spidder import component, state, div, p, span, button, ul, li
+from spidder import component, state, div, p, span, button, ul, li, input
 
 
 @component
@@ -59,6 +59,12 @@ def Row(item: dict, on_remove: Callable[[int], None]):
 
 
 @component
+def Dialog(on_close=None):
+    # Without a callback, the button simply has no handler.
+    return button("close", className="close", on_click=on_close)
+
+
+@component
 def Components():
     count, set_count = state(0)
     show, set_show = state(True)
@@ -104,5 +110,8 @@ def Components():
                 on_click=lambda: set_busy(True),
             ),
             button("unbusy", className="unbusy", on_click=lambda: set_busy(False)),
+            Dialog(),
+            input(type="checkbox", className="check", checked=busy),
+            input(className="name", value=picked),
         ],
     )

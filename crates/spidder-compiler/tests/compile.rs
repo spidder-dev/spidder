@@ -369,7 +369,7 @@ def Doc():
 "#;
     let js = compile(source).expect("should compile");
     // Shadowing `document` would break every createElement call after it.
-    assert!(js.contains("const document_ = __rt.signal("), "{js}");
+    assert!(js.contains("const document$ = __rt.signal("), "{js}");
     assert!(js.contains("document.createElement"), "{js}");
 }
 
@@ -780,8 +780,9 @@ fn prop_reads_are_dynamic() {
 fn callbacks_are_plain_functions() {
     let js = compile(COMPOSED).expect("should compile");
     assert!(js.contains("on_click: () => set_count((count.get() + 1))"), "{js}");
-    // Bound on the element without passing the DOM event on.
-    assert!(js.contains(r#"addEventListener("click", () => on_click());"#), "{js}");
+    // Bound on the element without passing the DOM event on, and skipped
+    // when the callback is None.
+    assert!(js.contains(r#"addEventListener("click", () => { if (on_click) on_click(); });"#), "{js}");
 }
 
 #[test]
@@ -1028,4 +1029,77 @@ fn component_definitions_are_checked() {
     rejects("@component\ndef A(key):\n    return p(key)\n", "reserved for list rows", 2);
     rejects("@component\ndef A(on_click=print):\n    return p(\"a\")\n", "callback prop `on_click` can only default to `None`", 2);
     rejects("@component\ndef A(children=\"x\"):\n    return p(\"a\")\n", "`children` can only default to `None` or `[]`", 2);
+}
+
+// --- Found by review of Phase 2 ----------------------------------------------
+
+#[test]
+fn code_after_return_is_rejected() {
+    // Python returns the first view; the second never runs. Accepting it
+    // once made the compiler render one and the row check inspect the other.
+    let source = "@component\ndef Row(label: str):\n    return li(label)\n    return p(\"never\")\n";
+    rejects(source, "code after `return` never runs", 4);
+}
+
+#[test]
+fn javascript_reserved_words_are_renamed() {
+    let source = r#"
+@component
+def App():
+    return Child("a", "b", "c")
+
+@component
+def Child(extends: str, eval: str, interface: str):
+    return p(f"{extends}{eval}{interface}")
+"#;
+    let js = compile(source).expect("should compile");
+    for name in ["extends", "eval", "interface"] {
+        assert!(js.contains(&format!("const {name}$ = __props.{name};")), "{name}:\n{js}");
+    }
+    // `new` and `new_` are both valid Python names and must stay distinct.
+    let source = "@component\ndef App():\n    new, set_new = state(1)\n    new_, set_new_ = state(2)\n    return p(f\"{new}{new_}\")\n";
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("const new$ = ") && js.contains("const new_ = "), "{js}");
+}
+
+#[test]
+fn explicit_none_children_render_nothing() {
+    let source = r#"
+@component
+def Card(title: str, children=None):
+    return div(title, children)
+
+@component
+def Panel(children):
+    return div(children)
+
+@component
+def App():
+    return div(Card("t", children=None), Panel(children=None))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(!js.contains(r#""None""#), "None must not render as text:\n{js}");
+    assert!(js.contains(r#"Card({ title: () => "t" })"#), "{js}");
+    assert!(js.contains("Panel({ children: null })"), "{js}");
+}
+
+#[test]
+fn optional_callbacks_can_be_none() {
+    let source = r#"
+from typing import Callable, Optional
+
+@component
+def Dialog(on_close=None, on_pick: Optional[Callable[[int], None]] = None):
+    return div(button("x", on_click=on_close), button("y", on_click=lambda: on_pick(1)))
+
+@component
+def App():
+    return div(Dialog(), Dialog(on_close=None))
+"#;
+    let js = compile(source).expect("`Optional[Callable]` is a callback and None is allowed");
+    assert!(js.contains("if (on_close) on_close();"), "{js}");
+    assert_eq!(js.matches("Dialog()").count(), 2, "an explicit None is left out:\n{js}");
+
+    let source = "from typing import Callable\n\n@component\ndef P(on_pick: Callable[[int], None] | None = None):\n    return button(\"y\", on_click=lambda: on_pick())\n";
+    rejects(source, "callback `on_pick` takes 1 argument(s), found 0", 5);
 }

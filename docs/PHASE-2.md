@@ -119,6 +119,18 @@ The runtime writes an attribute through one small function:
 <!-- snippet file=crates/spidder-compiler/src/runtime.js start="export function attr(" end="^}$" -->
 ```javascript
 export function attr(el, name, value) {
+  // A form control's live state is a property. Once the user has typed or
+  // clicked, the browser ignores later changes to these attributes.
+  if (name === "checked") {
+    const next = truthy(value);
+    if (el.checked !== next) el.checked = next;
+    return;
+  }
+  if (name === "value") {
+    const next = value === null || value === undefined ? "" : str(value);
+    if (el.value !== next) el.value = next;
+    return;
+  }
   if (value === null || value === undefined || value === false) {
     if (el.hasAttribute(name)) el.removeAttribute(name);
     return;
@@ -398,6 +410,30 @@ which is how the 1,000-row test in §2 drives its component.
   was first reported as "must be a lambda calling a setter", because the body
   was checked before the count. Now the parameter count and a callback's
   default are checked first, as written, before anything inside them.
+
+### 7.1 Found by an independent review
+
+After Phase 2 was committed, a separate review of the commit, which compiled
+each suspicion and ran it in Chrome, found six more bugs that every test had
+passed. All six are fixed, each with a test that fails without the fix:
+
+- **Code after `return`.** With two returns, the compiler rendered the last
+  while the list-row check inspected the first, so a non-element row slipped
+  through. Python never runs code after `return`, so it is now an error.
+- **JavaScript reserved words.** A prop named `extends`, `eval` or
+  `interface` produced a module that would not load. The full strict-mode list
+  is now renamed, with a `$` suffix: Python names cannot contain `$`, so a
+  renamed name can never collide with another one (`new` and `new_` used to).
+- **`children=None` rendered the text "None".** An explicit `None` now means
+  the same as leaving the argument out, for `children` and for callbacks.
+- **An optional callback crashed on click.** `on_click=on_close`, where
+  `on_close` defaults to `None`, now means "no handler", as it would for an
+  element.
+- **`checked` and `value` stopped following state** once the user clicked
+  or typed: the browser ignores those attributes after user input. They are
+  now written as properties.
+- **`Optional[Callable[...]]` was not a callback.** Type hints are now read
+  through `Optional` and `| None`.
 
 ## 8. How we know it works
 

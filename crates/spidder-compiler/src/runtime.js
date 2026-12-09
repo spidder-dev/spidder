@@ -257,12 +257,27 @@ export function mount(component, target, props = {}) {
  * `True` sets it empty (as HTML boolean attributes expect), and anything else
  * is written as Python's `str()` would print it.
  *
+ * `checked` and `value` are written as properties, which is what an input
+ * shows once the user has touched it.
+ *
  * Skips the write when the attribute already holds that value. An effect
  * re-runs whenever anything it reads changes: with 1,000 rows reading a
  * shared `selected` prop, all 1,000 re-run, and this keeps the DOM writes
  * to the two rows whose class actually changed.
  */
 export function attr(el, name, value) {
+  // A form control's live state is a property. Once the user has typed or
+  // clicked, the browser ignores later changes to these attributes.
+  if (name === "checked") {
+    const next = truthy(value);
+    if (el.checked !== next) el.checked = next;
+    return;
+  }
+  if (name === "value") {
+    const next = value === null || value === undefined ? "" : str(value);
+    if (el.value !== next) el.value = next;
+    return;
+  }
   if (value === null || value === undefined || value === false) {
     if (el.hasAttribute(name)) el.removeAttribute(name);
     return;

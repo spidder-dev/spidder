@@ -111,7 +111,12 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
                 // is not passed on, so a callback never receives it.
                 let body = match &handler.callback {
                     Callback::Lambda { action, .. } => action_js(action),
-                    Callback::Forward(name) => format!("{}()", js_ident(name)),
+                    // A callback prop may be None (`on_close=None`), which
+                    // means "no handler", as it would for the element.
+                    Callback::Forward(name) => {
+                        let name = js_ident(name);
+                        format!("{{ if ({name}) {name}(); }}")
+                    }
                 };
                 out.push_str(&format!(
                     "  {var}.addEventListener({event}, () => {body});\n",
@@ -181,6 +186,7 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
                         Arg::Value(expr) => format!("() => {}", js(expr)),
                         Arg::Callback(callback) => callback_js(callback),
                         // Built by the child, where and when it places them.
+                        Arg::Children(nodes) if nodes.is_empty() => "null".into(),
                         Arg::Children(nodes) => children_closure(nodes, counter),
                     };
                     format!("{prop}: {value}")
@@ -457,17 +463,27 @@ fn next_var(counter: &mut usize, prefix: &str) -> String {
 }
 
 /// Keep generated identifiers from colliding with JS reserved words.
+///
+/// A clashing name gets a `$` suffix. Python identifiers cannot contain `$`,
+/// so the renamed identifier can never collide with another Python name
+/// (`new` becomes `new$`, which no Python `new_` can produce).
 fn js_ident(name: &str) -> String {
     const RESERVED: &[&str] = &[
-        "class", "const", "let", "var", "function", "return", "new", "delete", "typeof", "default",
-        "export", "import", "this", "with", "void", "in", "of", "do", "switch", "case", "catch",
-        "enum", "await", "yield", "super", "static", "null", "true", "false",
+        // Reserved words, including those reserved only in strict mode,
+        // which ES modules always are.
+        "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete",
+        "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if",
+        "implements", "import", "in", "instanceof", "interface", "let", "new", "null", "package",
+        "private", "protected", "public", "return", "static", "super", "switch", "this", "throw",
+        "true", "try", "typeof", "var", "void", "while", "with", "yield", "await", "of",
+        // Not assignable in strict mode.
+        "eval", "arguments",
         // Globals the generated code itself uses. A state named `document`
         // would otherwise break every `document.createElement` after it.
-        "document", "window", "globalThis",
+        "document", "window", "globalThis", "undefined",
     ];
     if RESERVED.contains(&name) {
-        format!("{name}_")
+        format!("{name}$")
     } else {
         name.to_string()
     }

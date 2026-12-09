@@ -244,13 +244,38 @@ fn is_callable(annotation: &PyExpr) -> bool {
     match annotation {
         PyExpr::Name(name) => name.id.as_str() == "Callable",
         PyExpr::Attribute(attribute) => attribute.attr.as_str() == "Callable",
+        // `Optional[Callable[...]]`.
+        PyExpr::Subscript(subscript) if is_optional(&subscript.value) => {
+            is_callable(&subscript.slice)
+        }
         PyExpr::Subscript(subscript) => is_callable(&subscript.value),
+        // `Callable[...] | None`.
+        PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::BitOr) => {
+            is_callable(&binop.left) || is_callable(&binop.right)
+        }
+        _ => false,
+    }
+}
+
+fn is_optional(value: &PyExpr) -> bool {
+    match value {
+        PyExpr::Name(name) => name.id.as_str() == "Optional",
+        PyExpr::Attribute(attribute) => attribute.attr.as_str() == "Optional",
         _ => false,
     }
 }
 
 /// The argument count of `Callable[[A, B], R]`; `None` for `Callable[..., R]`.
 fn callable_arity(annotation: &PyExpr) -> Option<usize> {
+    match annotation {
+        PyExpr::Subscript(subscript) if is_optional(&subscript.value) => {
+            return callable_arity(&subscript.slice);
+        }
+        PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::BitOr) => {
+            return callable_arity(&binop.left).or_else(|| callable_arity(&binop.right));
+        }
+        _ => {}
+    }
     let PyExpr::Subscript(subscript) = annotation else { return None };
     if !is_callable(&subscript.value) {
         return None;
@@ -424,6 +449,12 @@ impl<'a> Analyser<'a> {
         let mut root = None;
 
         for stmt in &func.body {
+            if root.is_some() {
+                return Err(CompileError::new(
+                    ErrorKind::UnreachableStatement,
+                    stmt.range().start(),
+                ));
+            }
             match stmt {
                 // `count, set_count = state(0)` declares a signal.
                 Stmt::Assign(assign) if is_state_call(&assign.value) => {
@@ -749,6 +780,13 @@ impl<'a> Analyser<'a> {
         bound.sort_by_key(|(param, _)| {
             signature.params.iter().position(|candidate| candidate.name == param.name)
         });
+        // `on_close=None` or `children=None` where the parameter defaults to
+        // nothing means the same as leaving it out.
+        bound.retain(|(param, value)| {
+            !(matches!(value, PyExpr::NoneLiteral(_))
+                && param.role != PropRole::Value
+                && param.default.is_some())
+        });
         let args = bound
             .into_iter()
             .map(|(param, value)| Ok((param.name.clone(), self.argument(&component, param, value)?)))
@@ -762,6 +800,8 @@ impl<'a> Analyser<'a> {
         let offset = value.range().start();
         match param.role {
             PropRole::Children => Ok(Arg::Children(match value {
+                // Nothing to place, not the text "None".
+                PyExpr::NoneLiteral(_) => Vec::new(),
                 PyExpr::List(list) => {
                     list.elts.iter().map(|child| self.node(child)).collect::<Result<_, _>>()?
                 }

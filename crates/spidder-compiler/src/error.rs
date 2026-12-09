@@ -98,6 +98,12 @@ pub enum ErrorKind {
     #[error("statement not supported in a component body: {found}")]
     UnsupportedStatement { found: &'static str },
 
+    #[error(
+        "code after `return` never runs; a component returns its view once, \
+         so move this above the `return` or remove it"
+    )]
+    UnreachableStatement,
+
     #[error("no `@component` function found in this file")]
     NoComponent,
 

@@ -141,6 +141,29 @@
     check(!save.disabled && save.getAttribute("aria-label") === "save now",
       "attributes follow state back");
 
+    // ---- Form controls follow state after the user touches them ----------
+    const box = $(".check");
+    check(!box.checked, "`checked=busy` starts unchecked");
+    box.click(); // The user ticks it; nothing in the app handles that.
+    await click(".save"); // busy = True
+    await click(".unbusy"); // busy = False
+    check(!box.checked, "after the user clicks it, `checked` still follows state");
+    const name = $(".name");
+    check(name.value === "b", "`value=` shows the state");
+    name.value = "typed by the user";
+    $$(".picker button").find((b) => b.textContent === "c").click();
+    await settle();
+    check(name.value === "c", "after the user types, `value` still follows state");
+
+    // ---- Optional callbacks ----------------------------------------------
+    let thrown = null;
+    const onError = (event) => { thrown = event.error ?? event.message; };
+    window.addEventListener("error", onError);
+    $(".close").click();
+    await settle();
+    window.removeEventListener("error", onError);
+    check(thrown === null, `a callback left as None is no handler, not a crash (${thrown})`);
+
     // ---- Unmount -------------------------------------------------------
     const incButton = $(".app-inc");
     const value = label.textContent;
