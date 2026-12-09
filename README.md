@@ -91,6 +91,8 @@ near-native speed for compute *between* DOM updates.
 
 - [docs/PHASE-0.md](docs/PHASE-0.md) — what Phase 0 built and why, in depth.
   Start here if you are joining the project.
+  Also as a PDF: [docs/PHASE-0.pdf](docs/PHASE-0.pdf) (17 pages, A4).
+  Regenerate it with `./tools/build-pdf.sh` after editing the Markdown.
 
 ## Development
 
