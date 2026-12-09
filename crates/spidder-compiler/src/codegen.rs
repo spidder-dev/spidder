@@ -4,16 +4,20 @@
 //! component body runs exactly once; afterwards only effects fire, each
 //! writing a single node. No virtual tree is built and nothing is diffed.
 //!
-//! Conditional branches are emitted as builder closures handed to the
-//! runtime's `when`, which runs one only when the condition's truthiness flips.
+//! Conditional branches and list rows are emitted as builder closures handed
+//! to the runtime (`when`, `each`), which runs them only when needed.
 //!
 //! The runtime is imported as a namespace (`__rt.effect`) so a user's state
 //! named `effect`, `signal` or `str` cannot shadow it.
 //!
+//! This module makes no semantic decisions. Where Python and JavaScript
+//! differ, the analyser has already recorded which behaviour applies (e.g.
+//! `CompareOp::DeepEq`, `Expr::Truthy`); this only spells it out.
+//!
 //! V2 swaps this module for a `wasm-encoder` backend. The analyser and the IR
 //! are untouched by that change, which is the point of the split.
 
-use crate::ir::{ComponentIR, Expr, Node};
+use crate::ir::{Builtin, CompareOp, ComponentIR, DictEntry, Expr, Index, LogicalOp, Node};
 
 /// Emit an ES module defining and exporting the component's mount function.
 pub fn emit(ir: &ComponentIR) -> String {
@@ -31,7 +35,7 @@ pub fn emit(ir: &ComponentIR) -> String {
             "  const {name} = __rt.signal({initial});\n  const {setter} = (v) => {name}.set(v);\n",
             name = js_ident(&sig.name),
             setter = js_ident(&sig.setter),
-            initial = literal(&sig.initial),
+            initial = js(&sig.initial),
         ));
     }
     if !ir.signals.is_empty() {
@@ -75,7 +79,7 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
                     "  {var}.addEventListener({event}, () => {setter}({arg}));\n",
                     event = js_string(&handler.event),
                     setter = js_ident(&handler.setter),
-                    arg = read_expr(&handler.arg),
+                    arg = js(&handler.arg),
                 ));
             }
 
@@ -94,12 +98,12 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
                 out.push_str(&format!("  const {var} = document.createTextNode(\"\");\n"));
                 out.push_str(&format!(
                     "  __rt.effect(() => {{ {var}.data = {value}; }});\n",
-                    value = display_expr(expr),
+                    value = display(expr),
                 ));
             } else {
                 out.push_str(&format!(
                     "  const {var} = document.createTextNode({value});\n",
-                    value = literal_as_string(expr),
+                    value = static_text(expr),
                 ));
             }
             var
@@ -107,29 +111,43 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
 
         Node::Show { test, then, otherwise } => {
             let var = next_var(counter, "show");
-            let then_js = emit_branch(then.as_deref(), counter);
-            let else_js = emit_branch(otherwise.as_deref(), counter);
+            let then_js = closure("", then.as_deref(), counter);
+            let else_js = closure("", otherwise.as_deref(), counter);
             out.push_str(&format!(
                 "  const {var} = __rt.when(() => {test}, {then_js}, {else_js});\n",
-                test = read_expr(test),
+                test = js(test),
+            ));
+            var
+        }
+
+        Node::Each { source, var: item, key, row } => {
+            let var = next_var(counter, "list");
+            let param = js_ident(item);
+            let key_js = match key {
+                Some(key) => format!("({param}) => {}", js(key)),
+                None => "null".into(),
+            };
+            let row_js = closure(&param, Some(row), counter);
+            out.push_str(&format!(
+                "  const {var} = __rt.each(() => {source}, {key_js}, {row_js});\n",
+                source = js(source),
             ));
             var
         }
     }
 }
 
-/// Emit a conditional branch as a builder closure, or `null` for `None`.
+/// Emit a builder closure for a branch or a list row, or `null` for `None`.
 ///
-/// The closure only runs when its branch is shown, so a hidden branch costs
-/// nothing — not even construction.
-fn emit_branch(node: Option<&Node>, counter: &mut usize) -> String {
+/// Builders run only when needed, so a hidden branch is never constructed.
+fn closure(param: &str, node: Option<&Node>, counter: &mut usize) -> String {
     let Some(node) = node else {
         return "null".into();
     };
     let mut body = String::new();
     let root = emit_node(node, &mut body, counter);
 
-    let mut out = String::from("() => {\n");
+    let mut out = format!("({param}) => {{\n");
     for line in body.lines() {
         out.push_str("  ");
         out.push_str(line);
@@ -139,85 +157,160 @@ fn emit_branch(node: Option<&Node>, counter: &mut usize) -> String {
     out
 }
 
-/// Render an expression for display in a text node.
+/// Render an expression for display in a text node, formatted like Python's
+/// `str()`.
 ///
 /// A concatenation containing a string literal is already a string with each
 /// part formatted, so it skips the outer `__rt.str` call.
-fn display_expr(expr: &Expr) -> String {
+fn display(expr: &Expr) -> String {
     match expr {
-        Expr::Concat(parts) if parts.iter().any(|part| matches!(part, Expr::Str(_))) => {
-            read_expr(expr)
-        }
-        other => format!("__rt.str({})", read_expr(other)),
+        Expr::Str(_) => js(expr),
+        Expr::Concat(parts) if parts.iter().any(|part| matches!(part, Expr::Str(_))) => js(expr),
+        other => format!("__rt.str({})", js(other)),
     }
 }
 
-/// Render an expression that reads signal values at run time.
-fn read_expr(expr: &Expr) -> String {
+/// Render a static text value, folding literals to their Python spelling.
+fn static_text(expr: &Expr) -> String {
     match expr {
-        Expr::SignalRead(name) => format!("{}.get()", js_ident(name)),
-        Expr::VarRead(name) => js_ident(name),
-        Expr::Compare { left, op, right } => {
-            format!("({} {} {})", read_expr(left), op.as_js(), read_expr(right))
-        }
-        Expr::Not(inner) => format!("(!{})", read_expr(inner)),
-        Expr::Logical { op, operands } => {
-            // JS `&&` / `||` return an operand, not a bool, exactly like
-            // Python's `and` / `or`, so `name or "Anonymous"` carries over.
-            let parts: Vec<String> = operands.iter().map(read_expr).collect();
-            format!("({})", parts.join(&format!(" {} ", op.as_js())))
-        }
-        Expr::Cond { test, then, otherwise } => format!(
-            "({} ? {} : {})",
-            read_expr(test),
-            read_expr(then),
-            read_expr(otherwise)
-        ),
-        Expr::Concat(parts) => {
-            // Mirrors Python's `+`: if any part is a string the result is a
-            // string, so numeric-only concatenation still adds.
-            let any_string = parts.iter().any(|part| matches!(part, Expr::Str(_)));
-            let rendered: Vec<String> = parts
-                .iter()
-                .map(|part| {
-                    let inner = read_expr(part);
-                    if any_string && !matches!(part, Expr::Str(_)) {
-                        format!("__rt.str({inner})")
-                    } else {
-                        inner
-                    }
-                })
-                .collect();
-            format!("({})", rendered.join(" + "))
-        }
-        other => literal(other),
+        Expr::Str(text) | Expr::Num(text) => js_string(text),
+        Expr::Bool(value) => js_string(if *value { "True" } else { "False" }),
+        Expr::None => js_string("None"),
+        other => display(other),
     }
 }
 
-fn literal(expr: &Expr) -> String {
+/// Render any expression as JavaScript.
+fn js(expr: &Expr) -> String {
     match expr {
         Expr::Str(text) => js_string(text),
         Expr::Num(text) => text.clone(),
         Expr::Bool(true) => "true".into(),
         Expr::Bool(false) => "false".into(),
         Expr::None => "null".into(),
-        Expr::SignalRead(name) | Expr::VarRead(name) => js_ident(name),
-        Expr::Concat(_)
-        | Expr::Compare { .. }
-        | Expr::Not(_)
-        | Expr::Logical { .. }
-        | Expr::Cond { .. } => read_expr(expr),
-    }
-}
+        Expr::SignalRead(name) => format!("{}.get()", js_ident(name)),
+        Expr::VarRead(name) => js_ident(name),
 
-/// Render a static expression in text position, where a string is required.
-fn literal_as_string(expr: &Expr) -> String {
-    match expr {
-        Expr::Str(text) => js_string(text),
-        Expr::Num(text) => js_string(text),
-        Expr::Bool(value) => js_string(if *value { "True" } else { "False" }),
-        Expr::None => js_string("None"),
-        other => format!("__rt.str({})", read_expr(other)),
+        Expr::Concat(parts) => {
+            // Mirrors Python's `+`: if any part is a string the result is a
+            // string, so numeric-only addition still adds.
+            let any_string = parts.iter().any(|part| matches!(part, Expr::Str(_)));
+            let rendered: Vec<String> = parts
+                .iter()
+                .filter(|part| !matches!(part, Expr::Str(text) if text.is_empty()) || !any_string)
+                .map(|part| {
+                    if any_string && !matches!(part, Expr::Str(_)) {
+                        format!("__rt.str({})", js(part))
+                    } else {
+                        js(part)
+                    }
+                })
+                .collect();
+            match rendered.as_slice() {
+                [] => "\"\"".into(),
+                // `f"{x}"` reduces to one formatted part, already a string.
+                [single] if any_string && single.starts_with("__rt.str(") => single.clone(),
+                _ => format!("({})", rendered.join(" + ")),
+            }
+        }
+
+        Expr::ListConcat(parts) => {
+            let rendered: Vec<String> = parts
+                .iter()
+                .flat_map(|part| match part {
+                    // Inline literal items instead of spreading a fresh array.
+                    Expr::List(items) => items.iter().map(js).collect::<Vec<_>>(),
+                    other => vec![format!("...{}", js(other))],
+                })
+                .collect();
+            format!("[{}]", rendered.join(", "))
+        }
+
+        Expr::Compare { left, op, right } => match op.as_js() {
+            Some(op) => format!("({} {op} {})", js(left), js(right)),
+            None => {
+                let call = format!("__rt.eq({}, {})", js(left), js(right));
+                if *op == CompareOp::DeepNotEq { format!("(!{call})") } else { call }
+            }
+        },
+
+        Expr::Not(inner) => format!("(!{})", js(inner)),
+        Expr::Truthy(inner) => format!("__rt.truthy({})", js(inner)),
+
+        Expr::Logical { op, operands, native: true } => {
+            let parts: Vec<String> = operands.iter().map(js).collect();
+            format!("({})", parts.join(&format!(" {} ", op.as_js())))
+        }
+        Expr::Logical { op, operands, native: false } => {
+            // Python's `and` / `or` with Python truthiness, still
+            // short-circuiting: later operands are thunks, so a guard like
+            // `item and item["name"]` never evaluates the right side on None.
+            let func = match op {
+                LogicalOp::And => "__rt.and",
+                LogicalOp::Or => "__rt.or",
+            };
+            let mut rendered = js(operands.last().expect("at least two operands"));
+            for operand in operands.iter().rev().skip(1) {
+                rendered = format!("{func}({}, () => {rendered})", js(operand));
+            }
+            rendered
+        }
+
+        Expr::Cond { test, then, otherwise } => {
+            format!("({} ? {} : {})", js(test), js(then), js(otherwise))
+        }
+
+        Expr::List(items) => {
+            let rendered: Vec<String> = items.iter().map(js).collect();
+            format!("[{}]", rendered.join(", "))
+        }
+
+        Expr::Dict(entries) => {
+            let rendered: Vec<String> = entries
+                .iter()
+                .map(|entry| match entry {
+                    DictEntry::Pair(key, value) => format!("{}: {}", js_string(key), js(value)),
+                    DictEntry::Spread(value) => format!("...{}", js(value)),
+                })
+                .collect();
+            // Parenthesised so it is an expression, not a block.
+            format!("({{{}}})", rendered.join(", "))
+        }
+
+        Expr::Index { base, index } => match index {
+            Index::Key(key) => format!("{}[{}]", js(base), js_string(key)),
+            // `.at()` handles negative positions the way Python does.
+            Index::Position(position) => format!("{}.at({position})", js(base)),
+        },
+
+        Expr::Comprehension { elt, var, source, conditions } => {
+            let param = js_ident(var);
+            let mut out = js(source);
+            if !conditions.is_empty() {
+                let tests: Vec<String> = conditions.iter().map(js).collect();
+                out.push_str(&format!(".filter(({param}) => {})", tests.join(" && ")));
+            }
+            // `[t for t in items if ...]` keeps items as they are.
+            if !matches!(elt.as_ref(), Expr::VarRead(name) if name == var) {
+                out.push_str(&format!(".map(({param}) => {})", js(elt)));
+            }
+            out
+        }
+
+        Expr::Builtin { func, arg } => {
+            let name = match func {
+                Builtin::Len => "len",
+                Builtin::List => "list",
+                Builtin::Reversed => "reversed",
+                Builtin::Sorted => "sorted",
+            };
+            format!("__rt.{name}({})", js(arg))
+        }
+
+        Expr::Contains { item, container, negated } => {
+            let call = format!("__rt.contains({}, {})", js(container), js(item));
+            if *negated { format!("(!{call})") } else { call }
+        }
     }
 }
 

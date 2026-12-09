@@ -65,10 +65,7 @@ pub enum ErrorKind {
     #[error("unsupported element `{tag}` (supported: {supported})")]
     UnknownElement { tag: String, supported: String },
 
-    #[error(
-        "unsupported expression in a view: {found}. V1 supports literals, \
-         state reads, `+` concatenation and f-strings"
-    )]
+    #[error("unsupported expression in a view: {found}")]
     UnsupportedExpr { found: &'static str },
 
     #[error("`state()` takes exactly one initial value, found {found}")]
@@ -97,4 +94,40 @@ pub enum ErrorKind {
 
     #[error("no `@component` function found in this file")]
     NoComponent,
+
+    #[error(
+        "`{target}.{method}(...)` changes the value in place, so the UI never hears \
+         about it. Build a new value and pass it to the setter instead: {hint}"
+    )]
+    Mutation { target: String, method: String, hint: String },
+
+    #[error(
+        "`key=` only applies to the element a list comprehension produces, \
+         e.g. `[li(t[\"text\"], key=t[\"id\"]) for t in todos]`"
+    )]
+    KeyOutsideList,
+
+    #[error(
+        "a list key must be computed from the row's item alone, so it stays \
+         stable while other state changes"
+    )]
+    KeyReadsState,
+
+    #[error(
+        "each row of a list must be a single element or text, found {found}. \
+         Wrap it in an element, e.g. `li(...)`"
+    )]
+    RowRoot { found: &'static str },
+
+    #[error("unsupported comprehension: {found}")]
+    ComprehensionShape { found: &'static str },
+
+    #[error("can only concatenate a list to a list (Python raises TypeError here too)")]
+    MixedConcat,
+
+    #[error("unsupported index: {found}. Use a literal, e.g. `item[\"name\"]` or `items[0]`")]
+    UnsupportedIndex { found: &'static str },
+
+    #[error("`{name}()` is not supported. Supported builtins: len, list, reversed, sorted")]
+    UnsupportedCall { name: String },
 }

@@ -3,6 +3,10 @@
 //! This is the stable contract between the analyser (which reads Python) and
 //! the code generator (which emits JS today, WASM later). Keeping emission out
 //! of this module is what makes the V1 -> V2 target swap a one-stage change.
+//!
+//! Semantic decisions that depend on Python's rules — truthiness, equality,
+//! what `+` means — are made by the analyser and recorded here explicitly, so
+//! the code generator never has to guess.
 
 /// A reactive value declared via `state(initial)`.
 #[derive(Debug, Clone, PartialEq)]
@@ -11,15 +15,15 @@ pub struct Signal {
     pub name: String,
     /// Variable name bound to the setter, e.g. `set_count`.
     pub setter: String,
-    /// Initial value, as a JS literal expression.
+    /// Initial value. Its shape is also how the analyser infers the signal's
+    /// kind (a `state([])` holds a list).
     pub initial: Expr,
 }
 
 /// An expression in a component body.
 ///
-/// Deliberately small: V1 supports literals, signal reads, string
-/// concatenation, f-strings, comparisons and boolean logic. Anything else is
-/// rejected with a clear error rather than silently miscompiled.
+/// Deliberately small. Anything outside it is rejected with a clear error
+/// rather than silently miscompiled.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     /// A string literal.
@@ -30,53 +34,128 @@ pub enum Expr {
     Bool(bool),
     /// `None`.
     None,
-    /// A read of a signal, e.g. `count`. Reads are what create subscriptions.
+    /// A read of a reactive value: a signal, or a list row's current item.
+    /// Reads are what create subscriptions.
     SignalRead(String),
-    /// A read of a plain (non-reactive) local or prop.
+    /// A read of a plain, non-reactive value: a setter, or a loop variable in
+    /// a value-position comprehension or a key function.
     VarRead(String),
-    /// Concatenation of parts, from `+` or an f-string.
+    /// String concatenation or numeric addition, from `+` or an f-string.
     Concat(Vec<Expr>),
+    /// List concatenation, from `+` where an operand is a list.
+    ListConcat(Vec<Expr>),
     /// A comparison, e.g. `count > 0`.
     Compare { left: Box<Expr>, op: CompareOp, right: Box<Expr> },
     /// `not value`.
     Not(Box<Expr>),
     /// `a and b` / `a or b`, over two or more operands.
-    Logical { op: LogicalOp, operands: Vec<Expr> },
+    ///
+    /// `native` is true when every operand is a scalar, where JavaScript's
+    /// `&&` / `||` already match Python. Otherwise the runtime applies
+    /// Python's truthiness (an empty list is falsy).
+    Logical { op: LogicalOp, operands: Vec<Expr>, native: bool },
     /// `then if test else otherwise`, in value position (e.g. a handler
     /// argument). In child position the same syntax becomes `Node::Show`.
     Cond { test: Box<Expr>, then: Box<Expr>, otherwise: Box<Expr> },
+    /// Python truthiness of a value that may be a collection.
+    Truthy(Box<Expr>),
+    /// `[a, b, c]`.
+    List(Vec<Expr>),
+    /// `{"key": value, **other}`.
+    Dict(Vec<DictEntry>),
+    /// `value["key"]` or `value[0]`.
+    Index { base: Box<Expr>, index: Index },
+    /// `[elt for var in source if cond]` in value position.
+    Comprehension {
+        elt: Box<Expr>,
+        var: String,
+        source: Box<Expr>,
+        conditions: Vec<Expr>,
+    },
+    /// A call to a supported builtin, e.g. `len(items)`.
+    Builtin { func: Builtin, arg: Box<Expr> },
+    /// `item in container`.
+    Contains { item: Box<Expr>, container: Box<Expr>, negated: bool },
+}
+
+/// One entry of a dict literal.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DictEntry {
+    /// `"key": value`. Keys are string literals.
+    Pair(String, Expr),
+    /// `**other`.
+    Spread(Expr),
+}
+
+/// A subscript index. Literal only, so a bad index is a compile error, not a
+/// silent `undefined`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Index {
+    /// `value["key"]`.
+    Key(String),
+    /// `value[0]`, `value[-1]`.
+    Position(i64),
+}
+
+/// A supported builtin function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Builtin {
+    Len,
+    /// `list(x)`: a shallow copy.
+    List,
+    /// `reversed(x)`. Produces a list rather than an iterator.
+    Reversed,
+    /// `sorted(x)`, ordering numbers numerically like Python, not as strings
+    /// like JavaScript's default sort.
+    Sorted,
+}
+
+impl Builtin {
+    /// The Python name, for diagnostics.
+    pub fn name(self) -> &'static str {
+        match self {
+            Builtin::Len => "len",
+            Builtin::List => "list",
+            Builtin::Reversed => "reversed",
+            Builtin::Sorted => "sorted",
+        }
+    }
 }
 
 /// A comparison operator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompareOp {
+    /// `==` where both sides are scalars: strict equality suffices.
     Eq,
     NotEq,
     Lt,
     LtE,
     Gt,
     GtE,
-    /// `is`. Our values are primitives or `None`, so identity is `===`.
+    /// `is`. Identity, which is `===` in JavaScript.
     Is,
     IsNot,
+    /// `==` where a side may be a list or dict. Python compares those by
+    /// value; JavaScript's `===` compares by reference.
+    DeepEq,
+    DeepNotEq,
 }
 
 impl CompareOp {
-    /// The equivalent JavaScript operator.
+    /// The equivalent JavaScript operator, for the operators that have one.
     ///
     /// Python `==` becomes `===` so `0 == ""` does not become true in the
     /// output when it is false in the source.
-    pub fn as_js(self) -> &'static str {
-        match self {
-            CompareOp::Eq => "===",
-            CompareOp::NotEq => "!==",
+    pub fn as_js(self) -> Option<&'static str> {
+        Some(match self {
+            CompareOp::Eq | CompareOp::Is => "===",
+            CompareOp::NotEq | CompareOp::IsNot => "!==",
             CompareOp::Lt => "<",
             CompareOp::LtE => "<=",
             CompareOp::Gt => ">",
             CompareOp::GtE => ">=",
-            CompareOp::Is => "===",
-            CompareOp::IsNot => "!==",
-        }
+            CompareOp::DeepEq | CompareOp::DeepNotEq => return None,
+        })
     }
 }
 
@@ -97,10 +176,10 @@ impl LogicalOp {
 }
 
 impl Expr {
-    /// Signals this expression reads, in order of first appearance.
+    /// Reactive values this expression reads, in order of first appearance.
     ///
-    /// This is the dependency set the generated effect subscribes to, and the
-    /// reason the runtime needs no dependency arrays.
+    /// A non-empty set means the expression can change, so it gets an effect.
+    /// This is the reason the runtime needs no dependency arrays.
     pub fn dependencies(&self) -> Vec<String> {
         let mut found = Vec::new();
         self.collect_deps(&mut found);
@@ -114,7 +193,10 @@ impl Expr {
                     found.push(name.clone());
                 }
             }
-            Expr::Concat(parts) | Expr::Logical { operands: parts, .. } => {
+            Expr::Concat(parts)
+            | Expr::ListConcat(parts)
+            | Expr::List(parts)
+            | Expr::Logical { operands: parts, .. } => {
                 for part in parts {
                     part.collect_deps(found);
                 }
@@ -123,13 +205,35 @@ impl Expr {
                 left.collect_deps(found);
                 right.collect_deps(found);
             }
-            Expr::Not(inner) => inner.collect_deps(found),
+            Expr::Not(inner) | Expr::Truthy(inner) => inner.collect_deps(found),
+            Expr::Builtin { arg, .. } => arg.collect_deps(found),
+            Expr::Index { base, .. } => base.collect_deps(found),
             Expr::Cond { test, then, otherwise } => {
                 test.collect_deps(found);
                 then.collect_deps(found);
                 otherwise.collect_deps(found);
             }
-            _ => {}
+            Expr::Dict(entries) => {
+                for entry in entries {
+                    match entry {
+                        DictEntry::Pair(_, value) | DictEntry::Spread(value) => {
+                            value.collect_deps(found);
+                        }
+                    }
+                }
+            }
+            Expr::Comprehension { elt, source, conditions, .. } => {
+                source.collect_deps(found);
+                elt.collect_deps(found);
+                for condition in conditions {
+                    condition.collect_deps(found);
+                }
+            }
+            Expr::Contains { item, container, .. } => {
+                item.collect_deps(found);
+                container.collect_deps(found);
+            }
+            Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None | Expr::VarRead(_) => {}
         }
     }
 
@@ -177,6 +281,25 @@ pub enum Node {
         test: Expr,
         then: Option<Box<Node>>,
         otherwise: Option<Box<Node>>,
+    },
+    /// Keyed list rendering: `[row for var in source]` in child position.
+    ///
+    /// Each row is built once per key and then kept. When the list changes,
+    /// surviving rows are reused (and moved, if reordered), new keys get new
+    /// rows, and rows whose keys vanished are disposed. Inside a row, `var`
+    /// is reactive: if a key's item is replaced, only the nodes that read the
+    /// changed parts update.
+    Each {
+        /// The list, as an expression. Re-evaluated when it changes.
+        source: Expr,
+        /// The loop variable's name.
+        var: String,
+        /// Key function body over a plain `var`. `None` keys by the item
+        /// itself.
+        key: Option<Expr>,
+        /// The row template. Always an element or a text node, so a row is
+        /// exactly one DOM node.
+        row: Box<Node>,
     },
 }
 

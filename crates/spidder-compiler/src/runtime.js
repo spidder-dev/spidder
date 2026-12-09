@@ -4,9 +4,13 @@
 // notifies only those effects, and each one writes a single DOM node. There is
 // no virtual tree and nothing is diffed.
 //
-// Effects belong to the scope that created them. When a conditional branch is
-// removed, its scope is disposed, which stops every effect inside it — so
-// nodes that have left the page are never written to again.
+// Effects belong to the scope that created them. When a conditional branch or
+// a list row is removed, its scope is disposed, which stops every effect
+// inside it — so nodes that have left the page are never written to again.
+//
+// Where Python and JavaScript disagree (truthiness, ==, +, sorting), the
+// helpers at the bottom implement Python's rules. The compiler only calls
+// them where its kind inference cannot prove JavaScript already agrees.
 
 /** The effect currently running. Signal reads during a run subscribe to it. */
 let CURRENT = null;
@@ -96,6 +100,7 @@ export function when(test, buildThen, buildElse) {
   }
 
   effect(() => {
+    // The compiler has already applied Python truthiness where needed.
     const next = Boolean(test());
     if (next === shown) return;
     shown = next;
@@ -118,14 +123,260 @@ export function when(test, buildThen, buildElse) {
 }
 
 /**
- * Format a value for display the way Python's `str()` would, for the types
- * the compiler currently supports. JavaScript would print `true`, `null`.
+ * Keyed list rendering.
+ *
+ * `source()` yields the list. `keyOf(item)` gives each item's identity (or
+ * `keyOf` is null to key by the item itself). `buildRow(item)` builds one row
+ * from a signal holding that row's item, and returns a single DOM node.
+ *
+ * On every change: rows whose key survives are kept and given their new item;
+ * rows whose key vanished are disposed and removed; new keys get new rows.
+ * Kept rows that are already in the right relative order stay put; only the
+ * rest are moved.
+ */
+export function each(source, keyOf, buildRow) {
+  const anchor = document.createComment("");
+  const fragment = document.createDocumentFragment();
+  fragment.appendChild(anchor);
+
+  let rows = []; // { key, item, node, dispose }, in DOM order
+  let warned = false;
+
+  const removeRow = (row) => {
+    row.dispose();
+    row.node.remove();
+  };
+
+  // If the scope containing this list is torn down, remove every row.
+  if (OWNER) {
+    OWNER.push(() => {
+      for (const row of rows) removeRow(row);
+      rows = [];
+      anchor.remove();
+    });
+  }
+
+  const reconcile = (items) => {
+    const parent = anchor.parentNode;
+
+    // Fast path: everything removed.
+    if (items.length === 0) {
+      for (const row of rows) removeRow(row);
+      return [];
+    }
+
+    // Index surviving rows by key. A key can repeat (e.g. a list of equal
+    // strings), so each key holds a queue matched in order.
+    const pool = new Map();
+    rows.forEach((row, position) => {
+      row.position = position;
+      const queue = pool.get(row.key);
+      if (queue) queue.push(row);
+      else pool.set(row.key, [row]);
+    });
+
+    const seen = keyOf ? new Set() : null;
+    const next = items.map((item) => {
+      const key = keyOf ? keyOf(item) : item;
+      if (seen) {
+        if (seen.has(key) && !warned) {
+          warned = true;
+          console.warn(`spidder: duplicate list key ${str(key)}; keys should be unique.`);
+        }
+        seen.add(key);
+      }
+      const reused = pool.get(key)?.shift();
+      if (reused) {
+        reused.item.set(item); // Equal items cost nothing (Object.is).
+        return reused;
+      }
+      return { key, item, node: null, dispose: null, position: -1 };
+    });
+
+    for (const queue of pool.values()) for (const row of queue) removeRow(row);
+
+    for (const row of next) {
+      if (row.node) continue;
+      const item = signal(row.item);
+      const [node, dispose] = scope(() => buildRow(item));
+      Object.assign(row, { item, node, dispose });
+    }
+
+    // Fast path: first render. Build off-page, then insert once.
+    if (rows.length === 0) {
+      const batch = document.createDocumentFragment();
+      for (const row of next) batch.appendChild(row.node);
+      parent.insertBefore(batch, anchor);
+      return next;
+    }
+
+    // Walk backwards, placing each row before its successor. Rows on the
+    // longest already-ordered run are left where they are.
+    const stays = longestIncreasing(next.map((row) => row.position));
+    let successor = anchor;
+    for (let i = next.length - 1; i >= 0; i--) {
+      const row = next[i];
+      if (!stays[i]) parent.insertBefore(row.node, successor);
+      successor = row.node;
+    }
+    return next;
+  };
+
+  effect(() => {
+    const items = toList(source());
+    untrack(() => {
+      rows = reconcile(items);
+    });
+  });
+
+  return fragment;
+}
+
+/**
+ * Mark the positions forming a longest strictly increasing subsequence of
+ * `values`, ignoring negative entries (new rows). O(n log n).
+ */
+function longestIncreasing(values) {
+  const tails = []; // tails[k]: position ending the best run of length k+1
+  const previous = new Int32Array(values.length).fill(-1);
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    if (value < 0) continue;
+    let low = 0;
+    let high = tails.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (values[tails[mid]] < value) low = mid + 1;
+      else high = mid;
+    }
+    if (low > 0) previous[i] = tails[low - 1];
+    tails[low] = i;
+  }
+  const marks = new Uint8Array(values.length);
+  for (let k = tails.length ? tails[tails.length - 1] : -1; k >= 0; k = previous[k]) {
+    marks[k] = 1;
+  }
+  return marks;
+}
+
+// --- Python semantics ---------------------------------------------------
+
+const isDict = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const typeName = (value) =>
+  value === null || value === undefined
+    ? "NoneType"
+    : Array.isArray(value)
+      ? "list"
+      : isDict(value)
+        ? "dict"
+        : { string: "str", number: "int", boolean: "bool" }[typeof value] ?? typeof value;
+
+/** Python truthiness: empty strings, lists and dicts are falsy. */
+export function truthy(value) {
+  if (Array.isArray(value) || typeof value === "string") return value.length > 0;
+  if (isDict(value)) return Object.keys(value).length > 0;
+  return Boolean(value);
+}
+
+/** Python `a and b`, short-circuiting: `rest` runs only if `a` is truthy. */
+export function and(value, rest) {
+  return truthy(value) ? rest() : value;
+}
+
+/** Python `a or b`, short-circuiting. */
+export function or(value, rest) {
+  return truthy(value) ? value : rest();
+}
+
+/** Python `==`: lists and dicts compare by value, not by reference. */
+export function eq(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a)) {
+    return Array.isArray(b) && a.length === b.length && a.every((x, i) => eq(x, b[i]));
+  }
+  if (isDict(a)) {
+    if (!isDict(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length &&
+      keys.every((key) => Object.hasOwn(b, key) && eq(a[key], b[key]));
+  }
+  return false;
+}
+
+/** Python `len()`. */
+export function len(value) {
+  if (Array.isArray(value) || typeof value === "string") return value.length;
+  if (isDict(value)) return Object.keys(value).length;
+  throw new TypeError(`object of type '${typeName(value)}' has no len()`);
+}
+
+/** Python `item in container`. */
+export function contains(container, item) {
+  if (typeof container === "string") return container.includes(item);
+  if (Array.isArray(container)) return container.some((x) => eq(x, item));
+  if (isDict(container)) return Object.hasOwn(container, item);
+  throw new TypeError(`argument of type '${typeName(container)}' is not iterable`);
+}
+
+/** Python `list(x)`: a shallow copy, iterating strings and dicts like Python. */
+export function list(value) {
+  return [...toList(value)];
+}
+
+/** Python `reversed(x)`, as a list. */
+export function reversed(value) {
+  return list(value).reverse();
+}
+
+/**
+ * Python `sorted(x)`. JavaScript's default sort compares as strings, so
+ * `[10, 9]` would stay `[10, 9]`; this orders numbers numerically.
+ */
+export function sorted(value) {
+  return list(value).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/** The items of an iterable, without copying a list that already is one. */
+function toList(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") return [...value];
+  if (isDict(value)) return Object.keys(value);
+  throw new TypeError(`'${typeName(value)}' object is not iterable`);
+}
+
+/**
+ * Format a value for display the way Python's `str()` would.
+ * JavaScript would print `true`, `null`, and `a,b` for a list.
  */
 export function str(value) {
   if (value === true) return "True";
   if (value === false) return "False";
   if (value === null || value === undefined) return "None";
+  if (Array.isArray(value) || isDict(value)) return repr(value);
   return String(value);
+}
+
+/** Python `repr()`, used for the contents of lists and dicts. */
+function repr(value) {
+  if (typeof value === "string") {
+    // Python's rule: single quotes, unless the text contains ' but no ",
+    // in which case double quotes avoid escaping.
+    const quote = value.includes("'") && !value.includes('"') ? '"' : "'";
+    let body = value
+      .replace(/\\/g, "\\\\")
+      .replace(/\n/g, "\\n")
+      .replace(/\r/g, "\\r")
+      .replace(/\t/g, "\\t");
+    if (quote === "'") body = body.replace(/'/g, "\\'");
+    return quote + body + quote;
+  }
+  if (Array.isArray(value)) return "[" + value.map(repr).join(", ") + "]";
+  if (isDict(value)) {
+    return "{" + Object.entries(value).map(([k, v]) => `${repr(k)}: ${repr(v)}`).join(", ") + "}";
+  }
+  return str(value);
 }
 
 /** Build `fn` inside a fresh scope. Returns its result and a disposer. */
@@ -149,6 +400,10 @@ function run(node) {
   CURRENT = node;
   try {
     node.fn();
+  } catch (error) {
+    // One failing effect must not abort the rest of the flush. Report it the
+    // way an uncaught error would be, and carry on.
+    (globalThis.reportError ?? console.error)(error);
   } finally {
     CURRENT = previous;
   }

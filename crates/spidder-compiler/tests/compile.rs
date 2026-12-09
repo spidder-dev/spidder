@@ -157,10 +157,10 @@ fn if_statements_point_to_the_supported_form() {
 }
 
 #[test]
-fn loops_name_the_milestone() {
+fn for_loops_point_to_comprehensions() {
     let source = "@component\ndef Broken():\n    for x in y:\n        pass\n    return div()\n";
     let err = compile(source).expect_err("should reject");
-    assert!(err.to_string().contains("list rendering"), "{err}");
+    assert!(err.to_string().contains("ul([li(t) for t in todos])"), "{err}");
 }
 
 #[test]
@@ -265,7 +265,7 @@ def Range():
 "#;
     let ir = analyse::analyse(source).expect("should analyse");
     let Node::Show { test, .. } = &children(&ir)[0] else { panic!("expected Show") };
-    let Expr::Logical { op: LogicalOp::And, operands } = test else {
+    let Expr::Logical { op: LogicalOp::And, operands, .. } = test else {
         panic!("`0 < n < 10` should become an `and`, got {test:?}");
     };
     assert_eq!(operands.len(), 2);
@@ -307,15 +307,17 @@ def Maybe():
 }
 
 #[test]
-fn membership_tests_are_rejected_clearly() {
+fn membership_tests_use_python_semantics() {
     let source = r#"
 @component
 def Member():
     v, set_v = state("a")
-    return div(p("yes") if v in "abc" else None)
+    tags, set_tags = state(["x"])
+    return div(p("yes") if v in "abc" else None, p("no") if v not in tags else None)
 "#;
-    let err = compile(source).expect_err("should reject");
-    assert!(err.to_string().contains("`in`"), "{err}");
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"__rt.contains("abc", v.get())"#), "{js}");
+    assert!(js.contains("(!__rt.contains(tags.get(), v.get()))"), "{js}");
 }
 
 #[test]
@@ -377,4 +379,262 @@ def Fmt():
     // `String(true)` is "true"; Python prints "True".
     assert!(js.contains("__rt.str(on.get())"), "{js}");
     assert!(!js.contains("String("), "{js}");
+}
+
+// --- Keyed lists --------------------------------------------------------
+
+const TODOS: &str = r#"
+@component
+def Todos():
+    todos, set_todos = state([{"id": 1, "text": "a"}])
+    return ul([li(todo["text"], key=todo["id"]) for todo in todos])
+"#;
+
+#[test]
+fn comprehension_in_child_position_becomes_each() {
+    let ir = analyse::analyse(TODOS).expect("should analyse");
+    let Node::Each { source, var, key, row } = &children(&ir)[0] else {
+        panic!("expected Each, got {:?}", children(&ir)[0]);
+    };
+    assert_eq!(var, "todo");
+    assert_eq!(source, &Expr::SignalRead("todos".into()));
+    // The key is computed from the plain item...
+    assert_eq!(key.as_ref().expect("key").dependencies(), Vec::<String>::new());
+    // ...while the row reads its item reactively.
+    let Node::Element { children: row_children, .. } = row.as_ref() else { panic!("row") };
+    let Node::Text(text) = &row_children[0] else { panic!("row text") };
+    assert_eq!(text.dependencies(), vec!["todo".to_string()]);
+}
+
+#[test]
+fn each_emits_key_function_and_row_builder() {
+    let js = compile(TODOS).expect("should compile");
+    assert!(
+        js.contains(r#"__rt.each(() => todos.get(), (todo) => todo["id"], (todo) => {"#),
+        "{js}"
+    );
+    assert!(js.contains(r#"__rt.str(todo.get()["text"])"#), "{js}");
+}
+
+#[test]
+fn rows_without_key_are_keyed_by_item() {
+    let source = r#"
+@component
+def Tags():
+    tags, set_tags = state(["a", "b"])
+    return ul([li(tag) for tag in tags])
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("__rt.each(() => tags.get(), null, (tag) => {"), "{js}");
+}
+
+#[test]
+fn text_rows_are_allowed() {
+    let source = r#"
+@component
+def Words():
+    words, set_words = state(["a"])
+    return p([w for w in words])
+"#;
+    let ir = analyse::analyse(source).expect("should analyse");
+    let Node::Each { row, .. } = &children(&ir)[0] else { panic!("expected Each") };
+    assert!(matches!(row.as_ref(), Node::Text(_)));
+}
+
+#[test]
+fn filtered_lists_filter_the_source() {
+    let source = r#"
+@component
+def Open():
+    todos, set_todos = state([{"id": 1, "done": False}])
+    return ul([li(t["id"], key=t["id"]) for t in todos if not t["done"]])
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(
+        js.contains(r#"__rt.each(() => todos.get().filter((t) => (!__rt.truthy(t["done"]))), (t) => t["id"], (t) => {"#),
+        "{js}"
+    );
+}
+
+#[test]
+fn loop_variables_shadow_signals() {
+    let source = r#"
+@component
+def Shadow():
+    item, set_item = state("outer")
+    items, set_items = state(["a"])
+    return ul([li(item) for item in items])
+"#;
+    let ir = analyse::analyse(source).expect("should analyse");
+    let Node::Each { row, .. } = &children(&ir)[0] else { panic!("expected Each") };
+    let Node::Element { children: row_children, .. } = row.as_ref() else { panic!("row") };
+    // Inside the row, `item` is the row's item, as in Python.
+    assert_eq!(row_children[0], Node::Text(Expr::SignalRead("item".into())));
+}
+
+#[test]
+fn key_must_not_read_state() {
+    let source = r#"
+@component
+def Bad():
+    n, set_n = state(0)
+    xs, set_xs = state([1])
+    return ul([li(x, key=n) for x in xs])
+"#;
+    let err = compile(source).expect_err("should reject");
+    assert!(err.to_string().contains("stays stable"), "{err}");
+}
+
+#[test]
+fn key_outside_a_list_is_rejected() {
+    let source = "@component\ndef Bad():\n    return div(\"x\", key=1)\n";
+    let err = compile(source).expect_err("should reject");
+    assert!(err.to_string().contains("only applies to the element a list comprehension"), "{err}");
+}
+
+#[test]
+fn conditional_row_roots_are_rejected() {
+    let source = r#"
+@component
+def Bad():
+    xs, set_xs = state([1])
+    return ul([li(x) if x else None for x in xs])
+"#;
+    let err = compile(source).expect_err("should reject");
+    assert!(err.to_string().contains("Wrap it in an element"), "{err}");
+}
+
+#[test]
+fn in_place_mutation_is_rejected_with_the_fix() {
+    let source = r#"
+@component
+def Bad():
+    todos, set_todos = state([])
+    return button("add", on_click=lambda: todos.append("x"))
+"#;
+    let err = compile(source).expect_err("should reject");
+    let message = err.to_string();
+    assert!(message.contains("`todos.append(...)` changes the value in place"), "{message}");
+    assert!(message.contains("`set_todos(todos + [item])`"), "{message}");
+}
+
+#[test]
+fn list_concatenation_inlines_literals() {
+    let source = r#"
+@component
+def Add():
+    todos, set_todos = state([])
+    return button("add", on_click=lambda: set_todos(todos + ["new"]))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"set_todos([...todos.get(), "new"])"#), "{js}");
+}
+
+#[test]
+fn concatenating_a_list_and_a_string_is_a_type_error() {
+    let source = r#"
+@component
+def Bad():
+    todos, set_todos = state([])
+    return button("x", on_click=lambda: set_todos(todos + "oops"))
+"#;
+    let err = compile(source).expect_err("should reject");
+    assert!(err.to_string().contains("TypeError"), "{err}");
+}
+
+#[test]
+fn truthiness_wraps_only_collections() {
+    let source = r#"
+@component
+def T():
+    flag, set_flag = state(False)
+    items, set_items = state([])
+    return div(
+        button("a", on_click=lambda: set_flag(not flag)),
+        p("empty") if not items else None,
+    )
+"#;
+    let js = compile(source).expect("should compile");
+    // A bool needs no help; a list does, since `![]` is false in JavaScript.
+    assert!(js.contains("set_flag((!flag.get()))"), "{js}");
+    assert!(js.contains("(!__rt.truthy(items.get()))"), "{js}");
+}
+
+#[test]
+fn equality_on_collections_compares_by_value() {
+    let source = r#"
+@component
+def E():
+    a, set_a = state([1])
+    b, set_b = state([1])
+    n, set_n = state(0)
+    return div(p("same") if a == b else None, p("zero") if n == 0 else None)
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("__rt.eq(a.get(), b.get())"), "{js}");
+    assert!(js.contains("(n.get() === 0)"), "{js}");
+}
+
+#[test]
+fn or_on_collections_uses_python_semantics_and_short_circuits() {
+    let source = r#"
+@component
+def O():
+    items, set_items = state([])
+    return p(len(items or ["fallback"]))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"__rt.or(items.get(), () => ["fallback"])"#), "{js}");
+}
+
+#[test]
+fn value_comprehensions_filter_and_map() {
+    let source = r#"
+@component
+def C():
+    todos, set_todos = state([{"id": 1, "done": False}])
+    return div(
+        button("clear", on_click=lambda: set_todos([t for t in todos if not t["done"]])),
+        button("all", on_click=lambda: set_todos([{**t, "done": True} for t in todos])),
+    )
+"#;
+    let js = compile(source).expect("should compile");
+    // Keeping items as-is needs no `.map`.
+    assert!(js.contains(r#"todos.get().filter((t) => (!__rt.truthy(t["done"]))))"#), "{js}");
+    assert!(js.contains(r#"todos.get().map((t) => ({...t, "done": true}))"#), "{js}");
+}
+
+#[test]
+fn indexing_supports_keys_and_negative_positions() {
+    let source = r#"
+@component
+def I():
+    xs, set_xs = state(["a", "b"])
+    return p(xs[-1])
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("xs.get().at(-1)"), "{js}");
+
+    let sliced = "@component\ndef S():\n    xs, set_xs = state([1])\n    return p(xs[1:])\n";
+    let err = compile(sliced).expect_err("slices should be rejected");
+    assert!(err.to_string().contains("a slice"), "{err}");
+}
+
+#[test]
+fn builtins_in_child_position_render_as_text() {
+    let source = r#"
+@component
+def L():
+    xs, set_xs = state([1, 2])
+    return p(len(xs))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("__rt.str(__rt.len(xs.get()))"), "{js}");
+}
+
+#[test]
+fn unsupported_calls_name_the_supported_builtins() {
+    let source = "@component\ndef U():\n    return p(max(1, 2))\n";
+    let err = compile(source).expect_err("should reject");
+    assert!(err.to_string().contains("len, list, reversed, sorted"), "{err}");
 }

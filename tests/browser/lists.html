@@ -1,0 +1,278 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder keyed list tests</title>
+<div id="app"></div>
+<div id="fuzz"></div>
+<div id="perf"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Runs the real compiled output and the real runtime against Chrome's DOM.
+  import * as rt from "../../dist/runtime.js";
+  import { Todos } from "../../dist/todos.js";
+  import { Truthiness } from "../../dist/truthiness.js";
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  try {
+    // ---- 1. The compiled todo example, driven through its buttons ------
+    const app = document.getElementById("app");
+    Todos(app);
+    await settle();
+    const button = (label) => [...app.querySelectorAll("button")].find((b) => b.textContent === label);
+    const rows = () => [...app.querySelectorAll("li")];
+    const texts = () => rows().map((li) => li.firstChild.textContent);
+
+    check(texts().join("|") === "Write the README|Ship conditional rendering|Ship keyed lists",
+      "renders the initial list in order");
+    check(app.querySelector("h1").textContent === "Todos (3)", "len() in an f-string: \"Todos (3)\"");
+
+    const [first, second, third] = rows();
+    button("Add").click();
+    await settle();
+    check(texts().at(-1) === "Task 4", "Add appends a row built from state (\"Task 4\")");
+    check(rows()[0] === first && rows()[1] === second && rows()[2] === third,
+      "appending keeps every existing row element (no rebuild)");
+    check(app.querySelector("h1").textContent === "Todos (4)", "heading count updates to 4");
+
+    // Toggle row 3: the row is kept, only its status text changes.
+    const statusNode = third.children[1].firstChild;
+    third.querySelector("button").click();
+    await settle();
+    check(rows()[2] === third, "toggling an item keeps its row element");
+    check(third.children[1].firstChild === statusNode && statusNode.data === "done",
+      "toggling rewrites the same status text node (open -> done)");
+
+    // Delete row 2.
+    second.querySelectorAll("button")[1].click();
+    await settle();
+    check(!second.isConnected && texts().join("|") ===
+      "Write the README|Ship keyed lists|Task 4", "Delete removes exactly that row");
+
+    // Reverse: rows move, none are rebuilt.
+    const before = rows();
+    button("Reverse").click();
+    await settle();
+    const after = rows();
+    check(after.length === 3 && after.every((li) => before.includes(li)),
+      "Reverse moves existing rows rather than rebuilding them");
+    check(texts().join("|") === "Task 4|Ship keyed lists|Write the README", "Reverse order is correct");
+
+    // A removed row must never be written again.
+    const removedText = second.firstChild.firstChild;
+    const frozen = removedText.data;
+    button("Bump id").click();
+    button("Add").click();
+    await settle();
+    check(removedText.data === frozen, "a deleted row receives no further updates");
+
+    // Clear done items, then everything: the empty state appears.
+    button("Clear done").click();
+    await settle();
+    check(texts().every((t) => t.startsWith("Task")), "Clear done keeps only open items");
+    for (const li of rows()) li.querySelectorAll("button")[1].click();
+    await settle();
+    check(rows().length === 0 && app.textContent.includes("Nothing to do."),
+      "`p(...) if not todos else ul(...)`: an empty list shows the empty state");
+    check(app.querySelector("h1").textContent === "Todos (0)", "heading count reaches 0");
+    button("Add").click();
+    await settle();
+    check(rows().length === 1 && !app.textContent.includes("Nothing to do."),
+      "adding to an empty list brings the list back");
+
+    // ---- 1b. Python truthiness for collections -----------------------
+    const box = document.createElement("div");
+    document.body.appendChild(box);
+    Truthiness(box);
+    await settle();
+    const find = (selector) => box.querySelector(selector);
+    check(!!find(".none") && !find(".has"), "`x if items else y`: an empty list is falsy");
+    check(!find(".tags"), "an empty dict is falsy");
+    check(find(".or").textContent === "fallback", "`items or \"fallback\"` gives the fallback for []");
+    const [addButton, tagButton] = box.querySelectorAll("button");
+    addButton.click(); tagButton.click();
+    await settle();
+    check(!!find(".has") && !find(".none"), "a non-empty list is truthy");
+    check(!!find(".tags"), "a non-empty dict is truthy");
+    check(find(".or").textContent === "['x']", "`or` returns the list, displayed as Python would: ['x']");
+
+    // ---- 2. Randomised stress test of each() --------------------------
+    // A seeded PRNG so any failure is reproducible from its seed.
+    const prng = (seed) => () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const fuzz = async (seed, steps, keyed) => {
+      const random = prng(seed);
+      const pick = (n) => Math.floor(random() * n);
+      const host = document.createElement("div");
+      document.getElementById("fuzz").appendChild(host);
+
+      let nextId = 0;
+      let violations = 0;
+      const makeItem = () => keyed ? { id: nextId++, v: pick(1000) } : "abcd"[pick(4)];
+      const items = rt.signal(Array.from({ length: 8 }, makeItem));
+      // Every row also reads this outer signal, bumped after each step. A
+      // removed row that was not disposed would keep reacting to it.
+      const tick = rt.signal(0);
+
+      host.appendChild(rt.each(
+        () => items.get(),
+        keyed ? (item) => item.id : null,
+        (item) => {
+          const li = document.createElement("li");
+          li.dataset.key = keyed ? item.get().id : "";
+          const text = document.createTextNode("");
+          let built = false;
+          rt.effect(() => {
+            const value = item.get();
+            tick.get();
+            // An effect firing for a row that has left the page is a leak.
+            if (built && !li.isConnected) violations++;
+            text.data = keyed ? String(value.v) : value;
+          });
+          built = true;
+          li.appendChild(text);
+          return li;
+        },
+      ));
+      await rt.untrack(settle);
+
+      for (let step = 0; step < steps; step++) {
+        const list = [...items.get()];
+        const elementsBefore = new Map(
+          [...host.children].map((li) => [li.dataset.key, li]));
+        switch (pick(9)) {
+          case 0: list.splice(pick(list.length + 1), 0, makeItem()); break;
+          case 1: if (list.length) list.splice(pick(list.length), 1); break;
+          case 2: if (list.length) list.splice(pick(list.length + 1), 0, ...list.splice(pick(list.length), 1)); break;
+          case 3: for (let i = list.length - 1; i > 0; i--) { const j = pick(i + 1); [list[i], list[j]] = [list[j], list[i]]; } break;
+          case 4: list.reverse(); break;
+          case 5: if (list.length) { const i = pick(list.length); list[i] = keyed ? { ...list[i], v: pick(1000) } : makeItem(); } break;
+          case 6: if (pick(4) === 0) list.length = 0; break;
+          case 7: if (pick(4) === 0) list.splice(0, list.length, ...Array.from({ length: pick(12) }, makeItem)); break;
+          default: break; // same contents, new array
+        }
+        items.set(list);
+        await settle();
+        tick.set(step + 1);
+        await settle();
+
+        const dom = [...host.children];
+        const expected = list.map((item) => keyed ? String(item.v) : item);
+        const shown = dom.map((li) => li.textContent);
+        if (shown.join(",") !== expected.join(",")) {
+          return `seed ${seed} step ${step}: DOM shows [${shown}] expected [${expected}]`;
+        }
+        if (keyed) {
+          // Order of keys, and identity of every row whose key survived.
+          for (let i = 0; i < list.length; i++) {
+            if (dom[i].dataset.key !== String(list[i].id)) {
+              return `seed ${seed} step ${step}: key order wrong at ${i}`;
+            }
+            const previous = elementsBefore.get(String(list[i].id));
+            if (previous && previous !== dom[i]) {
+              return `seed ${seed} step ${step}: row ${list[i].id} was rebuilt instead of kept`;
+            }
+          }
+        }
+        if (host.childNodes.length !== list.length + 1) {
+          return `seed ${seed} step ${step}: ${host.childNodes.length} nodes for ${list.length} rows`;
+        }
+      }
+      return violations ? `seed ${seed}: ${violations} updates reached removed rows` : null;
+    };
+
+    const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
+    let keyedFailures = [], plainFailures = [];
+    for (const seed of seeds) {
+      const keyedResult = await fuzz(seed, 400, true);
+      if (keyedResult) keyedFailures.push(keyedResult);
+      const plainResult = await fuzz(seed + 100, 250, false);
+      if (plainResult) plainFailures.push(plainResult);
+    }
+    check(keyedFailures.length === 0,
+      `stress, keyed by id: ${seeds.length * 400} random operations, order/identity/content/no-leaks ` +
+      (keyedFailures[0] ?? "all hold"));
+    check(plainFailures.length === 0,
+      `stress, keyed by value with duplicates: ${seeds.length * 250} random operations ` +
+      (plainFailures[0] ?? "all hold"));
+
+    // ---- 3. DOM work on a 1,000-row list ------------------------------
+    const perf = document.getElementById("perf");
+    const data = rt.signal(Array.from({ length: 1000 }, (_, i) => ({ id: i, label: `row ${i}` })));
+    let created = 0;
+    const realCreate = document.createElement.bind(document);
+    document.createElement = (tag) => { created++; return realCreate(tag); };
+    perf.appendChild(rt.each(() => data.get(), (row) => row.id, (row) => {
+      const tr = document.createElement("tr");
+      const text = document.createTextNode("");
+      rt.effect(() => { text.data = row.get().label; });
+      tr.appendChild(text);
+      return tr;
+    }));
+    await settle();
+
+    // Records are delivered to the callback during the await, so collect them
+    // there; takeRecords() alone would see an empty queue.
+    let records = [];
+    const observer = new MutationObserver((batch) => records.push(...batch));
+    observer.observe(perf, { childList: true });
+    const rowsInDom = () => [...perf.children].map((tr) => tr.textContent);
+
+    // Exact counts, not upper bounds: a broken measurement reading zero must
+    // fail rather than pass. A move appears as one removal plus one insertion.
+    const measure = async (label, change, expected) => {
+      records.push(...observer.takeRecords());
+      records = [];
+      const createdBefore = created;
+      const next = change(data.get());
+      data.set(next);
+      await settle();
+      records.push(...observer.takeRecords());
+      const inserted = records.reduce((n, r) => n + r.addedNodes.length, 0);
+      const removed = records.reduce((n, r) => n + r.removedNodes.length, 0);
+      const built = created - createdBefore;
+      const correct = rowsInDom().join("|") === next.map((row) => row.label).join("|");
+      const ok = correct && inserted === expected.inserted && removed === expected.removed &&
+        built === expected.built;
+      check(ok, `1,000 rows, ${label}: ${inserted} inserted, ${removed} removed, ` +
+        `${built} created (expected ${expected.inserted}/${expected.removed}/${expected.built})` +
+        (correct ? "" : " — DOM ORDER WRONG"));
+    };
+
+    await measure("swap rows 2 and 999", (d) => {
+      const next = [...d]; [next[1], next[998]] = [next[998], next[1]]; return next;
+    }, { inserted: 2, removed: 2, built: 0 });
+    await measure("append one row", (d) => [...d, { id: 5000, label: "new" }],
+      { inserted: 1, removed: 0, built: 1 });
+    await measure("remove one row", (d) => d.filter((row) => row.id !== 500),
+      { inserted: 0, removed: 1, built: 0 });
+    await measure("update one row's label", (d) => d.map((row) =>
+      row.id === 10 ? { ...row, label: "changed" } : row), { inserted: 0, removed: 0, built: 0 });
+    await measure("move the last row to the front", (d) => [d.at(-1), ...d.slice(0, -1)],
+      { inserted: 1, removed: 1, built: 0 });
+    await measure("reverse all (best possible is n - 1 moves)", (d) => [...d].reverse(),
+      { inserted: 999, removed: 999, built: 0 });
+    await measure("replace every row with new keys", (d) =>
+      d.map((row) => ({ id: row.id + 10000, label: `fresh ${row.id}` })),
+      { inserted: 1000, removed: 1000, built: 1000 });
+    await measure("clear", () => [], { inserted: 0, removed: 1000, built: 0 });
+    document.createElement = realCreate;
+    observer.disconnect();
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error && error.stack || error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

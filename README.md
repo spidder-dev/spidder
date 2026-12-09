@@ -69,13 +69,57 @@ body runs once, so branch in the view instead: `p("Open") if is_open else p("Clo
   --> panel.py:4:5
 ```
 
+## Lists
+
+A list comprehension renders a list. `key=` on the row element gives each row
+a stable identity; without it, rows are keyed by the item itself.
+
+```python
+ul([li(todo["text"], key=todo["id"]) for todo in todos])
+ul([li(t["text"], key=t["id"]) for t in todos if not t["done"]])   # filtered
+```
+
+Lists are values. Build a new one and pass it to the setter:
+
+```python
+set_todos(todos + [{"id": 4, "text": "New", "done": False}])          # add
+set_todos([t for t in todos if t["id"] != todo["id"]])                 # remove
+set_todos([{**t, "done": True} if t["id"] == todo["id"] else t for t in todos])  # update
+set_todos(list(reversed(todos)))                                       # reorder
+```
+
+In-place mutation is rejected, because the UI would never hear about it:
+
+```
+error: `todos.append(...)` changes the value in place, so the UI never hears about
+it. Build a new value and pass it to the setter instead: `set_todos(todos + [item])`
+```
+
+When the list changes, rows with surviving keys are kept, rows with vanished
+keys are disposed, and only new keys are built. Kept rows that are already in
+order stay put, so the DOM work is minimal, measured on 1,000 rows:
+
+| Change | Nodes moved | Elements created |
+|---|---|---|
+| Swap two rows | 2 | 0 |
+| Append one row | 1 inserted | 1 |
+| Edit one row's text | 0 | 0 |
+| Move last row to front | 1 | 0 |
+| Reverse all | 999 (the minimum) | 0 |
+
+Python's rules apply where JavaScript differs: an empty list is falsy, `==`
+compares lists and dicts by value, `sorted()` orders numbers numerically, and
+values display as Python prints them (`['x']`, `True`, `None`).
+
 ## Status
 
 Pre-alpha. The compiler accepts a deliberately small subset: components,
 `state`, nested elements, static `className` and attributes, text children,
-`+` concatenation, f-strings, comparisons (including chains like
-`0 < n < 10`), `not`, `and`/`or`, `is None`, conditional rendering, and `on_*`
-handlers that call a setter.
+f-strings, `+` (strings, numbers and lists), comparisons including chains and
+`in`, `not`/`and`/`or`, conditional expressions, list and dict literals
+(including `{**d}`), literal indexing (`d["k"]`, `xs[-1]`), list
+comprehensions with `if` filters, `len`/`list`/`reversed`/`sorted`,
+conditional rendering, keyed lists, and `on_*` handlers that call a setter.
 
 Anything outside that subset is **rejected with a Python line number**, never
 silently miscompiled:
@@ -88,9 +132,20 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: keyed lists, props
-and component composition, arithmetic beyond `+`, lifecycle hooks, a router,
-and the WASM backend.
+Not yet supported — the next milestones, roughly in order: props and
+component composition, dynamic `className`, arithmetic beyond `+`, `enumerate`,
+lifecycle hooks, a router, and the WASM backend.
+
+Known gaps worth knowing about:
+
+- **Bundle size.** Every app ships the whole runtime unminified: about 5 KB
+  gzipped today (about 2.6 KB without comments). The compiler should import
+  only what an app uses, and the build should minify.
+- **`+` on two values of unknown type** (e.g. `a["tags"] + b["tags"]`) uses
+  JavaScript's `+`, which is wrong if both are lists. Literals and `state([])`
+  values are handled.
+- **Floats display as JavaScript prints them**: `1.0` shows as `1`.
+- **Missing dict keys** give `None` rather than raising `KeyError`.
 
 ## Why JavaScript first
 
@@ -123,14 +178,16 @@ near-native speed for compute *between* DOM updates.
 ## Development
 
 ```sh
-cargo test                                        # 29 compiler tests
-./tests/run-browser.sh                            # 25 checks in headless Chrome
+cargo test                                        # 48 compiler tests
+./tests/run-browser.sh                            # 56 checks in headless Chrome
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidderc -- examples/toggle.py    # compile an example
 python3 -m http.server -d dist                    # then open localhost:8000
 ```
 
-The browser suite runs the real compiled output against Chrome's real DOM.
+The browser suite runs the real compiled output against Chrome's real DOM,
+including a seeded stress test of 5,200 random list operations that checks
+order, row identity, row content and disposal after every step.
 
 ## License
 
