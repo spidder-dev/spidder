@@ -119,5 +119,12 @@ spidder does not need them:
 | `useMemo`, `useCallback`, `React.memo` | They avoid repeating work on re-render. There is no re-render. |
 | "rules of hooks" (no hooks in conditions) | They exist because hooks are matched by call order on every re-render. Our body runs once. |
 
-When lifecycle functions arrive (run code when a component is put on the
-page, or removed), they will follow the same rule: no dependency lists.
+The lifetime functions follow the same rule. `on_mount` and `on_cleanup` run
+when a component arrives on the page and when it leaves. `every` and `after`
+are timers that stop by themselves when their component leaves. `fetch(url)`
+fetches again when what its URL reads changes. None of them takes a
+dependency list:
+
+```python
+user, loading, error = fetch(f"/api/users/{user_id}")   # refetches when user_id changes
+```
