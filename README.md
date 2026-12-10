@@ -284,12 +284,25 @@ Card("Profile", children=[
 ])
 ```
 
-`spidder.ui` ships with the compiler: Button, Badge, Card, Stack, TextField,
-Checkbox, Switch, Select, Tabs and Alert. It is written in the same Python you
-write, so every call is checked, and a release build includes only the
-components you use. It is styled with Tailwind, with one palette, focus rings
-for keyboard users, and ARIA roles for screen readers. See
-`examples/gallery.py`.
+`spidder.ui` ships with the compiler:
+
+| For | Components |
+|---|---|
+| Actions and labels | `Button`, `Badge` |
+| Layout | `Card`, `Stack`, `Tabs` |
+| Form input | `TextField`, `Checkbox`, `Switch`, `Select` |
+| Feedback | `Alert`, `Toast` (closes itself), `Spinner` |
+| Loading data | `AsyncView`: a Spinner while loading, an Alert on error, then your content |
+
+```python
+users, loading, error = fetch("/api/users")
+AsyncView(loading, error, children=ul([li(u["name"], key=u["id"]) for u in users]))
+```
+
+It is written in the same Python you write, so every call is checked, and a
+release build includes only the components you use. It is styled with
+Tailwind, with one palette, focus rings for keyboard users, and ARIA roles for
+screen readers. See `examples/gallery.py` and `examples/team.py`.
 
 ## Several files
 
@@ -442,11 +455,15 @@ python3 tools/sync-doc-snippets.py docs/PHASE-4.md   # refresh quoted code
 ./tools/build-pdf.sh                                 # rebuild the PDFs
 ```
 
+## Changes
+
+What each release added is in [CHANGELOG.md](CHANGELOG.md).
+
 ## Development
 
 ```sh
-cargo test                                        # 153 Rust tests
-./tests/run-browser.sh                            # 395 checks in Chrome, both builds
+cargo test                                        # 155 Rust tests
+./tests/run-browser.sh                            # 413 checks in Chrome, both builds
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidder -- examples/tasks.py      # compile an example
 cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload

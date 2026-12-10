@@ -1272,9 +1272,18 @@ impl<'a> Analyser<'a> {
         let mut children = Vec::new();
         let mut key = None;
 
-        // Positional arguments are children: `button("Click me")`.
+        // Positional arguments are children: `button("Click me")`. A list
+        // literal is several children, as with `children=[...]`:
+        // `ul([li("a"), li("b")])`.
         for arg in &call.arguments.args {
-            children.push(self.node(arg)?);
+            match arg {
+                PyExpr::List(list) => {
+                    for child in &list.elts {
+                        children.push(self.node(child)?);
+                    }
+                }
+                other => children.push(self.node(other)?),
+            }
         }
 
         for keyword in &call.arguments.keywords {
@@ -1690,6 +1699,13 @@ impl<'a> Analyser<'a> {
                         && self.signature(name.id.as_str()).is_some() {
                             return Err(CompileError::new(
                                 ErrorKind::ComponentInValue { name: name.id.to_string() },
+                                offset,
+                            ));
+                        }
+                    if let PyExpr::Name(name) = call.func.as_ref()
+                        && ELEMENTS.contains(&name.id.as_str()) {
+                            return Err(CompileError::new(
+                                ErrorKind::ElementInValue { name: name.id.to_string() },
                                 offset,
                             ));
                         }

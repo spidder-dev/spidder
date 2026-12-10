@@ -5,7 +5,7 @@ play the server.
 """
 
 from spidder import component, state, every, fetch, div, h1, p, ul, li, button
-from spidder.ui import Alert, Badge, Button, Card, Stack
+from spidder.ui import AsyncView, Badge, Button, Card, Stack
 
 
 @component
@@ -22,11 +22,7 @@ def Member(member_id: int):
     member, loading, error = fetch(f"/team/{member_id}.json")
     return Card(
         "Details",
-        children=p("Loading...", className="text-sm text-slate-500")
-        if loading
-        else Alert("Could not load this person", tone="error", children=p(error))
-        if error
-        else p(member["bio"] if member else "", className="text-sm text-slate-700"),
+        children=AsyncView(loading, error, children=p(member["bio"] if member else "", className="text-sm text-slate-700")),
     )
 
 
@@ -39,11 +35,12 @@ def Team():
         className="mx-auto mt-12 flex max-w-lg flex-col gap-6 px-4",
         children=[
             Stack(horizontal=True, children=[h1("Team", className="text-2xl font-bold"), Clock()]),
-            p("Loading the team...", className="text-slate-500")
-            if loading
-            else Alert("Could not load the team", tone="error", children=p(error))
-            if error
-            else ul(
+            # A Spinner while loading, an Alert on error, the list once it is here.
+            AsyncView(
+                loading,
+                error,
+                label="Loading the team",
+                children=ul(
                 className="flex flex-col gap-1",
                 children=[
                     li(
@@ -56,6 +53,7 @@ def Team():
                     )
                     for person in team
                 ],
+                ),
             ),
             Member(picked) if picked else p("Pick someone to see more.", className="text-sm text-slate-500"),
             Button("Reload", variant="secondary", on_click=reload),

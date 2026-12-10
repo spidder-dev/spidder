@@ -1314,3 +1314,17 @@ fn lifetime_misuse_is_reported() {
     let source = "@component\ndef App(on_mount):\n    on_mount(lambda: on_mount())\n    return p(\"x\")\n";
     rejects(source, "`on_mount` is the name of spidder's `on_mount()`", 3);
 }
+
+#[test]
+fn a_list_of_elements_can_be_passed_positionally() {
+    let source = "@component\ndef App():\n    return ul([li(\"Ada\"), li(\"Grace\")], className=\"names\")\n";
+    let js = compile(source).expect("a positional list is several children");
+    assert_eq!(js.matches(r#"document.createElement("li")"#).count(), 2, "{js}");
+    assert_eq!(js.matches(".appendChild(__el").count(), 2, "{js}");
+}
+
+#[test]
+fn an_element_used_as_a_value_says_so() {
+    let source = "@component\ndef App():\n    return p(len(li(\"x\")))\n";
+    rejects(source, "`li(...)` makes an element, so it cannot be used as a value here", 3);
+}

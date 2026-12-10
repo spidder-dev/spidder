@@ -1,7 +1,7 @@
 """A settings page built only from spidder.ui, with no classes of its own."""
 
 from spidder import component, state, div, h1, p
-from spidder.ui import Alert, Badge, Button, Card, Checkbox, Select, Stack, Switch, Tabs, TextField
+from spidder.ui import Badge, Button, Card, Checkbox, Select, Stack, Switch, Tabs, TextField, Toast
 
 
 @component
@@ -13,6 +13,7 @@ def Gallery():
     alerts, set_alerts = state(False)
     theme, set_theme = state("System")
     saved, set_saved = state(False)
+    toast, set_toast = state(False)
 
     return div(
         className="mx-auto mt-12 flex max-w-lg flex-col gap-6 px-4",
@@ -56,12 +57,13 @@ def Gallery():
                     ],
                 ),
             ),
-            Alert("Saved", tone="success", children=p(f"Thanks, {name}.")) if saved else None,
+            # Closes itself after three seconds.
+            Toast(f"Saved, {name}.", on_close=lambda: set_toast(False), tone="success") if toast else None,
             Stack(
                 horizontal=True,
                 gap="sm",
                 children=[
-                    Button("Save", on_click=lambda: set_saved(True)),
+                    Button("Save", on_click=lambda: (set_saved(True), set_toast(True))),
                     Button("Reset", variant="secondary", on_click=lambda: (set_name("Ada"), set_email(""), set_saved(False))),
                     Button("Delete account", variant="danger", size="sm", disabled=True),
                 ],
