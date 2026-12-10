@@ -202,6 +202,50 @@ error: `Badge()` has no parameter `color` (it takes: label, tone)
    |                         ^
 ```
 
+## Forms
+
+A handler can take one parameter, which receives the event's **value**, not
+an event object: the text typed, the box ticked, the option picked, the key
+pressed.
+
+```python
+form(
+    on_submit=lambda: (set_todos(todos + [text]), set_text("")) if text else None,
+    children=[
+        input(value=text, on_input=lambda t: set_text(t)),
+        button("Add", type="submit"),
+    ],
+)
+```
+
+| Event | The parameter is |
+|---|---|
+| `on_input`, `on_change` on a text field, textarea or select | the text, a `str` |
+| the same on a checkbox or radio | ticked or not, a `bool` |
+| the same on a number or range input | a number, or `None` when empty |
+| `on_keydown`, `on_keyup` | the key's name, e.g. `"Enter"` |
+
+A tuple runs several calls in order, and `... if test else ...` picks one.
+Submitting a form never reloads the page.
+
+## The component library
+
+```python
+from spidder.ui import Button, Card, TextField
+
+Card("Profile", children=[
+    TextField(name, on_input=lambda v: set_name(v), label="Name"),
+    Button("Save", on_click=lambda: set_saved(True)),
+])
+```
+
+`spidder.ui` ships with the compiler: Button, Badge, Card, Stack, TextField,
+Checkbox, Switch, Select, Tabs and Alert. It is written in the same Python you
+write, so every call is checked, and a release build includes only the
+components you use. It is styled with Tailwind, with one palette, focus rings
+for keyboard users, and ARIA roles for screen readers. See
+`examples/gallery.py`.
+
 ## Several files
 
 Components can live in their own files and be imported the Python way:
@@ -257,8 +301,9 @@ f-strings, `+` (strings, numbers and lists), comparisons including chains and
 (including `{**d}`), literal indexing (`d["k"]`, `xs[-1]`), list
 comprehensions with `if` filters, `len`/`list`/`reversed`/`sorted`,
 conditional rendering, keyed lists, dynamic attributes, components with
-props, callbacks and `children`, components imported from other files, and
-`on_*` handlers that call a setter or a callback prop.
+props, callbacks and `children`, components imported from other files,
+event values and forms, the `spidder.ui` component library, and `on_*`
+handlers that call setters or callback props.
 
 Anything outside that subset is **rejected with a Python line number**, never
 silently miscompiled:
@@ -271,10 +316,11 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: event values and
-form input, a component library, lifecycle functions (without dependency
-lists), importing constants and helpers (only components cross files today),
-arithmetic beyond `+`, `enumerate`, a router, and the WASM backend.
+Not yet supported — the next milestones, roughly in order: lifecycle
+functions (without dependency lists), fetching data, more library components
+(dialog, menu, table), importing constants and helpers (only components cross
+files today), arithmetic beyond `+`, `enumerate`, a router, and the WASM
+backend.
 
 Known gaps worth knowing about:
 
@@ -282,6 +328,8 @@ Known gaps worth knowing about:
   do not rename variables, by choice: that keeps the minifier unable to
   change meaning.
 - **Only components cross files**, and only within the entry file's folder.
+- **The library needs Tailwind.** The dev server loads it from Tailwind's CDN;
+  a production build has to include Tailwind itself.
 - **A prop read always costs an effect**, even when the caller passes a
   constant, because the child is compiled once for every caller.
 - **`+` on two values of unknown type** (e.g. `a["tags"] + b["tags"]`) uses
@@ -329,26 +377,29 @@ Written for someone joining the project: assumes Python, not Rust.
 - [docs/PHASE-3.md](docs/PHASE-3.md) — release builds and components across
   files: tree-shaking, why the minifier cannot break code, and how imports
   are resolved and checked.
+- [docs/PHASE-4.md](docs/PHASE-4.md) — forms and the component library: event
+  values instead of event objects, and `spidder.ui`, written in spidder.
 
 All are also PDFs in `docs/`. Code listings in the docs are quoted from real
 compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
 of date. To refresh them after a change:
 
 ```sh
-python3 tools/sync-doc-snippets.py docs/PHASE-3.md   # refresh quoted code
+python3 tools/sync-doc-snippets.py docs/PHASE-4.md   # refresh quoted code
 ./tools/build-pdf.sh                                 # rebuild the PDFs
 ```
 
 ## Development
 
 ```sh
-cargo test                                        # 117 Rust tests
-./tests/run-browser.sh                            # 233 checks in Chrome, both builds
+cargo test                                        # 131 Rust tests
+./tests/run-browser.sh                            # 307 checks in Chrome, both builds
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidderc -- examples/tasks.py     # compile an example
 cargo run --bin spidderc -- dev examples/tasks.py # serve it with live reload
 cargo run --bin spidderc -- explain examples/tasks.py  # print its wires
 cargo run --bin spidderc -- examples/dashboard.py --release  # three files, one bundle
+cargo run --bin spidderc -- dev examples/gallery.py   # the component library
 python3 -m http.server -d dist                    # then open localhost:8000
 ```
 

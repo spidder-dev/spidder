@@ -39,6 +39,7 @@ intro_html = markdown.markdown(intro)
 
 doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>{title}</title>
+<base href="{src.parent.resolve().as_uri()}/">
 <style>
   @page {{ size: A4; margin: 19mm 17mm 21mm; }}
   @page {{ @bottom-center {{ content: counter(page); }} }}
