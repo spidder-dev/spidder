@@ -1,6 +1,6 @@
 # Phase 1 — Conditional Rendering and Keyed Lists
 
-**Status:** complete · **Repo:** `TheCodeHeist-Coder/spidder` (private) · **Commits:** `dd9ed76` (conditionals), `01f2fb3` (lists)
+**Status:** complete · **Repo:** `spidder-dev/spidder` (private) · **Commits:** `dd9ed76` (conditionals), `01f2fb3` (lists)
 
 This document continues [PHASE-0.md](PHASE-0.md). Same audience: a co-founder
 who knows Python well and has not written Rust. Read Phase 0 first if you have

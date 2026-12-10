@@ -1,6 +1,6 @@
 # Phase 4 — Forms and a Component Library
 
-**Status:** complete · **Repo:** `TheCodeHeist-Coder/spidder` (private) · **Branch:** `phase-4`
+**Status:** complete · **Repo:** `spidder-dev/spidder` (private) · **Branch:** `phase-4`
 
 This document continues [PHASE-3.md](PHASE-3.md), for the same reader: a
 co-founder who knows Python well and has not written Rust. It uses the

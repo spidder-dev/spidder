@@ -18,7 +18,7 @@ classifiers = [
 ]
 
 [project.urls]
-Repository = "https://github.com/TheCodeHeist-Coder/spidder"
+Repository = "https://github.com/spidder-dev/spidder"
 
 # maturin ships the Rust compiler as programs inside the wheel (`spidder`, and
 # `spidderc`, its original name), next to the Python package in python/, so

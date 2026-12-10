@@ -1,6 +1,6 @@
 # Phase 0 — What We Built, and Why It Was Built This Way
 
-**Status:** complete · **Repo:** `TheCodeHeist-Coder/spidder` (private) · **Commit:** `77abb97`
+**Status:** complete · **Repo:** `spidder-dev/spidder` (private) · **Commit:** `77abb97`
 
 This document is for a co-founder joining now. It assumes you know Python well
 and have never written Rust. It explains what exists, how to run it, how each
@@ -84,7 +84,7 @@ Supporting numbers, all measured on this machine:
 Requires Rust (any version ≥ 1.98) and Node. Nothing else.
 
 ```sh
-git clone git@github.com:TheCodeHeist-Coder/spidder.git
+git clone git@github.com:spidder-dev/spidder.git
 cd spidder
 
 cargo test                                        # 15 tests
@@ -601,4 +601,4 @@ python3 -m http.server -d dist                    # view at localhost:8000
 | **Transpiler / compiler** | Translates one language to another. Ours: Python → JavaScript (later WASM). |
 | **maturin** | Packages a Rust binary inside a Python wheel, so `pip install` suffices. |
 
-**Repo:** https://github.com/TheCodeHeist-Coder/spidder (private — ask for access)
+**Repo:** https://github.com/spidder-dev/spidder (private — ask for access)

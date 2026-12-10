@@ -1,6 +1,6 @@
 # Phase 3 — Release Builds and Components Across Files
 
-**Status:** complete · **Repo:** `TheCodeHeist-Coder/spidder` (private) · **Branch:** `phase-3`
+**Status:** complete · **Repo:** `spidder-dev/spidder` (private) · **Branch:** `phase-3`
 
 This document continues [PHASE-2.md](PHASE-2.md), for the same reader: a
 co-founder who knows Python well and has not written Rust. It uses the

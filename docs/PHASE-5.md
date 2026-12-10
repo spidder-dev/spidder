@@ -1,6 +1,6 @@
 # Phase 5 — Installing spidder, and Tailwind with Nothing to Set Up
 
-**Status:** complete · **Repo:** `TheCodeHeist-Coder/spidder` (private) · **Branch:** `phase-5`
+**Status:** complete · **Repo:** `spidder-dev/spidder` (private) · **Branch:** `phase-5`
 
 This document continues [PHASE-4.md](PHASE-4.md), for the same reader: a
 co-founder who knows Python well and has not written Rust.

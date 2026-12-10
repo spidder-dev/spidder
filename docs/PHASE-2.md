@@ -1,6 +1,6 @@
 # Phase 2 — Components, Props and Dynamic Attributes
 
-**Status:** complete · **Repo:** `TheCodeHeist-Coder/spidder` (private)
+**Status:** complete · **Repo:** `spidder-dev/spidder` (private)
 
 This document continues [PHASE-1.md](PHASE-1.md). Same audience: a co-founder
 who knows Python well and has not written Rust. It assumes the vocabulary of

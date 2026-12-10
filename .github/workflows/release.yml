@@ -3,7 +3,7 @@
 #
 # Publishing uses PyPI's trusted publishing: no token is stored here. Before
 # the first tag, add this repository as a trusted publisher on PyPI (the
-# project's Publishing settings): owner TheCodeHeist-Coder, repository
+# project's Publishing settings): owner spidder-dev, repository
 # spidder, workflow release.yml, environment pypi.
 #
 # Running it by hand (Actions > release > Run workflow) builds and tests the
