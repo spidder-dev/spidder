@@ -86,4 +86,15 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # Refuse to publish if the tag and the version inside the files
+      # disagree (tag v0.1.0 must publish spidder-0.1.0...).
+      - name: Check the tag matches the version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          ls dist
+          test -f "dist/spidder-$version.tar.gz" || {
+            echo "::error::tag $GITHUB_REF_NAME does not match the package version (no dist/spidder-$version.tar.gz)"
+            exit 1
+          }
       - uses: pypa/gh-action-pypi-publish@release/v1
