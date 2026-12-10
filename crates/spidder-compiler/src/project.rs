@@ -10,6 +10,9 @@
 //! | `from .ui import Badge` | `ui.py` beside the importing file |
 //! | `from ..ui import Badge` | `ui.py` one folder up |
 //!
+//! `spidder.ui`, the component library, ships inside the compiler: it is
+//! spidder Python like any other file, compiled and checked with the app.
+//!
 //! A module with no such file (`typing`, `spidder`) is not ours, and is left
 //! alone: calling one of its names as a component is reported by the
 //! analyser. Files are analysed dependencies first, so each file is checked
@@ -20,7 +23,13 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::analyse::{self, Analysis, Imported};
 use crate::error::{CompileError, ErrorKind};
+use crate::ir::{Arg, Node};
 use crate::{bundle, codegen};
+
+/// Modules that ship with spidder: (module name, path shown in errors and
+/// used for output, source). They import nothing but `spidder` itself.
+const LIBRARY: &[(&str, &str, &str)] =
+    &[("spidder.ui", "spidder/ui.py", include_str!("../../../python/spidder/ui.py"))];
 
 /// An entry file and everything it imports, dependencies first.
 pub struct Project {
@@ -40,6 +49,8 @@ pub struct Module {
     pub imported: Vec<Imported>,
     /// Each imported module name, and the index of its module.
     pub deps: Vec<(String, usize)>,
+    /// Shipped with spidder, not a file in the project.
+    pub library: bool,
 }
 
 impl Project {
@@ -57,9 +68,10 @@ impl Project {
         self.modules.last().expect("the entry is always loaded")
     }
 
-    /// Every source file, for a watcher.
+    /// Every source file in the project, for a watcher. Library modules are
+    /// part of the compiler, not files to watch.
     pub fn sources(&self) -> Vec<PathBuf> {
-        self.modules.iter().map(|module| module.path.clone()).collect()
+        self.modules.iter().filter(|m| !m.library).map(|m| m.path.clone()).collect()
     }
 
     /// A development build: one module per file, importing each other and
@@ -79,18 +91,29 @@ impl Project {
             .collect()
     }
 
-    /// A release build: every file in one minified bundle.
+    /// A release build: every file in one minified bundle, holding only the
+    /// components the entry file's components use, directly or not. Using
+    /// one component from a library does not ship the rest of it.
     pub fn release(&self) -> String {
+        let used = self.used_components();
+        let is_used = |index: usize, name: &str| used.contains(&(index, name.to_string()));
         let id = |module: &Module| module.out.with_extension("").to_string_lossy().replace('\\', "/");
         let modules: Vec<bundle::Module> = self
             .modules
             .iter()
-            .map(|module| bundle::Module {
+            .enumerate()
+            .filter(|(index, module)| {
+                module.analysis.ir.components.iter().any(|c| is_used(*index, &c.name))
+            })
+            .map(|(index, module)| {
+                let mut ir = module.analysis.ir.clone();
+                ir.components.retain(|component| is_used(index, &component.name));
+                (index, module, ir)
+            })
+            .map(|(_, module, ir)| bundle::Module {
                 id: id(module),
-                code: codegen::emit_bundled(&module.analysis.ir),
-                exports: module
-                    .analysis
-                    .ir
+                code: codegen::emit_bundled(&ir),
+                exports: ir
                     .components
                     .iter()
                     .map(|component| codegen::js_name(&component.name))
@@ -98,6 +121,11 @@ impl Project {
                 imports: module
                     .imported
                     .iter()
+                    .filter(|import| {
+                        let (_, dep) =
+                            module.deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
+                        is_used(*dep, &import.name)
+                    })
                     .map(|import| {
                         let (_, index) =
                             module.deps.iter().find(|(dep, _)| *dep == import.module).expect("resolved");
@@ -111,6 +139,63 @@ impl Project {
             })
             .collect();
         bundle::release(crate::RUNTIME_JS, &modules)
+    }
+}
+
+impl Project {
+    /// Every (module index, component name) reachable from the entry
+    /// file's components by following component calls, across files.
+    fn used_components(&self) -> std::collections::HashSet<(usize, String)> {
+        let entry = self.modules.len() - 1;
+        let mut used = std::collections::HashSet::new();
+        let mut pending: Vec<(usize, String)> = self.modules[entry]
+            .analysis
+            .ir
+            .components
+            .iter()
+            .map(|component| (entry, component.name.clone()))
+            .collect();
+        while let Some((index, name)) = pending.pop() {
+            if !used.insert((index, name.clone())) {
+                continue;
+            }
+            let module = &self.modules[index];
+            let Some(component) = module.analysis.ir.components.iter().find(|c| c.name == name) else {
+                continue;
+            };
+            let mut called = Vec::new();
+            calls(&component.root, &mut called);
+            for callee in called {
+                if module.analysis.ir.components.iter().any(|c| c.name == callee) {
+                    pending.push((index, callee));
+                } else if let Some(import) = module.imported.iter().find(|i| i.local == callee) {
+                    let (_, dep) =
+                        module.deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
+                    pending.push((*dep, import.name.clone()));
+                }
+            }
+        }
+        used
+    }
+}
+
+/// The names of the components a view calls, including inside `children`.
+fn calls(node: &Node, found: &mut Vec<String>) {
+    match node {
+        Node::Element { children, .. } => children.iter().for_each(|child| calls(child, found)),
+        Node::Show { then, otherwise, .. } => {
+            then.iter().chain(otherwise.iter()).for_each(|branch| calls(branch, found));
+        }
+        Node::Each { row, .. } => calls(row, found),
+        Node::Component { name, args, .. } => {
+            found.push(name.clone());
+            for (_, arg) in args {
+                if let Arg::Children(nodes) = arg {
+                    nodes.iter().for_each(|child| calls(child, found));
+                }
+            }
+        }
+        Node::Text(_) | Node::Slot(_) => {}
     }
 }
 
@@ -154,8 +239,12 @@ impl Loader {
             if line.module == "spidder" {
                 continue;
             }
-            let Some(file) = self.resolve(&line.module, path) else { continue };
-            let index = match self.load(&file) {
+            let loaded = match LIBRARY.iter().find(|(module, _, _)| *module == line.module) {
+                Some((_, file, source)) => Some(self.load_library(file, source)),
+                None => self.resolve(&line.module, path).map(|file| self.load(&file)),
+            };
+            let Some(loaded) = loaded else { continue };
+            let index = match loaded {
                 Ok(index) => index,
                 Err(err) => {
                     self.stack.pop();
@@ -194,9 +283,39 @@ impl Loader {
 
         let analysis = analyse::analyse_module(&source, &imported).map_err(report)?;
         let out = self.output_path(path)?;
-        self.modules.push(Module { path: path.to_path_buf(), source, out, analysis, imported, deps });
+        self.modules.push(Module {
+            path: path.to_path_buf(),
+            source,
+            out,
+            analysis,
+            imported,
+            deps,
+            library: false,
+        });
         let index = self.modules.len() - 1;
         self.by_path.insert(canonical, index);
+        Ok(index)
+    }
+
+    /// Load a module that ships with spidder.
+    fn load_library(&mut self, file: &str, source: &str) -> Result<usize, String> {
+        let key = PathBuf::from(format!("<spidder>/{file}"));
+        if let Some(index) = self.by_path.get(&key) {
+            return Ok(*index);
+        }
+        // An error here is a bug in spidder, but report it like any other.
+        let analysis = analyse::analyse_module(source, &[]).map_err(|err| err.report(source, file))?;
+        self.modules.push(Module {
+            path: PathBuf::from(file),
+            source: source.to_string(),
+            out: Path::new(file).with_extension("js"),
+            analysis,
+            imported: Vec::new(),
+            deps: Vec::new(),
+            library: true,
+        });
+        let index = self.modules.len() - 1;
+        self.by_path.insert(key, index);
         Ok(index)
     }
 

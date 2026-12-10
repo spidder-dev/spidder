@@ -1,0 +1,100 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder.ui</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Drives every component of spidder.ui (tests/fixtures/library.py) with
+  // real events. With `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const library = await import(dir + "library.js");
+  const { mount } = release ? library : await import("../../dist/runtime.js");
+  const { Library } = library;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  try {
+    const app = document.getElementById("app");
+    mount(Library, app);
+    await settle();
+    const $ = (selector) => app.querySelector(selector);
+    const text = (selector) => $(selector)?.textContent;
+
+    // TextField
+    const field = app.querySelector('input[aria-label="Name"]');
+    check(field?.value === "Ada", "TextField shows its value");
+    check([...app.querySelectorAll("span")].some((s) => s.textContent === "Your name"), "TextField shows its hint");
+    field.value = "Grace";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    check(text(".out-name") === "name=Grace", "TextField's on_input receives the text");
+
+    // Checkbox, by the box and by its label
+    const box = app.querySelector('input[type="checkbox"]');
+    box.click();
+    await settle();
+    check(text(".out-agree") === "agree=True" && box.checked, "Checkbox toggles from the box");
+    [...app.querySelectorAll("span")].find((s) => s.textContent === "Agree").click();
+    await settle();
+    check(text(".out-agree") === "agree=False" && !box.checked, "Checkbox toggles from its label");
+
+    // Switch
+    const sw = app.querySelector('[role="switch"]');
+    check(sw.getAttribute("aria-checked") === "false", "Switch starts off, and says so to screen readers");
+    sw.click();
+    await settle();
+    check(text(".out-on") === "on=True" && sw.getAttribute("aria-checked") === "true", "Switch turns on");
+
+    // Select
+    const sel = app.querySelector("select");
+    check(sel.value === "M" && sel.options.length === 3, "Select shows its options and starts on the value");
+    sel.value = "L";
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    check(text(".out-size") === "size=L", "Select's on_change receives the option");
+
+    // Tabs
+    const tabs = [...app.querySelectorAll('[role="tab"]')];
+    check(tabs.map((t) => t.getAttribute("aria-selected")).join() === "true,false", "Tabs mark the selected tab");
+    tabs[1].click();
+    await settle();
+    check(!!$(".panel-two") && !$(".panel-one"), "clicking a tab switches the content");
+    check(tabs.map((t) => t.getAttribute("aria-selected")).join() === "false,true", "and moves the selection");
+
+    // Buttons
+    const buttons = [...app.querySelectorAll("button")].filter((b) => !b.getAttribute("role"));
+    const [primary, danger, off] = buttons;
+    primary.click();
+    await settle();
+    check(text(".out-clicks") === "clicks=1", "Button's on_click runs");
+    check(primary.className.includes("bg-slate-900") && danger.className.includes("bg-red-600"),
+      "variants style the button");
+    check(danger.className.includes("text-sm") && danger.className.includes("px-2.5"), "size=\"sm\" makes it small");
+    off.click();
+    await settle();
+    check(off.disabled && text(".out-clicks") === "clicks=1", "a disabled Button does nothing");
+    check(primary.getAttribute("type") === "button", "Buttons do not submit forms unless asked");
+
+    // Card, Badge, Alert
+    check(!!$("h3") && $("h3").textContent === "Title", "Card shows its title");
+    check([...app.querySelectorAll("p")].some((x) => x.textContent === "Desc"), "Card shows its description");
+    const badge = [...app.querySelectorAll("span")].find((s) => s.textContent === "new");
+    check(badge?.className.includes("bg-green-100"), "Badge's tone colours it, and children render inside Card");
+    const alert = $('[role="alert"]');
+    check(alert?.textContent.includes("Heads up") && alert.textContent.includes("Careful.") &&
+      alert.className.includes("bg-amber-50"), "Alert shows its title, children and tone");
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>
