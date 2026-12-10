@@ -136,24 +136,41 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
                 Some(classes) => emit_attr(&var, "class", classes, out),
                 None => {}
             }
-            for (name, value) in attrs {
+            // A select can only show a value once its options exist, so its
+            // `value` is written after the children are appended.
+            let after_children = |name: &str| tag == "select" && name == "value";
+            for (name, value) in attrs.iter().filter(|(name, _)| !after_children(name)) {
                 emit_attr(&var, name, value, out);
             }
             for handler in handlers {
                 // One listener per event. It runs the setter, which notifies
                 // only the effects subscribed to that signal. The event object
-                // is not passed on, so a callback never receives it.
+                // itself is never passed on: a handler that takes a parameter
+                // receives the event's value instead (`__rt.value`).
+                let value = "__rt.value(__e)";
+                // A submitted form must not reload the page.
+                let prevent = if handler.event == "submit" { "__e.preventDefault(); " } else { "" };
                 let body = match &handler.callback {
-                    Callback::Lambda { action, .. } => action_js(action),
+                    Callback::Lambda { params, action } => match params.as_slice() {
+                        [param] => format!(
+                            "{{ {prevent}const {} = {value}; {}; }}",
+                            js_ident(param),
+                            action_js(action)
+                        ),
+                        _ if prevent.is_empty() => action_js(action),
+                        _ => format!("{{ {prevent}{}; }}", action_js(action)),
+                    },
                     // A callback prop may be None (`on_close=None`), which
                     // means "no handler", as it would for the element.
                     Callback::Forward(name) => {
                         let name = js_ident(name);
-                        format!("{{ if ({name}) {name}(); }}")
+                        let arg = if handler.gives_value { value } else { "" };
+                        format!("{{ {prevent}if ({name}) {name}({arg}); }}")
                     }
                 };
+                let param = if body.contains("__e") { "__e" } else { "" };
                 out.push_str(&format!(
-                    "  {var}.addEventListener({event}, () => {body});\n",
+                    "  {var}.addEventListener({event}, ({param}) => {body});\n",
                     event = js_string(&handler.event),
                 ));
             }
@@ -161,6 +178,9 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
             for child in children {
                 let child_var = emit_node(child, out, counter);
                 out.push_str(&format!("  {var}.appendChild({child_var});\n"));
+            }
+            for (name, value) in attrs.iter().filter(|(name, _)| after_children(name)) {
+                emit_attr(&var, name, value, out);
             }
             var
         }
@@ -275,6 +295,15 @@ fn action_js(action: &Action) -> String {
         Action::Call { callback, args } => {
             let args: Vec<String> = args.iter().map(js).collect();
             format!("{}({})", js_ident(callback), args.join(", "))
+        }
+        // One expression, so it fits anywhere a single call did.
+        Action::Sequence(actions) => {
+            let actions: Vec<String> = actions.iter().map(action_js).collect();
+            format!("({})", actions.join(", "))
+        }
+        Action::If { test, then, otherwise } => {
+            let otherwise = otherwise.as_deref().map_or("undefined".to_string(), action_js);
+            format!("({} ? {} : {otherwise})", js(test), action_js(then))
         }
     }
 }

@@ -21,9 +21,11 @@ status=0
 # release bundles, which must behave identically.
 for mode in "" "?release"; do
   for page in tests/browser/*.html; do
-    output="$("$chrome" --headless --disable-gpu --no-sandbox \
+    # A wall-clock limit, so a page that never finishes (one that keeps
+    # reloading itself, say) fails instead of hanging the run.
+    output="$(timeout 180 "$chrome" --headless --disable-gpu --no-sandbox \
       --allow-file-access-from-files --virtual-time-budget=600000 \
-      --dump-dom "file://$root/$page$mode" 2>/dev/null)"
+      --dump-dom "file://$root/$page$mode" 2>/dev/null || true)"
 
     # Pull the results block out of the dumped DOM.
     results="$(printf '%s' "$output" | sed -n '/<pre id="results">/,/<\/pre>/p' \
@@ -33,6 +35,7 @@ for mode in "" "?release"; do
     printf '%s\n' "$results"
     case "$results" in
       *"RESULT: ALL PASSED"*) ;;
+      "") echo "FAIL  the page did not finish (timed out or reloaded itself)"; status=1 ;;
       *) status=1 ;;
     esac
   done

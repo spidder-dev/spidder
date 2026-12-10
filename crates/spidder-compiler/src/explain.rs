@@ -18,7 +18,7 @@
 use std::fmt::Write as _;
 
 use crate::error::CompileError;
-use crate::ir::{Action, Arg, Callback, ComponentIR, Expr, ModuleIR, Node, PropRole};
+use crate::ir::{Arg, Callback, ComponentIR, Expr, ModuleIR, Node, PropRole};
 
 /// Explain every component in `source`: its live values and their wires.
 pub fn explain(source: &str, filename: &str) -> Result<String, CompileError> {
@@ -171,10 +171,7 @@ impl<'a> Explainer<'a> {
 
     fn handler_reads(&mut self, callback: &Callback, context: &Context) {
         let Callback::Lambda { params, action } = callback else { return };
-        let args: Vec<&Expr> = match action {
-            Action::Set { arg, .. } => vec![arg],
-            Action::Call { args, .. } => args.iter().collect(),
-        };
+        let args: Vec<&Expr> = action.exprs();
         let mut read = Vec::new();
         for arg in args {
             for name in arg.dependencies() {

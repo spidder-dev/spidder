@@ -82,7 +82,9 @@ pub enum ErrorKind {
 
     #[error(
         "`{name}` must be a lambda calling a state setter or a callback prop, \
-         e.g. `{name}=lambda: set_count(count + 1)`"
+         e.g. `{name}=lambda: set_count(count + 1)`. To do more, use a tuple, \
+         `lambda: (add(), set_text(\"\"))`, or a condition, \
+         `lambda: add() if ready else None`"
     )]
     UnsupportedHandler { name: String },
 
@@ -90,10 +92,20 @@ pub enum ErrorKind {
     UnknownSetter { setter: String },
 
     #[error(
-        "an element's event handler takes no parameters yet; \
-         use `lambda: ...`"
+        "`{name}` does not give a value, so its lambda takes no parameter: \
+         `{name}=lambda: ...`. A value comes with `on_input` and `on_change` (what \
+         was typed or picked) and `on_keydown` and `on_keyup` (the key)"
     )]
-    HandlerParams,
+    HandlerParams { name: String },
+
+    #[error("`{name}` takes at most one parameter, which receives the event's value")]
+    HandlerTooManyParams { name: String },
+
+    #[error(
+        "`{name}` gives what was typed or picked, so it belongs on an `input`, \
+         `textarea` or `select`, not on `{tag}`"
+    )]
+    ValueEventOnElement { name: String, tag: String },
 
     #[error("statement not supported in a component body: {found}")]
     UnsupportedStatement { found: &'static str },

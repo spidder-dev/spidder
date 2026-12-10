@@ -991,7 +991,7 @@ fn callback_arity_is_checked_against_the_hint() {
 #[test]
 fn element_handlers_take_no_parameters() {
     let source = "@component\ndef App():\n    n, set_n = state(0)\n    return button(\"x\", on_click=lambda e: set_n(1))\n";
-    rejects(source, "an element's event handler takes no parameters yet", 4);
+    rejects(source, "`on_click` does not give a value, so its lambda takes no parameter", 4);
 }
 
 #[test]
@@ -1102,4 +1102,121 @@ def App():
 
     let source = "from typing import Callable\n\n@component\ndef P(on_pick: Callable[[int], None] | None = None):\n    return button(\"y\", on_click=lambda: on_pick())\n";
     rejects(source, "callback `on_pick` takes 1 argument(s), found 0", 5);
+}
+
+// --- Event values and forms ----------------------------------------------------
+
+#[test]
+fn input_handlers_receive_the_value() {
+    let source = r#"
+@component
+def Form():
+    name, set_name = state("")
+    return input(value=name, on_input=lambda text: set_name(text))
+"#;
+    let js = compile(source).expect("should compile");
+    // The event object stays in JavaScript; Python code gets the value.
+    assert!(
+        js.contains(r#"addEventListener("input", (__e) => { const text = __rt.value(__e); set_name(text); });"#),
+        "{js}"
+    );
+}
+
+#[test]
+fn key_handlers_receive_the_key_and_can_branch() {
+    let source = r#"
+@component
+def Box():
+    text, set_text = state("")
+    items, set_items = state([])
+    return input(
+        value=text,
+        on_input=lambda t: set_text(t),
+        on_keydown=lambda key: (set_items(items + [text]), set_text("")) if key == "Enter" else None,
+    )
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(
+        js.contains(r#"const key = __rt.value(__e); ((key === "Enter") ? (set_items([...items.get(), text.get()]), set_text("")) : undefined);"#),
+        "{js}"
+    );
+}
+
+#[test]
+fn submitting_a_form_never_reloads_the_page() {
+    let source = r#"
+@component
+def Form():
+    sent, set_sent = state(False)
+    return form(button("Send", type="submit"), on_submit=lambda: set_sent(True))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(
+        js.contains(r#"addEventListener("submit", (__e) => { __e.preventDefault(); set_sent(true); });"#),
+        "{js}"
+    );
+}
+
+#[test]
+fn a_tuple_runs_several_calls_in_order() {
+    let source = r#"
+@component
+def Reset():
+    a, set_a = state(1)
+    b, set_b = state(2)
+    return button("Reset", on_click=lambda: (set_a(0), set_b(0)))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"addEventListener("click", () => (set_a(0), set_b(0)));"#), "{js}");
+}
+
+#[test]
+fn forwarded_callbacks_receive_the_value() {
+    let source = r#"
+from typing import Callable
+
+@component
+def Field(value: str, on_input: Callable[[str], None]):
+    return input(value=value, on_input=on_input)
+
+@component
+def Button(on_click: Callable[[], None]):
+    return button("x", on_click=on_click)
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("{ if (on_input) on_input(__rt.value(__e)); }"), "{js}");
+    assert!(js.contains(r#"addEventListener("click", () => { if (on_click) on_click(); });"#), "{js}");
+}
+
+#[test]
+fn value_events_belong_on_form_controls() {
+    let source = "@component\ndef App():\n    t, set_t = state(\"\")\n    return div(on_input=lambda v: set_t(v))\n";
+    rejects(source, "`on_input` gives what was typed or picked, so it belongs on an `input`", 4);
+}
+
+#[test]
+fn a_value_handler_takes_at_most_one_parameter() {
+    let source = "@component\ndef App():\n    t, set_t = state(\"\")\n    return input(on_input=lambda a, b: set_t(a))\n";
+    rejects(source, "`on_input` takes at most one parameter", 4);
+}
+
+#[test]
+fn aria_and_data_attributes_are_passed_through() {
+    let source = "@component\ndef App():\n    return div(\"x\", aria_live=\"polite\", data_test_id=\"box\", role=\"status\")\n";
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"setAttribute("aria-live", "polite")"#), "{js}");
+    assert!(js.contains(r#"setAttribute("data-test-id", "box")"#), "{js}");
+    assert!(js.contains(r#"setAttribute("role", "status")"#), "{js}");
+}
+
+#[test]
+fn a_conditional_handler_runs_its_else_branch() {
+    let source = r#"
+@component
+def Box():
+    last, set_last = state("")
+    return input(on_keydown=lambda key: set_last(key) if key != "Escape" else set_last("esc"))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"((key !== "Escape") ? set_last(key) : set_last("esc"))"#), "{js}");
 }

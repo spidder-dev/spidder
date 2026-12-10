@@ -287,6 +287,20 @@ export function attr(el, name, value) {
 }
 
 /**
+ * The value an event gives a handler that takes a parameter: the key for a
+ * key event; `checked` for a checkbox or radio; a number (or `None` when
+ * empty) for a number or range input; otherwise the text typed or picked.
+ * The event object itself never reaches Python code.
+ */
+export function value(event) {
+  if (event.type === "keydown" || event.type === "keyup") return event.key;
+  const el = event.target;
+  if (el.type === "checkbox" || el.type === "radio") return el.checked;
+  if (el.type === "number" || el.type === "range") return el.value === "" ? null : Number(el.value);
+  return el.value;
+}
+
+/**
  * Mark the positions forming a longest strictly increasing subsequence of
  * `values`, ignoring negative entries (new rows). O(n log n).
  */

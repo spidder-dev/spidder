@@ -41,6 +41,18 @@ __all__ = [
     "tr",
     "td",
     "th",
+    "select",
+    "option",
+    "fieldset",
+    "legend",
+    "strong",
+    "em",
+    "small",
+    "code",
+    "pre",
+    "hr",
+    "article",
+    "aside",
 ]
 
 
@@ -89,3 +101,15 @@ tbody = _declaration("tbody")
 tr = _declaration("tr")
 td = _declaration("td")
 th = _declaration("th")
+select = _declaration("select")
+option = _declaration("option")
+fieldset = _declaration("fieldset")
+legend = _declaration("legend")
+strong = _declaration("strong")
+em = _declaration("em")
+small = _declaration("small")
+code = _declaration("code")
+pre = _declaration("pre")
+hr = _declaration("hr")
+article = _declaration("article")
+aside = _declaration("aside")

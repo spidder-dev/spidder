@@ -1,0 +1,110 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder event values and forms</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/forms.py and drives it with real browser events:
+  // typing, ticking, picking, pressing keys and submitting.
+  // With `?release` it runs against the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const forms = await import(dir + "forms.js");
+  const { mount } = release ? forms : await import("../../dist/runtime.js");
+  const { Forms } = forms;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  // What a person typing does: change the value, then fire `input`.
+  const type = async (el, text) => {
+    el.value = text;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+  };
+
+  try {
+    const app = document.getElementById("app");
+    mount(Forms, app);
+    await settle();
+    const $ = (selector) => app.querySelector(selector);
+    const text = $(".text");
+
+    // ---- Text fields ---------------------------------------------------
+    await type(text, "milk");
+    check($(".typed").textContent === "typed: milk", "`on_input` receives the text typed");
+    check(text.value === "milk", "the field still shows what was typed (no caret-jumping rewrite)");
+
+    // ---- Submitting a form ------------------------------------------------
+    const marker = (window.__notReloaded = {});
+    $(".add-form").requestSubmit();
+    await settle();
+    check(window.__notReloaded === marker, "submitting the form does not reload the page");
+    check([...app.querySelectorAll(".todos li")].map((li) => li.textContent).join() === "milk",
+      "the submit handler adds the item");
+    check(text.value === "" && $(".typed").textContent === "typed: ",
+      "a tuple in the handler also clears the field, in the same click");
+
+    $(".add-form").requestSubmit(); // empty: the condition is false
+    await settle();
+    check(app.querySelectorAll(".todos li").length === 1,
+      "`... if text else None` does nothing when the field is empty");
+
+    await type(text, "eggs");
+    $(".add").click(); // a submit button submits the form
+    await settle();
+    check([...app.querySelectorAll(".todos li")].map((li) => li.textContent).join() === "milk,eggs",
+      "clicking the submit button submits too");
+
+    // ---- Checkboxes --------------------------------------------------------
+    const agree = $(".agree");
+    agree.click();
+    await settle();
+    check($(".agreed").textContent === "agreed", "a checkbox's `on_change` receives True");
+    agree.click();
+    await settle();
+    check($(".agreed").textContent === "not agreed", "and False when unticked");
+
+    // ---- Selects -----------------------------------------------------------
+    const size = $(".size");
+    check(size.value === "m", `a select starts on the state's value, "m" (shows "${size.value}")`);
+    size.value = "s";
+    size.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    check($(".size-out").textContent === "size s", "a select's `on_change` receives the value picked");
+
+    // ---- Number inputs -----------------------------------------------------
+    const qty = $(".qty");
+    await type(qty, "12");
+    check($(".qty-out").textContent === "qty 12", "a number input gives a number");
+    await type(qty, "");
+    check($(".qty-out").textContent === "qty None", "an empty number input gives None");
+
+    // ---- Keys ---------------------------------------------------------------
+    $(".keys").dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    await settle();
+    check($(".key-out").textContent === "key a", "`on_keydown` receives the key's name");
+    $(".keys").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle();
+    check($(".key-out").textContent === "key esc", "the `else` branch of a handler runs when the test is false");
+
+    // ---- State back into the controls -------------------------------------
+    agree.click();
+    await settle();
+    await type(text, "half-typed");
+    $(".reset").click();
+    await settle();
+    check(text.value === "" && size.value === "l" && !agree.checked,
+      "setting state updates what every control shows, after the user touched them");
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

@@ -259,8 +259,12 @@ impl Expr {
 pub struct Handler {
     /// DOM event name, e.g. `click`.
     pub event: String,
-    /// What runs when the event fires. Always takes no parameters.
+    /// What runs when the event fires. A lambda takes at most one parameter,
+    /// which receives the event's value (see `Handler::gives_value`).
     pub callback: Callback,
+    /// Whether the callback receives the event's value: what was typed or
+    /// picked for `input`/`change`, the key for `keydown`/`keyup`.
+    pub gives_value: bool,
 }
 
 /// A function value: an element's handler, or a callback prop's argument.
@@ -272,13 +276,36 @@ pub enum Callback {
     Forward(String),
 }
 
-/// The body of a lambda: one call that tells some state about the event.
+/// The body of a lambda: calls that tell some state about the event.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     /// `set_count(count + 1)`.
     Set { setter: String, arg: Expr },
     /// `on_select(item["id"])`: a callback prop, called with arguments.
     Call { callback: String, args: Vec<Expr> },
+    /// `(add(), set_text(""))`: several, in order.
+    Sequence(Vec<Action>),
+    /// `add() if key == "Enter" else None`: one or the other, or nothing.
+    If { test: Expr, then: Box<Action>, otherwise: Option<Box<Action>> },
+}
+
+impl Action {
+    /// Every expression the action evaluates, in order.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        match self {
+            Action::Set { arg, .. } => vec![arg],
+            Action::Call { args, .. } => args.iter().collect(),
+            Action::Sequence(actions) => actions.iter().flat_map(Action::exprs).collect(),
+            Action::If { test, then, otherwise } => {
+                let mut exprs = vec![test];
+                exprs.extend(then.exprs());
+                if let Some(otherwise) = otherwise {
+                    exprs.extend(otherwise.exprs());
+                }
+                exprs
+            }
+        }
+    }
 }
 
 /// What a component's parameter receives.
