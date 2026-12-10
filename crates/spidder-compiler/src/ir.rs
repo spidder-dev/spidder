@@ -18,6 +18,8 @@ pub struct Signal {
     /// Initial value. Its shape is also how the analyser infers the signal's
     /// kind (a `state([])` holds a list).
     pub initial: Expr,
+    /// Byte offset of the `state(...)` line in the Python source.
+    pub at: u32,
 }
 
 /// An expression in a component body.
@@ -315,6 +317,9 @@ pub enum Arg {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node {
     Element {
+        /// Byte offset of this node in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
         /// HTML tag, e.g. `div`.
         tag: String,
         /// Tailwind utility classes. A constant is written once at
@@ -335,6 +340,9 @@ pub enum Node {
     /// 2 leaves the branch alone; only a flip between true and false swaps it.
     /// A branch of `None` renders nothing.
     Show {
+        /// Byte offset of this node in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
         test: Expr,
         then: Option<Box<Node>>,
         otherwise: Option<Box<Node>>,
@@ -347,6 +355,9 @@ pub enum Node {
     /// is reactive: if a key's item is replaced, only the nodes that read the
     /// changed parts update.
     Each {
+        /// Byte offset of this node in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
         /// The list, as an expression. Re-evaluated when it changes.
         source: Expr,
         /// The loop variable's name.
@@ -360,6 +371,9 @@ pub enum Node {
     },
     /// Another component, built in place. Its body runs once, here.
     Component {
+        /// Byte offset of this node in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
         name: String,
         /// Arguments bound to parameter names, as Python would bind them.
         /// Parameters left out take their default inside the component.
@@ -373,6 +387,8 @@ pub enum Node {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComponentIR {
     pub name: String,
+    /// Byte offset of the `def` in the Python source.
+    pub at: u32,
     pub props: Vec<Prop>,
     pub signals: Vec<Signal>,
     pub root: Node,

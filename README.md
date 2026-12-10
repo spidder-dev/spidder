@@ -58,6 +58,21 @@ value changes, exactly that node is written. The component body runs **once**,
 at construction — it is never re-run, so nothing is diffed and no virtual tree
 exists. This is the Solid.js / Leptos model, reached from Python.
 
+In spidder's words ([docs/CONCEPTS.md](docs/CONCEPTS.md)): a component is
+**built once**; anything that can change is a **live value**; each compiled
+link from a live value to the one thing on the page it writes is a **wire**.
+A change writes along its wires and **nothing re-runs**. You can print them:
+
+```
+$ spidderc explain examples/counter.py
+Counter (line 5)
+  count  state, line 6
+    → text in <h1>                             line 11
+
+1 component · 1 live value · 1 wire
+3 elements and 1 text node are built once and never written again.
+```
+
 Compare the generated output for the counter above: the `<h1>` text gets its own
 text node and its own effect, while the static `"Increment"` label gets neither.
 
@@ -228,7 +243,8 @@ error: `mising` is not defined in this component
 Not yet supported — the next milestones, roughly in order: importing
 components from another file, importing only the runtime an app uses (and
 minifying), a component library, arithmetic beyond `+`, `enumerate`, event
-objects and form input, lifecycle hooks, a router, and the WASM backend.
+objects and form input, lifecycle functions (without dependency lists), a
+router, and the WASM backend.
 
 Known gaps worth knowing about:
 
@@ -270,6 +286,9 @@ near-native speed for compute *between* DOM updates.
 
 Written for someone joining the project: assumes Python, not Rust.
 
+- [docs/CONCEPTS.md](docs/CONCEPTS.md) — the vocabulary: which words we kept
+  from React, which are ours (build, live value, wire, no reruns), and what we
+  leave out on purpose.
 - [docs/PHASE-0.md](docs/PHASE-0.md) — the compiler spike: what was built, how
   each stage works, and what it does not prove. Start here.
 - [docs/PHASE-1.md](docs/PHASE-1.md) — conditional rendering and keyed lists:
@@ -291,11 +310,12 @@ python3 tools/sync-doc-snippets.py docs/PHASE-2.md   # refresh quoted code
 ## Development
 
 ```sh
-cargo test                                        # 86 compiler and dev-server tests
+cargo test                                        # 93 compiler, explain and dev-server tests
 ./tests/run-browser.sh                            # 106 checks in headless Chrome
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidderc -- examples/tasks.py     # compile an example
 cargo run --bin spidderc -- dev examples/tasks.py # serve it with live reload
+cargo run --bin spidderc -- explain examples/tasks.py  # print its wires
 python3 -m http.server -d dist                    # then open localhost:8000
 ```
 

@@ -498,6 +498,7 @@ impl<'a> Analyser<'a> {
 
         Ok(ComponentIR {
             name: func.name.to_string(),
+            at: func.name.range().start().to_u32(),
             props: signature.props(),
             signals: self.signals,
             root,
@@ -526,6 +527,7 @@ impl<'a> Analyser<'a> {
         }
 
         Ok(Signal {
+            at: offset.to_u32(),
             name: value.id.to_string(),
             setter: setter.id.to_string(),
             initial: self.expr(&call.arguments.args[0])?,
@@ -559,6 +561,7 @@ impl<'a> Analyser<'a> {
             }
             // Otherwise `a if test else b` in child position swaps subtrees.
             PyExpr::If(cond) => Ok(Node::Show {
+                at: cond.range().start().to_u32(),
                 test: self.truthy(self.expr(&cond.test)?),
                 then: self.branch(&cond.body)?,
                 otherwise: self.branch(&cond.orelse)?,
@@ -641,7 +644,13 @@ impl<'a> Analyser<'a> {
             }
         };
 
-        Ok(Node::Each { source, var, key, row: Box::new(row) })
+        Ok(Node::Each {
+            at: comp.range().start().to_u32(),
+            source,
+            var,
+            key,
+            row: Box::new(row),
+        })
     }
 
     /// Validate a comprehension's single `for` clause.
@@ -792,7 +801,7 @@ impl<'a> Analyser<'a> {
             .map(|(param, value)| Ok((param.name.clone(), self.argument(&component, param, value)?)))
             .collect::<Result<_, CompileError>>()?;
 
-        Ok((Node::Component { name: component, args }, key))
+        Ok((Node::Component { at: offset.to_u32(), name: component, args }, key))
     }
 
     /// Analyse one argument to a component, according to the parameter's role.
@@ -994,7 +1003,7 @@ impl<'a> Analyser<'a> {
             }
         }
 
-        Ok((Node::Element { tag, class_name, attrs, handlers, children }, key))
+        Ok((Node::Element { at: offset.to_u32(), tag, class_name, attrs, handlers, children }, key))
     }
 
     /// Analyse an element's `on_click=lambda: set_count(count + 1)`, or

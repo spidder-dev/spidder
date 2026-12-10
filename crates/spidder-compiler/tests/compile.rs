@@ -203,7 +203,7 @@ fn children(ir: &spidder_compiler::ComponentIR) -> &[Node] {
 #[test]
 fn ternary_in_child_position_becomes_show() {
     let ir = first(TOGGLE);
-    let Node::Show { test, then, otherwise } = &children(&ir)[1] else {
+    let Node::Show { test, then, otherwise, .. } = &children(&ir)[1] else {
         panic!("expected a Show node, got {:?}", children(&ir)[1]);
     };
     assert_eq!(test.dependencies(), vec!["is_open".to_string()]);
@@ -399,7 +399,7 @@ def Todos():
 #[test]
 fn comprehension_in_child_position_becomes_each() {
     let ir = first(TODOS);
-    let Node::Each { source, var, key, row } = &children(&ir)[0] else {
+    let Node::Each { source, var, key, row, .. } = &children(&ir)[0] else {
         panic!("expected Each, got {:?}", children(&ir)[0]);
     };
     assert_eq!(var, "todo");

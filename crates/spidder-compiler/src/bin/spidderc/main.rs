@@ -11,7 +11,8 @@ use std::process::ExitCode;
 const USAGE: &str = "usage:
   spidderc <component.py> [--out-dir DIR]                 compile to DIR (default: dist)
   spidderc dev <component.py> [--port N] [--component NAME]
-                                                          serve with live reload";
+                                                          serve with live reload
+  spidderc explain <component.py>                         show what each value updates";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -21,6 +22,7 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
         Some("dev") => dev_command(&args[1..]),
+        Some("explain") => explain_command(&args[1..]),
         Some(_) => build_command(&args),
     }
 }
@@ -60,6 +62,30 @@ fn dev_command(args: &[String]) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `spidderc explain app.py`: print each live value and the wires it drives.
+fn explain_command(args: &[String]) -> ExitCode {
+    let [input] = args else {
+        return usage_error("explain needs exactly one component file");
+    };
+    let source = match std::fs::read_to_string(input) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("error: cannot read {input}: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match spidder_compiler::explain::explain(&source, input) {
+        Ok(report) => {
+            print!("{report}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("{}", err.report(&source, input));
             ExitCode::FAILURE
         }
     }

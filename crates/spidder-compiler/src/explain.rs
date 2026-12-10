@@ -1,0 +1,371 @@
+//! `spidderc explain` — show the wires the compiler built.
+//!
+//! A **live value** is anything that can change: a component's state, a
+//! prop, or the item of a list row. A **wire** is the compiled link from a
+//! live value to the one thing on the page it writes: a text node, a class,
+//! an attribute, which branch of a conditional shows, the rows of a list, or
+//! a child component's prop.
+//!
+//! The compiler decides every wire ahead of time, so this report is exact:
+//! when a value changes, these writes happen and nothing else does. No
+//! component is re-run, and nothing is compared. A framework that re-runs
+//! components cannot print this, because it finds out what changed only by
+//! re-running them.
+//!
+//! The report is read straight off the IR the code generator uses, so it
+//! cannot drift from the code that actually runs.
+
+use std::fmt::Write as _;
+
+use crate::error::CompileError;
+use crate::ir::{Action, Arg, Callback, ComponentIR, Expr, Node, PropRole};
+
+/// Explain every component in `source`: its live values and their wires.
+pub fn explain(source: &str, filename: &str) -> Result<String, CompileError> {
+    let module = crate::analyse::analyse(source)?;
+    let mut out = format!("{filename}\n");
+    let mut totals = Totals::default();
+
+    for component in &module.components {
+        let report = Explainer::new(source, component).run();
+        totals.add(&report);
+        out.push('\n');
+        report.write(component, source, &mut out);
+    }
+
+    let _ = write!(
+        out,
+        "\n{components} {component_word} · {values} live {value_word} · {wires} {wire_word}\n\
+         {built} built once and never written again.\n\
+         When a value changes, only its wires are written. No component re-runs.\n",
+        components = module.components.len(),
+        component_word = plural(module.components.len(), "component", "components"),
+        values = totals.values,
+        value_word = plural(totals.values, "value", "values"),
+        wires = totals.wires,
+        wire_word = plural(totals.wires, "wire", "wires"),
+        built = static_summary(totals.static_elements, totals.static_texts),
+    );
+    Ok(out)
+}
+
+/// What can change.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    State,
+    Prop,
+    /// A list row's item, which is live inside its row.
+    Row,
+}
+
+/// One live value and where it goes.
+struct Live {
+    name: String,
+    kind: Kind,
+    line: usize,
+    /// For a row item: the list it belongs to.
+    detail: String,
+    wires: Vec<Wire>,
+    /// How many event handlers read it. Reading in a handler is not a wire:
+    /// it happens when the event fires and writes nothing by itself.
+    handler_reads: usize,
+}
+
+/// One compiled write.
+struct Wire {
+    target: String,
+    line: usize,
+    /// Where the write lives, when that limits when it happens.
+    context: Option<String>,
+}
+
+/// The surroundings of the node being walked.
+#[derive(Clone, Default)]
+struct Context {
+    /// The enclosing element's tag and line.
+    element: Option<(String, usize)>,
+    /// List rows in scope, innermost last: loop variable and its `Live` index.
+    rows: Vec<(String, usize)>,
+    /// Why a write is conditional, e.g. inside a branch or a row.
+    note: Option<String>,
+}
+
+impl Context {
+    /// Add a condition; outer ones are kept, so a row inside a branch
+    /// reads "while <ul> shows, in each row".
+    fn with_note(&self, note: String) -> Self {
+        let note = match &self.note {
+            Some(outer) => format!("{outer}, {note}"),
+            None => note,
+        };
+        Self { note: Some(note), ..self.clone() }
+    }
+}
+
+struct Explainer<'a> {
+    source: &'a str,
+    component: &'a ComponentIR,
+    live: Vec<Live>,
+    static_elements: usize,
+    static_texts: usize,
+}
+
+impl<'a> Explainer<'a> {
+    fn new(source: &'a str, component: &'a ComponentIR) -> Self {
+        let mut live = Vec::new();
+        let at_def = line_of(source, component.at);
+        for prop in &component.props {
+            // Callbacks and children are not values that change.
+            if prop.role == PropRole::Value {
+                live.push(Live::new(&prop.name, Kind::Prop, at_def, String::new()));
+            }
+        }
+        for signal in &component.signals {
+            live.push(Live::new(&signal.name, Kind::State, line_of(source, signal.at), String::new()));
+        }
+        Self { source, component, live, static_elements: 0, static_texts: 0 }
+    }
+
+    fn run(mut self) -> Report {
+        self.node(&self.component.root, &Context::default());
+        Report {
+            live: self.live,
+            static_elements: self.static_elements,
+            static_texts: self.static_texts,
+        }
+    }
+
+    fn line(&self, at: u32) -> usize {
+        line_of(self.source, at)
+    }
+
+    /// The live value a name read refers to here: an enclosing row's item
+    /// first, then a prop, then state.
+    fn resolve(&self, name: &str, context: &Context) -> Option<usize> {
+        if let Some((_, index)) = context.rows.iter().rev().find(|(var, _)| var == name) {
+            return Some(*index);
+        }
+        self.live
+            .iter()
+            .position(|live| live.name == name && matches!(live.kind, Kind::Prop | Kind::State))
+    }
+
+    /// Record a wire from every live value `expr` reads.
+    fn wire(&mut self, expr: &Expr, target: String, line: usize, context: &Context) {
+        for name in expr.dependencies() {
+            if let Some(index) = self.resolve(&name, context) {
+                self.live[index].wires.push(Wire {
+                    target: target.clone(),
+                    line,
+                    context: context.note.clone(),
+                });
+            }
+        }
+    }
+
+    fn handler_reads(&mut self, callback: &Callback, context: &Context) {
+        let Callback::Lambda { params, action } = callback else { return };
+        let args: Vec<&Expr> = match action {
+            Action::Set { arg, .. } => vec![arg],
+            Action::Call { args, .. } => args.iter().collect(),
+        };
+        let mut read = Vec::new();
+        for arg in args {
+            for name in arg.dependencies() {
+                // A lambda's own parameters shadow everything else.
+                if params.contains(&name) {
+                    continue;
+                }
+                if let Some(index) = self.resolve(&name, context)
+                    && !read.contains(&index) {
+                        read.push(index);
+                    }
+            }
+        }
+        for index in read {
+            self.live[index].handler_reads += 1;
+        }
+    }
+
+    fn node(&mut self, node: &Node, context: &Context) {
+        match node {
+            Node::Element { at, tag, class_name, attrs, handlers, children } => {
+                let line = self.line(*at);
+                let mut dynamic = false;
+                if let Some(class) = class_name.as_ref().filter(|class| class.is_dynamic()) {
+                    dynamic = true;
+                    self.wire(class, format!("class of <{tag}>"), line, context);
+                }
+                for (name, value) in attrs.iter().filter(|(_, value)| value.is_dynamic()) {
+                    dynamic = true;
+                    self.wire(value, format!("`{name}` of <{tag}>"), line, context);
+                }
+                for handler in handlers {
+                    self.handler_reads(&handler.callback, context);
+                }
+                if !dynamic {
+                    self.static_elements += 1;
+                }
+                let inner = Context { element: Some((tag.clone(), line)), ..context.clone() };
+                for child in children {
+                    self.node(child, &inner);
+                }
+            }
+
+            Node::Text(expr) => {
+                if !expr.is_dynamic() {
+                    self.static_texts += 1;
+                    return;
+                }
+                let (target, line) = match &context.element {
+                    Some((tag, line)) => (format!("text in <{tag}>"), *line),
+                    None => ("text".to_string(), 0),
+                };
+                self.wire(expr, target, line, context);
+            }
+
+            Node::Show { at, test, then, otherwise } => {
+                let line = self.line(*at);
+                let shown = |branch: &Option<Box<Node>>| match branch.as_deref() {
+                    Some(node) => describe(node),
+                    None => "nothing".to_string(),
+                };
+                let (then_label, else_label) = (shown(then), shown(otherwise));
+                self.wire(test, format!("whether {then_label} or {else_label} shows"), line, context);
+                if let Some(node) = then {
+                    self.node(node, &context.with_note(format!("while {then_label} shows")));
+                }
+                if let Some(node) = otherwise {
+                    self.node(node, &context.with_note(format!("while {else_label} shows")));
+                }
+            }
+
+            Node::Each { at, source, var, row, .. } => {
+                let line = self.line(*at);
+                let list = match &context.element {
+                    Some((tag, _)) => format!("the list in <{tag}>"),
+                    None => "the list".to_string(),
+                };
+                self.wire(source, format!("which rows {list} has"), line, context);
+
+                // The row's item is live inside the row.
+                let index = self.live.len();
+                self.live.push(Live::new(var, Kind::Row, line, list.clone()));
+                let mut inner = context.with_note("in each row".to_string());
+                inner.rows.push((var.clone(), index));
+                self.node(row, &inner);
+            }
+
+            Node::Component { at, name, args } => {
+                let line = self.line(*at);
+                for (prop, arg) in args {
+                    match arg {
+                        Arg::Value(expr) => {
+                            self.wire(expr, format!("prop `{prop}` of {name}"), line, context);
+                        }
+                        Arg::Callback(callback) => self.handler_reads(callback, context),
+                        Arg::Children(nodes) => {
+                            let inner = context.with_note(format!("inside {name}'s children"));
+                            for node in nodes {
+                                self.node(node, &inner);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The caller's elements: explained in the caller.
+            Node::Slot(_) => {}
+        }
+    }
+}
+
+/// A short name for what a branch shows.
+fn describe(node: &Node) -> String {
+    match node {
+        Node::Element { tag, .. } => format!("<{tag}>"),
+        Node::Component { name, .. } => name.clone(),
+        Node::Text(_) => "text".to_string(),
+        Node::Show { .. } => "a nested conditional".to_string(),
+        Node::Each { .. } => "a list".to_string(),
+        Node::Slot(name) => format!("`{name}`"),
+    }
+}
+
+impl Live {
+    fn new(name: &str, kind: Kind, line: usize, detail: String) -> Self {
+        Self { name: name.to_string(), kind, line, detail, wires: Vec::new(), handler_reads: 0 }
+    }
+}
+
+struct Report {
+    live: Vec<Live>,
+    static_elements: usize,
+    static_texts: usize,
+}
+
+impl Report {
+    fn write(&self, component: &ComponentIR, source: &str, out: &mut String) {
+        let _ = writeln!(out, "{} (line {})", component.name, line_of(source, component.at));
+        if self.live.is_empty() {
+            let _ = writeln!(out, "  no live values: built once, never written again");
+            return;
+        }
+        for live in &self.live {
+            let kind = match live.kind {
+                Kind::State => "state".to_string(),
+                Kind::Prop => "prop".to_string(),
+                Kind::Row => format!("row item of {}", live.detail),
+            };
+            let _ = writeln!(out, "  {}  {kind}, line {}", live.name, live.line);
+            for wire in &live.wires {
+                let place = if wire.line == 0 { String::new() } else { format!("line {}", wire.line) };
+                let context = wire.context.as_deref().map(|note| format!("  ({note})")).unwrap_or_default();
+                let _ = writeln!(out, "    → {:<40} {place}{context}", wire.target);
+            }
+            if live.wires.is_empty() {
+                let reason = match (live.handler_reads, live.kind) {
+                    (0, Kind::Prop) => "not used",
+                    (0, _) => "never read",
+                    _ => "not on the page: only event handlers read it",
+                };
+                let _ = writeln!(out, "    · {reason}");
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Totals {
+    values: usize,
+    wires: usize,
+    static_elements: usize,
+    static_texts: usize,
+}
+
+impl Totals {
+    fn add(&mut self, report: &Report) {
+        self.values += report.live.len();
+        self.wires += report.live.iter().map(|live| live.wires.len()).sum::<usize>();
+        self.static_elements += report.static_elements;
+        self.static_texts += report.static_texts;
+    }
+}
+
+fn static_summary(elements: usize, texts: usize) -> String {
+    format!(
+        "{elements} {} and {texts} text {} are",
+        plural(elements, "element", "elements"),
+        plural(texts, "node", "nodes"),
+    )
+}
+
+fn plural<'w>(count: usize, one: &'w str, many: &'w str) -> &'w str {
+    if count == 1 { one } else { many }
+}
+
+/// The 1-based line of a byte offset.
+fn line_of(source: &str, at: u32) -> usize {
+    let at = (at as usize).min(source.len());
+    source[..at].matches('\n').count() + 1
+}

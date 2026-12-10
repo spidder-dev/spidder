@@ -18,6 +18,7 @@
 pub mod analyse;
 pub mod codegen;
 pub mod error;
+pub mod explain;
 pub mod ir;
 
 pub use error::{CompileError, ErrorKind};

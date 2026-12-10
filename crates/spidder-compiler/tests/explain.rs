@@ -1,0 +1,105 @@
+//! `spidderc explain`: every live value and the wires it drives.
+
+use spidder_compiler::explain::explain;
+
+const APP: &str = r#"from typing import Callable
+
+@component
+def Badge(label: str, tone: str = "slate"):
+    return span(label, className=f"bg-{tone}-100")
+
+@component
+def Row(item: dict, on_delete: Callable[[int], None]):
+    return li(item["text"], button("x", on_click=lambda: on_delete(item["id"])))
+
+@component
+def App():
+    items, set_items = state([])
+    next_id, set_next_id = state(1)
+    unused, set_unused = state(0)
+    return div(
+        h1(f"{len(items)} items"),
+        Badge("static"),
+        p("Nothing yet") if not items else ul([
+            Row(i, key=i["id"], on_delete=lambda id: set_items([x for x in items if x["id"] != id]))
+            for i in items
+        ]),
+        button("Add", on_click=lambda: set_next_id(next_id + 1)),
+    )
+"#;
+
+fn report() -> String {
+    explain(APP, "app.py").expect("should explain")
+}
+
+/// The lines of `report` under the heading that starts with `heading`.
+fn section<'r>(report: &'r str, heading: &str) -> Vec<&'r str> {
+    report
+        .lines()
+        .skip_while(|line| !line.starts_with(heading))
+        .skip(1)
+        .take_while(|line| line.starts_with("  "))
+        .collect()
+}
+
+#[test]
+fn props_wire_to_the_nodes_that_read_them() {
+    let report = report();
+    let badge = section(&report, "Badge (line 4)");
+    assert_eq!(badge[0], "  label  prop, line 4", "{report}");
+    assert!(badge[1].starts_with("    → text in <span>") && badge[1].ends_with("line 5"), "{report}");
+    assert!(badge[3].starts_with("    → class of <span>"), "{report}");
+}
+
+#[test]
+fn state_lists_each_wire_with_its_line() {
+    let report = report();
+    let app = section(&report, "App (line 12)");
+    assert_eq!(app[0], "  items  state, line 13", "{report}");
+    assert!(app[1].starts_with("    → text in <h1>") && app[1].ends_with("line 17"), "{report}");
+    assert!(app[2].contains("whether <p> or <ul> shows") && app[2].ends_with("line 19"), "{report}");
+    assert!(app[3].contains("which rows the list in <ul> has"), "{report}");
+    assert!(app[3].ends_with("(while <ul> shows)"), "a conditional write says so:\n{report}");
+}
+
+#[test]
+fn row_items_are_live_inside_their_row() {
+    let report = report();
+    let app = section(&report, "App (line 12)");
+    let row = app.iter().position(|line| line.starts_with("  i  row item of the list in <ul>"));
+    let row = row.expect("the row item is listed");
+    assert!(app[row + 1].contains("prop `item` of Row"), "{report}");
+    assert!(app[row + 1].ends_with("(while <ul> shows, in each row)"), "contexts nest:\n{report}");
+}
+
+#[test]
+fn values_off_the_page_are_called_out() {
+    let report = report();
+    let app = section(&report, "App (line 12)");
+    let next = app.iter().position(|line| line.starts_with("  next_id")).expect("listed");
+    assert_eq!(app[next + 1], "    · not on the page: only event handlers read it", "{report}");
+    let unused = app.iter().position(|line| line.starts_with("  unused")).expect("listed");
+    assert_eq!(app[unused + 1], "    · never read", "{report}");
+}
+
+#[test]
+fn callbacks_and_constants_are_not_live() {
+    let report = report();
+    // `on_delete` is a function, not a value that changes.
+    assert!(!report.contains("on_delete  prop"), "{report}");
+    // `Badge("static")` still wires the prop inside Badge, but nothing in App.
+    assert!(!section(&report, "App (line 12)").iter().any(|line| line.contains("of Badge")), "{report}");
+}
+
+#[test]
+fn summary_counts_values_wires_and_static_nodes() {
+    let report = report();
+    assert!(report.contains("3 components · 7 live values · 7 wires"), "{report}");
+    assert!(report.contains("No component re-runs."), "{report}");
+}
+
+#[test]
+fn errors_are_compile_errors() {
+    let err = explain("@component\ndef App():\n    return p(nope)\n", "app.py").expect_err("rejects");
+    assert!(err.to_string().contains("`nope` is not defined"));
+}

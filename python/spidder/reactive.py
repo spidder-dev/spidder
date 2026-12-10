@@ -11,10 +11,11 @@ F = TypeVar("F", bound=Callable[..., Any])
 def component(func: F) -> F:
     """Mark a function as a UI component.
 
-    The compiler looks for this decorator to find components. Unlike a React
-    function component, the body runs exactly once — at construction — to build
-    real DOM nodes and wire up effects. It is never re-run, which is why updates
-    touch only the nodes that actually changed.
+    The compiler looks for this decorator to find components. A component is
+    *built once*: unlike a React function component, its body runs exactly one
+    time, to create real page elements and the *wires* from each live value to
+    the node it writes. It never re-runs, which is why an update touches only
+    the nodes that actually changed.
 
     Parameters are props. Type hints are read by the compiler: ``items: list``
     gives ``items`` Python's list semantics, and a parameter named ``on_*`` or
@@ -36,9 +37,11 @@ def state(initial: T) -> tuple[T, Callable[[T], None]]:
 
         count, set_count = state(0)
 
-    Reading ``count`` inside the view subscribes that one DOM node to it, so
-    calling ``set_count`` rewrites only those nodes. The compiler discovers
-    these subscriptions statically, so there are no dependency arrays.
+    ``count`` is a *live value*. Each place the view reads it becomes a *wire*:
+    a compiled link to the one text node, class or attribute it writes. Calling
+    ``set_count`` writes along those wires and nothing re-runs. The compiler
+    finds the wires itself, so there are no dependency lists; run
+    ``spidderc explain app.py`` to see them.
     """
     raise RuntimeError(
         "spidder.state() is a compile-time declaration and cannot be called at run time. "

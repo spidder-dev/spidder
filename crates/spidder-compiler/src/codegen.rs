@@ -87,7 +87,7 @@ fn emit_component(ir: &ComponentIR, out: &mut String) {
 /// Emit construction code for one node, returning the JS variable holding it.
 fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
     match node {
-        Node::Element { tag, class_name, attrs, handlers, children } => {
+        Node::Element { tag, class_name, attrs, handlers, children, .. } => {
             let var = next_var(counter, "el");
             out.push_str(&format!(
                 "  const {var} = document.createElement({tag});\n",
@@ -150,7 +150,7 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
             var
         }
 
-        Node::Show { test, then, otherwise } => {
+        Node::Show { test, then, otherwise, .. } => {
             let var = next_var(counter, "show");
             let then_js = closure("", then.as_deref(), counter);
             let else_js = closure("", otherwise.as_deref(), counter);
@@ -161,7 +161,7 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
             var
         }
 
-        Node::Each { source, var: item, key, row } => {
+        Node::Each { source, var: item, key, row, .. } => {
             let var = next_var(counter, "list");
             let param = js_ident(item);
             let key_js = match key {
@@ -176,7 +176,7 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
             var
         }
 
-        Node::Component { name, args } => {
+        Node::Component { name, args, .. } => {
             let var = next_var(counter, "c");
             let fields: Vec<String> = args
                 .iter()

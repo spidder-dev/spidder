@@ -11,7 +11,7 @@ A block is marked like this in the Markdown:
 `file=` quotes lines of a file, from the first line containing `start` up to
 and including the next line matching the regex `end`. Common indentation is
 removed. `compile=` instead quotes the compiler's error output for a Python
-file. Paths are relative to the repository root.
+file, and `explain=` the output of `spidderc explain` for one. Paths are relative to the repository root.
 
     python3 tools/sync-doc-snippets.py docs/PHASE-1.md          # rewrite
     python3 tools/sync-doc-snippets.py docs/PHASE-1.md --check  # fail if stale
@@ -48,9 +48,23 @@ def quote_compile(spec):
     return result.stderr.rstrip()
 
 
+def quote_explain(spec):
+    source = ROOT / spec["explain"]
+    result = subprocess.run(
+        [str(ROOT / "target/debug/spidderc"), "explain", source.name],
+        cwd=source.parent, capture_output=True, text=True, check=True,
+    )
+    return result.stdout.rstrip()
+
+
 def render(match):
     spec = dict(token.split("=", 1) for token in shlex.split(match["spec"]))
-    body = quote_compile(spec) if "compile" in spec else quote_file(spec)
+    if "compile" in spec:
+        body = quote_compile(spec)
+    elif "explain" in spec:
+        body = quote_explain(spec)
+    else:
+        body = quote_file(spec)
     return f"{match.group(1)}{body}\n{match.group(5)}"
 
 
