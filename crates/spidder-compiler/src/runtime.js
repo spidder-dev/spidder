@@ -286,6 +286,121 @@ export function attr(el, name, value) {
   if (el.getAttribute(name) !== next) el.setAttribute(name, next);
 }
 
+// --- Lifetime -----------------------------------------------------------
+
+/**
+ * Run `fn` once the component being built is on the page. Mounting finishes
+ * within the current task, so a microtask runs after it; if the component
+ * has already left by then, `fn` does not run.
+ */
+export function onMount(fn) {
+  const alive = lifetime();
+  queueMicrotask(() => {
+    if (alive()) untrack(fn);
+  });
+}
+
+/** Run `fn` when the component being built leaves the page. */
+export function onCleanup(fn) {
+  if (OWNER) OWNER.push(() => untrack(fn));
+}
+
+/**
+ * Run `fn` every `seconds()` seconds while the component is on the page.
+ * Starts when it is mounted and stops by itself when it leaves, so a timer
+ * can never outlive its component.
+ */
+export function every(seconds, fn) {
+  let id = null;
+  const alive = lifetime(() => clearInterval(id));
+  queueMicrotask(() => {
+    if (alive()) id = setInterval(() => untrack(fn), untrack(seconds) * 1000);
+  });
+}
+
+/** Run `fn` once, `seconds()` seconds after mounting, unless it left first. */
+export function after(seconds, fn) {
+  let id = null;
+  const alive = lifetime(() => clearTimeout(id));
+  queueMicrotask(() => {
+    if (alive()) id = setTimeout(() => untrack(fn), untrack(seconds) * 1000);
+  });
+}
+
+/**
+ * Whether the component being built is still on the page, as a function;
+ * `stop` runs when it leaves.
+ */
+function lifetime(stop) {
+  let alive = true;
+  if (OWNER) {
+    OWNER.push(() => {
+      alive = false;
+      if (stop) stop();
+    });
+  }
+  return () => alive;
+}
+
+/**
+ * `data, loading, error = fetch(url)`. Fetches `url()` and fills the three
+ * signals: `data` with the parsed JSON (or text), `loading` while a request
+ * is out, `error` with a message when one fails.
+ *
+ * `url()` is read inside an effect, so when what it reads changes, the old
+ * request is cancelled and a new one made: no dependency list. A response
+ * that arrives after a newer request was made is ignored, so a slow old
+ * answer can never overwrite a fresh one. A URL of None fetches nothing.
+ * Leaving the page cancels the request. Returns a function that fetches the
+ * current URL again (`reload`).
+ */
+export function fetchJson(url, data, loading, error) {
+  let controller = null;
+  let latest = 0; // which request may still write its answer
+  let current = null;
+
+  const load = (target) => {
+    const request = ++latest;
+    if (controller) controller.abort();
+    controller = null;
+    if (target === null || target === undefined) {
+      loading.set(false);
+      return;
+    }
+    controller = new AbortController();
+    loading.set(true);
+    error.set(null);
+    fetch(target, { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`${response.status} ${response.statusText}`.trim());
+        }
+        const type = response.headers.get("content-type") || "";
+        return type.includes("json") ? response.json() : response.text();
+      })
+      .then((value) => {
+        if (request !== latest) return;
+        data.set(value);
+        loading.set(false);
+      })
+      .catch((failure) => {
+        if (request !== latest || failure.name === "AbortError") return;
+        error.set(String(failure.message || failure));
+        loading.set(false);
+      });
+  };
+
+  effect(() => {
+    current = url();
+    untrack(() => load(current));
+  });
+  lifetime(() => {
+    latest++;
+    if (controller) controller.abort();
+  });
+  return () => load(current);
+}
+
 /**
  * The value an event gives a handler that takes a parameter: the key for a
  * key event; `checked` for a checkbox or radio; a number (or `None` when

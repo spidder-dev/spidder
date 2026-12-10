@@ -8,12 +8,14 @@
 //! what `+` means — are made by the analyser and recorded here explicitly, so
 //! the code generator never has to guess.
 
-/// A reactive value declared via `state(initial)`.
+/// A reactive value declared via `state(initial)`, or one of the values a
+/// `fetch(url)` fills in.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Signal {
     /// Variable name bound to the value, e.g. `count`.
     pub name: String,
-    /// Variable name bound to the setter, e.g. `set_count`.
+    /// Variable name bound to the setter, e.g. `set_count`. Empty for a value
+    /// only `fetch` sets, which has no setter.
     pub setter: String,
     /// Initial value. Its shape is also how the analyser infers the signal's
     /// kind (a `state([])` holds a list).
@@ -410,6 +412,42 @@ pub enum Node {
     Slot(String),
 }
 
+/// `users, loading, error = fetch(url)`, optionally with a fourth name,
+/// `reload`, a function that fetches again.
+///
+/// The URL is a getter: when it reads live values, the request is made again
+/// whenever they change. `data`, `loading` and `error` are signals in the
+/// component's `signals`, with no setters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fetch {
+    pub url: Expr,
+    pub data: String,
+    pub loading: String,
+    pub error: String,
+    pub reload: Option<String>,
+    pub at: u32,
+}
+
+/// Something a component does over its lifetime.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lifecycle {
+    pub kind: LifecycleKind,
+    pub action: Action,
+    pub at: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum LifecycleKind {
+    /// `on_mount(lambda: ...)`: once, after the component is on the page.
+    Mount,
+    /// `on_cleanup(lambda: ...)`: when it leaves the page.
+    Cleanup,
+    /// `every(seconds, lambda: ...)`: repeatedly while it is on the page.
+    Every(Expr),
+    /// `after(seconds, lambda: ...)`: once, unless it leaves first.
+    After(Expr),
+}
+
 /// A fully analysed component, ready for code generation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComponentIR {
@@ -418,6 +456,8 @@ pub struct ComponentIR {
     pub at: u32,
     pub props: Vec<Prop>,
     pub signals: Vec<Signal>,
+    pub fetches: Vec<Fetch>,
+    pub lifecycle: Vec<Lifecycle>,
     pub root: Node,
 }
 

@@ -247,6 +247,32 @@ form(
 A tuple runs several calls in order, and `... if test else ...` picks one.
 Submitting a form never reloads the page.
 
+## Lifetime and data
+
+```python
+@component
+def Team():
+    seconds, set_seconds = state(0)
+    every(1, lambda: set_seconds(seconds + 1))          # stops by itself
+    team, loading, error, reload = fetch("/api/team")    # data from a server
+    on_mount(lambda: ...)                                # once on the page
+    on_cleanup(lambda: ...)                              # when it leaves
+```
+
+| Function | Runs |
+|---|---|
+| `on_mount(fn)` | once, after the component is on the page |
+| `on_cleanup(fn)` | when it leaves: a branch hides it, a list drops its row, or the app unmounts |
+| `every(seconds, fn)` | repeatedly while it is on the page |
+| `after(seconds, fn)` | once, unless it leaves first |
+
+`fetch(url)` unpacks into `data, loading, error`, plus an optional `reload`
+function. **There is no dependency list**: when the URL reads live values,
+`fetch(f"/api/users/{user_id}")`, changing them fetches again by itself. A
+slow old answer never overwrites a newer one, leaving the page cancels the
+request, and a URL of `None` fetches nothing yet. Timers stop with their
+component, so neither can leak. See `examples/team.py`.
+
 ## The component library
 
 ```python
@@ -304,7 +330,7 @@ only when the value actually changes.
 
 ```python
 span(t["text"], className="line-through" if t["done"] else "")
-span("x", className=f"text-{tone}-600")
+span("x", className="text-red-600" if urgent else "text-slate-600")
 button("Save", disabled=busy, aria_label=None if busy else "Save now")
 ```
 
@@ -322,7 +348,8 @@ f-strings, `+` (strings, numbers and lists), comparisons including chains and
 comprehensions with `if` filters, `len`/`list`/`reversed`/`sorted`,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
-event values and forms, the `spidder.ui` component library, and `on_*`
+event values and forms, the `spidder.ui` component library, lifetime
+functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, and `on_*`
 handlers that call setters or callback props.
 
 Anything outside that subset is **rejected with a Python line number**, never
@@ -336,8 +363,8 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: lifecycle functions (without dependency lists), fetching data, more library
-components (dialog, menu, table), importing constants and helpers (only
+Not yet supported — the next milestones, roughly in order: sending data
+(POST, PUT and DELETE), more library components (dialog, menu, table), importing constants and helpers (only
 components cross files today), arithmetic beyond `+`, `enumerate`, a router,
 and the WASM backend.
 
@@ -402,6 +429,9 @@ Written for someone joining the project: assumes Python, not Rust.
 - [docs/PHASE-5.md](docs/PHASE-5.md) — installing spidder: the package,
   `spidder new` / `dev` / `build`, Tailwind with nothing to set up, and how
   to publish.
+- [docs/PHASE-6.md](docs/PHASE-6.md) — lifetime and data: `on_mount`,
+  `on_cleanup`, timers that stop themselves, and `fetch` that refetches with
+  no dependency list.
 
 All are also PDFs in `docs/`. Code listings in the docs are quoted from real
 compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
@@ -415,8 +445,8 @@ python3 tools/sync-doc-snippets.py docs/PHASE-4.md   # refresh quoted code
 ## Development
 
 ```sh
-cargo test                                        # 147 Rust tests
-./tests/run-browser.sh                            # 307 checks in Chrome, both builds
+cargo test                                        # 153 Rust tests
+./tests/run-browser.sh                            # 395 checks in Chrome, both builds
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidder -- examples/tasks.py      # compile an example
 cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload

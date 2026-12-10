@@ -1,0 +1,125 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder lifetime functions</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/lifecycle.py, passing callbacks that record when
+  // on_mount, on_cleanup and the timers run. With `?release`, the release
+  // bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "lifecycle.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { Lifecycle } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // Count live intervals, to prove timers stop with their component.
+  const live = new Set();
+  const setInterval_ = window.setInterval.bind(window);
+  const clearInterval_ = window.clearInterval.bind(window);
+  window.setInterval = (fn, ms) => {
+    const id = setInterval_(fn, ms);
+    live.add(id);
+    return id;
+  };
+  window.clearInterval = (id) => {
+    live.delete(id);
+    clearInterval_(id);
+  };
+
+  try {
+    const app = document.getElementById("app");
+    const events = [];
+    let tickerOnPage = null;
+    const unmount = mount(Lifecycle, app, {
+      on_ready: () => {
+        tickerOnPage = document.querySelector(".ticker")?.isConnected ?? false;
+        events.push("ready");
+      },
+      on_gone: (name) => events.push(`gone ${name}`),
+      on_expire: (name) => events.push(`expire ${name}`),
+    });
+    const $ = (selector) => app.querySelector(selector);
+
+    // The cancelled toast is removed before its timer can fire.
+    $(".no-toast").click();
+    check(events.length === 0, "nothing runs while the component is still being built");
+
+    await wait(0);
+    check(events.join() === "ready", `on_mount runs once, after building (${events.join()})`);
+    check(tickerOnPage === true, "when on_mount runs, the component is already on the page");
+
+    // every(0.05): ticks go up while the component is on the page.
+    await wait(300);
+    const ticks = Number($(".ticker").textContent.split(" ")[1]);
+    check(ticks >= 3, `every() keeps running (${ticks} ticks in 300 ms)`);
+    check(live.size === 1, `one interval is live (${live.size})`);
+
+    // after(0.1): the kept toast fires once; the removed one never does.
+    check(events.includes("expire kept") && !events.includes("expire cancelled"),
+      `after() fires once, and not for a component that left first (${events.join()})`);
+    check(events.filter((e) => e === "expire kept").length === 1, "after() fires only once");
+
+    // Hiding the ticker: on_cleanup runs, and its interval stops.
+    const ticker = $(".ticker");
+    $(".hide").click();
+    await wait(0);
+    check(events.includes("gone ticker"), "hiding a component runs its on_cleanup");
+    check(!ticker.isConnected && live.size === 0, `its interval is cleared (${live.size} live)`);
+    const frozen = ticker.textContent;
+    await wait(150);
+    check(ticker.textContent === frozen, "a hidden component's timer writes nothing more");
+
+    // Showing it again mounts a new one.
+    $(".show").click();
+    await wait(0);
+    check(events.filter((e) => e === "ready").length === 2 && live.size === 1,
+      "showing it again runs on_mount again, with a fresh timer");
+    check($(".ticker").textContent === "ticks 0", "the new instance starts from its own state");
+
+    // A removed list row runs its on_cleanup, with its own data.
+    $(".drop").click();
+    await wait(0);
+    check(events.includes("gone b") && !events.includes("gone a"), "a removed row runs its own on_cleanup");
+
+    // An instance removed before it finished mounting: its on_mount and
+    // its timers must never run.
+    const early = [];
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const liveBefore = live.size;
+    const unmountEarly = mount(Lifecycle, host, {
+      on_ready: () => early.push("ready"),
+      on_gone: (name) => early.push(`gone ${name}`),
+      on_expire: (name) => early.push(`expire ${name}`),
+    });
+    unmountEarly(); // before any microtask: nothing has mounted yet
+    await wait(300);
+    check(!early.includes("ready"), `on_mount does not run for a component that left before mounting (${early.join()})`);
+    check(!early.some((e) => e.startsWith("expire")), "nor does after()");
+    check(live.size === liveBefore, "nor does every() start");
+    host.remove();
+
+    // Unmounting cleans up everything still on the page.
+    unmount();
+    await wait(0);
+    const gone = events.filter((e) => e.startsWith("gone"));
+    check(["gone ticker", "gone a", "gone c"].every((e) => gone.includes(e)),
+      `unmounting runs every remaining on_cleanup (${gone.join(", ")})`);
+    check(live.size === 0, "and no timer is left running");
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

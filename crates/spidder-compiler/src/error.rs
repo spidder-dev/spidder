@@ -116,6 +116,25 @@ pub enum ErrorKind {
     )]
     UnreachableStatement,
 
+    #[error(
+        "`fetch()` gives three or four values to unpack: \
+         `data, loading, error = fetch(url)` or `data, loading, error, reload = fetch(url)`"
+    )]
+    FetchBinding,
+
+    #[error("`fetch()` takes one URL, e.g. `fetch(\"/api/users\")` or `fetch(f\"/api/users/{{user_id}}\")`")]
+    FetchArguments,
+
+    #[error(
+        "`{name}()` takes a lambda with no parameters{seconds}, e.g. `{name}({example}lambda: set_ready(True))`",
+        seconds = if matches!(name.as_str(), "every" | "after") { ", after the number of seconds" } else { "" },
+        example = if matches!(name.as_str(), "every" | "after") { "1, " } else { "" }
+    )]
+    LifecycleArguments { name: String },
+
+    #[error("`{name}` is the name of spidder's `{name}()`, so it cannot also be a prop here; rename the prop")]
+    ReservedProp { name: String },
+
     #[error("no `@component` function found in this file")]
     NoComponent,
 

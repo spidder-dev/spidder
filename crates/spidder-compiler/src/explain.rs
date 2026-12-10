@@ -127,12 +127,23 @@ impl<'a> Explainer<'a> {
             }
         }
         for signal in &component.signals {
-            live.push(Live::new(&signal.name, Kind::State, line_of(source, signal.at), String::new()));
+            // A value only `fetch` sets has no setter.
+            let detail = if signal.setter.is_empty() { "fetched".to_string() } else { String::new() };
+            live.push(Live::new(&signal.name, Kind::State, line_of(source, signal.at), detail));
         }
         Self { source, component, live, static_elements: 0, static_texts: 0 }
     }
 
     fn run(mut self) -> Report {
+        // What lifetime functions read counts like a handler's reads, and a
+        // fetch's URL is a wire: it makes the request again.
+        for item in &self.component.lifecycle {
+            self.handler_reads(&Callback::Lambda { params: Vec::new(), action: item.action.clone() }, &Context::default());
+        }
+        for fetch in &self.component.fetches {
+            let line = line_of(self.source, fetch.at);
+            self.wire(&fetch.url, format!("the URL `{}` fetches", fetch.data), line, &Context::default());
+        }
         self.node(&self.component.root, &Context::default());
         Report {
             live: self.live,
@@ -316,6 +327,7 @@ impl Report {
         }
         for live in &self.live {
             let kind = match live.kind {
+                Kind::State if live.detail == "fetched" => "fetched".to_string(),
                 Kind::State => "state".to_string(),
                 Kind::Prop => "prop".to_string(),
                 Kind::Row => format!("row item of {}", live.detail),

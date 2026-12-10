@@ -19,8 +19,8 @@ use ruff_text_size::{Ranged, TextSize};
 
 use crate::error::{CompileError, ErrorKind};
 use crate::ir::{
-    Action, Arg, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Handler, Index,
-    LogicalOp, ModuleIR, ModuleImport, Node, Prop, PropRole, Signal,
+    Action, Arg, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Fetch, Handler, Index,
+    Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Prop, PropRole, Signal,
 };
 
 /// HTML elements supported in V1.
@@ -514,6 +514,19 @@ fn component_function(stmt: &Stmt) -> Result<Option<&ast::StmtFunctionDef>, Comp
 }
 
 /// Whether an assignment's right-hand side is a `state(...)` call.
+/// spidder's lifetime functions, used as statements in a component body.
+const LIFECYCLE: &[&str] = &["on_mount", "on_cleanup", "every", "after"];
+
+/// The call, if `value` calls the plain name `name`.
+fn call_to<'e>(value: &'e PyExpr, name: &str) -> Option<&'e ast::ExprCall> {
+    match value {
+        PyExpr::Call(call) if matches!(call.func.as_ref(), PyExpr::Name(callee) if callee.id.as_str() == name) => {
+            Some(call)
+        }
+        _ => None,
+    }
+}
+
 fn is_state_call(value: &PyExpr) -> bool {
     matches!(
         value,
@@ -578,11 +591,21 @@ struct Analyser<'a> {
     /// Names imported from modules that were not compiled with this file:
     /// (local name, module).
     unresolved: &'a [(String, String)],
+    /// Functions the body defines, callable from handlers: `reload` from
+    /// `fetch`. They take no arguments.
+    functions: Vec<String>,
 }
 
 impl<'a> Analyser<'a> {
     fn new(components: &'a [Signature]) -> Self {
-        Self { components, current: None, signals: Vec::new(), locals: Vec::new(), unresolved: &[] }
+        Self {
+            components,
+            current: None,
+            signals: Vec::new(),
+            locals: Vec::new(),
+            unresolved: &[],
+            functions: Vec::new(),
+        }
     }
 
     /// The current component's prop with this name, unless a loop variable
@@ -592,6 +615,12 @@ impl<'a> Analyser<'a> {
             return None;
         }
         self.current?.param(name)
+    }
+
+    /// Whether `name` is a function the body defined (`reload`), not
+    /// shadowed by a loop variable or lambda parameter.
+    fn is_function(&self, name: &str) -> bool {
+        self.local(name).is_none() && self.functions.iter().any(|function| function == name)
     }
 
     fn signature(&self, name: &str) -> Option<&'a Signature> {
@@ -622,6 +651,8 @@ impl<'a> Analyser<'a> {
     ) -> Result<ComponentIR, CompileError> {
         self.current = Some(signature);
         let mut root = None;
+        let mut fetches = Vec::new();
+        let mut lifecycle = Vec::new();
 
         for stmt in &func.body {
             if root.is_some() {
@@ -643,6 +674,17 @@ impl<'a> Analyser<'a> {
                         }
                     }
                     self.signals.push(signal);
+                }
+                // `users, loading, error = fetch(url)`.
+                Stmt::Assign(assign) if call_to(&assign.value, "fetch").is_some() => {
+                    let fetch = self.fetch(assign, signature)?;
+                    fetches.push(fetch);
+                }
+                // `on_mount(lambda: ...)`, `every(1, lambda: ...)`, ...
+                Stmt::Expr(expr)
+                    if LIFECYCLE.iter().any(|name| call_to(&expr.value, name).is_some()) =>
+                {
+                    lifecycle.push(self.lifecycle(&expr.value, signature)?);
                 }
                 Stmt::Return(ret) => {
                     let value = ret.value.as_ref().ok_or_else(|| {
@@ -676,8 +718,98 @@ impl<'a> Analyser<'a> {
             at: func.name.range().start().to_u32(),
             props: signature.props(),
             signals: self.signals,
+            fetches,
+            lifecycle,
             root,
         })
+    }
+
+    /// Analyse `data, loading, error = fetch(url)`, with an optional fourth
+    /// name for a function that fetches again.
+    fn fetch(&mut self, assign: &ast::StmtAssign, signature: &Signature) -> Result<Fetch, CompileError> {
+        let offset = assign.range().start();
+        let binding = || CompileError::new(ErrorKind::FetchBinding, offset);
+        let [PyExpr::Tuple(target)] = assign.targets.as_slice() else { return Err(binding()) };
+        let names: Vec<String> = target
+            .elts
+            .iter()
+            .map(|elt| match elt {
+                PyExpr::Name(name) => Ok(name.id.to_string()),
+                _ => Err(binding()),
+            })
+            .collect::<Result<_, _>>()?;
+        if !(3..=4).contains(&names.len()) {
+            return Err(binding());
+        }
+        for name in &names {
+            if signature.param(name).is_some() {
+                return Err(CompileError::new(ErrorKind::PropShadowed { name: name.clone() }, offset));
+            }
+        }
+
+        let call = call_to(&assign.value, "fetch").expect("caller checked");
+        let [url] = call.arguments.args.as_ref() else {
+            return Err(CompileError::new(ErrorKind::FetchArguments, call.range().start()));
+        };
+        if !call.arguments.keywords.is_empty() {
+            return Err(CompileError::new(ErrorKind::FetchArguments, call.range().start()));
+        }
+        // The URL is read again whenever what it reads changes.
+        let url = self.expr(url)?;
+
+        let at = offset.to_u32();
+        let value = |name: &String, initial: Expr| Signal { name: name.clone(), setter: String::new(), initial, at };
+        // `loading` starts True: the request is made straight away.
+        self.signals.push(value(&names[0], Expr::None));
+        self.signals.push(value(&names[1], Expr::Bool(true)));
+        self.signals.push(value(&names[2], Expr::None));
+        let reload = names.get(3).cloned();
+        if let Some(reload) = &reload {
+            self.functions.push(reload.clone());
+        }
+        Ok(Fetch {
+            url,
+            data: names[0].clone(),
+            loading: names[1].clone(),
+            error: names[2].clone(),
+            reload,
+            at,
+        })
+    }
+
+    /// Analyse `on_mount(lambda: ...)`, `on_cleanup(lambda: ...)`,
+    /// `every(seconds, lambda: ...)` or `after(seconds, lambda: ...)`.
+    fn lifecycle(&self, value: &PyExpr, signature: &Signature) -> Result<Lifecycle, CompileError> {
+        let PyExpr::Call(call) = value else { unreachable!("caller checked") };
+        let PyExpr::Name(callee) = call.func.as_ref() else { unreachable!("caller checked") };
+        let name = callee.id.to_string();
+        let offset = call.range().start();
+        if signature.param(&name).is_some() {
+            return Err(CompileError::new(ErrorKind::ReservedProp { name }, offset));
+        }
+        let timed = matches!(name.as_str(), "every" | "after");
+        let wrong = || CompileError::new(ErrorKind::LifecycleArguments { name: name.clone() }, offset);
+        if !call.arguments.keywords.is_empty() {
+            return Err(wrong());
+        }
+        let (seconds, function) = match (timed, call.arguments.args.as_ref()) {
+            (false, [function]) => (None, function),
+            (true, [seconds, function]) => (Some(self.expr(seconds)?), function),
+            _ => return Err(wrong()),
+        };
+        let PyExpr::Lambda(lambda) = function else { return Err(wrong()) };
+        if lambda.parameters.as_ref().is_some_and(|params| !params.is_empty()) {
+            return Err(wrong());
+        }
+        let (_, action) = self.lambda(&name, lambda)?;
+        let kind = match (name.as_str(), seconds) {
+            ("on_mount", _) => LifecycleKind::Mount,
+            ("on_cleanup", _) => LifecycleKind::Cleanup,
+            ("every", Some(seconds)) => LifecycleKind::Every(seconds),
+            (_, Some(seconds)) => LifecycleKind::After(seconds),
+            _ => unreachable!("matched above"),
+        };
+        Ok(Lifecycle { kind, action, at: offset.to_u32() })
     }
 
     /// Analyse `value, setter = state(initial)`.
@@ -1023,6 +1155,16 @@ impl<'a> Analyser<'a> {
                         }
                     Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
                 }
+                // `Button("Reload", on_click=reload)`.
+                PyExpr::Name(name) if self.is_function(name.id.as_str()) => {
+                    if let Some(expected) = param.arity.filter(|expected| *expected != 0) {
+                        return Err(CompileError::new(
+                            ErrorKind::CallbackArity { name: param.name.clone(), expected, found: 0 },
+                            offset,
+                        ));
+                    }
+                    Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
+                }
                 _ => Err(CompileError::new(
                     ErrorKind::CallbackExpected { name: param.name.clone() },
                     offset,
@@ -1248,6 +1390,10 @@ impl<'a> Analyser<'a> {
                 let gives = has_value && prop.arity != Some(0);
                 (Callback::Forward(callee.id.to_string()), gives)
             }
+            // `on_click=reload`: takes nothing, so gets nothing.
+            PyExpr::Name(callee) if self.is_function(callee.id.as_str()) => {
+                (Callback::Forward(callee.id.to_string()), false)
+            }
             _ => {
                 return Err(CompileError::new(
                     ErrorKind::UnsupportedHandler { name: name.to_string() },
@@ -1350,6 +1496,16 @@ impl<'a> Analyser<'a> {
                 }
             return Ok(Action::Call { callback: callee, args });
         }
+        // `reload()`.
+        if scope.is_function(&callee) {
+            if !args.is_empty() {
+                return Err(CompileError::new(
+                    ErrorKind::CallbackArity { name: callee, expected: 0, found: args.len() },
+                    call.range().start(),
+                ));
+            }
+            return Ok(Action::Call { callback: callee, args });
+        }
         if scope.local(&callee).is_none()
             && scope.signals.iter().any(|signal| signal.setter == callee)
         {
@@ -1406,6 +1562,9 @@ impl<'a> Analyser<'a> {
                     }
                     None if self.signals.iter().any(|signal| signal.setter == id) => {
                         Ok(Expr::VarRead(id))
+                    }
+                    None if self.is_function(&id) => {
+                        Err(CompileError::new(ErrorKind::CallbackAsValue { name: id }, offset))
                     }
                     None => Err(CompileError::new(ErrorKind::UnknownName { name: id }, offset)),
                 }

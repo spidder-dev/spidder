@@ -103,3 +103,25 @@ fn errors_are_compile_errors() {
     let err = explain("@component\ndef App():\n    return p(nope)\n", "app.py").expect_err("rejects");
     assert!(err.to_string().contains("`nope` is not defined"));
 }
+
+#[test]
+fn fetched_values_and_lifetime_reads_are_explained() {
+    let source = r#"@component
+def Users():
+    user_id, set_user_id = state(1)
+    ticks, set_ticks = state(0)
+    every(1, lambda: set_ticks(ticks + 1))
+    user, loading, error = fetch(f"/api/users/{user_id}")
+    return p(user["name"] if user else "-")
+"#;
+    let report = explain(source, "app.py").expect("explains");
+    let users = section(&report, "Users (line 2)");
+    let at = |name: &str| users.iter().position(|line| line.starts_with(&format!("  {name}  "))).expect(name);
+    // The URL is a wire: changing user_id fetches again.
+    assert!(users[at("user_id") + 1].contains("the URL `user` fetches"), "{report}");
+    // A value only a timer reads is not on the page, and is not unused.
+    assert_eq!(users[at("ticks") + 1], "    · not on the page: only event handlers read it", "{report}");
+    // Values fetch fills in are labelled as such.
+    assert!(users[at("user")].contains("fetched, line 6"), "{report}");
+    assert!(users[at("loading") + 1].ends_with("never read"), "{report}");
+}

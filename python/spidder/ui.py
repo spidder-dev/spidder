@@ -35,7 +35,7 @@ def Button(
         type=type,
         disabled=disabled,
         on_click=on_click,
-        className="inline-flex items-center justify-center gap-2 rounded-lg font-medium transition "
+        className="inline-flex w-fit items-center justify-center gap-2 rounded-lg font-medium transition "
         "focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 "
         "disabled:cursor-not-allowed disabled:opacity-50 "
         + ("px-2.5 py-1 text-sm " if size == "sm" else "px-5 py-2.5 text-base " if size == "lg" else "px-4 py-2 text-sm ")
