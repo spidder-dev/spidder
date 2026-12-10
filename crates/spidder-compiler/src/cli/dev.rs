@@ -44,6 +44,9 @@ struct Compiled {
 struct Shared {
     build: Mutex<Build>,
     changed: Condvar,
+    /// `public/` beside the entry file: images and other files, served as
+    /// they are.
+    public: PathBuf,
 }
 
 pub struct Options {
@@ -64,6 +67,7 @@ pub fn serve(options: Options) -> Result<(), String> {
     let shared = Arc::new(Shared {
         build: Mutex::new(Build { version: 1, outcome: first }),
         changed: Condvar::new(),
+        public: options.input.parent().unwrap_or(Path::new("")).join("public"),
     });
 
     // Printed before serving, so a test or a script can read the port.
@@ -123,12 +127,12 @@ fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
 }
 
-/// Compile `input`, choosing the component to mount.
 /// Compile the project, returning the build and the source files it read.
 fn compile(input: &Path, component: Option<&str>) -> (Result<Compiled, String>, Vec<PathBuf>) {
-    match spidder_compiler::project::Project::load(input) {
+    match crate::project::Project::load(input) {
         Ok(project) => {
             let sources = project.sources();
+            super::build::print_warnings(&project);
             (build(&project, input, component), sources)
         }
         Err(report) => (Err(report), vec![input.to_path_buf()]),
@@ -136,24 +140,11 @@ fn compile(input: &Path, component: Option<&str>) -> (Result<Compiled, String>, 
 }
 
 fn build(
-    project: &spidder_compiler::project::Project,
+    project: &crate::project::Project,
     input: &Path,
     component: Option<&str>,
 ) -> Result<Compiled, String> {
-    let filename = input.display().to_string();
-    let module = &project.entry().analysis.ir;
-    let names: Vec<&str> = module.components.iter().map(|c| c.name.as_str()).collect();
-    let component = match component {
-        Some(wanted) if names.contains(&wanted) => wanted.to_string(),
-        Some(wanted) => {
-            return Err(format!(
-                "error: no component named `{wanted}` in {filename} (found: {})",
-                names.join(", ")
-            ));
-        }
-        // By convention the app comes last, after the pieces it uses.
-        None => names.last().expect("analyse requires a component").to_string(),
-    };
+    let component = super::mounted_component(&project.entry().analysis.ir, component, input)?;
     let url = |path: &Path| path.to_string_lossy().replace('\\', "/");
     let modules = project.emit().into_iter().map(|(path, js)| (url(&path), js)).collect();
     Ok(Compiled { modules, entry: url(&project.entry().out), component })
@@ -186,7 +177,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             let page = page(&build);
             respond(&mut stream, "200 OK", "text/html; charset=utf-8", &page)
         }
-        "/runtime.js" => respond(&mut stream, "200 OK", JS, spidder_compiler::RUNTIME_JS),
+        "/runtime.js" => respond(&mut stream, "200 OK", JS, crate::RUNTIME_JS),
         "/__events" => {
             let since = query
                 .split('&')
@@ -207,11 +198,55 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                 Err(_) => respond(&mut stream, "503 Service Unavailable", JS, ""),
             }
         }
-        _ => respond(&mut stream, "404 Not Found", "text/plain", "not found"),
+        other => match public_file(&shared.public, other) {
+            Some((bytes, kind)) => respond_bytes(&mut stream, "200 OK", kind, &bytes),
+            None => respond(&mut stream, "404 Not Found", "text/plain", "not found"),
+        },
     }
 }
 
 const JS: &str = "text/javascript; charset=utf-8";
+
+/// A file from `public/`, with its content type. Paths that try to leave
+/// the folder (`..`) are refused.
+fn public_file(public: &Path, url: &str) -> Option<(Vec<u8>, &'static str)> {
+    let relative = url.trim_start_matches('/');
+    if relative.is_empty() || relative.split('/').any(|part| part == ".." || part.is_empty()) {
+        return None;
+    }
+    let root = std::fs::canonicalize(public).ok()?;
+    let file = std::fs::canonicalize(root.join(relative)).ok()?;
+    if !file.starts_with(&root) || !file.is_file() {
+        return None;
+    }
+    let kind = match file.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "css" => "text/css; charset=utf-8",
+        "js" => JS,
+        "json" => "application/json",
+        "txt" => "text/plain; charset=utf-8",
+        "html" => "text/html; charset=utf-8",
+        "woff2" => "font/woff2",
+        _ => "application/octet-stream",
+    };
+    Some((std::fs::read(file).ok()?, kind))
+}
+
+fn respond_bytes(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> std::io::Result<()> {
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
+         Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len(),
+    )?;
+    stream.write_all(body)?;
+    stream.flush()
+}
 
 fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -> std::io::Result<()> {
     write!(

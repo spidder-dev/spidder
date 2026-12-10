@@ -20,7 +20,7 @@ impl Drop for Server {
 }
 
 fn start(file: &Path, extra: &[&str]) -> Server {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_spidderc"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_spidder"))
         .arg("dev")
         .arg(file)
         .args(["--port", "0"])
@@ -191,4 +191,37 @@ fn imported_files_are_served_and_watched() {
     wait_for_reload(&server, first);
     let (_, ui_module) = get(&server, "/ui.js");
     assert!(ui_module.contains(r#"createElement("p")"#), "{ui_module}");
+}
+
+#[test]
+fn public_files_are_served_and_kept_inside_their_folder() {
+    let file = temp_file("public", APP);
+    let public = file.with_file_name("public");
+    std::fs::create_dir_all(public.join("img")).unwrap();
+    std::fs::write(public.join("img/logo.svg"), "<svg/>").unwrap();
+    let server = start(&file, &[]);
+
+    let (status, body) = get(&server, "/img/logo.svg");
+    assert!(status.contains("200") && body == "<svg/>", "{status} {body}");
+    // Nothing outside public/, however the path is written.
+    for path in ["/../app.py", "/img/../../app.py", "/%2e%2e/app.py", "/missing.png"] {
+        let (status, _) = get(&server, path);
+        assert!(status.contains("404"), "{path}: {status}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_inside_public_cannot_reach_outside_it() {
+    let file = temp_file("symlink", APP);
+    let public = file.with_file_name("public");
+    std::fs::create_dir_all(&public).unwrap();
+    // A link with an innocent name, pointing at the app's source.
+    let link = public.join("notes.txt");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    let server = start(&file, &[]);
+
+    let (status, body) = get(&server, "/notes.txt");
+    assert!(status.contains("404"), "a link out of public/ is refused: {status} {body}");
 }

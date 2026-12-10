@@ -1,0 +1,162 @@
+//! The `spidder` command: new, build, and the old one-file form.
+//!
+//! `spidder build` runs Tailwind. These tests use a stand-in through
+//! `SPIDDER_TAILWIND` (a script that records its input and writes a CSS
+//! file), so they run offline and fast. The real download is checked by
+//! hand and by the checksum unit tests in `cli::tailwind`.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn spidder(dir: &Path, args: &[&str], tailwind: Option<&Path>) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_spidder"));
+    command.args(args).current_dir(dir).env_remove("SPIDDER_TAILWIND");
+    if let Some(tailwind) = tailwind {
+        command.env("SPIDDER_TAILWIND", tailwind);
+    }
+    command.output().expect("run spidder")
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).to_string()
+}
+
+/// A folder for one test, emptied first.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("spidder-cli-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A stand-in Tailwind: copies its `--input` file beside the output (so the
+/// test can read what spidder asked for) and writes a small stylesheet.
+fn fake_tailwind(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("fake-tailwind");
+    std::fs::write(
+        &path,
+        "#!/bin/sh\nwhile [ $# -gt 0 ]; do case \"$1\" in --input) in=\"$2\"; shift;; --output) out=\"$2\"; shift;; esac; shift; done\ncp \"$in\" \"$out.input\"\necho '.fake{color:red}' > \"$out\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[test]
+fn new_makes_a_project_that_builds() {
+    let dir = folder("new");
+    let made = spidder(&dir, &["new", "my app"], None);
+    assert!(made.status.success(), "{}", text(&made.stderr));
+    assert!(text(&made.stdout).contains("cd my app"), "{}", text(&made.stdout));
+    let project = dir.join("my app");
+    for file in ["app.py", "components/greeting.py", "pyproject.toml", ".gitignore", "public/.gitkeep"] {
+        assert!(project.join(file).is_file(), "{file} is created");
+    }
+    let pyproject = std::fs::read_to_string(project.join("pyproject.toml")).unwrap();
+    assert!(pyproject.contains("name = \"my-app\""), "{pyproject}");
+
+    // Inside it, `spidder build` needs no arguments: the entry comes from
+    // pyproject.toml.
+    std::fs::write(project.join("public/logo.svg"), "<svg/>").unwrap();
+    let tailwind = fake_tailwind(&dir);
+    let built = spidder(&project, &["build"], Some(&tailwind));
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let dist = project.join("dist");
+    for file in ["index.html", "app.js", "styles.css", "logo.svg"] {
+        assert!(dist.join(file).is_file(), "dist/{file} is written");
+    }
+    assert!(!dist.join(".gitkeep").exists(), "hidden files are not copied");
+
+    let index = std::fs::read_to_string(dist.join("index.html")).unwrap();
+    assert!(index.contains(r#"<link rel="stylesheet" href="./styles.css" />"#), "{index}");
+    assert!(index.contains(r#"import { mount, App } from "./app.js";"#), "{index}");
+    assert!(!index.contains("cdn.tailwindcss.com"), "production does not use the CDN");
+
+    // Tailwind is pointed at the bundle only.
+    let input = std::fs::read_to_string(dist.join("styles.css.input")).unwrap();
+    assert!(input.contains(r#"@import "tailwindcss" source(none);"#), "{input}");
+    assert!(input.contains("@source \"") && input.contains("/dist/app.js\";"), "{input}");
+
+    // The bundle holds the library's classes, for Tailwind to find.
+    let bundle = std::fs::read_to_string(dist.join("app.js")).unwrap();
+    assert!(bundle.contains("bg-slate-900"), "Button's classes are in the bundle");
+}
+
+#[test]
+fn new_refuses_a_folder_that_has_files() {
+    let dir = folder("taken");
+    std::fs::create_dir_all(dir.join("app")).unwrap();
+    std::fs::write(dir.join("app/keep.txt"), "mine").unwrap();
+    let made = spidder(&dir, &["new", "app"], None);
+    assert!(!made.status.success());
+    assert!(text(&made.stderr).contains("already exists and is not empty"), "{}", text(&made.stderr));
+    assert_eq!(std::fs::read_to_string(dir.join("app/keep.txt")).unwrap(), "mine");
+}
+
+#[test]
+fn build_without_css() {
+    let dir = folder("nocss");
+    std::fs::write(dir.join("app.py"), "@component\ndef App():\n    return p(\"hi\")\n").unwrap();
+    let built = spidder(&dir, &["build", "--no-css"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert!(!dir.join("dist/styles.css").exists());
+    let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(!index.contains("stylesheet"), "{index}");
+}
+
+#[test]
+fn assembled_class_names_are_warned_about() {
+    let dir = folder("warn");
+    std::fs::write(
+        dir.join("app.py"),
+        "@component\ndef App():\n    tone, set_tone = state(\"red\")\n    return p(\"x\", className=f\"bg-{tone}-100\")\n",
+    )
+    .unwrap();
+    let built = spidder(&dir, &["build", "--no-css"], None);
+    assert!(built.status.success(), "a warning does not stop the build");
+    let stderr = text(&built.stderr);
+    assert!(stderr.contains("warning: app.py:4: a class name in `App` is put together from pieces"), "{stderr}");
+}
+
+#[test]
+fn a_missing_entry_says_what_to_do() {
+    let dir = folder("missing");
+    let built = spidder(&dir, &["build"], None);
+    assert!(!built.status.success());
+    assert!(text(&built.stderr).contains("cannot find app.py"), "{}", text(&built.stderr));
+}
+
+#[test]
+fn a_bad_tailwind_path_is_reported() {
+    let dir = folder("badtw");
+    std::fs::write(dir.join("app.py"), "@component\ndef App():\n    return p(\"hi\")\n").unwrap();
+    let built = spidder(&dir, &["build"], Some(Path::new("/nonexistent/tailwindcss")));
+    assert!(!built.status.success());
+    assert!(text(&built.stderr).contains("SPIDDER_TAILWIND is set to /nonexistent/tailwindcss"), "{}", text(&built.stderr));
+}
+
+#[test]
+fn the_original_one_file_form_still_works() {
+    let dir = folder("legacy");
+    std::fs::write(dir.join("counter.py"), "@component\ndef Counter():\n    return p(\"hi\")\n").unwrap();
+    let built = spidder(&dir, &["counter.py", "--out-dir", "out"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert!(dir.join("out/counter.js").is_file() && dir.join("out/runtime.js").is_file());
+
+    let version = spidder(&dir, &["--version"], None);
+    assert!(text(&version.stdout).starts_with("spidder "), "{}", text(&version.stdout));
+}
+
+#[test]
+fn the_entry_comes_from_pyproject() {
+    let dir = folder("entry");
+    std::fs::write(dir.join("site.py"), "@component\ndef Site():\n    return p(\"hi\")\n").unwrap();
+    std::fs::write(dir.join("pyproject.toml"), "[project]\nname = \"x\"\n\n[tool.spidder]\nentry = \"site.py\"\n").unwrap();
+    let built = spidder(&dir, &["build", "--no-css"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert!(dir.join("dist/site.js").is_file(), "built from the configured entry");
+    let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(index.contains(r#"import { mount, Site } from "./site.js";"#), "{index}");
+}

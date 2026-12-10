@@ -17,9 +17,11 @@
 
 pub mod analyse;
 pub mod bundle;
+pub mod cli;
 pub mod codegen;
 pub mod error;
 pub mod explain;
+pub mod lint;
 pub mod minify;
 pub mod project;
 pub mod ir;
