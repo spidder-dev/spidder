@@ -7,9 +7,19 @@
 <pre id="results">RUNNING</pre>
 <script type="module">
   // Runs the real compiled output and the real runtime against Chrome's DOM.
-  import * as rt from "../../dist/runtime.js";
-  import { Todos } from "../../dist/todos.js";
-  import { Truthiness } from "../../dist/truthiness.js";
+  // With `?release` in the URL this page runs against the release bundles
+  // instead: tree-shaken, minified, each carrying its own runtime. They must
+  // behave identically, so every check below runs against both.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  // The stress test drives the runtime directly: in release mode, the whole
+  // runtime minified (dist/release/runtime.js).
+  const rt = await import(dir + "runtime.js");
+  const todosModule = await import(dir + "todos.js");
+  const truthinessModule = await import(dir + "truthiness.js");
+  const { Todos } = todosModule;
+  const { Truthiness } = truthinessModule;
+  const mountFrom = (module) => (release ? module.mount : rt.mount);
 
   const lines = [];
   let failed = 0;
@@ -22,7 +32,7 @@
   try {
     // ---- 1. The compiled todo example, driven through its buttons ------
     const app = document.getElementById("app");
-    rt.mount(Todos, app);
+    mountFrom(todosModule)(Todos, app);
     await settle();
     const button = (label) => [...app.querySelectorAll("button")].find((b) => b.textContent === label);
     const rows = () => [...app.querySelectorAll("li")];
@@ -88,7 +98,7 @@
     // ---- 1b. Python truthiness for collections -----------------------
     const box = document.createElement("div");
     document.body.appendChild(box);
-    rt.mount(Truthiness, box);
+    mountFrom(truthinessModule)(Truthiness, box);
     await settle();
     const find = (selector) => box.querySelector(selector);
     check(!!find(".none") && !find(".has"), "`x if items else y`: an empty list is falsy");

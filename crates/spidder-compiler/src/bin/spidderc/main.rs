@@ -9,10 +9,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage:
-  spidderc <component.py> [--out-dir DIR]                 compile to DIR (default: dist)
+  spidderc <component.py> [--out-dir DIR] [--release]     compile to DIR (default: dist)
   spidderc dev <component.py> [--port N] [--component NAME]
                                                           serve with live reload
-  spidderc explain <component.py>                         show what each value updates";
+  spidderc explain <component.py>                         show what each value updates
+  spidderc runtime [--out-dir DIR] [--release]            write the runtime alone";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -23,6 +24,7 @@ fn main() -> ExitCode {
         }
         Some("dev") => dev_command(&args[1..]),
         Some("explain") => explain_command(&args[1..]),
+        Some("runtime") => runtime_command(&args[1..]),
         Some(_) => build_command(&args),
     }
 }
@@ -91,14 +93,45 @@ fn explain_command(args: &[String]) -> ExitCode {
     }
 }
 
+/// `spidderc runtime`: write the whole runtime, minified with `--release`.
+fn runtime_command(args: &[String]) -> ExitCode {
+    let mut out_dir = PathBuf::from("dist");
+    let mut release = false;
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--release" => release = true,
+            "--out-dir" => match args.next() {
+                Some(dir) => out_dir = PathBuf::from(dir),
+                None => return usage_error("--out-dir needs a directory"),
+            },
+            other => return usage_error(&format!("unknown argument `{other}`")),
+        }
+    }
+    let runtime = if release {
+        spidder_compiler::minify::minify(spidder_compiler::RUNTIME_JS)
+    } else {
+        spidder_compiler::RUNTIME_JS.to_string()
+    };
+    let path = out_dir.join("runtime.js");
+    if let Err(err) = std::fs::create_dir_all(&out_dir).and_then(|()| std::fs::write(&path, runtime)) {
+        eprintln!("error: cannot write {}: {err}", path.display());
+        return ExitCode::FAILURE;
+    }
+    println!("wrote {}", path.display());
+    ExitCode::SUCCESS
+}
+
 /// `spidderc app.py --out-dir dist`: write the module and the runtime.
 fn build_command(args: &[String]) -> ExitCode {
     let mut args = args.iter();
     let input = args.next().expect("caller checked").clone();
 
     let mut out_dir = PathBuf::from("dist");
+    let mut release = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
+            "--release" => release = true,
             "--out-dir" => match args.next() {
                 Some(dir) => out_dir = PathBuf::from(dir),
                 None => return usage_error("--out-dir needs a directory"),
@@ -115,7 +148,12 @@ fn build_command(args: &[String]) -> ExitCode {
         }
     };
 
-    let module = match spidder_compiler::compile_or_report(&source, &input) {
+    let compiled = if release {
+        spidder_compiler::compile_release(&source).map_err(|err| err.report(&source, &input))
+    } else {
+        spidder_compiler::compile_or_report(&source, &input)
+    };
+    let module = match compiled {
         Ok(js) => js,
         Err(report) => {
             eprintln!("{report}");
@@ -131,16 +169,24 @@ fn build_command(args: &[String]) -> ExitCode {
 
     let module_path = out_dir.join(format!("{stem}.js"));
     let runtime_path = out_dir.join("runtime.js");
-    for (path, contents) in
-        [(&module_path, module.as_str()), (&runtime_path, spidder_compiler::RUNTIME_JS)]
-    {
+    // A release bundle carries its own runtime; a development build shares
+    // the full one beside it.
+    let mut files = vec![(&module_path, module.as_str())];
+    if !release {
+        files.push((&runtime_path, spidder_compiler::RUNTIME_JS));
+    }
+    for (path, contents) in files {
         if let Err(err) = std::fs::write(path, contents) {
             eprintln!("error: cannot write {}: {err}", path.display());
             return ExitCode::FAILURE;
         }
     }
 
-    println!("compiled {input} -> {}", module_path.display());
+    if release {
+        println!("compiled {input} -> {} (release, {} bytes)", module_path.display(), module.len());
+    } else {
+        println!("compiled {input} -> {}", module_path.display());
+    }
     ExitCode::SUCCESS
 }
 

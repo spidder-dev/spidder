@@ -6,8 +6,14 @@
 <script type="module">
   // Runs the real compiled output of tests/fixtures/components.py against
   // Chrome's real DOM.
-  import { mount } from "../../dist/runtime.js";
-  import { Components } from "../../dist/components.js";
+  // With `?release` in the URL this page runs against the release bundles
+  // instead: tree-shaken, minified, each carrying its own runtime. They must
+  // behave identically, so every check below runs against both.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const app = await import(dir + "components.js");
+  const { mount } = release ? app : await import("../../dist/runtime.js");
+  const { Components } = app;
 
   const lines = [];
   let failed = 0;

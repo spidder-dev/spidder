@@ -6,9 +6,18 @@
 <pre id="results">RUNNING</pre>
 <script type="module">
   // Runs the real compiled output against Chrome's real DOM.
-  import { mount } from "../../dist/runtime.js";
-  import { Toggle } from "../../dist/toggle.js";
-  import { Nested } from "../../dist/nested.js";
+  // With `?release` in the URL this page runs against the release bundles
+  // instead: tree-shaken, minified, each carrying its own runtime. They must
+  // behave identically, so every check below runs against both.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const runtime = release ? null : await import("../../dist/runtime.js");
+  const toggleModule = await import(dir + "toggle.js");
+  const nestedModule = await import(dir + "nested.js");
+  const { Toggle } = toggleModule;
+  const { Nested } = nestedModule;
+  // A release bundle mounts its own components with its own runtime.
+  const mountFrom = (module) => (release ? module.mount : runtime.mount);
 
   const lines = [];
   let failed = 0;
@@ -23,7 +32,7 @@
   try {
     // ---- Toggle: the compiled example ----------------------------------
     const app = document.getElementById("app");
-    mount(Toggle, app);
+    mountFrom(toggleModule)(Toggle, app);
     await settle();
     const [toggleBtn, addBtn] = buttons(app);
     const root = app.firstElementChild;
@@ -87,7 +96,7 @@
 
     // ---- Nested: a conditional whose branch is itself a conditional ------
     const nested = document.getElementById("nested");
-    mount(Nested, nested);
+    mountFrom(nestedModule)(Nested, nested);
     await settle();
     const [outerBtn, innerBtn] = buttons(nested);
 

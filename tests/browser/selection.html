@@ -6,8 +6,15 @@
 <script type="module">
   // Mounts tests/fixtures/selection.py from JavaScript, passing props as
   // getters over signals, and asserts the exact DOM work of each change.
-  import * as rt from "../../dist/runtime.js";
-  import { Selection } from "../../dist/selection.js";
+  // With `?release` in the URL this page runs against the release bundles
+  // instead: tree-shaken, minified, each carrying its own runtime. They must
+  // behave identically, so every check below runs against both.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const selectionModule = await import(dir + "selection.js");
+  // The bundle exports `signal` and `mount`, its public API.
+  const rt = release ? selectionModule : await import("../../dist/runtime.js");
+  const { Selection } = selectionModule;
 
   const lines = [];
   let failed = 0;

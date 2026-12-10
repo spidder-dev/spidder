@@ -35,19 +35,29 @@ pub fn emit(module: &ModuleIR) -> String {
     out.push_str("import * as __rt from \"./runtime.js\";\n");
     for component in &module.components {
         out.push('\n');
-        emit_component(component, &mut out);
+        emit_component(component, "export ", &mut out);
+    }
+    out
+}
+
+/// Emit the component functions alone, without imports or `export`, for a
+/// release bundle to wrap. They still call the runtime as `__rt.name`.
+pub fn emit_bundled(module: &ModuleIR) -> String {
+    let mut out = String::new();
+    for component in &module.components {
+        emit_component(component, "", &mut out);
     }
     out
 }
 
 /// Emit one component: a function that builds its view and returns the root.
-fn emit_component(ir: &ComponentIR, out: &mut String) {
+fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
     let mut counter = 0usize;
 
     if ir.props.is_empty() {
-        out.push_str(&format!("export function {}() {{\n", js_ident(&ir.name)));
+        out.push_str(&format!("{export}function {}() {{\n", js_ident(&ir.name)));
     } else {
-        out.push_str(&format!("export function {}(__props = {{}}) {{\n", js_ident(&ir.name)));
+        out.push_str(&format!("{export}function {}(__props = {{}}) {{\n", js_ident(&ir.name)));
         for prop in &ir.props {
             // Values are getters; callbacks and `children` are functions too.
             // A default is used only when the caller passed nothing.
@@ -460,6 +470,11 @@ fn js(expr: &Expr) -> String {
 fn next_var(counter: &mut usize, prefix: &str) -> String {
     *counter += 1;
     format!("__{prefix}{counter}")
+}
+
+/// The JavaScript name a Python identifier is emitted as.
+pub fn js_name(name: &str) -> String {
+    js_ident(name)
 }
 
 /// Keep generated identifiers from colliding with JS reserved words.

@@ -16,9 +16,11 @@
 //! signals, one effect per dynamic value, no virtual DOM and no diffing.
 
 pub mod analyse;
+pub mod bundle;
 pub mod codegen;
 pub mod error;
 pub mod explain;
+pub mod minify;
 pub mod ir;
 
 pub use error::{CompileError, ErrorKind};
@@ -29,6 +31,20 @@ pub use ir::{ComponentIR, ModuleIR};
 pub fn compile(source: &str) -> Result<String, CompileError> {
     let module = analyse::analyse(source)?;
     Ok(codegen::emit(&module))
+}
+
+/// Compile Python component source to a release bundle: one minified ES
+/// module holding the components, only the runtime they use, and the
+/// public API (`mount`, `signal`, `effect`). It imports nothing.
+pub fn compile_release(source: &str) -> Result<String, CompileError> {
+    let module = analyse::analyse(source)?;
+    let bundled = bundle::Module {
+        id: "app".into(),
+        code: codegen::emit_bundled(&module),
+        exports: module.components.iter().map(|c| codegen::js_name(&c.name)).collect(),
+        imports: Vec::new(),
+    };
+    Ok(bundle::release(RUNTIME_JS, &[bundled]))
 }
 
 /// Compile, rendering any error as a report with the Python line and column.
