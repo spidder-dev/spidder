@@ -24,8 +24,8 @@
 //! are untouched by that change, which is the point of the split.
 
 use crate::ir::{
-    Action, Arg, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Index, LogicalOp,
-    ModuleIR, Node, PropRole,
+    Action, Arg, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Index, LifecycleKind,
+    LogicalOp, ModuleIR, Node, PropRole,
 };
 
 /// Emit an ES module exporting one function per component. Imports from
@@ -101,15 +101,47 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
 
     for sig in &ir.signals {
         // Each `state()` becomes one signal; the setter is a plain function so
-        // generated handler code stays readable.
+        // generated handler code stays readable. Values only `fetch` sets
+        // have no setter.
         out.push_str(&format!(
-            "  const {name} = __rt.signal({initial});\n  const {setter} = (v) => {name}.set(v);\n",
+            "  const {name} = __rt.signal({initial});\n",
             name = js_ident(&sig.name),
-            setter = js_ident(&sig.setter),
             initial = js(&sig.initial),
         ));
+        if !sig.setter.is_empty() {
+            out.push_str(&format!(
+                "  const {setter} = (v) => {name}.set(v);\n",
+                name = js_ident(&sig.name),
+                setter = js_ident(&sig.setter),
+            ));
+        }
     }
-    if !ir.signals.is_empty() {
+    for fetch in &ir.fetches {
+        // The URL is a getter: read inside an effect, so a change in what it
+        // reads fetches again.
+        let call = format!(
+            "__rt.fetchJson(() => {url}, {data}, {loading}, {error})",
+            url = js(&fetch.url),
+            data = js_ident(&fetch.data),
+            loading = js_ident(&fetch.loading),
+            error = js_ident(&fetch.error),
+        );
+        match &fetch.reload {
+            Some(reload) => out.push_str(&format!("  const {} = {call};\n", js_ident(reload))),
+            None => out.push_str(&format!("  {call};\n")),
+        }
+    }
+    for item in &ir.lifecycle {
+        let action = action_js(&item.action);
+        let line = match &item.kind {
+            LifecycleKind::Mount => format!("__rt.onMount(() => {action})"),
+            LifecycleKind::Cleanup => format!("__rt.onCleanup(() => {action})"),
+            LifecycleKind::Every(seconds) => format!("__rt.every(() => {}, () => {action})", js(seconds)),
+            LifecycleKind::After(seconds) => format!("__rt.after(() => {}, () => {action})", js(seconds)),
+        };
+        out.push_str(&format!("  {line};\n"));
+    }
+    if !ir.signals.is_empty() || !ir.lifecycle.is_empty() {
         out.push('\n');
     }
 

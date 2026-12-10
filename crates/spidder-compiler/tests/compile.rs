@@ -1220,3 +1220,97 @@ def Box():
     let js = compile(source).expect("should compile");
     assert!(js.contains(r#"((key !== "Escape") ? set_last(key) : set_last("esc"))"#), "{js}");
 }
+
+// --- Lifetime functions and fetch -----------------------------------------------
+
+#[test]
+fn lifetime_functions_compile_to_runtime_calls() {
+    let source = r#"
+@component
+def Clock(on_gone):
+    seconds, set_seconds = state(0)
+    every(1, lambda: set_seconds(seconds + 1))
+    after(0.5, lambda: set_seconds(0))
+    on_mount(lambda: set_seconds(1))
+    on_cleanup(lambda: on_gone())
+    return p(f"{seconds}s")
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("__rt.every(() => 1, () => set_seconds((seconds.get() + 1)));"), "{js}");
+    assert!(js.contains("__rt.after(() => 0.5, () => set_seconds(0));"), "{js}");
+    assert!(js.contains("__rt.onMount(() => set_seconds(1));"), "{js}");
+    assert!(js.contains("__rt.onCleanup(() => on_gone());"), "{js}");
+}
+
+#[test]
+fn fetch_fills_three_signals_and_can_reload() {
+    let source = r#"
+@component
+def Users():
+    user_id, set_user_id = state(1)
+    users, loading, error, reload = fetch(f"/api/users/{user_id}")
+    return div(
+        p("...") if loading else p(users["name"]),
+        button("Reload", on_click=reload),
+        button("Again", on_click=lambda: reload()),
+    )
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("const users = __rt.signal(null);"), "{js}");
+    assert!(js.contains("const loading = __rt.signal(true);"), "{js}");
+    assert!(js.contains("const error = __rt.signal(null);"), "{js}");
+    // No setters: only the fetch writes these.
+    assert!(!js.contains("set_users"), "{js}");
+    // The URL is a getter, read inside an effect: changing user_id fetches again.
+    assert!(
+        js.contains(r#"const reload = __rt.fetchJson(() => ("/api/users/" + __rt.str(user_id.get())), users, loading, error);"#),
+        "{js}"
+    );
+    assert!(js.contains("{ if (reload) reload(); }"), "{js}");
+    assert!(js.contains(r#"addEventListener("click", () => reload());"#), "{js}");
+}
+
+#[test]
+fn reload_can_be_passed_to_a_component() {
+    let source = r#"
+from typing import Callable
+
+@component
+def Button(label: str, on_click: Callable[[], None]):
+    return button(label, on_click=on_click)
+
+@component
+def App():
+    data, loading, error, reload = fetch("/x")
+    return Button("Reload", on_click=reload)
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"Button({ label: () => "Reload", on_click: reload })"#), "{js}");
+}
+
+#[test]
+fn fetch_misuse_is_reported() {
+    let source = "@component\ndef App():\n    data, loading = fetch(\"/x\")\n    return p(\"x\")\n";
+    rejects(source, "`fetch()` gives three or four values to unpack", 3);
+
+    let source = "@component\ndef App():\n    data, loading, error = fetch()\n    return p(\"x\")\n";
+    rejects(source, "`fetch()` takes one URL", 3);
+
+    let source = "@component\ndef App():\n    data, loading, error, reload = fetch(\"/x\")\n    return p(reload)\n";
+    rejects(source, "`reload` is a callback", 4);
+
+    let source = "@component\ndef App():\n    data, loading, error, reload = fetch(\"/x\")\n    return button(\"x\", on_click=lambda: reload(1))\n";
+    rejects(source, "callback `reload` takes 0 argument(s), found 1", 4);
+}
+
+#[test]
+fn lifetime_misuse_is_reported() {
+    let source = "@component\ndef App():\n    n, set_n = state(0)\n    every(lambda: set_n(1))\n    return p(\"x\")\n";
+    rejects(source, "`every()` takes a lambda with no parameters, after the number of seconds", 4);
+
+    let source = "@component\ndef App():\n    n, set_n = state(0)\n    on_mount(lambda x: set_n(1))\n    return p(\"x\")\n";
+    rejects(source, "`on_mount()` takes a lambda with no parameters", 4);
+
+    let source = "@component\ndef App(on_mount):\n    on_mount(lambda: on_mount())\n    return p(\"x\")\n";
+    rejects(source, "`on_mount` is the name of spidder's `on_mount()`", 3);
+}

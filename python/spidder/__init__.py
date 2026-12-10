@@ -62,13 +62,18 @@ from .elements import (
     article,
     aside,
 )
-from .reactive import component, state
+from .reactive import after, component, every, fetch, on_cleanup, on_mount, state
 
 __version__ = "0.1.0"
 
 __all__ = [
     "component",
     "state",
+    "on_mount",
+    "on_cleanup",
+    "every",
+    "after",
+    "fetch",
     "a",
     "button",
     "div",

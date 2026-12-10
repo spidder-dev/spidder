@@ -17,6 +17,20 @@ done
 
 chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
 status=0
+
+# Pages load over http:// from a local server (tests/serve.py), as an app
+# would: browsers refuse `fetch` from file:// pages, and the fetch tests need
+# slow and failing responses that only a server can give.
+port_file="$(mktemp)"
+python3 -I tests/serve.py > "$port_file" &
+server=$!
+trap 'kill "$server" 2>/dev/null; rm -f "$port_file"' EXIT
+for _ in $(seq 100); do
+  [ -s "$port_file" ] && break
+  sleep 0.05
+done
+base="http://127.0.0.1:$(head -1 "$port_file")"
+
 # Every page runs twice: against the development build, then against the
 # release bundles, which must behave identically.
 for mode in "" "?release"; do
@@ -24,8 +38,8 @@ for mode in "" "?release"; do
     # A wall-clock limit, so a page that never finishes (one that keeps
     # reloading itself, say) fails instead of hanging the run.
     output="$(timeout 180 "$chrome" --headless --disable-gpu --no-sandbox \
-      --allow-file-access-from-files --virtual-time-budget=600000 \
-      --dump-dom "file://$root/$page$mode" 2>/dev/null || true)"
+      --virtual-time-budget=600000 \
+      --dump-dom "$base/$page$mode" 2>/dev/null || true)"
 
     # Pull the results block out of the dumped DOM.
     results="$(printf '%s' "$output" | sed -n '/<pre id="results">/,/<\/pre>/p' \
