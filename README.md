@@ -23,16 +23,31 @@ def Counter():
     )
 ```
 
-```sh
-spidderc examples/counter.py --out-dir dist
-```
-
-While you work, serve it instead. Saving the file recompiles it and reloads
-the browser, and a compile error shows in the page with its Python line:
+## Getting started
 
 ```sh
-spidderc dev examples/counter.py        # http://127.0.0.1:8000/
+pip install --pre spidder      # not on PyPI yet: see docs/PHASE-5.md
+spidder new myapp
+cd myapp
+spidder dev                    # http://127.0.0.1:8000, live reload
+spidder build                  # dist/: index.html, one bundle, Tailwind CSS
 ```
+
+`spidder new` makes a small project (`app.py`, `components/`, `public/`,
+`pyproject.toml`), with no `node_modules` and no config to learn. `spidder dev`
+recompiles on save and shows compile errors in the page with their Python
+line. `spidder build` writes a folder ready for any static host. Its Tailwind
+CSS is made automatically: the first build downloads Tailwind's standalone
+program once (checksum-verified, then cached), so there is nothing to install.
+
+Until the package is published, build it from this repository:
+
+```sh
+pip install maturin && maturin build --release   # wheel in target/wheels/
+```
+
+A single file works too, without a project: `spidder dev counter.py`, or
+`spidder counter.py --out-dir dist` to compile it.
 
 To use a build in your own page:
 
@@ -316,11 +331,11 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: lifecycle
-functions (without dependency lists), fetching data, more library components
-(dialog, menu, table), importing constants and helpers (only components cross
-files today), arithmetic beyond `+`, `enumerate`, a router, and the WASM
-backend.
+Not yet supported — the next milestones, roughly in order: publishing to PyPI,
+lifecycle functions (without dependency lists), fetching data, more library
+components (dialog, menu, table), importing constants and helpers (only
+components cross files today), arithmetic beyond `+`, `enumerate`, a router,
+and the WASM backend.
 
 Known gaps worth knowing about:
 
@@ -328,8 +343,9 @@ Known gaps worth knowing about:
   do not rename variables, by choice: that keeps the minifier unable to
   change meaning.
 - **Only components cross files**, and only within the entry file's folder.
-- **The library needs Tailwind.** The dev server loads it from Tailwind's CDN;
-  a production build has to include Tailwind itself.
+- **Tailwind:** `spidder build` makes the CSS, downloading Tailwind (about
+  100 MB) on the first build. The dev server still loads Tailwind from its
+  CDN, so development needs a connection.
 - **A prop read always costs an effect**, even when the caller passes a
   constant, because the child is compiled once for every caller.
 - **`+` on two values of unknown type** (e.g. `a["tags"] + b["tags"]`) uses
@@ -379,6 +395,9 @@ Written for someone joining the project: assumes Python, not Rust.
   are resolved and checked.
 - [docs/PHASE-4.md](docs/PHASE-4.md) — forms and the component library: event
   values instead of event objects, and `spidder.ui`, written in spidder.
+- [docs/PHASE-5.md](docs/PHASE-5.md) — installing spidder: the package,
+  `spidder new` / `dev` / `build`, Tailwind with nothing to set up, and how
+  to publish.
 
 All are also PDFs in `docs/`. Code listings in the docs are quoted from real
 compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
@@ -392,7 +411,7 @@ python3 tools/sync-doc-snippets.py docs/PHASE-4.md   # refresh quoted code
 ## Development
 
 ```sh
-cargo test                                        # 131 Rust tests
+cargo test                                        # 147 Rust tests
 ./tests/run-browser.sh                            # 307 checks in Chrome, both builds
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidderc -- examples/tasks.py     # compile an example
