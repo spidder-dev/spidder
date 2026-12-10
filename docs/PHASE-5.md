@@ -1,6 +1,6 @@
 # Phase 5 — Installing spidder, and Tailwind with Nothing to Set Up
 
-**Status:** complete · **Repo:** `spidder-dev/spidder` (private) · **Branch:** `phase-5`
+**Status:** complete, and released: [spidder 0.1.0 on PyPI](https://pypi.org/project/spidder/) · **Repo:** `spidder-dev/spidder` (private) · **Branch:** `phase-5`
 
 This document continues [PHASE-4.md](PHASE-4.md), for the same reader: a
 co-founder who knows Python well and has not written Rust.
@@ -30,7 +30,7 @@ The whole experience, verified in a clean virtualenv that had only the built
 wheel installed:
 
 ```sh
-pip install spidder          # once it is on PyPI; see §7
+pip install spidder          # 0.1.0, on PyPI
 spidder new shop
 cd shop
 spidder dev                  # http://127.0.0.1:8000, live reload
@@ -54,7 +54,7 @@ from the 11 KB `styles.css` the build made:
 | Rust tests | 131 | **147** |
 | Browser checks (both builds) | 307 | 307 |
 | Deliberately injected bugs the tests catch | 8 of 8 | **7 of 7** new ones (§8) |
-| Installs with `pip` | no | **yes** (wheel and source package build and install) |
+| Installs with `pip` | no | **yes**: `pip install spidder` gets 0.1.0 from PyPI |
 
 ## 3. The project `spidder new` makes
 
@@ -175,28 +175,60 @@ Two things were verified by building, not assumed:
   file from outside its own folder, which can break a source package; it was
   built from the source package to check.
 
-## 7. Publishing: what is ready, and what only you can do
+## 7. Publishing
 
-`.github/workflows/release.yml` builds wheels for Linux (x86-64 and ARM),
-macOS (Intel and Apple Silicon) and Windows, plus the source package. Each
-wheel is installed and smoke-tested on its own platform where the runner
-can. When a version tag is pushed, it publishes to PyPI.
+spidder is on PyPI as **0.1.0**, with wheels for every common platform:
 
-It publishes with **trusted publishing**: PyPI checks that the upload comes
+| Wheel | Installs on |
+|---|---|
+| `manylinux_2_17_x86_64` | practically any 64-bit Linux |
+| `manylinux_2_17_aarch64` | ARM Linux |
+| `macosx_10_12_x86_64` | Intel Macs |
+| `macosx_11_0_arm64` | Apple Silicon Macs |
+| `win_amd64` | Windows |
+| source package | anywhere else, if Rust is installed |
+
+### 7.1 How a release works now
+
+`.github/workflows/release.yml` runs when a tag like `v0.1.1` is pushed. It
+builds the five wheels and the source package, installs and smoke-tests each
+wheel its runner can run, checks that the tag matches the version inside the
+files, and uploads to PyPI with **trusted publishing**: PyPI accepts uploads
 from this repository's workflow, so no password or token is stored anywhere.
 
-What only the account owner can do:
+To release a new version:
 
-1. **Claim the name** by uploading the first release (`0.1.0a1`, an alpha).
-   PyPI has no reservations; the first upload owns the name.
-2. Add the repository as a **trusted publisher** in the project's PyPI
-   settings (owner, repository, `release.yml`, environment `pypi`).
-3. Push a tag: `git tag v0.1.0a1 && git push origin v0.1.0a1`.
+1. Change the version in three places: `pyproject.toml` and `Cargo.toml`
+   (e.g. `0.1.1`), and `__version__` in `python/spidder/__init__.py`.
+2. Merge that to `main`.
+3. Tag and push: `git tag v0.1.1 && git push origin v0.1.1`.
 
-**The workflow has not run yet.** It was written for this phase and checked
-for valid syntax, but GitHub Actions has not executed it. Its first run
-should be by hand (Actions → release → Run workflow), which builds and tests
-everything without publishing.
+A version on PyPI can never be replaced, only followed by a newer one. Running
+the workflow by hand (Actions → release → Run workflow) builds and tests
+everything without publishing, which is a good check before tagging.
+
+### 7.2 How we got here
+
+The first release took several steps, and each taught something:
+
+1. **The name was claimed** by uploading `0.1.0a1` by hand (a source package
+   and one Linux wheel), first to TestPyPI as a rehearsal, then to PyPI.
+2. **The workflow's first run found real problems.** The macOS runner labels
+   it named (`macos-13`, `macos-14`) are no longer offered by GitHub, and some
+   actions ran on Node.js 20, which GitHub is retiring. Both were fixed, and
+   two runs by hand built and tested every wheel without publishing.
+3. **The repository moved** to the `spidder-dev` organization before the
+   trusted publisher was set up, so PyPI trusts the right owner.
+4. **Apple Silicon runners could not be had.** Twice, the `v0.1.0` run's
+   Apple Silicon job queued and was then cancelled by GitHub ("not acquired
+   by Runner of type hosted even after multiple attempts"), and as publishing
+   waits for every wheel, nothing went out. The Apple Silicon wheel is now
+   built on the Intel Mac runner, which compiles for both chips. Nothing had
+   been published, so the tag was moved to that commit, and the next run
+   published 0.1.0.
+5. **Checked from the outside:** in a fresh virtualenv, plain
+   `pip install spidder` (no `--pre`) installed 0.1.0, and `spidder new` and
+   `spidder build` worked.
 
 ## 8. How we know it works
 
@@ -234,11 +266,10 @@ The tests now include exactly that.
 
 ## 9. What this does not prove
 
-**spidder is not on PyPI yet.** Everything is ready except the upload, which
-needs the account owner (§7).
-
-**The release workflow has never run.** It is written and its syntax is
-checked; its first real run will be the test.
+**The Apple Silicon wheel is built, not run, before publishing.** It is
+cross-compiled on an Intel Mac (§7.2), so it is not smoke-tested on its own
+chip. The Intel Mac, Linux and Windows wheels are, and all are built from the
+same code.
 
 **The wheel built here installs only on recent Linux** (its tag says glibc
 2.39). That is expected for a local build. The workflow builds on an old base
@@ -260,7 +291,7 @@ it is up to you.
 
 | # | Milestone | Why |
 |---|---|---|
-| 1 | Publish `0.1.0a1` | Claims the name; lets anyone try it with one command. |
+| 1 | ~~Publish to PyPI~~ | Done: 0.1.0, with wheels for Linux, macOS and Windows (§7). |
 | 2 | Lifecycle (`on_mount`, `on_cleanup`) without dependency lists | Timers, fetching and subscriptions need a start and an end. |
 | 3 | Fetching data | Most real apps show data from a server. |
 | 4 | Dev server with real Tailwind, offline | Development and production then style identically. |

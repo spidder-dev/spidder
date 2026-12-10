@@ -17,7 +17,7 @@ These mean exactly what they mean in React, so we did not rename them:
 ## Words that are ours
 
 These name things React does not have, or does differently. Each one
-describes something you can see with `spidderc explain`.
+describes something you can see with `spidder explain`.
 
 ### Build, not render
 
@@ -69,7 +69,7 @@ from Streamlit or React":
 
 ## See your wires
 
-`spidderc explain` prints every live value and its wires, with line numbers.
+`spidder explain` prints every live value and its wires, with line numbers.
 For `examples/toggle.py`:
 
 <!-- snippet explain=examples/toggle.py -->

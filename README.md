@@ -25,6 +25,9 @@ def Counter():
 
 ## Getting started
 
+spidder is on PyPI: [pypi.org/project/spidder](https://pypi.org/project/spidder/),
+with wheels for Linux, macOS and Windows, so no Rust is needed.
+
 ```sh
 pip install spidder
 spidder new myapp
@@ -47,7 +50,8 @@ pip install maturin && maturin build --release   # wheel in target/wheels/
 ```
 
 A single file works too, without a project: `spidder dev counter.py`, or
-`spidder counter.py --out-dir dist` to compile it.
+`spidder counter.py --out-dir dist` to compile it. The command is also
+installed as `spidderc`, its original name, so older scripts keep working.
 
 To use a build in your own page:
 
@@ -79,7 +83,7 @@ link from a live value to the one thing on the page it writes is a **wire**.
 A change writes along its wires and **nothing re-runs**. You can print them:
 
 ```
-$ spidderc explain examples/counter.py
+$ spidder explain examples/counter.py
 Counter (line 5)
   count  state, line 6
     → text in <h1>                             line 11
@@ -271,14 +275,14 @@ from widgets.stat import Stat          # widgets/stat.py
 from .ui import Badge as Label         # relative, renamed
 ```
 
-`spidderc` compiles the file you give it together with every file it imports
+`spidder` compiles the file you give it together with every file it imports
 components from, and checks each call against the real signature in the
 other file, so a wrong prop is still a compile error with a line number.
 
 ## Release builds
 
 ```sh
-spidderc app.py --release
+spidder app.py --release
 ```
 
 writes **one file**: the app, every file it imports, and only the parts of
@@ -309,7 +313,8 @@ boolean attributes expect.
 
 ## Status
 
-Pre-alpha. The compiler accepts a deliberately small subset: components,
+Pre-alpha, published on PyPI as 0.1.0. The compiler accepts a deliberately
+small subset: components,
 `state`, nested elements, static `className` and attributes, text children,
 f-strings, `+` (strings, numbers and lists), comparisons including chains and
 `in`, `not`/`and`/`or`, conditional expressions, list and dict literals
@@ -413,17 +418,28 @@ python3 tools/sync-doc-snippets.py docs/PHASE-4.md   # refresh quoted code
 cargo test                                        # 147 Rust tests
 ./tests/run-browser.sh                            # 307 checks in Chrome, both builds
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
-cargo run --bin spidderc -- examples/tasks.py     # compile an example
-cargo run --bin spidderc -- dev examples/tasks.py # serve it with live reload
-cargo run --bin spidderc -- explain examples/tasks.py  # print its wires
-cargo run --bin spidderc -- examples/dashboard.py --release  # three files, one bundle
-cargo run --bin spidderc -- dev examples/gallery.py   # the component library
+cargo run --bin spidder -- examples/tasks.py      # compile an example
+cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload
+cargo run --bin spidder -- explain examples/tasks.py   # print its wires
+cargo run --bin spidder -- examples/dashboard.py --release   # three files, one bundle
+cargo run --bin spidder -- dev examples/gallery.py    # the component library
 python3 -m http.server -d dist                    # then open localhost:8000
 ```
 
 The browser suite runs the real compiled output against Chrome's real DOM,
 including a seeded stress test of 5,200 random list operations that checks
 order, row identity, row content and disposal after every step.
+
+## Releasing
+
+1. Set the new version in `pyproject.toml`, `Cargo.toml` and
+   `python/spidder/__init__.py`.
+2. Merge to `main`, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+`.github/workflows/release.yml` builds wheels for Linux, macOS and Windows,
+tests them, checks the tag matches the version, and publishes to PyPI with
+trusted publishing (no stored token). See
+[docs/PHASE-5.md §7](docs/PHASE-5.md).
 
 ## License
 
