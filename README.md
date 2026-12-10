@@ -202,6 +202,37 @@ error: `Badge()` has no parameter `color` (it takes: label, tone)
    |                         ^
 ```
 
+## Several files
+
+Components can live in their own files and be imported the Python way:
+
+```python
+from ui import Button, Card            # ui.py beside this file
+from widgets.stat import Stat          # widgets/stat.py
+from .ui import Badge as Label         # relative, renamed
+```
+
+`spidderc` compiles the file you give it together with every file it imports
+components from, and checks each call against the real signature in the
+other file, so a wrong prop is still a compile error with a line number.
+
+## Release builds
+
+```sh
+spidderc app.py --release
+```
+
+writes **one file**: the app, every file it imports, and only the parts of
+the runtime the app uses, minified. A counter is 1.4 KB gzipped, against
+5.9 KB for the development build. The minifier only removes comments and
+indentation and keeps every line break, so it cannot change what the code
+means. Every browser test runs against both builds.
+
+```js
+import { mount, Counter } from "./counter.js";   // a release bundle
+mount(Counter, document.getElementById("app"));
+```
+
 ## Dynamic attributes
 
 `className` and the other attributes take any expression. A constant is
@@ -226,8 +257,8 @@ f-strings, `+` (strings, numbers and lists), comparisons including chains and
 (including `{**d}`), literal indexing (`d["k"]`, `xs[-1]`), list
 comprehensions with `if` filters, `len`/`list`/`reversed`/`sorted`,
 conditional rendering, keyed lists, dynamic attributes, components with
-props, callbacks and `children`, and `on_*` handlers that call a setter or a
-callback prop.
+props, callbacks and `children`, components imported from other files, and
+`on_*` handlers that call a setter or a callback prop.
 
 Anything outside that subset is **rejected with a Python line number**, never
 silently miscompiled:
@@ -240,19 +271,17 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: importing
-components from another file, importing only the runtime an app uses (and
-minifying), a component library, arithmetic beyond `+`, `enumerate`, event
-objects and form input, lifecycle functions (without dependency lists), a
-router, and the WASM backend.
+Not yet supported — the next milestones, roughly in order: event values and
+form input, a component library, lifecycle functions (without dependency
+lists), importing constants and helpers (only components cross files today),
+arithmetic beyond `+`, `enumerate`, a router, and the WASM backend.
 
 Known gaps worth knowing about:
 
-- **Bundle size.** Every app ships the whole runtime unminified: about 5.3 KB
-  gzipped today. The compiler should import only what an app uses, and the
-  build should minify.
-- **Components live in one file.** A component cannot yet be imported from
-  another `.py` file, which a shared component library will need.
+- **Light minification.** Release bundles drop comments and indentation but
+  do not rename variables, by choice: that keeps the minifier unable to
+  change meaning.
+- **Only components cross files**, and only within the entry file's folder.
 - **A prop read always costs an effect**, even when the caller passes a
   constant, because the child is compiled once for every caller.
 - **`+` on two values of unknown type** (e.g. `a["tags"] + b["tags"]`) uses
@@ -297,25 +326,29 @@ Written for someone joining the project: assumes Python, not Rust.
 - [docs/PHASE-2.md](docs/PHASE-2.md) — components, props and dynamic
   attributes: why props are getters, how `children` and callbacks work, and
   what a call is checked against.
+- [docs/PHASE-3.md](docs/PHASE-3.md) — release builds and components across
+  files: tree-shaking, why the minifier cannot break code, and how imports
+  are resolved and checked.
 
 All are also PDFs in `docs/`. Code listings in the docs are quoted from real
 compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
 of date. To refresh them after a change:
 
 ```sh
-python3 tools/sync-doc-snippets.py docs/PHASE-2.md   # refresh quoted code
+python3 tools/sync-doc-snippets.py docs/PHASE-3.md   # refresh quoted code
 ./tools/build-pdf.sh                                 # rebuild the PDFs
 ```
 
 ## Development
 
 ```sh
-cargo test                                        # 93 compiler, explain and dev-server tests
-./tests/run-browser.sh                            # 106 checks in headless Chrome
+cargo test                                        # 117 Rust tests
+./tests/run-browser.sh                            # 233 checks in Chrome, both builds
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidderc -- examples/tasks.py     # compile an example
 cargo run --bin spidderc -- dev examples/tasks.py # serve it with live reload
 cargo run --bin spidderc -- explain examples/tasks.py  # print its wires
+cargo run --bin spidderc -- examples/dashboard.py --release  # three files, one bundle
 python3 -m http.server -d dist                    # then open localhost:8000
 ```
 
