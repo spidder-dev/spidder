@@ -34,7 +34,7 @@ jobs:
           - { os: macos-latest, target: aarch64, test: true }
           - { os: windows-latest, target: x64, test: true }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.target }}
@@ -45,7 +45,7 @@ jobs:
           rust-toolchain: stable
       # Check the wheel installs and works.
       - if: matrix.test
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - if: matrix.test
@@ -55,7 +55,7 @@ jobs:
           spidder --version
           spidder new smoke
           cd smoke && spidder build --no-css && test -f dist/index.html
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}
           path: dist
@@ -63,12 +63,12 @@ jobs:
   sdist:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: PyO3/maturin-action@v1
         with:
           command: sdist
           args: --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sdist
           path: dist
@@ -82,7 +82,7 @@ jobs:
       # Lets PyPI verify this workflow; no stored token.
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
