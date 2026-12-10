@@ -263,6 +263,13 @@ pub enum ErrorKind {
     ComponentInValue { name: String },
 
     #[error(
+        "`{name}(...)` makes an element, so it cannot be used as a value here. Put it \
+         in the view: as a child, `div({name}(...))`, in a list of children, \
+         `ul([li(\"a\"), li(\"b\")])`, or as a branch, `{name}(...) if ok else None`"
+    )]
+    ElementInValue { name: String },
+
+    #[error(
         "`{name}` cannot be a list row: a row must be exactly one element, \
          but `{name}` does not return a single element"
     )]

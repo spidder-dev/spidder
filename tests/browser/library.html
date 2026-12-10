@@ -90,6 +90,43 @@
     const alert = $('[role="alert"]');
     check(alert?.textContent.includes("Heads up") && alert.textContent.includes("Careful.") &&
       alert.className.includes("bg-amber-50"), "Alert shows its title, children and tone");
+
+    // Spinner
+    const spinner = app.querySelector('[role="status"][aria-label="Working"]');
+    check(!!spinner && !!spinner.querySelector(".animate-spin") && spinner.textContent === "Working",
+      "Spinner spins, shows its label, and announces it");
+
+    // Toast: closes by itself, after `seconds`
+    const toastText = () => [...app.querySelectorAll('[role="status"]')].find((x) => x.textContent.includes("Saved"));
+    const first = toastText();
+    check(!!first && first.className.includes("bg-green-600"), "Toast shows its message and tone");
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    for (let i = 0; i < 100 && toastText(); i++) await wait(20);
+    check(!toastText() && $(".out-closed").textContent === "closed=1", "Toast closes itself after its seconds");
+
+    // ...or with its close button, and then its timer never fires
+    $(".toast-again").click();
+    await wait(0);
+    check(!!toastText(), "a Toast can be shown again");
+    toastText().querySelector('[aria-label="Close"]').click();
+    await wait(0);
+    check(!toastText() && $(".out-closed").textContent === "closed=2", "its close button closes it");
+    await wait(400);
+    check($(".out-closed").textContent === "closed=2", "a Toast closed early does not close itself again later");
+
+    // AsyncView: loading, then error, then content
+    check(!!app.querySelector('[role="status"][aria-label="Fetching"]') && !$(".async-content"),
+      "AsyncView shows a Spinner while loading, and not the content");
+    $(".async-fail").click();
+    await wait(0);
+    const alerts = [...app.querySelectorAll('[role="alert"]')];
+    check(alerts.some((x) => x.textContent.includes("Server said no")) && !$(".async-content"),
+      "AsyncView shows the error in an Alert");
+    $(".async-done").click();
+    await wait(0);
+    check(!!$(".async-content") && !app.querySelector('[aria-label="Fetching"]') &&
+      !alerts.some((x) => x.isConnected && x.textContent.includes("Server said no")),
+      "AsyncView shows the content once loaded");
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error.stack ?? error}`);

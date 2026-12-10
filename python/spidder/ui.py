@@ -7,6 +7,9 @@ The compiler ships them and compiles them with your app, so each call is
 checked like any other (a wrong prop is a compile error at your line), and a
 release build includes only the ones you use.
 
+Components: Button, Badge, Card, Stack, Tabs, TextField, Checkbox, Switch,
+Select, Alert, Toast, Spinner and AsyncView.
+
 They are styled with Tailwind classes. One palette (slate, with green, amber,
 red and blue for meaning), one radius, visible focus rings for keyboard users,
 and the ARIA roles screen readers need.
@@ -16,7 +19,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from spidder import button, component, div, h3, input, option, p, select, span, strong
+from spidder import after, button, component, div, h3, input, option, p, select, span, strong
 
 
 @component
@@ -235,4 +238,71 @@ def Alert(title: str, children=None, tone: str = "info"):
             else "border-blue-200 bg-blue-50 text-blue-900"
         ),
         children=[strong(title, className="font-semibold"), div(children)],
+    )
+
+
+@component
+def Spinner(label: str = "Loading"):
+    """A spinning indicator with a label, for while something loads. Screen
+    readers announce the label."""
+    return div(
+        role="status",
+        aria_label=label,
+        className="inline-flex items-center gap-2 text-sm text-slate-500",
+        children=[
+            span(className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-900"),
+            span(label),
+        ],
+    )
+
+
+@component
+def Toast(message: str, on_close: Callable[[], None], seconds: float = 3, tone: str = "info"):
+    """A message in the corner of the screen that closes itself after
+    `seconds`, or when its close button is clicked. `tone` is "info",
+    "success" or "error". Show it conditionally and hide it in `on_close`::
+
+        Toast("Saved", on_close=lambda: set_saved(False)) if saved else None
+    """
+    after(seconds, lambda: on_close())
+    return div(
+        role="status",
+        className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-lg px-4 py-3 text-sm text-white shadow-lg "
+        + (
+            "bg-green-600"
+            if tone == "success"
+            else "bg-red-600"
+            if tone == "error"
+            else "bg-slate-900"
+        ),
+        children=[
+            span(message),
+            button(
+                "×",
+                type="button",
+                aria_label="Close",
+                on_click=on_close,
+                className="rounded px-1 text-base leading-none text-white/80 hover:text-white",
+            ),
+        ],
+    )
+
+
+@component
+def AsyncView(loading: bool, error: Optional[str] = None, children=None, label: str = "Loading"):
+    """What to show while data loads: a Spinner while `loading`, an Alert if
+    there is an `error`, and `children` once it has arrived. Made for the
+    three values `fetch` gives::
+
+        users, loading, error = fetch("/api/users")
+        AsyncView(loading, error, children=ul([li(u["name"], key=u["id"]) for u in users]))
+    """
+    return div(
+        children=[
+            Spinner(label)
+            if loading
+            else Alert("Something went wrong", tone="error", children=p(error))
+            if error
+            else div(children),
+        ],
     )
