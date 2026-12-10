@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "spidder"
-version = "0.1.0"
+version = "0.1.0a1"
 description = "Build web UIs in pure Python. Compiled, surgical DOM, no virtual DOM."
 readme = "README.md"
 license = "MIT"
@@ -18,13 +18,16 @@ classifiers = [
 ]
 
 [project.urls]
-Repository = "https://github.com/OWNER/spidder"
+Repository = "https://github.com/TheCodeHeist-Coder/spidder"
 
-# maturin ships the Rust compiler as a binary inside the wheel, so users get the
-# whole toolchain from `pip install spidder` and never install Rust themselves.
-# Without this, adoption dies at the first install.
+# maturin ships the Rust compiler as programs inside the wheel (`spidder`, and
+# `spidderc`, its original name), next to the Python package in python/, so
+# `pip install spidder` gives the whole toolchain and nobody installs Rust.
+# Tailwind is not in the wheel: `spidder build` downloads one pinned,
+# checksummed copy the first time it is needed (see src/cli/tailwind.rs).
 [tool.maturin]
 manifest-path = "crates/spidder-compiler/Cargo.toml"
 python-source = "python"
-module-name = "spidder._native"
+# The Python package to include: python/spidder.
+module-name = "spidder"
 bindings = "bin"

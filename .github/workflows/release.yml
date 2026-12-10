@@ -1,0 +1,85 @@
+# Build spidder's wheels for every platform, and publish them to PyPI when a
+# version tag is pushed (git tag v0.1.0a1 && git push origin v0.1.0a1).
+#
+# Publishing uses PyPI's trusted publishing: no token is stored here. Before
+# the first tag, add this repository as a trusted publisher on PyPI (the
+# project's Publishing settings): owner TheCodeHeist-Coder, repository
+# spidder, workflow release.yml, environment pypi.
+#
+# Running it by hand (Actions > release > Run workflow) builds and tests the
+# wheels without publishing anything.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    name: wheel (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64 }
+          - { os: ubuntu-latest, target: aarch64 }
+          - { os: macos-13, target: x86_64 }
+          - { os: macos-14, target: aarch64 }
+          - { os: windows-latest, target: x64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out dist
+          # An old glibc base, so the wheel installs on older Linux too.
+          manylinux: auto
+      # Check the wheel installs and works, where it can run on this runner.
+      - if: matrix.target != 'aarch64' || runner.os == 'macOS'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - if: matrix.target != 'aarch64' || runner.os == 'macOS'
+        shell: bash
+        run: |
+          python -m pip install --no-index --find-links dist spidder
+          spidder --version
+          spidder new smoke
+          cd smoke && spidder build --no-css && test -f dist/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.target }}
+          path: dist
+
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      # Lets PyPI verify this workflow; no stored token.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
