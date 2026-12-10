@@ -397,7 +397,18 @@ pub struct ComponentIR {
 /// Every component in one source file, in source order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModuleIR {
+    /// Components this file uses from other files.
+    pub imports: Vec<ModuleImport>,
     pub components: Vec<ComponentIR>,
+}
+
+/// The components one file uses from one other file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModuleImport {
+    /// The module as written in the import line, e.g. `ui` or `.shared`.
+    pub module: String,
+    /// (name there, name here).
+    pub names: Vec<(String, String)>,
 }
 
 impl ModuleIR {

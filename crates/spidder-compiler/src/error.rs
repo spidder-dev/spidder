@@ -145,6 +145,16 @@ pub enum ErrorKind {
 
     // --- Components and props ---------------------------------------------
 
+    #[error(
+        "`{name}` is imported from `{module}`, but no `{module}` file was compiled with \
+         this one. Compile the file that imports it with `spidderc`, which reads the \
+         files it imports"
+    )]
+    UnresolvedImport { name: String, module: String },
+
+    #[error("`{module}` has no component `{name}` (it defines: {found})")]
+    NoSuchComponent { module: String, name: String, found: String },
+
     #[error("there are two components named `{name}`")]
     DuplicateComponent { name: String },
 

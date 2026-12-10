@@ -18,11 +18,17 @@
 use std::fmt::Write as _;
 
 use crate::error::CompileError;
-use crate::ir::{Action, Arg, Callback, ComponentIR, Expr, Node, PropRole};
+use crate::ir::{Action, Arg, Callback, ComponentIR, Expr, ModuleIR, Node, PropRole};
 
 /// Explain every component in `source`: its live values and their wires.
 pub fn explain(source: &str, filename: &str) -> Result<String, CompileError> {
     let module = crate::analyse::analyse(source)?;
+    Ok(explain_module(&module, source, filename))
+}
+
+/// Explain an analysed file, such as one loaded with the components it
+/// imports from other files.
+pub fn explain_module(module: &ModuleIR, source: &str, filename: &str) -> String {
     let mut out = format!("{filename}\n");
     let mut totals = Totals::default();
 
@@ -46,7 +52,7 @@ pub fn explain(source: &str, filename: &str) -> Result<String, CompileError> {
         wire_word = plural(totals.wires, "wire", "wires"),
         built = static_summary(totals.static_elements, totals.static_texts),
     );
-    Ok(out)
+    out
 }
 
 /// What can change.

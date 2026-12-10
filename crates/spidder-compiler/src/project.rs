@@ -1,0 +1,276 @@
+//! Loading a component file together with every file it imports components
+//! from, the way Python finds modules.
+//!
+//! The entry file's folder is the project root:
+//!
+//! | Import line | File |
+//! |---|---|
+//! | `from ui import Badge` | `<root>/ui.py` |
+//! | `from components.ui import Badge` | `<root>/components/ui.py` |
+//! | `from .ui import Badge` | `ui.py` beside the importing file |
+//! | `from ..ui import Badge` | `ui.py` one folder up |
+//!
+//! A module with no such file (`typing`, `spidder`) is not ours, and is left
+//! alone: calling one of its names as a component is reported by the
+//! analyser. Files are analysed dependencies first, so each file is checked
+//! against the real signatures of what it imports.
+
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
+
+use crate::analyse::{self, Analysis, Imported};
+use crate::error::{CompileError, ErrorKind};
+use crate::{bundle, codegen};
+
+/// An entry file and everything it imports, dependencies first.
+pub struct Project {
+    pub modules: Vec<Module>,
+}
+
+/// One loaded and analysed file.
+pub struct Module {
+    /// The source path, as given or joined from the entry's folder.
+    pub path: PathBuf,
+    pub source: String,
+    /// Where its JavaScript goes, relative to the output folder:
+    /// `components/ui.py` becomes `components/ui.js`.
+    pub out: PathBuf,
+    pub analysis: Analysis,
+    /// The components it imports, as the analyser saw them.
+    pub imported: Vec<Imported>,
+    /// Each imported module name, and the index of its module.
+    pub deps: Vec<(String, usize)>,
+}
+
+impl Project {
+    /// Load `entry` and, recursively, every file it imports components from.
+    /// An error is returned as a report naming the file and line.
+    pub fn load(entry: &Path) -> Result<Project, String> {
+        let root = entry.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut loader = Loader { root, modules: Vec::new(), by_path: HashMap::new(), stack: Vec::new() };
+        loader.load(entry)?;
+        Ok(Project { modules: loader.modules })
+    }
+
+    /// The file that was asked for.
+    pub fn entry(&self) -> &Module {
+        self.modules.last().expect("the entry is always loaded")
+    }
+
+    /// Every source file, for a watcher.
+    pub fn sources(&self) -> Vec<PathBuf> {
+        self.modules.iter().map(|module| module.path.clone()).collect()
+    }
+
+    /// A development build: one module per file, importing each other and
+    /// the shared runtime at `runtime.js` in the output folder.
+    pub fn emit(&self) -> Vec<(PathBuf, String)> {
+        self.modules
+            .iter()
+            .map(|module| {
+                let here = module.out.parent().unwrap_or(Path::new(""));
+                let runtime = relative(here, Path::new("runtime.js"));
+                let path_of = |spec: &str| {
+                    let (_, index) = module.deps.iter().find(|(dep, _)| dep == spec).expect("resolved");
+                    relative(here, &self.modules[*index].out)
+                };
+                (module.out.clone(), codegen::emit_with(&module.analysis.ir, &runtime, &path_of))
+            })
+            .collect()
+    }
+
+    /// A release build: every file in one minified bundle.
+    pub fn release(&self) -> String {
+        let id = |module: &Module| module.out.with_extension("").to_string_lossy().replace('\\', "/");
+        let modules: Vec<bundle::Module> = self
+            .modules
+            .iter()
+            .map(|module| bundle::Module {
+                id: id(module),
+                code: codegen::emit_bundled(&module.analysis.ir),
+                exports: module
+                    .analysis
+                    .ir
+                    .components
+                    .iter()
+                    .map(|component| codegen::js_name(&component.name))
+                    .collect(),
+                imports: module
+                    .imported
+                    .iter()
+                    .map(|import| {
+                        let (_, index) =
+                            module.deps.iter().find(|(dep, _)| *dep == import.module).expect("resolved");
+                        (
+                            id(&self.modules[*index]),
+                            codegen::js_name(&import.name),
+                            codegen::js_name(&import.local),
+                        )
+                    })
+                    .collect(),
+            })
+            .collect();
+        bundle::release(crate::RUNTIME_JS, &modules)
+    }
+}
+
+struct Loader {
+    root: PathBuf,
+    modules: Vec<Module>,
+    /// Canonical path to module index, so a shared file loads once.
+    by_path: HashMap<PathBuf, usize>,
+    /// Files being loaded, outermost first, to report circular imports.
+    stack: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Loader {
+    fn load(&mut self, path: &Path) -> Result<usize, String> {
+        let display = path.display().to_string();
+        let canonical = std::fs::canonicalize(path)
+            .map_err(|err| format!("error: cannot read {display}: {err}"))?;
+        if let Some(index) = self.by_path.get(&canonical) {
+            return Ok(*index);
+        }
+        if let Some(start) = self.stack.iter().position(|(seen, _)| *seen == canonical) {
+            let mut chain: Vec<String> =
+                self.stack[start..].iter().map(|(_, shown)| shown.display().to_string()).collect();
+            chain.push(display);
+            return Err(format!(
+                "error: circular import: {}. Components can use each other within one file, \
+                 but two files cannot import from each other",
+                chain.join(" → ")
+            ));
+        }
+
+        let source = std::fs::read_to_string(path)
+            .map_err(|err| format!("error: cannot read {display}: {err}"))?;
+        let report = |err: CompileError| err.report(&source, &display);
+        let lines = analyse::import_lines(&source).map_err(report)?;
+
+        self.stack.push((canonical.clone(), path.to_path_buf()));
+        let mut imported = Vec::new();
+        let mut deps: Vec<(String, usize)> = Vec::new();
+        for line in &lines {
+            if line.module == "spidder" {
+                continue;
+            }
+            let Some(file) = self.resolve(&line.module, path) else { continue };
+            let index = match self.load(&file) {
+                Ok(index) => index,
+                Err(err) => {
+                    self.stack.pop();
+                    return Err(err);
+                }
+            };
+            if !deps.iter().any(|(dep, _)| *dep == line.module) {
+                deps.push((line.module.clone(), index));
+            }
+            let dep = &self.modules[index];
+            for name in &line.names {
+                let Some(signature) =
+                    dep.analysis.signatures.iter().find(|signature| signature.name() == name.name)
+                else {
+                    self.stack.pop();
+                    let found: Vec<&str> =
+                        dep.analysis.signatures.iter().map(|signature| signature.name()).collect();
+                    return Err(report(CompileError::new(
+                        ErrorKind::NoSuchComponent {
+                            module: line.module.clone(),
+                            name: name.name.clone(),
+                            found: found.join(", "),
+                        },
+                        name.at.into(),
+                    )));
+                };
+                imported.push(Imported {
+                    module: line.module.clone(),
+                    name: name.name.clone(),
+                    local: name.local.clone(),
+                    signature: signature.exported(),
+                });
+            }
+        }
+        self.stack.pop();
+
+        let analysis = analyse::analyse_module(&source, &imported).map_err(report)?;
+        let out = self.output_path(path)?;
+        self.modules.push(Module { path: path.to_path_buf(), source, out, analysis, imported, deps });
+        let index = self.modules.len() - 1;
+        self.by_path.insert(canonical, index);
+        Ok(index)
+    }
+
+    /// The file a module name refers to, if it is one of ours.
+    fn resolve(&self, module: &str, importer: &Path) -> Option<PathBuf> {
+        let level = module.chars().take_while(|c| *c == '.').count();
+        let name = &module[level..];
+        if name.is_empty() {
+            // `from . import ui` names modules, not components.
+            return None;
+        }
+        let mut base = if level == 0 {
+            self.root.clone()
+        } else {
+            importer.parent().map(Path::to_path_buf).unwrap_or_default()
+        };
+        for _ in 1..level {
+            base = base.parent().map(Path::to_path_buf).unwrap_or_default();
+        }
+        let file = base.join(format!("{}.py", name.replace('.', "/")));
+        file.is_file().then_some(file)
+    }
+
+    /// Where a file's JavaScript goes, mirroring its place under the root.
+    fn output_path(&self, path: &Path) -> Result<PathBuf, String> {
+        let root = std::fs::canonicalize(if self.root.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            &self.root
+        })
+        .map_err(|err| format!("error: cannot read {}: {err}", self.root.display()))?;
+        let file = std::fs::canonicalize(path)
+            .map_err(|err| format!("error: cannot read {}: {err}", path.display()))?;
+        let inside = file.strip_prefix(&root).map_err(|_| {
+            format!(
+                "error: {} is outside {}, the entry file's folder. Importing from \
+                 outside it is not supported yet",
+                path.display(),
+                root.display()
+            )
+        })?;
+        Ok(inside.with_extension("js"))
+    }
+}
+
+/// The import path from a module in folder `from` to the file `to`, both
+/// relative to the output folder: always starting with `./` or `../`.
+fn relative(from: &Path, to: &Path) -> String {
+    let parts = |path: &Path| -> Vec<String> {
+        path.components()
+            .filter_map(|part| match part {
+                Component::Normal(name) => Some(name.to_string_lossy().to_string()),
+                _ => None,
+            })
+            .collect()
+    };
+    let (from, to) = (parts(from), parts(to));
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let ups = from.len() - common;
+    let rest = to[common..].join("/");
+    if ups == 0 { format!("./{rest}") } else { format!("{}{rest}", "../".repeat(ups)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::relative;
+    use std::path::Path;
+
+    #[test]
+    fn relative_paths() {
+        assert_eq!(relative(Path::new(""), Path::new("ui.js")), "./ui.js");
+        assert_eq!(relative(Path::new(""), Path::new("components/ui.js")), "./components/ui.js");
+        assert_eq!(relative(Path::new("components"), Path::new("runtime.js")), "../runtime.js");
+        assert_eq!(relative(Path::new("a/b"), Path::new("a/c/x.js")), "../c/x.js");
+        assert_eq!(relative(Path::new("a"), Path::new("a/x.js")), "./x.js");
+    }
+}

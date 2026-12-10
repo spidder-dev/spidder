@@ -1,0 +1,93 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder components across files</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // tests/fixtures/shop.py uses components from parts/cart.py (renamed
+  // Basket) and parts/ui.py; cart.py imports parts/ui.py relatively.
+  // With `?release` in the URL this page runs against the release bundle
+  // instead: all three files in one file. Every check runs against both.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const shop = await import(dir + "shop.js");
+  const { mount } = release ? shop : await import("../../dist/runtime.js");
+  const { Shop } = shop;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  let created = 0;
+  const createElement = document.createElement.bind(document);
+  document.createElement = (tag) => {
+    created++;
+    return createElement(tag);
+  };
+
+  try {
+    const app = document.getElementById("app");
+    const unmount = mount(Shop, app);
+    await settle();
+    const $ = (selector) => app.querySelector(selector);
+    const $$ = (selector) => [...app.querySelectorAll(selector)];
+    const click = async (selector) => {
+      $(selector).click();
+      await settle();
+    };
+
+    if (release) {
+      // One file: no imports left to load.
+      const source = await (await fetch(dir + "shop.js")).text();
+      check(!/^import /m.test(source), "the release bundle imports nothing");
+    }
+
+    // A component imported from parts/ui.py, directly.
+    const count = $(".shop > .tag");
+    check(count?.textContent === "2 items" && count.className === "tag tone-blue",
+      "a component from another file renders, with its props");
+
+    // parts/cart.py, imported as Basket, uses parts/ui.py's Item as rows.
+    const rows = () => $$(".cart > .item");
+    const first = rows();
+    check(first.map((row) => row.querySelector(".name").textContent).join() === "tea,jam",
+      "an imported component (renamed with `as`) renders rows from a third file");
+    check(first.map((row) => row.querySelector(".tag").className).join() === "tag tone-slate,tag tone-red",
+      "the row component's own imported child gets its props");
+
+    const before = created;
+    const countText = count.firstChild;
+    await click(".all-sale");
+    check(rows().map((row) => row.querySelector(".tag").textContent).join() === "sale,sale",
+      "state in the entry file reaches a component two files away");
+    check(rows()[0] === first[0] && created === before,
+      `crossing files updates in place (same rows, ${created - before} elements created)`);
+
+    await click(".add");
+    check(rows().length === 3 && count.textContent === "3 items" && count.firstChild === countText,
+      "adding a row updates the imported tag's text node in place");
+
+    first[0].querySelector(".remove").click();
+    await settle();
+    check(rows().map((row) => row.querySelector(".name").textContent).join() === "jam,item 3",
+      "a callback passed across two files removes the right row");
+    check(!first[0].isConnected, "the removed row left the page");
+
+    $$(".remove").forEach((button) => button.click());
+    await settle();
+    check($(".empty")?.textContent === "Empty", "an empty list shows the imported component's fallback");
+
+    unmount();
+    check(app.childNodes.length === 0, "unmounting removes components from every file");
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

@@ -32,7 +32,10 @@ struct Build {
 }
 
 struct Compiled {
-    module: String,
+    /// Every module of the project: (URL path without the leading `/`, code).
+    modules: Vec<(String, String)>,
+    /// The entry file's module, which `/` imports.
+    entry: String,
     /// The component that `/` mounts.
     component: String,
 }
@@ -56,7 +59,7 @@ pub fn serve(options: Options) -> Result<(), String> {
         .map_err(|err| format!("cannot listen on port {}: {err}", options.port))?;
     let address = listener.local_addr().map_err(|err| err.to_string())?;
 
-    let first = compile(&options.input, options.component.as_deref());
+    let (first, sources) = compile(&options.input, options.component.as_deref());
     report(&first, &options.input);
     let shared = Arc::new(Shared {
         build: Mutex::new(Build { version: 1, outcome: first }),
@@ -70,7 +73,9 @@ pub fn serve(options: Options) -> Result<(), String> {
 
     {
         let shared = Arc::clone(&shared);
-        thread::spawn(move || watch(&options.input, options.component.as_deref(), &shared));
+        thread::spawn(move || {
+            watch(&options.input, options.component.as_deref(), &shared, sources);
+        });
     }
 
     for stream in listener.incoming() {
@@ -85,17 +90,28 @@ pub fn serve(options: Options) -> Result<(), String> {
 }
 
 /// Recompile whenever the file's modification time changes.
-fn watch(input: &Path, component: Option<&str>, shared: &Shared) {
-    let mut seen = modified(input);
+/// Recompile whenever any file of the project changes: the entry, or a file
+/// it imports components from.
+fn watch(input: &Path, component: Option<&str>, shared: &Shared, mut sources: Vec<PathBuf>) {
+    let stamps = |sources: &[PathBuf]| -> Vec<Option<SystemTime>> {
+        sources.iter().map(|source| modified(source)).collect()
+    };
+    let mut seen = stamps(&sources);
     loop {
         thread::sleep(POLL);
-        let now = modified(input);
-        if now == seen {
+        if stamps(&sources) == seen {
             continue;
         }
-        seen = now;
-        let outcome = compile(input, component);
+        let (outcome, found) = compile(input, component);
         report(&outcome, input);
+        // A broken build may not know every file; keep watching the old ones
+        // too, so fixing any of them is noticed.
+        for source in found {
+            if !sources.contains(&source) {
+                sources.push(source);
+            }
+        }
+        seen = stamps(&sources);
         let mut build = shared.build.lock().expect("build lock");
         build.version += 1;
         build.outcome = outcome;
@@ -108,13 +124,24 @@ fn modified(path: &Path) -> Option<SystemTime> {
 }
 
 /// Compile `input`, choosing the component to mount.
-fn compile(input: &Path, component: Option<&str>) -> Result<Compiled, String> {
-    let filename = input.display().to_string();
-    let source = std::fs::read_to_string(input)
-        .map_err(|err| format!("error: cannot read {filename}: {err}"))?;
-    let module = spidder_compiler::analyse::analyse(&source)
-        .map_err(|err| err.report(&source, &filename))?;
+/// Compile the project, returning the build and the source files it read.
+fn compile(input: &Path, component: Option<&str>) -> (Result<Compiled, String>, Vec<PathBuf>) {
+    match spidder_compiler::project::Project::load(input) {
+        Ok(project) => {
+            let sources = project.sources();
+            (build(&project, input, component), sources)
+        }
+        Err(report) => (Err(report), vec![input.to_path_buf()]),
+    }
+}
 
+fn build(
+    project: &spidder_compiler::project::Project,
+    input: &Path,
+    component: Option<&str>,
+) -> Result<Compiled, String> {
+    let filename = input.display().to_string();
+    let module = &project.entry().analysis.ir;
     let names: Vec<&str> = module.components.iter().map(|c| c.name.as_str()).collect();
     let component = match component {
         Some(wanted) if names.contains(&wanted) => wanted.to_string(),
@@ -127,7 +154,9 @@ fn compile(input: &Path, component: Option<&str>) -> Result<Compiled, String> {
         // By convention the app comes last, after the pieces it uses.
         None => names.last().expect("analyse requires a component").to_string(),
     };
-    Ok(Compiled { module: spidder_compiler::codegen::emit(&module), component })
+    let url = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let modules = project.emit().into_iter().map(|(path, js)| (url(&path), js)).collect();
+    Ok(Compiled { modules, entry: url(&project.entry().out), component })
 }
 
 fn report(outcome: &Result<Compiled, String>, input: &Path) {
@@ -157,13 +186,6 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             let page = page(&build);
             respond(&mut stream, "200 OK", "text/html; charset=utf-8", &page)
         }
-        "/app.js" => {
-            let build = shared.build.lock().expect("build lock");
-            match &build.outcome {
-                Ok(compiled) => respond(&mut stream, "200 OK", JS, &compiled.module),
-                Err(_) => respond(&mut stream, "503 Service Unavailable", JS, ""),
-            }
-        }
         "/runtime.js" => respond(&mut stream, "200 OK", JS, spidder_compiler::RUNTIME_JS),
         "/__events" => {
             let since = query
@@ -172,6 +194,18 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(0);
             events(&mut stream, shared, since)
+        }
+        // A module of the project: the entry, or a file it imports.
+        module if module.ends_with(".js") => {
+            let build = shared.build.lock().expect("build lock");
+            match &build.outcome {
+                Ok(compiled) => match compiled.modules.iter().find(|(url, _)| *url == module[1..]) {
+                    Some((_, js)) => respond(&mut stream, "200 OK", JS, js),
+                    None => respond(&mut stream, "404 Not Found", "text/plain", "not found"),
+                },
+                // The page shows the error; no module is served meanwhile.
+                Err(_) => respond(&mut stream, "503 Service Unavailable", JS, ""),
+            }
         }
         _ => respond(&mut stream, "404 Not Found", "text/plain", "not found"),
     }
@@ -228,10 +262,11 @@ fn page(build: &Build) -> String {
             r#"<div id="app"></div>
     <script type="module">
       import {{ mount }} from "/runtime.js";
-      import {{ {name} }} from "/app.js";
+      import {{ {name} }} from "/{entry}";
       mount({name}, document.getElementById("app"));
     </script>"#,
             name = compiled.component,
+            entry = compiled.entry,
         ),
         Err(report) => format!(
             r#"<div style="position:fixed;inset:0;overflow:auto;background:#1e1e1e;color:#f87171;padding:2rem;font:14px/1.5 ui-monospace,monospace">

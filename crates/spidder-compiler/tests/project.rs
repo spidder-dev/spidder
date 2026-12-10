@@ -1,0 +1,174 @@
+//! Components across files: resolving imports, checking calls against the
+//! imported signatures, and building one module per file or one bundle.
+
+use std::path::{Path, PathBuf};
+
+use spidder_compiler::project::Project;
+
+/// A throwaway folder holding the given files.
+fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("spidder-project-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (path, source) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+    dir
+}
+
+const UI: &str = r#"
+@component
+def Badge(label: str, tone: str = "slate"):
+    return span(label, className=f"bg-{tone}-100")
+
+@component
+def Maybe(show: bool):
+    return p("x") if show else None
+"#;
+
+fn load(dir: &Path, entry: &str) -> Result<Project, String> {
+    Project::load(&dir.join(entry))
+}
+
+fn module<'p>(project: &'p Project, out: &str) -> &'p str {
+    let emitted = project.emit();
+    let (_, js) = emitted.iter().find(|(path, _)| path == Path::new(out)).expect("module emitted");
+    // Leak so the borrow can outlive `emitted`; fine in a test.
+    Box::leak(js.clone().into_boxed_str())
+}
+
+#[test]
+fn imports_from_the_entry_folder_and_subfolders() {
+    let dir = folder("resolve", &[
+        ("ui.py", UI),
+        ("widgets/stat.py", "from ui import Badge\n\n@component\ndef Stat(n: int):\n    return div(Badge(f\"{n}\"))\n"),
+        ("app.py", "from ui import Badge\nfrom widgets.stat import Stat\n\n@component\ndef App():\n    return div(Badge(\"a\"), Stat(1))\n"),
+    ]);
+    let project = load(&dir, "app.py").expect("loads");
+    let outs: Vec<String> = project.modules.iter().map(|m| m.out.display().to_string()).collect();
+    // Dependencies first, the entry last, and the shared ui.py loaded once.
+    assert_eq!(outs, ["ui.js", "widgets/stat.js", "app.js"]);
+
+    let app = module(&project, "app.js");
+    assert!(app.contains(r#"import { Badge } from "./ui.js";"#), "{app}");
+    assert!(app.contains(r#"import { Stat } from "./widgets/stat.js";"#), "{app}");
+    let stat = module(&project, "widgets/stat.js");
+    assert!(stat.contains(r#"import * as __rt from "../runtime.js";"#), "{stat}");
+    assert!(stat.contains(r#"import { Badge } from "../ui.js";"#), "{stat}");
+}
+
+#[test]
+fn relative_imports_and_aliases() {
+    let dir = folder("relative", &[
+        ("parts/ui.py", UI),
+        ("parts/card.py", "from .ui import Badge as Label\n\n@component\ndef Card():\n    return div(Label(\"x\"))\n"),
+        ("app.py", "from parts.card import Card\n\n@component\ndef App():\n    return Card()\n"),
+    ]);
+    let project = load(&dir, "app.py").expect("loads");
+    let card = module(&project, "parts/card.js");
+    assert!(card.contains(r#"import { Badge as Label } from "./ui.js";"#), "{card}");
+    assert!(card.contains("Label({ label: () => \"x\" })"), "{card}");
+}
+
+#[test]
+fn calls_are_checked_against_the_imported_signature() {
+    let dir = folder("check", &[
+        ("ui.py", UI),
+        ("app.py", "from ui import Badge\n\n@component\ndef App():\n    return Badge(\"a\", colour=\"red\")\n"),
+    ]);
+    let err = load(&dir, "app.py").err().expect("rejects");
+    // Reported in the file that made the call, at the call.
+    assert!(err.contains("`Badge()` has no parameter `colour` (it takes: label, tone)"), "{err}");
+    assert!(err.contains("app.py:5:"), "{err}");
+}
+
+#[test]
+fn imported_components_follow_the_list_row_rule() {
+    let dir = folder("rows", &[
+        ("ui.py", UI),
+        ("app.py", "from ui import Badge, Maybe\n\n@component\ndef App():\n    xs, set_xs = state([1])\n    return div(ul([Badge(f\"{x}\") for x in xs]), ul([Maybe(True) for x in xs]))\n"),
+    ]);
+    let err = load(&dir, "app.py").err().expect("Maybe is not one element");
+    assert!(err.contains("`Maybe` cannot be a list row"), "{err}");
+}
+
+#[test]
+fn a_misspelled_import_names_what_exists() {
+    let dir = folder("missing", &[
+        ("ui.py", UI),
+        ("app.py", "from ui import Badg\n\n@component\ndef App():\n    return p(\"x\")\n"),
+    ]);
+    let err = load(&dir, "app.py").err().expect("rejects");
+    assert!(err.contains("`ui` has no component `Badg` (it defines: Badge, Maybe)"), "{err}");
+    assert!(err.contains("app.py:1:16"), "{err}");
+}
+
+#[test]
+fn circular_imports_are_reported() {
+    let dir = folder("circle", &[
+        ("a.py", "from b import B\n\n@component\ndef A():\n    return div(B())\n"),
+        ("b.py", "from a import A\n\n@component\ndef B():\n    return p(\"b\")\n"),
+    ]);
+    let err = load(&dir, "a.py").err().expect("rejects");
+    assert!(err.contains("circular import"), "{err}");
+    assert!(err.contains("a.py → ") && err.contains("b.py → "), "{err}");
+}
+
+#[test]
+fn errors_in_an_imported_file_name_that_file() {
+    let dir = folder("broken", &[
+        ("ui.py", "@component\ndef Badge():\n    return p(nope)\n"),
+        ("app.py", "from ui import Badge\n\n@component\ndef App():\n    return Badge()\n"),
+    ]);
+    let err = load(&dir, "app.py").err().expect("rejects");
+    assert!(err.contains("ui.py:3:"), "{err}");
+}
+
+#[test]
+fn modules_that_are_not_files_are_left_alone() {
+    // `typing` and `spidder` are not ours; nothing tries to load them.
+    let dir = folder("external", &[(
+        "app.py",
+        "from typing import Callable\nfrom spidder import component, p\n\n@component\ndef App():\n    return p(\"x\")\n",
+    )]);
+    assert!(load(&dir, "app.py").is_ok());
+
+    // But calling a name from a module we could not find says why.
+    let dir = folder("unfound", &[("app.py", "from widgets import Chart\n\n@component\ndef App():\n    return Chart()\n")]);
+    let err = load(&dir, "app.py").err().expect("rejects");
+    assert!(err.contains("`Chart` is imported from `widgets`, but no `widgets` file"), "{err}");
+}
+
+#[test]
+fn an_imported_name_cannot_clash_with_a_local_component() {
+    let dir = folder("clash", &[
+        ("ui.py", UI),
+        ("app.py", "from ui import Badge\n\n@component\ndef Badge():\n    return p(\"x\")\n"),
+    ]);
+    let err = load(&dir, "app.py").err().expect("rejects");
+    assert!(err.contains("two components named `Badge`"), "{err}");
+}
+
+#[test]
+fn single_file_compile_explains_imports_it_cannot_read() {
+    let err = spidder_compiler::compile("from ui import Badge\n\n@component\ndef App():\n    return Badge()\n")
+        .expect_err("no files to read");
+    assert!(err.to_string().contains("`Badge` is imported from `ui`"), "{err}");
+}
+
+#[test]
+fn release_bundles_every_file_into_one() {
+    let dir = folder("release", &[
+        ("ui.py", UI),
+        ("parts/card.py", "from ui import Badge\n\n@component\ndef Card():\n    return div(Badge(\"x\"))\n"),
+        // A second `Badge` in another file: scopes keep them apart.
+        ("app.py", "from parts.card import Card\n\n@component\ndef App():\n    return div(Card(), Icon())\n\n@component\ndef Icon():\n    return span(\"i\")\n"),
+    ]);
+    let bundle = load(&dir, "app.py").expect("loads").release();
+    assert!(!bundle.contains("import "), "{bundle}");
+    assert!(bundle.contains("const Badge=__m_ui.Badge;"), "{bundle}");
+    assert!(bundle.contains("const Card=__m_parts_card.Card;"), "{bundle}");
+    assert!(bundle.contains("export const App=__m_app.App;"), "{bundle}");
+    assert!(!bundle.contains("export const Card"), "only the entry's components are exported:\n{bundle}");
+}

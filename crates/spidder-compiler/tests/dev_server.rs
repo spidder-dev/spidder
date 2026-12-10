@@ -170,3 +170,25 @@ fn error_reports_are_escaped() {
     assert!(page.contains("&lt;b&gt;"), "{page}");
     assert!(!page.contains("\"<b>\""), "{page}");
 }
+
+#[test]
+fn imported_files_are_served_and_watched() {
+    let file = temp_file("imports", "from ui import Badge\n\n@component\ndef App():\n    return Badge(\"hi\")\n");
+    let ui = file.with_file_name("ui.py");
+    let badge = "@component\ndef Badge(label: str):\n    return span(label)\n";
+    std::fs::write(&ui, badge).unwrap();
+    let server = start(&file, &[]);
+
+    let (_, module) = get(&server, "/app.js");
+    assert!(module.contains(r#"import { Badge } from "./ui.js";"#), "{module}");
+    let (status, ui_module) = get(&server, "/ui.js");
+    assert!(status.contains("200") && ui_module.contains("export function Badge("), "{ui_module}");
+
+    // Saving the imported file, not the entry, reloads the page.
+    let (_, page) = get(&server, "/");
+    let first = version(&page);
+    save(&ui, &badge.replace("return span(label)", "return p(label)"));
+    wait_for_reload(&server, first);
+    let (_, ui_module) = get(&server, "/ui.js");
+    assert!(ui_module.contains(r#"createElement("p")"#), "{ui_module}");
+}

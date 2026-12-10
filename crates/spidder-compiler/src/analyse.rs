@@ -20,7 +20,7 @@ use ruff_text_size::{Ranged, TextSize};
 use crate::error::{CompileError, ErrorKind};
 use crate::ir::{
     Action, Arg, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Handler, Index,
-    LogicalOp, ModuleIR, Node, Prop, PropRole, Signal,
+    LogicalOp, ModuleIR, ModuleImport, Node, Prop, PropRole, Signal,
 };
 
 /// HTML elements supported in V1.
@@ -54,7 +54,80 @@ const MUTATORS: &[&str] = &[
 ];
 
 /// Parse `source` and analyse every `@component` function it contains.
+///
+/// For a single file. A file that uses components from another file needs
+/// their signatures: see `analyse_module`, and `project` for loading files.
 pub fn analyse(source: &str) -> Result<ModuleIR, CompileError> {
+    Ok(analyse_module(source, &[])?.ir)
+}
+
+/// A `from module import name, other as alias` line.
+#[derive(Debug, Clone)]
+pub struct ImportLine {
+    /// The module as written, with one leading dot per relative level:
+    /// `ui`, `components.ui`, `.ui`, `..shared`.
+    pub module: String,
+    pub names: Vec<ImportedName>,
+}
+
+/// One name on an import line.
+#[derive(Debug, Clone)]
+pub struct ImportedName {
+    /// The name in the other module.
+    pub name: String,
+    /// The name in this one: the same, or the `as` alias.
+    pub local: String,
+    /// Byte offset of the name, for errors.
+    pub at: u32,
+}
+
+/// Every top-level `from ... import ...` line in `source`.
+pub fn import_lines(source: &str) -> Result<Vec<ImportLine>, CompileError> {
+    let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
+        CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
+    })?;
+    let mut lines = Vec::new();
+    for stmt in parsed.suite() {
+        let Stmt::ImportFrom(import) = stmt else { continue };
+        let mut module = ".".repeat(import.level as usize);
+        if let Some(name) = &import.module {
+            module.push_str(name.as_str());
+        }
+        let names = import
+            .names
+            .iter()
+            .map(|alias| ImportedName {
+                name: alias.name.to_string(),
+                local: alias.asname.as_ref().unwrap_or(&alias.name).to_string(),
+                at: alias.range().start().to_u32(),
+            })
+            .collect();
+        lines.push(ImportLine { module, names });
+    }
+    Ok(lines)
+}
+
+/// A component defined in another file, as this file imports it.
+#[derive(Clone)]
+pub struct Imported {
+    /// The module it comes from, as written in the import line.
+    pub module: String,
+    /// Its name there.
+    pub name: String,
+    /// Its name here.
+    pub local: String,
+    pub signature: Signature,
+}
+
+/// One analysed file: its IR, and the signatures other files need to call
+/// its components.
+pub struct Analysis {
+    pub ir: ModuleIR,
+    pub signatures: Vec<Signature>,
+}
+
+/// Analyse `source`, which may call the `imported` components.
+pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, CompileError> {
     let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
         CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
     })?;
@@ -70,8 +143,23 @@ pub fn analyse(source: &str) -> Result<ModuleIR, CompileError> {
         return Err(CompileError::new(ErrorKind::NoComponent, TextSize::new(0)));
     }
 
-    // Pass 1: every signature, so calls can be checked in any order.
+    // Imported components come first, under the names this file uses.
     let mut signatures: Vec<Signature> = Vec::new();
+    for import in imported {
+        if let Some(taken) = reserved(&import.local) {
+            let at = import_offset(source, &import.local);
+            return Err(CompileError::new(
+                ErrorKind::ReservedComponentName { name: import.local.clone(), taken },
+                at,
+            ));
+        }
+        let mut signature = import.signature.clone();
+        signature.name = import.local.clone();
+        signatures.push(signature);
+    }
+    let imported_count = signatures.len();
+
+    // Pass 1: every signature, so calls can be checked in any order.
     for func in &functions {
         let signature = signature(func, source)?;
         if signatures.iter().any(|existing| existing.name == signature.name) {
@@ -82,26 +170,106 @@ pub fn analyse(source: &str) -> Result<ModuleIR, CompileError> {
         }
         signatures.push(signature);
     }
+    // Whether each local component renders one element. Imported ones were
+    // worked out in their own file, where their own calls make sense.
+    for index in imported_count..signatures.len() {
+        signatures[index].single = renders_one_element(&signatures, index, &mut Vec::new());
+    }
+
+    // Names imported from a file that was not given to us: calling one as a
+    // component is an error that says where it should come from.
+    let unresolved: Vec<(String, String)> = import_lines(source)?
+        .into_iter()
+        .filter(|line| line.module != "spidder")
+        .flat_map(|line| {
+            line.names.into_iter().map(move |name| (name.local, line.module.clone()))
+        })
+        .filter(|(local, _)| !imported.iter().any(|import| &import.local == local))
+        .collect();
 
     // Pass 2: every body.
+    let local = &signatures[imported_count..];
     let components = functions
         .iter()
-        .zip(&signatures)
-        .map(|(func, signature)| Analyser::new(&signatures).component(func, signature))
+        .zip(local)
+        .map(|(func, signature)| {
+            let mut analyser = Analyser::new(&signatures);
+            analyser.unresolved = &unresolved;
+            analyser.component(func, signature)
+        })
         .collect::<Result<_, _>>()?;
-    Ok(ModuleIR { components })
+
+    // One import per module, for the code generator.
+    let mut imports: Vec<ModuleImport> = Vec::new();
+    for import in imported {
+        let pair = (import.name.clone(), import.local.clone());
+        match imports.iter_mut().find(|existing| existing.module == import.module) {
+            Some(existing) => existing.names.push(pair),
+            None => imports.push(ModuleImport { module: import.module.clone(), names: vec![pair] }),
+        }
+    }
+
+    let own = signatures.split_off(imported_count);
+    Ok(Analysis { ir: ModuleIR { imports, components }, signatures: own })
+}
+
+/// Where `local` is named in an import line, for errors.
+fn import_offset(source: &str, local: &str) -> TextSize {
+    import_lines(source)
+        .ok()
+        .and_then(|lines| {
+            lines.into_iter().flat_map(|line| line.names).find(|name| name.local == local)
+        })
+        .map_or(TextSize::new(0), |name| TextSize::new(name.at))
+}
+
+/// Whether the component at `index` renders exactly one element, so it can be
+/// a list row. Follows components that return another component.
+fn renders_one_element(signatures: &[Signature], index: usize, visited: &mut Vec<usize>) -> bool {
+    if visited.contains(&index) {
+        return false;
+    }
+    visited.push(index);
+    let signature = &signatures[index];
+    match signature.returns.as_deref() {
+        // An imported component: already decided in its own file. A local
+        // component that does not return a call is not one element either.
+        None => signature.single,
+        Some(callee) if ELEMENTS.contains(&callee) => true,
+        Some(callee) => signatures
+            .iter()
+            .position(|other| other.name == callee)
+            .is_some_and(|next| renders_one_element(signatures, next, visited)),
+    }
 }
 
 /// What a caller needs to know about a component, before its body is read.
-struct Signature {
+#[derive(Clone)]
+pub struct Signature {
     name: String,
     params: Vec<Param>,
     /// The function the component's `return` calls, if it returns a call.
-    /// Decides whether the component renders exactly one element.
+    /// `None` for an imported component, whose calls belong to its own file.
     returns: Option<String>,
+    /// Whether it renders exactly one element, so it can be a list row.
+    single: bool,
+}
+
+impl Signature {
+    /// The component's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The same signature as seen from another file: its `return` is only
+    /// meaningful in its own file, so only the conclusion travels.
+    pub fn exported(&self) -> Signature {
+        Signature { returns: None, ..self.clone() }
+    }
 }
 
 /// One parameter of a component.
+#[derive(Clone)]
 struct Param {
     name: String,
     role: PropRole,
@@ -137,16 +305,7 @@ impl Signature {
 fn signature(func: &ast::StmtFunctionDef, source: &str) -> Result<Signature, CompileError> {
     let name = func.name.to_string();
     let offset = func.range().start();
-    let taken = if ELEMENTS.contains(&name.as_str()) {
-        Some("an HTML element")
-    } else if BUILTINS.contains(&name.as_str()) || OTHER_PYTHON_BUILTINS.contains(&name.as_str()) {
-        Some("a Python builtin")
-    } else if matches!(name.as_str(), "state" | "component") {
-        Some("part of spidder")
-    } else {
-        None
-    };
-    if let Some(taken) = taken {
+    if let Some(taken) = reserved(&name) {
         return Err(CompileError::new(ErrorKind::ReservedComponentName { name, taken }, offset));
     }
 
@@ -182,7 +341,20 @@ fn signature(func: &ast::StmtFunctionDef, source: &str) -> Result<Signature, Com
         _ => None,
     });
 
-    Ok(Signature { name, params, returns })
+    Ok(Signature { name, params, returns, single: false })
+}
+
+/// What a component name would clash with, if anything.
+fn reserved(name: &str) -> Option<&'static str> {
+    if ELEMENTS.contains(&name) {
+        Some("an HTML element")
+    } else if BUILTINS.contains(&name) || OTHER_PYTHON_BUILTINS.contains(&name) {
+        Some("a Python builtin")
+    } else if matches!(name, "state" | "component") {
+        Some("part of spidder")
+    } else {
+        None
+    }
 }
 
 /// Read one parameter: its role, kind, arity and default.
@@ -395,11 +567,14 @@ struct Analyser<'a> {
     signals: Vec<Signal>,
     /// Innermost last, so inner loop variables shadow outer names.
     locals: Vec<(String, LocalKind)>,
+    /// Names imported from modules that were not compiled with this file:
+    /// (local name, module).
+    unresolved: &'a [(String, String)],
 }
 
 impl<'a> Analyser<'a> {
     fn new(components: &'a [Signature]) -> Self {
-        Self { components, current: None, signals: Vec::new(), locals: Vec::new() }
+        Self { components, current: None, signals: Vec::new(), locals: Vec::new(), unresolved: &[] }
     }
 
     /// The current component's prop with this name, unless a loop variable
@@ -416,17 +591,9 @@ impl<'a> Analyser<'a> {
     }
 
     /// Whether a component's view is exactly one element, so it can be a
-    /// list row. Follows components that return another component.
-    fn single_element(&self, name: &str, visited: &mut Vec<String>) -> bool {
-        if visited.iter().any(|seen| seen == name) {
-            return false;
-        }
-        visited.push(name.to_string());
-        match self.signature(name).and_then(|signature| signature.returns.as_deref()) {
-            Some(callee) if ELEMENTS.contains(&callee) => true,
-            Some(callee) => self.single_element(callee, visited),
-            None => false,
-        }
+    /// list row. Worked out once per component, in its own file.
+    fn single_element(&self, name: &str) -> bool {
+        self.signature(name).is_some_and(|signature| signature.single)
     }
 
     /// A copy of this scope with one more loop variable.
@@ -606,7 +773,7 @@ impl<'a> Analyser<'a> {
                 // A row is moved as one DOM node, so a component row must
                 // render exactly one element.
                 if let Node::Component { name, .. } = &row
-                    && !self.single_element(name, &mut Vec::new()) {
+                    && !self.single_element(name) {
                         return Err(CompileError::new(
                             ErrorKind::ComponentRowRoot { name: name.clone() },
                             call.range().start(),
@@ -933,6 +1100,12 @@ impl<'a> Analyser<'a> {
         };
 
         let tag = callee.id.to_string();
+        if let Some((_, module)) = self.unresolved.iter().find(|(local, _)| *local == tag) {
+            return Err(CompileError::new(
+                ErrorKind::UnresolvedImport { name: tag, module: module.clone() },
+                offset,
+            ));
+        }
         if OTHER_PYTHON_BUILTINS.contains(&tag.as_str()) {
             return Err(self.call_error(call));
         }

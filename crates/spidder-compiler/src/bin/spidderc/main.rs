@@ -74,20 +74,18 @@ fn explain_command(args: &[String]) -> ExitCode {
     let [input] = args else {
         return usage_error("explain needs exactly one component file");
     };
-    let source = match std::fs::read_to_string(input) {
-        Ok(text) => text,
-        Err(err) => {
-            eprintln!("error: cannot read {input}: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
-    match spidder_compiler::explain::explain(&source, input) {
-        Ok(report) => {
-            print!("{report}");
+    // Loaded with the files it imports, so their components can be called.
+    match spidder_compiler::project::Project::load(Path::new(input)) {
+        Ok(project) => {
+            let entry = project.entry();
+            print!(
+                "{}",
+                spidder_compiler::explain::explain_module(&entry.analysis.ir, &entry.source, input)
+            );
             ExitCode::SUCCESS
         }
-        Err(err) => {
-            eprintln!("{}", err.report(&source, input));
+        Err(report) => {
+            eprintln!("{report}");
             ExitCode::FAILURE
         }
     }
@@ -140,52 +138,48 @@ fn build_command(args: &[String]) -> ExitCode {
         }
     }
 
-    let source = match std::fs::read_to_string(&input) {
-        Ok(text) => text,
-        Err(err) => {
-            eprintln!("error: cannot read {input}: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
-
-    let compiled = if release {
-        spidder_compiler::compile_release(&source).map_err(|err| err.report(&source, &input))
-    } else {
-        spidder_compiler::compile_or_report(&source, &input)
-    };
-    let module = match compiled {
-        Ok(js) => js,
+    // The file and every file it imports components from.
+    let project = match spidder_compiler::project::Project::load(Path::new(&input)) {
+        Ok(project) => project,
         Err(report) => {
             eprintln!("{report}");
             return ExitCode::FAILURE;
         }
     };
 
-    let stem = Path::new(&input).file_stem().unwrap_or_default().to_string_lossy().to_string();
-    if let Err(err) = std::fs::create_dir_all(&out_dir) {
-        eprintln!("error: cannot create {}: {err}", out_dir.display());
-        return ExitCode::FAILURE;
-    }
-
-    let module_path = out_dir.join(format!("{stem}.js"));
-    let runtime_path = out_dir.join("runtime.js");
-    // A release bundle carries its own runtime; a development build shares
-    // the full one beside it.
-    let mut files = vec![(&module_path, module.as_str())];
-    if !release {
-        files.push((&runtime_path, spidder_compiler::RUNTIME_JS));
-    }
-    for (path, contents) in files {
-        if let Err(err) = std::fs::write(path, contents) {
+    // A release build is one bundle carrying its own runtime. A development
+    // build is one module per file, sharing the full runtime beside them.
+    let entry_path = out_dir.join(&project.entry().out);
+    let files: Vec<(PathBuf, String)> = if release {
+        vec![(entry_path.clone(), project.release())]
+    } else {
+        let mut files: Vec<(PathBuf, String)> =
+            project.emit().into_iter().map(|(path, js)| (out_dir.join(path), js)).collect();
+        files.push((out_dir.join("runtime.js"), spidder_compiler::RUNTIME_JS.to_string()));
+        files
+    };
+    for (path, contents) in &files {
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(path, contents));
+        if let Err(err) = written {
             eprintln!("error: cannot write {}: {err}", path.display());
             return ExitCode::FAILURE;
         }
     }
 
+    let imported = project.modules.len() - 1;
+    let also = match imported {
+        0 => String::new(),
+        1 => " (with 1 imported file)".to_string(),
+        n => format!(" (with {n} imported files)"),
+    };
     if release {
-        println!("compiled {input} -> {} (release, {} bytes)", module_path.display(), module.len());
+        let size = files[0].1.len();
+        println!("compiled {input} -> {} (release, {size} bytes){also}", entry_path.display());
     } else {
-        println!("compiled {input} -> {}", module_path.display());
+        println!("compiled {input} -> {}{also}", entry_path.display());
     }
     ExitCode::SUCCESS
 }

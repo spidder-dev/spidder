@@ -21,6 +21,7 @@ pub mod codegen;
 pub mod error;
 pub mod explain;
 pub mod minify;
+pub mod project;
 pub mod ir;
 
 pub use error::{CompileError, ErrorKind};
