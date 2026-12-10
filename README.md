@@ -26,7 +26,7 @@ def Counter():
 ## Getting started
 
 ```sh
-pip install --pre spidder      # not on PyPI yet: see docs/PHASE-5.md
+pip install spidder
 spidder new myapp
 cd myapp
 spidder dev                    # http://127.0.0.1:8000, live reload
@@ -40,7 +40,7 @@ line. `spidder build` writes a folder ready for any static host. Its Tailwind
 CSS is made automatically: the first build downloads Tailwind's standalone
 program once (checksum-verified, then cached), so there is nothing to install.
 
-Until the package is published, build it from this repository:
+To build the package from this repository instead:
 
 ```sh
 pip install maturin && maturin build --release   # wheel in target/wheels/
@@ -331,8 +331,7 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: publishing to PyPI,
-lifecycle functions (without dependency lists), fetching data, more library
+Not yet supported — the next milestones, roughly in order: lifecycle functions (without dependency lists), fetching data, more library
 components (dialog, menu, table), importing constants and helpers (only
 components cross files today), arithmetic beyond `+`, `enumerate`, a router,
 and the WASM backend.
