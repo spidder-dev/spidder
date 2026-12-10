@@ -1,5 +1,5 @@
 # Build spidder's wheels for every platform, and publish them to PyPI when a
-# version tag is pushed (git tag v0.1.0a1 && git push origin v0.1.0a1).
+# version tag is pushed (git tag v0.1.1 && git push origin v0.1.1).
 #
 # Publishing uses PyPI's trusted publishing: no token is stored here. Before
 # the first tag, add this repository as a trusted publisher on PyPI (the
