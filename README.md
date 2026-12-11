@@ -381,12 +381,12 @@ Card("Profile", children=[
 
 | For | Components |
 |---|---|
-| Actions and labels | `Button` (with `icon=`, `loading=`), `Badge`, `Icon` |
+| Actions and labels | `Button` (with `icon=`, `loading=`), `Badge`, `Avatar`, `Icon` |
 | Layout | `Card`, `Stack`, `Tabs` |
 | Form input | `TextField`, `Checkbox`, `Switch`, `Select` |
-| Feedback | `Alert`, `Toast` (closes itself), `Spinner` |
+| Feedback | `Alert`, `Toast` (closes itself), `Spinner` (a ring, or bouncing dots), `Progress`, `Skeleton` |
 | Overlays | `Dialog` (modal), `Menu` (a button that opens a list of actions) |
-| Data | `Table` (click a header to sort), `AsyncView`: a Spinner while loading, an Alert on error, then your content |
+| Data | `Table` (click a header to sort; avatar and status-badge columns), `AsyncView`: a Spinner while loading, an Alert on error, then your content |
 
 ```python
 users, loading, error, reload = fetch("/api/users")
@@ -403,9 +403,12 @@ and the arrow keys move through a menu without scrolling the page.
 
 It is written in the same Python you write, so every call is checked, and a
 release build includes only the components you use. It is styled with
-Tailwind: zinc greys with an indigo accent, icons, focus rings for keyboard
-users, and ARIA roles for screen readers. See `examples/gallery.py`,
-`examples/team.py` and `examples/projects.py`.
+Tailwind, with a look of its own: an indigo-to-violet accent, soft layered
+shadows, tinted icon tiles and dark glass toasts, with short, purposeful
+motion that stops when the system asks for reduced motion. Every control has
+a focus ring for keyboard users and the ARIA roles screen readers need.
+`examples/showcase.py` shows every component on one page; see also
+`examples/gallery.py`, `examples/team.py` and `examples/projects.py`.
 
 ## Several files
 
@@ -582,8 +585,8 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 186 Rust tests
-./tests/run-browser.sh                            # 823 checks in Chrome, both builds
+cargo test                                        # 187 Rust tests
+./tests/run-browser.sh                            # 855 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 374 answers checked against CPython
 python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)

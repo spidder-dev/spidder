@@ -1,7 +1,7 @@
 # spidder.ui in a real browser: tests/browser/library.html.
 from spidder import component, state, div, p, button, input
 from spidder.ui import (
-    Alert, AsyncView, Badge, Button, Card, Checkbox, Dialog, Icon, Menu, Select, Spinner, Stack, Switch, Table, Tabs,
+    Alert, AsyncView, Avatar, Badge, Button, Card, Checkbox, Dialog, Icon, Menu, Progress, Select, Skeleton, Spinner, Stack, Switch, Table, Tabs,
     TextField, Toast,
 )
 
@@ -88,6 +88,8 @@ def Library():
                 "Delete project?",
                 on_close=lambda: (set_asking(False), set_closes(closes + 1)),
                 description="This cannot be undone.",
+                icon="trash",
+                tone="danger",
                 children=[input(className="dialog-input"), button("inside", className="dialog-inside")],
             )
             if asking
@@ -120,5 +122,40 @@ def Library():
                 ],
             ),
             button("clear people", className="clear-people", on_click=lambda: set_people([])),
+            # Loading and progress
+            div(
+                className="extras",
+                children=[
+                    Spinner("Thinking", variant="dots"),
+                    Skeleton("60%"),
+                    Skeleton("2rem", "2rem", round=True),
+                    Progress(42.4, label="Upload"),
+                    Progress(150),
+                    Button("Upgrade", variant="beam"),
+                    Card("Pro", highlight=True),
+                    Card("Plain"),
+                ],
+            ),
+            # Avatars, and a Table with avatar and badge columns
+            div(
+                className="avatars",
+                children=[Avatar("Ada Lovelace"), Avatar("Ada Lovelace", size="sm"), Avatar("Grace Hopper"), Avatar("x")],
+            ),
+            div(
+                className="rich-table",
+                children=[
+                    Table(
+                        [
+                            {"key": "name", "label": "Name", "avatar": True},
+                            {"key": "status", "label": "Status", "badge": {"Active": "green", "Away": "amber"}},
+                        ],
+                        [
+                            {"name": "Ada Lovelace", "status": "Active"},
+                            {"name": "Grace Hopper", "status": "Away"},
+                            {"name": "Linus Torvalds", "status": "Gone"},
+                        ],
+                    ),
+                ],
+            ),
         ],
     )

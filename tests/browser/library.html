@@ -89,7 +89,7 @@
     check(badge?.className.includes("bg-emerald-50"), "Badge's tone colours it, and children render inside Card");
     const alert = $('[role="alert"]');
     check(alert?.textContent.includes("Heads up") && alert.textContent.includes("Careful.") &&
-      alert.className.includes("bg-amber-50"), "Alert shows its title, children and tone");
+      alert.className.includes("from-amber-50"), "Alert shows its title, children and tone");
 
     // Spinner
     const spinner = app.querySelector('[role="status"][aria-label="Working"]');
@@ -99,7 +99,7 @@
     // Toast: closes by itself, after `seconds`
     const toastText = () => [...app.querySelectorAll('[role="status"]')].find((x) => x.textContent.includes("Saved"));
     const first = toastText();
-    check(!!first && !!first.querySelector(".text-emerald-600 svg"), "Toast shows its message and tone");
+    check(!!first && !!first.querySelector(".text-emerald-400 svg"), "Toast shows its message and tone");
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await wait(10); };
     for (let i = 0; i < 100 && toastText(); i++) await wait(20);
@@ -129,14 +129,14 @@
       !alerts.some((x) => x.isConnected && x.textContent.includes("Server said no")),
       "AsyncView shows the content once loaded");
 
-    // AsyncView with on_retry: a Retry button that calls it
-    const retry = [...$(".retry-box").querySelectorAll("button")].find((b) => b.textContent === "Retry");
-    check(!!retry, "AsyncView shows a Retry button when given on_retry");
+    // AsyncView with on_retry: a "Try again" button that calls it
+    const retry = [...$(".retry-box").querySelectorAll("button")].find((b) => b.textContent === "Try again");
+    check(!!retry, "AsyncView shows a Try again button when given on_retry");
     retry.click();
     await wait(0);
-    check(text(".out-retries") === "retries=1", "Retry calls on_retry");
+    check(text(".out-retries") === "retries=1", "Try again calls on_retry");
     check(![...app.querySelectorAll('[role="alert"] button')].some((b) => !b.closest(".retry-box")),
-      "AsyncView without on_retry has no Retry button");
+      "AsyncView without on_retry has no Try again button");
 
     // Icon: an SVG element, in the SVG namespace, with its path
     const icon = app.querySelector(".library > svg");
@@ -162,6 +162,10 @@
     check(dlg.getAttribute("aria-label") === "Delete project?" && dlg.querySelector("h2").textContent === "Delete project?" &&
       dlg.textContent.includes("This cannot be undone."), "Dialog shows its title and description, and is named by it");
     check(dlg.contains(document.activeElement), "focus moves into the Dialog");
+    check(document.activeElement.tagName === "DIV" && !document.activeElement.matches("button"),
+      "focus lands on the Dialog's panel, not its close button (no ring until Tab)");
+    check(!!dlg.querySelector(".bg-red-100 svg path") && dlg.querySelector(".bg-red-100").className.includes("ring-red-50"),
+      "icon= and tone=\"danger\" show a red icon badge");
     dlg.querySelector(".dialog-input").focus();
     // On Escape the browser closes the dialog and fires `close`. The page
     // sends that event itself: headless Chrome under virtual time delivers
@@ -194,7 +198,7 @@
     const trigger = [...app.querySelectorAll("button")].find((b) => b.textContent === "Actions");
     const menu = () => app.querySelector('[role="menu"]');
     const items = () => [...menu().querySelectorAll('[role="menuitem"]')];
-    const active = (i) => items()[i].className.includes("bg-zinc-950/5") || items()[i].className.includes("bg-red-50");
+    const active = (i) => items()[i].className.includes("bg-zinc-100") || items()[i].className.includes("bg-red-50");
     check(!menu(), "Menu starts closed");
     trigger.focus(); // as a real click does
     trigger.click();
@@ -295,6 +299,51 @@
     $(".clear-people").click();
     await wait(0);
     check(rows().length === 0 && tbox.textContent.includes("No people"), "with no rows it shows `empty`");
+
+    // Avatar: initials, a name for screen readers, the same colour for the same name
+    const avatars = [...$(".avatars").children];
+    check(avatars.map((x) => x.textContent).join() === "AL,AL,GH,X", "Avatar shows up to two initials");
+    check(avatars[0].getAttribute("role") === "img" && avatars[0].getAttribute("aria-label") === "Ada Lovelace",
+      "Avatar is named for screen readers");
+    const tone = (x) => x.className.split(" ").find((c) => c.startsWith("from-"));
+    check(tone(avatars[0]) === tone(avatars[1]) && tone(avatars[0]) !== tone(avatars[2]),
+      "the same name keeps its colour, and these two names differ");
+    check(avatars[1].className.includes("size-7") && avatars[0].className.includes("size-9"), "Avatar sizes");
+
+    // Table columns with "avatar" and "badge"
+    const rich = [...$(".rich-table").querySelectorAll("tbody tr")];
+    check(rich[0].cells[0].querySelector('[role="img"]')?.textContent === "AL" &&
+      rich[0].cells[0].textContent.endsWith("Ada Lovelace"), "an avatar column shows the Avatar beside the name");
+    const badgeOf = (row) => rich[row].cells[1].querySelector("span");
+    check(badgeOf(0).className.includes("bg-emerald-50") && badgeOf(1).className.includes("bg-amber-50"),
+      "a badge column colours each value by its tone");
+    check(badgeOf(2).className.includes("bg-zinc-50") && badgeOf(2).textContent === "Gone",
+      "a value with no tone is grey");
+
+    // Spinner(variant="dots"), Skeleton, Progress, the beam button and a highlighted Card
+    const extras = $(".extras");
+    const dots = extras.querySelector('[role="status"][aria-label="Thinking"]');
+    const dotEls = [...dots.querySelectorAll(".animate-spidder-dots")];
+    check(dotEls.length === 3 && !dots.querySelector("svg") && dots.textContent === "Thinking",
+      "the dots Spinner has three dots and its label");
+    const delay = (d) => d.className.split(" ").find((c) => c.startsWith("[animation-delay:"));
+    check(new Set(dotEls.map(delay)).size === 3 && dotEls.every(delay),
+      "the dots start at different moments, so they move in a wave");
+    const skeletons = [...extras.querySelectorAll("span[aria-hidden='true'].animate-spidder-shimmer")];
+    check(skeletons.length === 2 && skeletons[0].style.width === "60%" && skeletons[1].className.includes("rounded-full"),
+      "Skeleton takes its size, can be round, and is hidden from screen readers");
+    const bars = [...extras.querySelectorAll('[role="progressbar"]')];
+    check(bars[0].getAttribute("aria-valuenow") === "42" && bars[0].getAttribute("aria-label") === "Upload" &&
+      extras.textContent.includes("42%") && bars[0].firstElementChild.style.width === "42.4%",
+      "Progress shows its value, rounded for people, exact for the bar");
+    check(bars[1].getAttribute("aria-valuenow") === "100" && bars[1].firstElementChild.style.width === "100%",
+      "Progress never runs past 100");
+    const beam = [...extras.querySelectorAll("button")].find((b) => b.textContent === "Upgrade");
+    check(beam.className.includes("animate-spidder-beam") && beam.className.includes("conic-gradient"),
+      "the beam Button sends light round its border");
+    const cards = [...extras.querySelectorAll("h3")].map((h) => h.closest(".rounded-2xl"));
+    check(cards[0].className.includes("animate-spidder-beam") && !cards[1].className.includes("animate-spidder-beam"),
+      "only a highlighted Card has the beam");
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error.stack ?? error}`);
