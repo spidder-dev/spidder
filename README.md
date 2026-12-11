@@ -273,6 +273,41 @@ slow old answer never overwrites a newer one, leaving the page cancels the
 request, and a URL of `None` fetches nothing yet. Timers stop with their
 component, so neither can leak. See `examples/team.py`.
 
+### Sending data
+
+`post`, `put`, `patch` and `delete` give you a function that sends, and the
+values that follow it:
+
+```python
+todos, loading, error, reload = fetch("/api/todos")
+create, creating, create_error = post("/api/todos", then=reload)
+
+form(
+    on_submit=lambda: create({"text": text}),       # a dict goes as JSON
+    children=[input(value=text, on_input=lambda t: set_text(t)),
+              button("Add", type="submit", disabled=creating)],
+)
+```
+
+| | |
+|---|---|
+| `create(body)` | sends; a dict or list as JSON, a string as text |
+| `creating` | True while it is out; further calls are ignored, so a double-click sends once |
+| `create_error` | a message when it fails, e.g. `"500 Internal Server Error"` |
+| fourth name (optional) | the server's answer |
+| `then=` | runs after success: `reload`, a callback, or a lambda that receives the answer |
+
+The URL is read when the function is called, so a list row can declare its
+own `delete(f"/api/todos/{todo['id']}", then=on_changed)`. `fetch` and all
+four take `headers=` (a dict; a header that reads state, such as a sign-in
+token, refetches when it changes) and `credentials=` (`"include"` sends
+cookies to another origin).
+
+**With your own backend:** `spidder dev --api http://127.0.0.1:5000` forwards
+every `/api/...` request to it, so a FastAPI, Django or Flask server on
+another port works without cross-origin setup. Put `api = "..."` under
+`[tool.spidder]` in `pyproject.toml` to make it the default.
+
 ## The component library
 
 ```python
@@ -362,8 +397,9 @@ comprehensions with `if` filters, `len`/`list`/`reversed`/`sorted`,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
 event values and forms, the `spidder.ui` component library, lifetime
-functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, and `on_*`
-handlers that call setters or callback props.
+functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, `post`,
+`put`, `patch` and `delete`, and `on_*` handlers that call setters or callback
+props.
 
 Anything outside that subset is **rejected with a Python line number**, never
 silently miscompiled:
@@ -376,8 +412,8 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: sending data
-(POST, PUT and DELETE), more library components (dialog, menu, table), importing constants and helpers (only
+Not yet supported — the next milestones, roughly in order: more library
+components (dialog, menu, table), importing constants and helpers (only
 components cross files today), arithmetic beyond `+`, `enumerate`, a router,
 and the WASM backend.
 
@@ -445,6 +481,9 @@ Written for someone joining the project: assumes Python, not Rust.
 - [docs/PHASE-6.md](docs/PHASE-6.md) — lifetime and data: `on_mount`,
   `on_cleanup`, timers that stop themselves, and `fetch` that refetches with
   no dependency list.
+- [docs/PHASE-7.md](docs/PHASE-7.md) — sending data: `post`, `put`,
+  `patch`, `delete`, headers and credentials, and `spidder dev --api` for your
+  own backend.
 
 All are also PDFs in `docs/`. Code listings in the docs are quoted from real
 compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
@@ -462,8 +501,8 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 155 Rust tests
-./tests/run-browser.sh                            # 413 checks in Chrome, both builds
+cargo test                                        # 161 Rust tests
+./tests/run-browser.sh                            # 465 checks in Chrome, both builds
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidder -- examples/tasks.py      # compile an example
 cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload
