@@ -381,12 +381,12 @@ Card("Profile", children=[
 
 | For | Components |
 |---|---|
-| Actions and labels | `Button` (with `icon=`, `loading=`), `Badge`, `Icon` |
+| Actions and labels | `Button` (with `icon=`, `loading=`), `Badge`, `Avatar`, `Icon` |
 | Layout | `Card`, `Stack`, `Tabs` |
 | Form input | `TextField`, `Checkbox`, `Switch`, `Select` |
-| Feedback | `Alert`, `Toast` (closes itself), `Spinner` |
+| Feedback | `Alert`, `Toast` (closes itself), `Spinner` (a ring, or bouncing dots), `Progress`, `Skeleton` |
 | Overlays | `Dialog` (modal), `Menu` (a button that opens a list of actions) |
-| Data | `Table` (click a header to sort), `AsyncView`: a Spinner while loading, an Alert on error, then your content |
+| Data | `Table` (click a header to sort; avatar and status-badge columns), `AsyncView`: a Spinner while loading, an Alert on error, then your content |
 
 ```python
 users, loading, error, reload = fetch("/api/users")
@@ -403,9 +403,35 @@ and the arrow keys move through a menu without scrolling the page.
 
 It is written in the same Python you write, so every call is checked, and a
 release build includes only the components you use. It is styled with
-Tailwind: zinc greys with an indigo accent, icons, focus rings for keyboard
-users, and ARIA roles for screen readers. See `examples/gallery.py`,
-`examples/team.py` and `examples/projects.py`.
+Tailwind: one accent colour (near-black by default), soft layered shadows,
+tinted icon tiles and dark glass toasts, with short, purposeful motion that
+stops when the system asks for reduced motion. Every control has a focus
+ring for keyboard users and the ARIA roles screen readers need.
+`examples/showcase.py` shows every component on one page; see also
+`examples/gallery.py`, `examples/team.py` and `examples/projects.py`.
+
+### Making it yours
+
+Set the accent once, for every component, in `pyproject.toml`:
+
+```toml
+[tool.spidder]
+accent = "blue-600"      # a Tailwind colour, or any CSS colour: "#2563eb"
+```
+
+And restyle any one component with `className=`. A class of yours that sets
+what the component already sets replaces it; the rest are added:
+
+```python
+Button("Save", className="bg-emerald-600 rounded-full px-6")   # a green pill
+TextField(email, on_input=set_email, className="h-12")         # a taller box
+Card("Plan", className="p-8 ring-2 ring-amber-400")
+```
+
+`className` goes on the element you would restyle: the outer element of
+most components, the text box of a `TextField` or `Select`, the panel of a
+`Dialog`, the button of a `Menu`. Your own components can do the same with
+`merge_classes(ours, className)` from `spidder`.
 
 ## Several files
 
@@ -582,9 +608,10 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 186 Rust tests
-./tests/run-browser.sh                            # 823 checks in Chrome, both builds
+cargo test                                        # 189 Rust tests
+./tests/run-browser.sh                            # 869 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 374 answers checked against CPython
+node tests/class-merge.mjs                        # 26 className merges, source and release
 python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidder -- examples/tasks.py      # compile an example

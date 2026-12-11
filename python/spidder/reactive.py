@@ -162,3 +162,18 @@ post = _sender("post")
 put = _sender("put")
 patch = _sender("patch")
 delete = _sender("delete")
+
+
+def merge_classes(ours: str, yours: str = "") -> str:
+    """A component's own Tailwind classes with the caller's on top.
+
+    In the compiled app, a class of yours that sets what one of ours sets
+    (the same property, under the same variants such as `hover:`) replaces
+    it, so `merge_classes("px-3 bg-zinc-900", "bg-blue-600")` gives
+    `"px-3 bg-blue-600"`. Made for a `className` parameter::
+
+        @component
+        def Panel(children=None, className: str = ""):
+            return div(children, className=merge_classes("rounded-xl p-6", className))
+    """
+    return f"{ours} {yours}".strip()

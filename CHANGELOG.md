@@ -22,6 +22,25 @@ What changed in each release of spidder on
   right-aligned; `empty=` is shown when there are no rows.
 - **`Icon`**, 24 icons drawn in the current text colour, and `icon=` /
   `end_icon=` on `Button`.
+- **Customising the library.** `accent = "blue-600"` (or any CSS colour)
+  under `[tool.spidder]` sets the accent of every component; `spidder new`
+  writes the line, commented out. And every component takes `className=`:
+  a class of yours that sets what the component sets replaces it (so
+  `Button("Save", className="bg-emerald-600 rounded-full")` is a green pill),
+  and the rest are added. `merge_classes(ours, yours)` from `spidder` does
+  the same for your own components.
+- **`Skeleton`**, shimmering placeholders in the shape of content still
+  loading, and **`Progress`**, a progress bar with a label and percentage.
+- `Spinner(variant="dots")`: three dots bouncing in a wave. `AsyncView`
+  uses it while loading.
+- `Button(variant="beam")` and `Card(highlight=True)`: light travels round
+  the border, to set apart the one action or card a page is about.
+- **`Avatar`**: a person's initials in a coloured circle; the same name
+  always gets the same colour.
+- Table columns can show `"avatar": True` (the name with its Avatar) and
+  `"badge": {"Active": "green", ...}` (the value as a coloured Badge).
+- `Card(icon=)`, and `Dialog(icon=, tone="danger")` for a red icon badge on
+  something that cannot be undone.
 - `Button(loading=True)` (a spinner, and disabled), `AsyncView(on_retry=)`
   (a Retry button on the error), `Badge(dot=True)` and `Stack(justify=)`.
 - **`sorted(xs, key=lambda x: ..., reverse=True)`**, stable as in Python.
@@ -34,11 +53,21 @@ What changed in each release of spidder on
 
 ### Changed
 
-- **`spidder.ui` has a new look**: zinc greys with an indigo accent, soft
-  shadows, hairline rings, icons in `Alert` and `Toast`, and a short entrance
-  animation. Class names changed, so a test that looks for one (such as
-  `bg-slate-900`) needs updating. Apps using the library are about 2–3 KB
-  larger, gzipped; apps that do not are unchanged.
+- **`spidder.ui` has a new look**: one accent colour (near-black by
+  default), surfaces lifted by a hairline edge and two soft shadows, tinted
+  icon tiles, dark glass toasts, key-cap shortcuts in menus, and a bar that
+  marks the row under the pointer in a table. Motion is short and has a
+  purpose (a sweep of light across a primary button, a switch that springs,
+  a dialog that settles into place), and stops for people who ask their
+  system to reduce motion. A dialog now focuses its panel when it opens, so
+  no focus ring appears until Tab is pressed. Class names changed, so a test
+  that looks for one (such as `bg-slate-900`) needs updating. Apps using the
+  library are about 4–5 KB larger, gzipped (2 KB of it is `merge_classes`);
+  apps that do not are unchanged.
+- `AsyncView`'s retry button now reads "Try again".
+- **`spidder dev` uses Tailwind v4.3.5**, the version `spidder build` uses.
+  It loaded Tailwind v3 from its old CDN, so classes only v4 has (the
+  library's gradients and shadows, for one) did not show in development.
 - `on_keydown` on an element that is not a form control, a button or a link
   stops the arrow keys, Home, End, Page Up/Down and Space from scrolling the
   page.

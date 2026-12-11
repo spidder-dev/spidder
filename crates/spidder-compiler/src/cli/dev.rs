@@ -399,7 +399,9 @@ fn page(build: &Build) -> String {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>spidder dev</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@{tailwind}"></script>
+    <style type="text/tailwindcss">
+{theme}    </style>
   </head>
   <body>
     {body}
@@ -411,9 +413,31 @@ fn page(build: &Build) -> String {
 </html>
 "#,
         version = build.version,
+        // The Tailwind production builds use, and spidder.ui's animations.
+        tailwind = super::tailwind::VERSION,
+        // A bad `accent` setting is reported by `spidder build`; here the
+        // page keeps the default rather than failing to load.
+        theme = super::tailwind::theme().unwrap_or_else(|_| super::tailwind::THEME.to_string()),
     )
 }
 
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_dev_page_uses_the_tailwind_production_builds_use() {
+        let html = page(&Build { version: 1, outcome: Err("broken".into()) });
+        // Tailwind v4, pinned, as `spidder build` uses: the old CDN is v3,
+        // which lacks classes the library uses (`bg-linear-to-b`, say).
+        assert!(html.contains(&format!("@tailwindcss/browser@{}", super::super::tailwind::VERSION)), "{html}");
+        assert!(!html.contains("cdn.tailwindcss.com"), "{html}");
+        // And spidder.ui's animations, as production gets them.
+        assert!(html.contains("<style type=\"text/tailwindcss\">"), "{html}");
+        assert!(html.contains("@keyframes spidder-dots"), "{html}");
+    }
 }
