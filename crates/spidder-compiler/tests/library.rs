@@ -52,7 +52,7 @@ fn calls_to_the_library_are_checked() {
 fn a_misspelled_library_component_lists_what_exists() {
     let source = APP.replace("Button, TextField", "Buton");
     let err = Project::load(&app("typo", &source)).err().expect("rejects");
-    assert!(err.contains("`spidder.ui` has no component `Buton` (it defines: Button, Badge, Card"), "{err}");
+    assert!(err.contains("`spidder.ui` defines no `Buton` (it defines: Button, Badge, Card"), "{err}");
 }
 
 #[test]

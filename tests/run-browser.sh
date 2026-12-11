@@ -54,4 +54,9 @@ for mode in "" "?release"; do
     esac
   done
 done
+
+# The runtime's Python helpers against CPython's answers, in the source and
+# the minified release runtime built above.
+echo "== tests/python-semantics.mjs"
+node tests/python-semantics.mjs || status=1
 exit "$status"

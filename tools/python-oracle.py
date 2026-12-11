@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Write the answers the runtime's Python helpers must give, from CPython.
+
+Each case names a runtime helper, its arguments, and the Python expression
+it stands for. CPython evaluates the expression; tests/python-semantics.mjs
+then calls the helper and requires the same value, or the same exception.
+
+    python3 tools/python-oracle.py          # rewrite the answers
+    python3 tools/python-oracle.py --check  # fail if they are out of date
+"""
+
+import ast
+import json
+import math
+import sys
+import warnings
+from pathlib import Path
+
+# Cases like `[1]['a']` are wrong on purpose; Python warns while compiling them.
+warnings.filterwarnings("ignore", category=SyntaxWarning)
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "tests" / "fixtures" / "data" / "python-oracle.json"
+PAGE = ROOT / "tests" / "fixtures" / "python.py"
+# The buttons tests/browser/python.html clicks, in order.
+CLICKS = ["more-n", "next", "add-tag", "next", "next"]
+
+CASES = [
+ ("pySub",[7,2],"7-2"),("pySub",[1.5,True],"1.5-True"),("pySub",["a",1],"'a'-1"),
+ ("pyMul",["ab",3],"'ab'*3"),("pyMul",[3,"ab"],"3*'ab'"),("pyMul",["ab",-1],"'ab'*-1"),("pyMul",[[1,2],2],"[1,2]*2"),
+ ("pyMul",["a",1.5],"'a'*1.5"),("pyMul",[2.5,4],"2.5*4"),("pyMul",[None,2],"None*2"),
+ ("pyDiv",[7,2],"7/2"),("pyDiv",[1,0],"1/0"),("pyDiv",[-1,4],"-1/4"),
+ ("pyFloordiv",[7,2],"7//2"),("pyFloordiv",[-7,2],"-7//2"),("pyFloordiv",[7,-2],"7//-2"),("pyFloordiv",[7.5,2],"7.5//2"),("pyFloordiv",[1,0],"1//0"),
+ ("pyMod",[-7,3],"-7%3"),("pyMod",[7,-3],"7%-3"),("pyMod",[7.5,2],"7.5%2"),("pyMod",[-7.5,2],"-7.5%2"),("pyMod",[5,0],"5%0"),("pyMod",[6,3],"6%3"),
+ ("pyPow",[2,10],"2**10"),("pyPow",[2,-1],"2**-1"),("pyPow",[0,-1],"0**-1"),("pyPow",[-8,2],"(-8)**2"),
+ ("pyNeg",[3],"-3"),("pyNeg",[True],"-True"),("pyNeg",["a"],"-'a'"),("pyPos",[None],"+None"),
+ ("pyRange",[5],"list(range(5))"),("pyRange",[2,8,3],"list(range(2,8,3))"),("pyRange",[5,0,-2],"list(range(5,0,-2))"),("pyRange",[1,5,0],"range(1,5,0)"),("pyRange",[1.5],"range(1.5)"),("pyRange",[3,1],"list(range(3,1))"),
+ ("pyEnumerate",[["a","b"]],"[list(p) for p in enumerate(['a','b'])]"),("pyEnumerate",["xy",1],"[list(p) for p in enumerate('xy',1)]"),
+ ("pyZip",[[1,2,3],"ab"],"[list(p) for p in zip([1,2,3],'ab')]"),
+ ("pyMin",[[3,1,2]],"min([3,1,2])"),("pyMin",[3,1,2],"min(3,1,2)"),("pyMax",[["b","a","c"]],"max(['b','a','c'])"),("pyMin",[[]],"min([])"),
+ ("pyMax",[[[1,2],[1,3],[0,9]]],"max([[1,2],[1,3],[0,9]])"),("pyMin",[[1,"a"]],"min([1,'a'])"),("pyMax",[[1,True,1.0]],"max([1,True,1.0])"),
+ ("pySum",[[1,2,3.5]],"sum([1,2,3.5])"),("pySum",[[1,2],10],"sum([1,2],10)"),("pySum",[[[1],[2]],[]],"sum([[1],[2]],[])"),("pySum",[["a"],""],"sum(['a'],'')"),
+ ("pyAbs",[-3.5],"abs(-3.5)"),("pyAbs",["x"],"abs('x')"),
+ ("pyRound",[2.5],"round(2.5)"),("pyRound",[3.5],"round(3.5)"),("pyRound",[-2.5],"round(-2.5)"),("pyRound",[0.125,2],"round(0.125,2)"),("pyRound",[0.375,2],"round(0.375,2)"),
+ ("pyRound",[2.675,2],"round(2.675,2)"),("pyRound",[1234.5,-2],"round(1234.5,-2)"),("pyRound",[1250,-2],"round(1250,-2)"),("pyRound",[1350,-2],"round(1350,-2)"),("pyRound",[-0.4],"round(-0.4)"),("pyRound",[1.23456,3],"round(1.23456,3)"),
+ ("pyInt",["42"],"int('42')"),("pyInt",[" -7 "],"int(' -7 ')"),("pyInt",["1_000"],"int('1_000')"),("pyInt",["4.2"],"int('4.2')"),("pyInt",["abc"],"int('abc')"),("pyInt",[-3.9],"int(-3.9)"),("pyInt",[True],"int(True)"),("pyInt",[None],"int(None)"),("pyInt",[""],"int('')"),
+ ("pyFloat",["3.5"],"float('3.5')"),("pyFloat",[" 1e3 "],"float(' 1e3 ')"),("pyFloat",[".5"],"float('.5')"),("pyFloat",["5."],"float('5.')"),("pyFloat",["-inf"],"float('-inf')"),("pyFloat",["x"],"float('x')"),("pyFloat",["1_0.5"],"float('1_0.5')"),
+ ("pyAny",[[0,"",None]],"any([0,'',None])"),("pyAny",[[0,"a"]],"any([0,'a'])"),("pyAll",[[]],"all([])"),("pyAll",[[1,[]]],"all([1,[]])"),
+ ("pyUpper",["héllo"],"'héllo'.upper()"),("pyLower",["ABC"],"'ABC'.lower()"),("pyUpper",[5],"(5).upper()"),
+ ("pyStrip",["  hi \n"],"'  hi \\n'.strip()"),("pyStrip",["xxhixx","x"],"'xxhixx'.strip('x')"),("pyLstrip",["  a  "],"'  a  '.lstrip()"),("pyRstrip",["a.,","., "],"'a.,'.rstrip('., ')"),
+ ("pyCapitalize",["hELLO world"],"'hELLO world'.capitalize()"),("pyTitle",["they're 1st bill"],"\"they're 1st bill\".title()"),
+ ("pySplit",["  a  b c "],"'  a  b c '.split()"),("pySplit",["a,b,,c",","],"'a,b,,c'.split(',')"),("pySplit",["a,b,c",",",1],"'a,b,c'.split(',',1)"),("pySplit",[" a b c ",None,1],"' a b c '.split(None,1)"),("pySplit",["",","],"''.split(',')"),("pySplit",["",],"''.split()"),("pySplit",["a",""],"'a'.split('')"),
+ ("pyJoin",[", ",["a","b"]],"', '.join(['a','b'])"),("pyJoin",["-","abc"],"'-'.join('abc')"),("pyJoin",[",",["a",1]],"','.join(['a',1])"),
+ ("pyReplace",["aaa","a","b"],"'aaa'.replace('a','b')"),("pyReplace",["aaa","a","b",2],"'aaa'.replace('a','b',2)"),("pyReplace",["ab","","-"],"'ab'.replace('','-')"),("pyReplace",["ab","","-",2],"'ab'.replace('','-',2)"),("pyReplace",["aaa","a","b",0],"'aaa'.replace('a','b',0)"),
+ ("pyStartswith",["hello","he"],"'hello'.startswith('he')"),("pyStartswith",["hello",["x","h"]],"'hello'.startswith(('x','h'))"),("pyEndswith",["hello","lo"],"'hello'.endswith('lo')"),
+ ("pyFind",["hello","l"],"'hello'.find('l')"),("pyFind",["hello","z"],"'hello'.find('z')"),
+ ("pyZfill",["42",5],"'42'.zfill(5)"),("pyZfill",["-42",5],"'-42'.zfill(5)"),("pyZfill",["abc",2],"'abc'.zfill(2)"),
+ ("pyIsdigit",["123"],"'123'.isdigit()"),("pyIsdigit",[""],"''.isdigit()"),("pyIsdigit",["1a"],"'1a'.isdigit()"),
+ ("pyGet",[{"a":1},"a"],"{'a':1}.get('a')"),("pyGet",[{"a":1},"b"],"{'a':1}.get('b')"),("pyGet",[{"a":1},"b",0],"{'a':1}.get('b',0)"),("pyGet",[[1],"a"],"[1].get('a')"),
+ ("pyKeys",[{"a":1,"b":2}],"list({'a':1,'b':2}.keys())"),("pyValues",[{"a":1,"b":2}],"list({'a':1,'b':2}.values())"),("pyItems",[{"a":1}],"[list(p) for p in {'a':1}.items()]"),
+ ("pyAt",[[1,2,3],-1],"[1,2,3][-1]"),("pyAt",[[1,2,3],3],"[1,2,3][3]"),("pyAt",["abc",1],"'abc'[1]"),("pyAt",[{"a":1},"b"],"{'a':1}['b']"),("pyAt",[[1],"a"],"[1]['a']"),("pyAt",[5,0],"(5)[0]"),
+ ("pySlice",[[0,1,2,3,4],1,3,None],"[0,1,2,3,4][1:3]"),("pySlice",["hello",None,None,-1],"'hello'[::-1]"),("pySlice",[[0,1,2,3,4],-2,None,None],"[0,1,2,3,4][-2:]"),
+ ("pySlice",[[0,1,2,3,4],None,None,2],"[0,1,2,3,4][::2]"),("pySlice",[[0,1,2,3,4],4,0,-2],"[0,1,2,3,4][4:0:-2]"),("pySlice",["abc",5,10,None],"'abc'[5:10]"),
+ ("pySlice",["abc",-10,2,None],"'abc'[-10:2]"),("pySlice",["abc",None,None,0],"'abc'[::0]"),("pySlice",[[0,1,2],3,1,None],"[0,1,2][3:1]"),("pySlice",[[0,1,2,3],-1,-10,-1],"[0,1,2,3][-1:-10:-1]"),
+]
+FORMATS = [  # (value, spec, repr)
+ (3.14159,".2f",False),(0.125,".2f",False),(0.375,".2f",False),(2.5,".0f",False),(1234567.891,",.2f",False),(1234567,",",False),(42,"05d",False),(-42,"05d",False),
+ (42,">6",False),("hi","<6",False),("hi","^7",False),("hi","*^7",False),(7,"+d",False),(7," d",False),(0.256,".1%",False),(12345.678,".3e",False),(0.000123,"e",False),
+ (3.14159,".3",False),(1234.5,".2",False),(0.0001234,".3",False),("abcdef",".3",False),("abc",".3s",False),(3.5,"d",False),("x","d",False),
+ (True,"",False),(True,">5",False),(None,"",False),(None,">5",False),("it's","",True),([1,"a"],"",True),(-0.0,".1f",False),(1e22,".1f",False),(-1234.5,",.1f",False),
+ (5,"=+6",False),(1.5,"x<8.2f",False),(1000000,",d",False),(2.5,"",False),(255,"",True),
+]
+
+
+def outcome(compute):
+    try:
+        value = compute()
+    except Exception as error:  # noqa: BLE001 - the exception is the answer
+        return {"error": type(error).__name__}
+    # JSON has no infinities: spell them, as the test does.
+    if isinstance(value, float) and not math.isfinite(value):
+        value = str(value)
+    return {"ok": value}
+
+
+def page_answers():
+    """Run tests/fixtures/python.py's component in CPython.
+
+    Every `p(...)` and `ul(...)` with a `className` is evaluated as plain
+    Python with the component's state, and so is every button's lambda.
+    The result is what each line must read, at the start and after each
+    click in CLICKS.
+    """
+    tree = ast.parse(PAGE.read_text())
+    # The file's own constants and helpers, and those it imports from its
+    # folder, run as ordinary Python.
+    module = {}
+    for statement in tree.body:
+        if isinstance(statement, ast.ImportFrom) and statement.module != "spidder":
+            other = PAGE.parent / (statement.module.replace(".", "/") + ".py")
+            imported = {}
+            exec(other.read_text(), imported)
+            for alias in statement.names:
+                module[alias.asname or alias.name] = imported[alias.name]
+        elif isinstance(statement, (ast.Assign, ast.AnnAssign)) or (
+            isinstance(statement, ast.FunctionDef) and not statement.decorator_list
+        ):
+            exec(ast.unparse(statement), module)
+    component = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.decorator_list)
+    values, lines, buttons = {}, {}, {}
+    for statement in component.body:
+        if isinstance(statement, ast.Assign) and isinstance(statement.targets[0], ast.Tuple):
+            value_name, setter = (target.id for target in statement.targets[0].elts)
+            values[value_name] = eval(ast.unparse(statement.value.args[0]))
+            buttons.setdefault("setters", {})[setter] = value_name
+    for call in ast.walk(component):
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+            continue
+        keywords = {k.arg: k.value for k in call.keywords}
+        if "className" not in keywords:
+            continue
+        label = keywords["className"].value
+        if call.func.id in ("p", "ul"):
+            lines[label] = (call.func.id, ast.unparse(call.args[0]))
+        elif call.func.id == "button":
+            buttons[label] = ast.unparse(keywords["on_click"].body)
+    setters = buttons.pop("setters")
+
+    def li(text, key=None):
+        return text
+
+    def read():
+        scope = dict(module, **values, li=li)
+        out = {}
+        for label, (kind, source) in lines.items():
+            result = eval(source, scope)
+            out[label] = result if kind == "ul" else str(result)
+        return out
+
+    steps = [{"click": None, "expect": read()}]
+    for click in CLICKS:
+        scope = dict(module, **values)
+        for setter, value_name in setters.items():
+            scope[setter] = lambda new, name=value_name: values.__setitem__(name, new)
+        eval(buttons[click], scope)
+        steps.append({"click": click, "expect": read()})
+    return steps
+
+
+def answers():
+    return {
+        "python": sys.version.split()[0],
+        "cases": [
+            {"call": function, "args": args, "python": expression, **outcome(lambda: eval(expression))}
+            for function, args, expression in CASES
+        ],
+        "page": page_answers(),
+        "formats": [
+            {"value": value, "spec": spec, "repr": use_repr,
+             **outcome(lambda: format(repr(value) if use_repr else value, spec))}
+            for value, spec, use_repr in FORMATS
+        ],
+    }
+
+
+def main():
+    text = json.dumps(answers(), indent=1, ensure_ascii=False) + "\n"
+    if "--check" in sys.argv:
+        old = json.loads(OUT.read_text())
+        new = json.loads(text)
+        old.pop("python"), new.pop("python")
+        if old != new:
+            sys.exit(f"{OUT} is out of date: run python3 tools/python-oracle.py")
+        print("python oracle up to date")
+        return
+    OUT.write_text(text)
+    print(f"wrote {len(CASES) + len(FORMATS)} answers to {OUT}")
+
+
+if __name__ == "__main__":
+    main()

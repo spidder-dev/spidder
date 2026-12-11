@@ -60,6 +60,13 @@ impl Project {
         let root = entry.parent().map(Path::to_path_buf).unwrap_or_default();
         let mut loader = Loader { root, modules: Vec::new(), by_path: HashMap::new(), stack: Vec::new() };
         loader.load(entry)?;
+        // Imported files may hold only helpers and constants; the file that
+        // is compiled must have a component to mount.
+        let entry_module = loader.modules.last().expect("the entry is always loaded");
+        if entry_module.analysis.ir.components.is_empty() {
+            return Err(CompileError::new(ErrorKind::NoComponent, 0.into())
+                .report(&entry_module.source, &entry.display().to_string()));
+        }
         Ok(Project { modules: loader.modules })
     }
 
@@ -97,14 +104,39 @@ impl Project {
     pub fn release(&self) -> String {
         let used = self.used_components();
         let is_used = |index: usize, name: &str| used.contains(&(index, name.to_string()));
+        let defines = |index: usize, name: &str| {
+            self.modules[index].analysis.ir.definitions.iter().any(|d| d.name() == name)
+        };
+        // Files whose helpers and constants a shipped file imports. A file
+        // ships all its helpers and constants: they are small, and helpers
+        // call one another.
+        let mut needed: std::collections::HashSet<usize> = (0..self.modules.len())
+            .filter(|index| self.modules[*index].analysis.ir.components.iter().any(|c| is_used(*index, &c.name)))
+            .collect();
+        loop {
+            let more: Vec<usize> = needed
+                .iter()
+                .flat_map(|index| {
+                    let module = &self.modules[*index];
+                    module.imported.iter().filter_map(|import| {
+                        let (_, dep) =
+                            module.deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
+                        defines(*dep, &import.name).then_some(*dep)
+                    })
+                })
+                .filter(|dep| !needed.contains(dep))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            needed.extend(more);
+        }
         let id = |module: &Module| module.out.with_extension("").to_string_lossy().replace('\\', "/");
         let modules: Vec<bundle::Module> = self
             .modules
             .iter()
             .enumerate()
-            .filter(|(index, module)| {
-                module.analysis.ir.components.iter().any(|c| is_used(*index, &c.name))
-            })
+            .filter(|(index, _)| needed.contains(index))
             .map(|(index, module)| {
                 let mut ir = module.analysis.ir.clone();
                 ir.components.retain(|component| is_used(index, &component.name));
@@ -114,9 +146,11 @@ impl Project {
                 id: id(module),
                 code: codegen::emit_bundled(&ir),
                 exports: ir
-                    .components
+                    .definitions
                     .iter()
-                    .map(|component| codegen::js_name(&component.name))
+                    .map(|definition| definition.name())
+                    .chain(ir.components.iter().map(|component| component.name.as_str()))
+                    .map(codegen::js_name)
                     .collect(),
                 imports: module
                     .imported
@@ -124,7 +158,7 @@ impl Project {
                     .filter(|import| {
                         let (_, dep) =
                             module.deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
-                        is_used(*dep, &import.name)
+                        is_used(*dep, &import.name) || defines(*dep, &import.name)
                     })
                     .map(|import| {
                         let (_, index) =

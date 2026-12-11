@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Everyday Python</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Compiles tests/fixtures/python.py and compares every line with what
+  // CPython printed for the same code (tools/python-oracle.py), at the start
+  // and after each button. With `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "python.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const oracle = await (await fetch("../fixtures/data/python-oracle.json")).json();
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  try {
+    const app = document.getElementById("app");
+    mount(module.Python, app);
+    await settle();
+    for (const step of oracle.page) {
+      if (step.click) {
+        app.querySelector("." + step.click).click();
+        await settle();
+      }
+      const when = step.click ? `after "${step.click}"` : "at the start";
+      for (const [label, want] of Object.entries(step.expect)) {
+        const el = app.querySelector("." + label);
+        const got = Array.isArray(want)
+          ? [...el.querySelectorAll("li")].map((li) => li.textContent)
+          : el.textContent;
+        const same = JSON.stringify(got) === JSON.stringify(want);
+        check(same, `${label} ${when}` + (same ? "" : `: CPython ${JSON.stringify(want)}, page ${JSON.stringify(got)}`));
+      }
+    }
+  } catch (error) {
+    check(false, `threw ${error.name}: ${error.message}`);
+  }
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

@@ -195,7 +195,7 @@ of what it imports. Nothing is weaker for being in another file:
 
 <!-- snippet compile=tests/fixtures/errors/imports/app.py -->
 ```text
-error: `ui` has no component `Badg` (it defines: Badge)
+error: `ui` defines no `Badg` (it defines: Badge)
   --> app.py:3:16
   |
 3 | from ui import Badg

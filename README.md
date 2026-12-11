@@ -247,6 +247,47 @@ form(
 A tuple runs several calls in order, and `... if test else ...` picks one.
 Submitting a form never reloads the page.
 
+## Everyday Python
+
+Arithmetic, the common builtins, string and dict methods, slices, unpacking
+and format specs work, and they behave as CPython does: `-7 // 2` is `-4`,
+`round(2.5)` is `2`, `1 / 0` raises `ZeroDivisionError`.
+
+```python
+TAX = 0.2                                   # constants at the top of a file
+
+
+def initials(name):                         # and helper functions
+    words = name.split()
+    return "".join([word[0].upper() for word in words])
+
+
+@component
+def Invoice():
+    name, set_name = state("ada lovelace")
+    items, set_items = state([{"name": "Tea", "price": 4.5, "qty": 2}])
+    return div(
+        p(f"Invoice for {initials(name)}"),
+        ul([li(f"{i}. {item['name']:<10} {item['qty']} × {item['price']:.2f}", key=item["name"])
+            for i, item in enumerate(items, 1)]),
+        p(f"Total: {sum([x['price'] * x['qty'] for x in items]) * (1 + TAX):,.2f}"),
+    )
+```
+
+| Kind | Supported |
+|---|---|
+| Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
+| Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted` |
+| Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
+| Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
+| f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
+
+A helper's body holds assignments and a final `return`. Calls to it are
+checked like component calls, and a live value passed to it stays live:
+`p(money(price))` updates when `price` changes. One difference from Python:
+JavaScript has one number type, so a whole-valued float shows as `4`, not
+`4.0`; format it (`f"{x:.1f}"`) when the decimal point matters.
+
 ## Lifetime and data
 
 ```python
@@ -349,9 +390,12 @@ from widgets.stat import Stat          # widgets/stat.py
 from .ui import Badge as Label         # relative, renamed
 ```
 
+Constants and helper functions import the same way
+(`from lib.money import money, TAX`), and a file may hold only those.
+
 `spidder` compiles the file you give it together with every file it imports
-components from, and checks each call against the real signature in the
-other file, so a wrong prop is still a compile error with a line number.
+from, and checks each call against the real signature in the other file, so
+a wrong prop or argument is still a compile error with a line number.
 
 ## Release builds
 
@@ -390,10 +434,11 @@ boolean attributes expect.
 Pre-alpha, published on PyPI as 0.1.0. The compiler accepts a deliberately
 small subset: components,
 `state`, nested elements, static `className` and attributes, text children,
-f-strings, `+` (strings, numbers and lists), comparisons including chains and
-`in`, `not`/`and`/`or`, conditional expressions, list and dict literals
-(including `{**d}`), literal indexing (`d["k"]`, `xs[-1]`), list
-comprehensions with `if` filters, `len`/`list`/`reversed`/`sorted`,
+f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
+including chains and `in`, `not`/`and`/`or`, conditional expressions, list
+and dict literals (including `{**d}`), indexing and slices, list
+comprehensions with `if` filters and unpacking, the common builtins and
+string and dict methods, constants and helper functions,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
 event values and forms, the `spidder.ui` component library, lifetime
@@ -413,16 +458,15 @@ error: `mising` is not defined in this component
 ```
 
 Not yet supported — the next milestones, roughly in order: more library
-components (dialog, menu, table), importing constants and helpers (only
-components cross files today), arithmetic beyond `+`, `enumerate`, a router,
-and the WASM backend.
+components (dialog, menu, table), values computed in a component body
+(`total = price * qty`; use a helper today), a router, and the WASM backend.
 
 Known gaps worth knowing about:
 
 - **Light minification.** Release bundles drop comments and indentation but
   do not rename variables, by choice: that keeps the minifier unable to
   change meaning.
-- **Only components cross files**, and only within the entry file's folder.
+- **Imports stay within the entry file's folder.**
 - **Tailwind:** `spidder build` makes the CSS, downloading Tailwind (about
   100 MB) on the first build. The dev server still loads Tailwind from its
   CDN, so development needs a connection.
@@ -431,8 +475,11 @@ Known gaps worth knowing about:
 - **`+` on two values of unknown type** (e.g. `a["tags"] + b["tags"]`) uses
   JavaScript's `+`, which is wrong if both are lists. Literals and `state([])`
   values are handled.
-- **Floats display as JavaScript prints them**: `1.0` shows as `1`.
-- **Missing dict keys** give `None` rather than raising `KeyError`.
+- **Whole-valued floats display as integers**: `8 / 2` shows as `4`, not
+  `4.0`, because JavaScript has one number type. The value is right; use
+  `f"{x:.1f}"` when the decimal point matters.
+- **Missing dict keys** with a literal key (`d["k"]`) give `None` rather
+  than raising `KeyError`. A computed key (`d[key]`) raises, as in Python.
 
 ## Why JavaScript first
 
@@ -484,6 +531,9 @@ Written for someone joining the project: assumes Python, not Rust.
 - [docs/PHASE-7.md](docs/PHASE-7.md) — sending data: `post`, `put`,
   `patch`, `delete`, headers and credentials, and `spidder dev --api` for your
   own backend.
+- [docs/PHASE-8.md](docs/PHASE-8.md) — everyday Python: arithmetic,
+  builtins, methods, slices, unpacking, format specs, constants and helpers,
+  and how each is checked against CPython itself.
 
 All are also PDFs in `docs/`. Code listings in the docs are quoted from real
 compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
@@ -501,8 +551,10 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 161 Rust tests
-./tests/run-browser.sh                            # 465 checks in Chrome, both builds
+cargo test                                        # 173 Rust tests
+./tests/run-browser.sh                            # 681 checks in Chrome, both builds
+node tests/python-semantics.mjs                   # 362 answers checked against CPython
+python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidder -- examples/tasks.py      # compile an example
 cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload

@@ -24,7 +24,7 @@
 //! are untouched by that change, which is the point of the split.
 
 use crate::ir::{
-    Action, Arg, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Index, LifecycleKind,
+    Action, Arg, Builtin, Callback, CompareOp, ComponentIR, Definition, DictEntry, Expr, Index, LifecycleKind,
     LogicalOp, ModuleIR, Node, PropRole,
 };
 
@@ -57,6 +57,10 @@ pub fn emit_with(module: &ModuleIR, runtime: &str, path_of: &dyn Fn(&str) -> Str
             js_string(&path_of(&import.module)),
         ));
     }
+    for definition in &module.definitions {
+        out.push('\n');
+        emit_definition(definition, "export ", &mut out);
+    }
     for component in &module.components {
         out.push('\n');
         emit_component(component, "export ", &mut out);
@@ -64,10 +68,45 @@ pub fn emit_with(module: &ModuleIR, runtime: &str, path_of: &dyn Fn(&str) -> Str
     out
 }
 
+/// Emit a constant as a `const`, or a helper as a plain function.
+fn emit_definition(definition: &Definition, export: &str, out: &mut String) {
+    match definition {
+        Definition::Constant { name, value } => {
+            out.push_str(&format!("{export}const {} = {};\n", js_ident(name), js(value)));
+        }
+        Definition::Function { name, params, body, result } => {
+            let params: Vec<String> = params
+                .iter()
+                .map(|(param, default)| match default {
+                    // JavaScript uses a default for `undefined` only, so an
+                    // explicit `None` stays `None`, as in Python.
+                    Some(default) => format!("{} = {}", js_ident(param), js(default)),
+                    None => js_ident(param),
+                })
+                .collect();
+            out.push_str(&format!("{export}function {}({}) {{\n", js_ident(name), params.join(", ")));
+            let mut declared: Vec<&str> = Vec::new();
+            for (target, value) in body {
+                let fresh = !declared.contains(&target.as_str())
+                    && !params.iter().any(|param| param.split(' ').next() == Some(&js_ident(target)));
+                if fresh {
+                    declared.push(target);
+                }
+                let keyword = if fresh { "let " } else { "" };
+                out.push_str(&format!("  {keyword}{} = {};\n", js_ident(target), js(value)));
+            }
+            out.push_str(&format!("  return {};\n}}\n", js(result)));
+        }
+    }
+}
+
 /// Emit the component functions alone, without imports or `export`, for a
 /// release bundle to wrap. They still call the runtime as `__rt.name`.
 pub fn emit_bundled(module: &ModuleIR) -> String {
     let mut out = String::new();
+    for definition in &module.definitions {
+        emit_definition(definition, "", &mut out);
+    }
     for component in &module.components {
         emit_component(component, "", &mut out);
     }
@@ -262,11 +301,12 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
             var
         }
 
-        Node::Each { source, var: item, key, row, .. } => {
+        Node::Each { source, var: item, unpack, key, row, .. } => {
             let var = next_var(counter, "list");
             let param = js_ident(item);
+            // The key sees the plain item, destructured like the loop.
             let key_js = match key {
-                Some(key) => format!("({param}) => {}", js(key)),
+                Some(key) => format!("({}) => {}", pattern(item, unpack), js(key)),
                 None => "null".into(),
             };
             let row_js = closure(&param, Some(row), counter);
@@ -422,6 +462,12 @@ fn closure(param: &str, node: Option<&Node>, counter: &mut usize) -> String {
     out
 }
 
+/// Whether an expression always produces a string, so it needs no `str()`.
+fn is_text(expr: &Expr) -> bool {
+    matches!(expr, Expr::Str(_) | Expr::Format { .. })
+        || matches!(expr, Expr::Call { function, .. } if function == "str")
+}
+
 /// Render an expression for display in a text node, formatted like Python's
 /// `str()`.
 ///
@@ -429,7 +475,7 @@ fn closure(param: &str, node: Option<&Node>, counter: &mut usize) -> String {
 /// part formatted, so it skips the outer `__rt.str` call.
 fn display(expr: &Expr) -> String {
     match expr {
-        Expr::Str(_) => js(expr),
+        other if is_text(other) => js(other),
         Expr::Concat(parts) if parts.iter().any(|part| matches!(part, Expr::Str(_))) => js(expr),
         other => format!("__rt.str({})", js(other)),
     }
@@ -465,7 +511,7 @@ fn js(expr: &Expr) -> String {
                 .iter()
                 .filter(|part| !matches!(part, Expr::Str(text) if text.is_empty()) || !any_string)
                 .map(|part| {
-                    if any_string && !matches!(part, Expr::Str(_)) {
+                    if any_string && !is_text(part) {
                         format!("__rt.str({})", js(part))
                     } else {
                         js(part)
@@ -547,10 +593,33 @@ fn js(expr: &Expr) -> String {
             Index::Key(key) => format!("{}[{}]", js(base), js_string(key)),
             // `.at()` handles negative positions the way Python does.
             Index::Position(position) => format!("{}.at({position})", js(base)),
+            // Checked at run time: an integer position, or a dict key.
+            Index::Dynamic(index) => format!("__rt.pyAt({}, {})", js(base), js(index)),
         },
+        Expr::Slice { base, start, stop, step } => {
+            let part = |part: &Option<Box<Expr>>| part.as_deref().map_or("null".to_string(), js);
+            format!("__rt.pySlice({}, {}, {}, {})", js(base), part(start), part(stop), part(step))
+        }
+        Expr::Arith { op, left, right } => format!("__rt.{}({}, {})", op.function(), js(left), js(right)),
+        Expr::Neg(inner) => format!("__rt.pyNeg({})", js(inner)),
+        Expr::Call { function, args } => {
+            let args: Vec<String> = args.iter().map(js).collect();
+            format!("__rt.{function}({})", args.join(", "))
+        }
+        Expr::Format { value, spec, repr } => {
+            format!("__rt.pyFormat({}, {}, {repr})", js(value), js_string(spec))
+        }
+        // A left-out argument in the middle is `undefined`, so JavaScript
+        // uses the parameter's default, as Python would.
+        Expr::Helper { name, args } => {
+            let args: Vec<String> =
+                args.iter().map(|arg| arg.as_ref().map_or("undefined".into(), js)).collect();
+            format!("{}({})", js_ident(name), args.join(", "))
+        }
 
-        Expr::Comprehension { elt, var, source, conditions } => {
-            let param = js_ident(var);
+        Expr::Comprehension { elt, var, unpack, source, conditions } => {
+            // `for i, t in ...` destructures the item: `([i, t]) => ...`.
+            let param = pattern(var, unpack);
             let mut out = js(source);
             if !conditions.is_empty() {
                 let tests: Vec<String> = conditions.iter().map(js).collect();
@@ -577,6 +646,16 @@ fn js(expr: &Expr) -> String {
             let call = format!("__rt.contains({}, {})", js(container), js(item));
             if *negated { format!("(!{call})") } else { call }
         }
+    }
+}
+
+/// The JavaScript parameter for a loop variable: `todo`, or `[i, todo]`
+/// when the item is unpacked.
+fn pattern(var: &str, unpack: &[String]) -> String {
+    if unpack.is_empty() {
+        js_ident(var)
+    } else {
+        format!("[{}]", unpack.iter().map(|name| js_ident(name)).collect::<Vec<_>>().join(", "))
     }
 }
 
