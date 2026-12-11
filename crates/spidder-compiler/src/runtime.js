@@ -354,7 +354,7 @@ function lifetime(stop) {
  * Leaving the page cancels the request. Returns a function that fetches the
  * current URL again (`reload`).
  */
-export function fetchJson(url, data, loading, error) {
+export function fetchJson(url, data, loading, error, options) {
   let controller = null;
   let latest = 0; // which request may still write its answer
   let current = null;
@@ -370,14 +370,8 @@ export function fetchJson(url, data, loading, error) {
     controller = new AbortController();
     loading.set(true);
     error.set(null);
-    fetch(target, { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`${response.status} ${response.statusText}`.trim());
-        }
-        const type = response.headers.get("content-type") || "";
-        return type.includes("json") ? response.json() : response.text();
-      })
+    fetch(target, requestInit(null, options, controller.signal))
+      .then(readResponse)
       .then((value) => {
         if (request !== latest) return;
         data.set(value);
@@ -392,6 +386,9 @@ export function fetchJson(url, data, loading, error) {
 
   effect(() => {
     current = url();
+    // Headers that read state (a sign-in token) are read here too, so a
+    // change fetches again with the new ones.
+    if (options && options.headers) options.headers();
     untrack(() => load(current));
   });
   lifetime(() => {
@@ -399,6 +396,80 @@ export function fetchJson(url, data, loading, error) {
     if (controller) controller.abort();
   });
   return () => load(current);
+}
+
+/**
+ * `create, creating, error = post(url)` (and put, patch, delete). Returns
+ * the function that sends: calling it with an optional body sends `method`
+ * to `url()`, read at that moment. A dict or list body is sent as JSON, a
+ * string as text.
+ *
+ * While a request is out, `pending` is True and further calls are ignored,
+ * so a double-clicked Submit sends once. On success, `result` (if asked for)
+ * holds the answer and `then(answer)` runs; on failure, `error` holds the
+ * message and `then` does not run. Leaving the page cancels the request.
+ */
+export function send(method, url, pending, error, result, then, options) {
+  let controller = null;
+  const alive = lifetime(() => {
+    if (controller) controller.abort();
+  });
+  return (body) => {
+    if (!alive() || untrack(() => pending.get())) return;
+    controller = new AbortController();
+    pending.set(true);
+    error.set(null);
+    fetch(untrack(url), requestInit({ method, body }, options, controller.signal))
+      .then(readResponse)
+      .then((value) => {
+        if (!alive()) return;
+        if (result) result.set(value);
+        pending.set(false);
+        if (then) untrack(() => then(value));
+      })
+      .catch((failure) => {
+        if (!alive() || failure.name === "AbortError") return;
+        error.set(String(failure.message || failure));
+        pending.set(false);
+      });
+  };
+}
+
+/**
+ * The options for `fetch()`: the method and body to send, if any, plus the
+ * `headers` and `credentials` a component asked for.
+ */
+function requestInit(sending, options, signal) {
+  const init = { signal, headers: {} };
+  if (options && options.headers) Object.assign(init.headers, untrack(options.headers) || {});
+  if (options && options.credentials) init.credentials = options.credentials;
+  if (sending) {
+    init.method = sending.method;
+    const body = sending.body;
+    if (body !== undefined && body !== null) {
+      const text = typeof body === "string";
+      init.body = text ? body : JSON.stringify(body);
+      const named = Object.keys(init.headers).some((key) => key.toLowerCase() === "content-type");
+      if (!named) init.headers["Content-Type"] = text ? "text/plain; charset=utf-8" : "application/json";
+    }
+  }
+  return init;
+}
+
+/**
+ * A response's answer: parsed JSON, or text, or None for an empty answer
+ * (such as 204 No Content). An HTTP error status becomes an Error with
+ * a message like "404 Not Found".
+ */
+function readResponse(response) {
+  if (!response.ok) {
+    throw new Error(`${response.status} ${response.statusText}`.trim());
+  }
+  const type = response.headers.get("content-type") || "";
+  return response.text().then((text) => {
+    if (text === "") return null;
+    return type.includes("json") ? JSON.parse(text) : text;
+  });
 }
 
 /**

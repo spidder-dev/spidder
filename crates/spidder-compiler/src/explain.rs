@@ -127,8 +127,11 @@ impl<'a> Explainer<'a> {
             }
         }
         for signal in &component.signals {
-            // A value only `fetch` sets has no setter.
-            let detail = if signal.setter.is_empty() { "fetched".to_string() } else { String::new() };
+            let detail = match signal.origin {
+                crate::ir::Origin::State => String::new(),
+                crate::ir::Origin::Fetch => "fetched".to_string(),
+                crate::ir::Origin::Send => "sent".to_string(),
+            };
             live.push(Live::new(&signal.name, Kind::State, line_of(source, signal.at), detail));
         }
         Self { source, component, live, static_elements: 0, static_texts: 0 }
@@ -143,6 +146,23 @@ impl<'a> Explainer<'a> {
         for fetch in &self.component.fetches {
             let line = line_of(self.source, fetch.at);
             self.wire(&fetch.url, format!("the URL `{}` fetches", fetch.data), line, &Context::default());
+            if let Some(headers) = &fetch.options.headers {
+                self.wire(headers, format!("the headers `{}` fetches with", fetch.data), line, &Context::default());
+            }
+        }
+        // A sending function reads its URL and headers when it is called,
+        // like a handler.
+        for send in &self.component.sends {
+            let mut action = vec![send.url.clone()];
+            action.extend(send.options.headers.clone());
+            let read = Callback::Lambda {
+                params: Vec::new(),
+                action: crate::ir::Action::Call { callback: send.function.clone(), args: action },
+            };
+            self.handler_reads(&read, &Context::default());
+            if let Some(then) = &send.then {
+                self.handler_reads(then, &Context::default());
+            }
         }
         self.node(&self.component.root, &Context::default());
         Report {
@@ -328,6 +348,7 @@ impl Report {
         for live in &self.live {
             let kind = match live.kind {
                 Kind::State if live.detail == "fetched" => "fetched".to_string(),
+                Kind::State if live.detail == "sent" => "set by a request".to_string(),
                 Kind::State => "state".to_string(),
                 Kind::Prop => "prop".to_string(),
                 Kind::Row => format!("row item of {}", live.detail),

@@ -1328,3 +1328,87 @@ fn an_element_used_as_a_value_says_so() {
     let source = "@component\ndef App():\n    return p(len(li(\"x\")))\n";
     rejects(source, "`li(...)` makes an element, so it cannot be used as a value here", 3);
 }
+
+// --- Sending data -------------------------------------------------------------
+
+#[test]
+fn post_gives_a_function_and_pending_and_error() {
+    let source = r#"
+@component
+def Todos():
+    todos, loading, error, reload = fetch("/api/todos")
+    text, set_text = state("")
+    create, creating, create_error = post("/api/todos", then=reload)
+    return form(
+        on_submit=lambda: create({"text": text}),
+        children=[button("Add", type="submit", disabled=creating)],
+    )
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("const creating = __rt.signal(false);"), "{js}");
+    assert!(js.contains("const create_error = __rt.signal(null);"), "{js}");
+    assert!(
+        js.contains(r#"const create = __rt.send("POST", () => "/api/todos", creating, create_error, null, reload, null);"#),
+        "{js}"
+    );
+    assert!(js.contains(r#"create(({"text": text.get()}))"#), "{js}");
+}
+
+#[test]
+fn every_method_and_a_result_and_a_then_lambda() {
+    let source = r#"
+@component
+def Row(todo: dict):
+    saved, set_saved = state("")
+    remove, removing, error = delete(f"/api/todos/{todo['id']}")
+    edit, editing, edit_error, edited = put(f"/api/todos/{todo['id']}", then=lambda answer: set_saved(answer["text"]))
+    change, changing, change_error = patch("/api/x")
+    return li(button("x", on_click=remove), button("e", on_click=lambda: edit({"text": "new"})))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"__rt.send("DELETE", () => ("/api/todos/" + __rt.str(todo()["id"])), removing, error, null, null, null)"#), "{js}");
+    assert!(js.contains(r#"__rt.send("PUT", () => ("/api/todos/" + __rt.str(todo()["id"])), editing, edit_error, edited, (answer) => set_saved(answer["text"]), null)"#), "{js}");
+    assert!(js.contains(r#"__rt.send("PATCH", () => "/api/x""#), "{js}");
+    assert!(js.contains("const edited = __rt.signal(null);"), "{js}");
+}
+
+#[test]
+fn headers_and_credentials_are_passed_as_options() {
+    let source = r#"
+@component
+def Me(token: str):
+    me, loading, error = fetch("/api/me", headers={"Authorization": f"Bearer {token}"}, credentials="include")
+    save, saving, save_error = post("/api/me", headers={"X-Test": "yes"})
+    return p(me["name"] if me else "-")
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(
+        js.contains(r#"__rt.fetchJson(() => "/api/me", me, loading, error, { headers: () => ({"Authorization": ("Bearer " + __rt.str(token()))}), credentials: "include" });"#),
+        "{js}"
+    );
+    assert!(js.contains(r#"{ headers: () => ({"X-Test": "yes"}) }"#), "{js}");
+}
+
+#[test]
+fn sending_misuse_is_reported() {
+    let source = "@component\ndef App():\n    save, saving = post(\"/x\")\n    return p(\"x\")\n";
+    rejects(source, "`post()` gives three or four values to unpack", 3);
+
+    let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", {\"a\": 1})\n    return p(\"x\")\n";
+    rejects(source, "`post()` takes one URL", 3);
+
+    let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", body={})\n    return p(\"x\")\n";
+    rejects(source, "`post()` does not take `body=`", 3);
+
+    let source = "@component\ndef App():\n    data, loading, error = fetch(\"/x\", then=None)\n    return p(\"x\")\n";
+    rejects(source, "`fetch()` does not take `then=`", 3);
+
+    let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", credentials=\"all\")\n    return p(\"x\")\n";
+    rejects(source, "`credentials=` is \"omit\", \"same-origin\" or \"include\"", 3);
+
+    let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", then=\"done\")\n    return p(\"x\")\n";
+    rejects(source, "`then=` takes a function to run after it succeeds", 3);
+
+    let source = "@component\ndef App():\n    save, saving, error = post(\"/x\")\n    return button(\"x\", on_click=lambda: save(1, 2))\n";
+    rejects(source, "callback `save` takes 1 argument(s), found 2", 4);
+}

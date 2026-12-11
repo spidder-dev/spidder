@@ -94,7 +94,11 @@ def after(seconds: float, action: Callable[[], Any]) -> None:
     raise _declaration_only("after")
 
 
-def fetch(url: Optional[str]) -> tuple[Any, bool, Optional[str]]:
+def fetch(
+    url: Optional[str],
+    headers: Optional[dict] = None,
+    credentials: Optional[str] = None,
+) -> tuple[Any, bool, Optional[str]]:
     """Fetch ``url`` and unpack what comes back::
 
         users, loading, error = fetch("/api/users")
@@ -108,5 +112,53 @@ def fetch(url: Optional[str]) -> tuple[Any, bool, Optional[str]]:
     them fetches again by itself: there is no dependency list. A slow old
     answer never overwrites a newer one, leaving the page cancels the request,
     and a URL of ``None`` fetches nothing.
+
+    ``headers`` is a dict sent with the request; when it reads state, as a
+    sign-in token would, a change fetches again. ``credentials`` is
+    ``"omit"``, ``"same-origin"`` or ``"include"`` (send cookies to another
+    origin).
     """
     raise _declaration_only("fetch")
+
+
+_SEND_DOC = """Declare a request that sends data, and unpack what follows it::
+
+        create, creating, error = {name}("/api/todos", then=reload)
+        create, creating, error, created = {name}("/api/todos")
+
+    The first name is a function: calling it sends the request, with an
+    optional body (a dict or list goes as JSON, a string as text)::
+
+        form(on_submit=lambda: create({{"text": text}}), ...)
+
+    ``creating`` is True while the request is out, and further calls are
+    ignored, so a double-clicked Submit sends once. ``error`` holds a message
+    when it fails. An optional fourth name holds the server's answer.
+
+    ``then`` runs after it succeeds: ``reload`` to refresh a list, a callback
+    prop, or a lambda that receives the answer. The URL is read when the
+    function is called, so a list row can declare
+    ``{name}(f"/api/todos/{{todo['id']}}")``. ``headers`` and ``credentials``
+    work as for ``fetch``. Leaving the page cancels a request still out.
+    """
+
+
+def _sender(name: str):
+    def send(
+        url: str,
+        then: Optional[Callable[..., Any]] = None,
+        headers: Optional[dict] = None,
+        credentials: Optional[str] = None,
+    ) -> tuple[Callable[..., None], bool, Optional[str]]:
+        raise _declaration_only(name)
+
+    send.__name__ = name
+    send.__qualname__ = name
+    send.__doc__ = _SEND_DOC.format(name=name)
+    return send
+
+
+post = _sender("post")
+put = _sender("put")
+patch = _sender("patch")
+delete = _sender("delete")

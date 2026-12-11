@@ -20,7 +20,8 @@ use ruff_text_size::{Ranged, TextSize};
 use crate::error::{CompileError, ErrorKind};
 use crate::ir::{
     Action, Arg, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Fetch, Handler, Index,
-    Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Prop, PropRole, Signal,
+    Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Origin, Prop, PropRole,
+    RequestOptions, Send, Signal,
 };
 
 /// HTML elements supported in V1.
@@ -517,6 +518,10 @@ fn component_function(stmt: &Stmt) -> Result<Option<&ast::StmtFunctionDef>, Comp
 /// spidder's lifetime functions, used as statements in a component body.
 const LIFECYCLE: &[&str] = &["on_mount", "on_cleanup", "every", "after"];
 
+/// Functions that declare a request to send: (Python name, HTTP method).
+const SENDERS: &[(&str, &str)] =
+    &[("post", "POST"), ("put", "PUT"), ("patch", "PATCH"), ("delete", "DELETE")];
+
 /// The call, if `value` calls the plain name `name`.
 fn call_to<'e>(value: &'e PyExpr, name: &str) -> Option<&'e ast::ExprCall> {
     match value {
@@ -591,9 +596,10 @@ struct Analyser<'a> {
     /// Names imported from modules that were not compiled with this file:
     /// (local name, module).
     unresolved: &'a [(String, String)],
-    /// Functions the body defines, callable from handlers: `reload` from
-    /// `fetch`. They take no arguments.
-    functions: Vec<String>,
+    /// Functions the body defines, callable from handlers, with the most
+    /// arguments each takes: `reload` from `fetch` takes none, `create`
+    /// from `post` an optional body.
+    functions: Vec<(String, usize)>,
 }
 
 impl<'a> Analyser<'a> {
@@ -620,7 +626,15 @@ impl<'a> Analyser<'a> {
     /// Whether `name` is a function the body defined (`reload`), not
     /// shadowed by a loop variable or lambda parameter.
     fn is_function(&self, name: &str) -> bool {
-        self.local(name).is_none() && self.functions.iter().any(|function| function == name)
+        self.function_arity(name).is_some()
+    }
+
+    /// The most arguments a function the body defined takes.
+    fn function_arity(&self, name: &str) -> Option<usize> {
+        if self.local(name).is_some() {
+            return None;
+        }
+        self.functions.iter().find(|(function, _)| function == name).map(|(_, arity)| *arity)
     }
 
     fn signature(&self, name: &str) -> Option<&'a Signature> {
@@ -652,6 +666,7 @@ impl<'a> Analyser<'a> {
         self.current = Some(signature);
         let mut root = None;
         let mut fetches = Vec::new();
+        let mut sends = Vec::new();
         let mut lifecycle = Vec::new();
 
         for stmt in &func.body {
@@ -679,6 +694,13 @@ impl<'a> Analyser<'a> {
                 Stmt::Assign(assign) if call_to(&assign.value, "fetch").is_some() => {
                     let fetch = self.fetch(assign, signature)?;
                     fetches.push(fetch);
+                }
+                // `create, creating, error = post(url)`.
+                Stmt::Assign(assign)
+                    if SENDERS.iter().any(|(name, _)| call_to(&assign.value, name).is_some()) =>
+                {
+                    let send = self.send(assign, signature)?;
+                    sends.push(send);
                 }
                 // `on_mount(lambda: ...)`, `every(1, lambda: ...)`, ...
                 Stmt::Expr(expr)
@@ -719,6 +741,7 @@ impl<'a> Analyser<'a> {
             props: signature.props(),
             signals: self.signals,
             fetches,
+            sends,
             lifecycle,
             root,
         })
@@ -751,21 +774,25 @@ impl<'a> Analyser<'a> {
         let [url] = call.arguments.args.as_ref() else {
             return Err(CompileError::new(ErrorKind::FetchArguments, call.range().start()));
         };
-        if !call.arguments.keywords.is_empty() {
-            return Err(CompileError::new(ErrorKind::FetchArguments, call.range().start()));
-        }
         // The URL is read again whenever what it reads changes.
         let url = self.expr(url)?;
+        let (options, _) = self.request_keywords("fetch", call, false)?;
 
         let at = offset.to_u32();
-        let value = |name: &String, initial: Expr| Signal { name: name.clone(), setter: String::new(), initial, at };
+        let value = |name: &String, initial: Expr| Signal {
+            name: name.clone(),
+            setter: String::new(),
+            origin: Origin::Fetch,
+            initial,
+            at,
+        };
         // `loading` starts True: the request is made straight away.
         self.signals.push(value(&names[0], Expr::None));
         self.signals.push(value(&names[1], Expr::Bool(true)));
         self.signals.push(value(&names[2], Expr::None));
         let reload = names.get(3).cloned();
         if let Some(reload) = &reload {
-            self.functions.push(reload.clone());
+            self.functions.push((reload.clone(), 0));
         }
         Ok(Fetch {
             url,
@@ -773,8 +800,138 @@ impl<'a> Analyser<'a> {
             loading: names[1].clone(),
             error: names[2].clone(),
             reload,
+            options,
             at,
         })
+    }
+
+    /// Analyse `create, creating, error = post(url, then=..., headers=...)`,
+    /// and `put`, `patch` and `delete`, with an optional fourth name for the
+    /// server's answer.
+    fn send(&mut self, assign: &ast::StmtAssign, signature: &Signature) -> Result<Send, CompileError> {
+        let offset = assign.range().start();
+        let (python, method) = SENDERS
+            .iter()
+            .find(|(name, _)| call_to(&assign.value, name).is_some())
+            .expect("caller checked");
+        let binding = || CompileError::new(ErrorKind::SendBinding { name: python.to_string() }, offset);
+        let [PyExpr::Tuple(target)] = assign.targets.as_slice() else { return Err(binding()) };
+        let names: Vec<String> = target
+            .elts
+            .iter()
+            .map(|elt| match elt {
+                PyExpr::Name(name) => Ok(name.id.to_string()),
+                _ => Err(binding()),
+            })
+            .collect::<Result<_, _>>()?;
+        if !(3..=4).contains(&names.len()) {
+            return Err(binding());
+        }
+        for name in &names {
+            if signature.param(name).is_some() {
+                return Err(CompileError::new(ErrorKind::PropShadowed { name: name.clone() }, offset));
+            }
+        }
+
+        let call = call_to(&assign.value, python).expect("caller checked");
+        let [url] = call.arguments.args.as_ref() else {
+            return Err(CompileError::new(
+                ErrorKind::SendArguments { name: python.to_string() },
+                call.range().start(),
+            ));
+        };
+        // Read when the function is called: a row's `delete(f"/api/todos/{todo['id']}")`
+        // deletes that row's item.
+        let url = self.expr(url)?;
+        let (options, then) = self.request_keywords(python, call, true)?;
+        let then = then.map(|(then, _)| then);
+
+        let at = offset.to_u32();
+        let value = |name: &String, initial: Expr| Signal {
+            name: name.clone(),
+            setter: String::new(),
+            origin: Origin::Send,
+            initial,
+            at,
+        };
+        // Nothing is pending until the function is called.
+        self.signals.push(value(&names[1], Expr::Bool(false)));
+        self.signals.push(value(&names[2], Expr::None));
+        if let Some(result) = names.get(3) {
+            self.signals.push(value(result, Expr::None));
+        }
+        self.functions.push((names[0].clone(), 1));
+        Ok(Send {
+            method: method.to_string(),
+            url,
+            function: names[0].clone(),
+            pending: names[1].clone(),
+            error: names[2].clone(),
+            result: names.get(3).cloned(),
+            then,
+            options,
+            at,
+        })
+    }
+
+    /// `headers=` and `credentials=` on `fetch` or a sending function, and
+    /// `then=` where `allow_then` (sending functions only).
+    #[allow(clippy::type_complexity)]
+    fn request_keywords(
+        &self,
+        function: &str,
+        call: &ast::ExprCall,
+        allow_then: bool,
+    ) -> Result<(RequestOptions, Option<(Callback, TextSize)>), CompileError> {
+        let mut options = RequestOptions::default();
+        let mut then = None;
+        for keyword in &call.arguments.keywords {
+            let at = keyword.range().start();
+            let Some(name) = keyword.arg.as_ref().map(|id| id.as_str()) else {
+                return Err(CompileError::new(
+                    ErrorKind::RequestKeyword { function: function.into(), name: "**".into() },
+                    at,
+                ));
+            };
+            match name {
+                "headers" => options.headers = Some(self.expr(&keyword.value)?),
+                "credentials" => match &keyword.value {
+                    PyExpr::StringLiteral(text)
+                        if matches!(text.value.to_str(), "omit" | "same-origin" | "include") =>
+                    {
+                        options.credentials = Some(text.value.to_str().to_string());
+                    }
+                    _ => return Err(CompileError::new(ErrorKind::RequestCredentials, at)),
+                },
+                "then" if allow_then => {
+                    let callback = match &keyword.value {
+                        PyExpr::Lambda(lambda) => {
+                            if lambda.parameters.as_ref().is_some_and(|params| params.len() > 1) {
+                                return Err(CompileError::new(ErrorKind::ThenExpected, at));
+                            }
+                            let (params, action) = self.lambda("then", lambda)?;
+                            Callback::Lambda { params, action }
+                        }
+                        PyExpr::Name(callee)
+                            if self.is_function(callee.id.as_str())
+                                || self.prop(callee.id.as_str())
+                                    .is_some_and(|prop| prop.role == PropRole::Callback) =>
+                        {
+                            Callback::Forward(callee.id.to_string())
+                        }
+                        _ => return Err(CompileError::new(ErrorKind::ThenExpected, at)),
+                    };
+                    then = Some((callback, at));
+                }
+                other => {
+                    return Err(CompileError::new(
+                        ErrorKind::RequestKeyword { function: function.into(), name: other.into() },
+                        at,
+                    ));
+                }
+            }
+        }
+        Ok((options, then))
     }
 
     /// Analyse `on_mount(lambda: ...)`, `on_cleanup(lambda: ...)`,
@@ -835,6 +992,7 @@ impl<'a> Analyser<'a> {
 
         Ok(Signal {
             at: offset.to_u32(),
+            origin: Origin::State,
             name: value.id.to_string(),
             setter: setter.id.to_string(),
             initial: self.expr(&call.arguments.args[0])?,
@@ -1505,11 +1663,11 @@ impl<'a> Analyser<'a> {
                 }
             return Ok(Action::Call { callback: callee, args });
         }
-        // `reload()`.
-        if scope.is_function(&callee) {
-            if !args.is_empty() {
+        // `reload()`, `create({"text": text})`.
+        if let Some(arity) = scope.function_arity(&callee) {
+            if args.len() > arity {
                 return Err(CompileError::new(
-                    ErrorKind::CallbackArity { name: callee, expected: 0, found: args.len() },
+                    ErrorKind::CallbackArity { name: callee, expected: arity, found: args.len() },
                     call.range().start(),
                 ));
             }

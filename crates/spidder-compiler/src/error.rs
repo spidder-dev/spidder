@@ -126,6 +126,34 @@ pub enum ErrorKind {
     FetchArguments,
 
     #[error(
+        "`{name}()` gives three or four values to unpack: the function that sends, \
+         whether it is sending, the error, and optionally the answer: \
+         `create, creating, error = {name}(url)`"
+    )]
+    SendBinding { name: String },
+
+    #[error(
+        "`{name}()` takes one URL, e.g. `{name}(\"/api/todos\")`; the body goes to the \
+         function it gives: `create({{\"text\": text}})`"
+    )]
+    SendArguments { name: String },
+
+    #[error(
+        "`{function}()` does not take `{name}=`; it takes `headers=`, `credentials=`, \
+         and (except `fetch`) `then=`"
+    )]
+    RequestKeyword { function: String, name: String },
+
+    #[error("`credentials=` is \"omit\", \"same-origin\" or \"include\"")]
+    RequestCredentials,
+
+    #[error(
+        "`then=` takes a function to run after it succeeds: `reload`, a callback prop, \
+         or a lambda with at most one parameter, which receives the answer"
+    )]
+    ThenExpected,
+
+    #[error(
         "`{name}()` takes a lambda with no parameters{seconds}, e.g. `{name}({example}lambda: set_ready(True))`",
         seconds = if matches!(name.as_str(), "every" | "after") { ", after the number of seconds" } else { "" },
         example = if matches!(name.as_str(), "every" | "after") { "1, " } else { "" }

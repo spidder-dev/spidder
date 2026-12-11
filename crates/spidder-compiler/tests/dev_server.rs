@@ -225,3 +225,87 @@ fn a_link_inside_public_cannot_reach_outside_it() {
     let (status, body) = get(&server, "/notes.txt");
     assert!(status.contains("404"), "a link out of public/ is refused: {status} {body}");
 }
+
+/// A stand-in backend: answers each request with what it received.
+fn fake_backend() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut length = 0usize;
+            let mut auth = String::new();
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap() <= 2 {
+                    break;
+                }
+                let lower = header.to_ascii_lowercase();
+                if let Some(value) = lower.strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                if lower.starts_with("authorization:") {
+                    auth = header.trim_end().to_string();
+                }
+            }
+            let mut body = vec![0u8; length];
+            reader.read_exact(&mut body).unwrap();
+            let answer = format!("{} | {} | {}", first.trim_end(), auth, String::from_utf8_lossy(&body));
+            write!(
+                stream,
+                "HTTP/1.1 201 Created\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            )
+            .unwrap();
+        }
+    });
+    port
+}
+
+/// Send any request, returning the status line and body.
+fn request(server: &Server, raw: &str) -> (String, String) {
+    let mut stream = TcpStream::connect(&server.address).expect("connect");
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    stream.write_all(raw.as_bytes()).unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("read response");
+    let (head, body) = response.split_once("\r\n\r\n").expect("headers end");
+    (head.lines().next().unwrap_or_default().to_string(), body.to_string())
+}
+
+#[test]
+fn api_requests_are_forwarded_to_the_backend() {
+    let backend = fake_backend();
+    let file = temp_file("proxy", APP);
+    let server = start(&file, &["--api", &format!("http://127.0.0.1:{backend}")]);
+
+    let body = r#"{"text":"milk"}"#;
+    let (status, answer) = request(
+        &server,
+        &format!(
+            "POST /api/todos?x=1 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer abc\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ),
+    );
+    // The backend's own status and answer come back unchanged.
+    assert!(status.contains("201"), "{status}");
+    assert_eq!(answer, r#"POST /api/todos?x=1 HTTP/1.1 | Authorization: Bearer abc | {"text":"milk"}"#);
+
+    // Everything else is still served by spidder itself.
+    let (status, page) = get(&server, "/");
+    assert!(status.contains("200") && page.contains("mount(App,"), "{status}");
+}
+
+#[test]
+fn an_unreachable_backend_is_reported() {
+    // A port with nothing listening on it.
+    let unused = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let file = temp_file("proxy-down", APP);
+    let server = start(&file, &["--api", &format!("http://127.0.0.1:{unused}")]);
+    let (status, body) = get(&server, "/api/todos");
+    assert!(status.contains("502"), "{status}");
+    assert!(body.contains("could not reach the API") && body.contains("Is the backend running?"), "{body}");
+}
