@@ -167,6 +167,21 @@ def Showcase():
                     section(
                         className="flex flex-col gap-4",
                         children=[
+                            h2("Made yours with className=", className="text-sm font-medium text-zinc-500"),
+                            Stack(
+                                horizontal=True,
+                                gap="sm",
+                                children=[
+                                    Button("Green pill", className="bg-emerald-600 ring-emerald-700 rounded-full px-6"),
+                                    Button("Square", variant="secondary", className="rounded-none"),
+                                    Badge("Big badge", tone="amber", className="px-4 py-1 text-sm"),
+                                ],
+                            ),
+                        ],
+                    ),
+                    section(
+                        className="flex flex-col gap-4",
+                        children=[
                             h2("Tabs and menu", className="text-sm font-medium text-zinc-500"),
                             Stack(
                                 horizontal=True,

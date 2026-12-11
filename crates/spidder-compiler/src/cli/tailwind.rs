@@ -45,6 +45,16 @@ pub const THEME: &str = r#"@property --spidder-angle {
   inherits: false;
 }
 @theme {
+  /* The accent spidder.ui is drawn in: buttons, checked controls, focus
+     rings, progress. One colour; its shades are mixed from it, so setting
+     `accent` under [tool.spidder] changes them all. Near-black by default
+     (Tailwind's zinc-900). */
+  --color-accent: oklch(21% 0.006 285.885);
+  --color-accent-light: color-mix(in oklab, var(--color-accent) 82%, white);
+  --color-accent-strong: color-mix(in oklab, var(--color-accent) 80%, black);
+  --color-accent-soft: color-mix(in oklab, var(--color-accent) 7%, white);
+  --color-accent-ink: var(--color-accent);
+  --color-accent-contrast: white;
   --animate-spidder-dots: spidder-dots 1.2s ease-in-out infinite;
   --animate-spidder-beam: spidder-beam 4s linear infinite;
   --animate-spidder-shimmer: spidder-shimmer 1.8s ease-in-out infinite;
@@ -62,6 +72,41 @@ pub const THEME: &str = r#"@property --spidder-angle {
 }
 "#;
 
+/// The theme for the project in the current folder: [`THEME`], with
+/// `accent` from `[tool.spidder]` in `pyproject.toml` if it is set.
+pub fn theme() -> Result<String, String> {
+    let mut theme = THEME.to_string();
+    if let Some(accent) = super::setting("accent") {
+        theme.push_str(&format!("@theme {{\n  --color-accent: {};\n}}\n", accent_color(&accent)?));
+    }
+    Ok(theme)
+}
+
+/// The CSS for an `accent` setting: a Tailwind colour name (`"blue-600"`)
+/// or a CSS colour (`"#2563eb"`, `"rgb(37 99 235)"`, `"oklch(...)"`).
+fn accent_color(value: &str) -> Result<String, String> {
+    let named = value.split_once('-').is_some_and(|(hue, shade)| {
+        !hue.is_empty()
+            && hue.chars().all(|c| c.is_ascii_lowercase())
+            && matches!(shade, "50" | "100" | "200" | "300" | "400" | "500" | "600" | "700" | "800" | "900" | "950")
+    });
+    if named {
+        return Ok(format!("var(--color-{value})"));
+    }
+    // Anything else goes into the CSS as it is, so it may not end the
+    // declaration or the block it sits in.
+    let css_color = !value.is_empty()
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || " #%.,()/-".contains(c));
+    if css_color {
+        Ok(value.to_string())
+    } else {
+        Err(format!(
+            "`accent = \"{value}\"` under [tool.spidder] is not a colour: use a Tailwind colour such as \
+             \"blue-600\", or a CSS colour such as \"#2563eb\""
+        ))
+    }
+}
+
 /// Write `out`, the CSS for every Tailwind class in `bundle`.
 pub fn build_css(bundle: &Path, out: &Path) -> Result<(), String> {
     let tailwind = program()?;
@@ -71,7 +116,7 @@ pub fn build_css(bundle: &Path, out: &Path) -> Result<(), String> {
     // holds every class the app can use, the library's included.
     let input = std::env::temp_dir().join(format!("spidder-tailwind-{}.css", std::process::id()));
     let source = bundle.to_string_lossy().replace('\\', "/").replace('"', "\\\"");
-    std::fs::write(&input, format!("@import \"tailwindcss\" source(none);\n@source \"{source}\";\n{THEME}"))
+    std::fs::write(&input, format!("@import \"tailwindcss\" source(none);\n@source \"{source}\";\n{}", theme()?))
         .map_err(|err| format!("cannot write {}: {err}", input.display()))?;
 
     let result = Command::new(&tailwind)
@@ -215,7 +260,7 @@ fn make_executable(_: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{install, sha256_of, BUILDS};
+    use super::{accent_color, install, sha256_of, BUILDS};
 
     const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
@@ -234,6 +279,16 @@ mod tests {
         install(&partial, ABC, &path).expect("checksum matches");
         assert!(path.is_file() && !partial.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_accent_is_a_tailwind_colour_or_a_css_colour() {
+        assert_eq!(accent_color("blue-600").unwrap(), "var(--color-blue-600)");
+        assert_eq!(accent_color("#2563eb").unwrap(), "#2563eb");
+        assert_eq!(accent_color("oklch(55% 0.2 260)").unwrap(), "oklch(55% 0.2 260)");
+        for bad in ["", "red; } body { display: none", "url(x)\"", "blue-650{"] {
+            assert!(accent_color(bad).is_err(), "{bad:?} is refused");
+        }
     }
 
     #[test]

@@ -83,7 +83,7 @@ fn new_makes_a_project_that_builds() {
 
     // The bundle holds the library's classes, for Tailwind to find.
     let bundle = std::fs::read_to_string(dist.join("app.js")).unwrap();
-    assert!(bundle.contains("from-indigo-500"), "Button's classes are in the bundle");
+    assert!(bundle.contains("bg-accent bg-linear-to-b"), "Button's classes are in the bundle");
 }
 
 #[test]
@@ -161,4 +161,31 @@ fn the_entry_comes_from_pyproject() {
     assert!(dir.join("dist/site.js").is_file(), "built from the configured entry");
     let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
     assert!(index.contains(r#"import { mount, Site } from "./site.js";"#), "{index}");
+}
+
+#[test]
+fn the_accent_is_set_in_pyproject() {
+    let dir = folder("accent");
+    assert!(spidder(&dir, &["new", "app"], None).status.success());
+    let project = dir.join("app");
+    let tailwind = fake_tailwind(&dir);
+    let pyproject = std::fs::read_to_string(project.join("pyproject.toml")).unwrap();
+
+    // By default the accent is near-black, and its shades are mixed from it.
+    assert!(spidder(&project, &["build"], Some(&tailwind)).status.success());
+    let input = std::fs::read_to_string(project.join("dist/styles.css.input")).unwrap();
+    assert!(input.contains("--color-accent: oklch(21%"), "{input}");
+    assert!(input.contains("--color-accent-soft: color-mix(in oklab, var(--color-accent)"), "{input}");
+
+    // One line changes it: a Tailwind colour, or any CSS colour.
+    std::fs::write(project.join("pyproject.toml"), format!("{pyproject}accent = \"blue-600\"\n")).unwrap();
+    assert!(spidder(&project, &["build"], Some(&tailwind)).status.success());
+    let input = std::fs::read_to_string(project.join("dist/styles.css.input")).unwrap();
+    assert!(input.contains("--color-accent: var(--color-blue-600);"), "{input}");
+
+    // Something that is not a colour is refused, not written into the CSS.
+    std::fs::write(project.join("pyproject.toml"), format!("{pyproject}accent = \"red; }} body {{\"\n")).unwrap();
+    let built = spidder(&project, &["build"], Some(&tailwind));
+    assert!(!built.status.success());
+    assert!(text(&built.stderr).contains("is not a colour"), "{}", text(&built.stderr));
 }

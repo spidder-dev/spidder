@@ -74,7 +74,7 @@
     primary.click();
     await settle();
     check(text(".out-clicks") === "clicks=1", "Button's on_click runs");
-    check(primary.className.includes("from-indigo-500") && danger.className.includes("from-red-500"),
+    check(primary.className.includes("bg-accent ") && danger.className.includes("bg-red-600"),
       "variants style the button");
     check(danger.className.includes("text-xs") && danger.className.includes("h-8"), "size=\"sm\" makes it small");
     off.click();
@@ -164,6 +164,9 @@
     check(dlg.contains(document.activeElement), "focus moves into the Dialog");
     check(document.activeElement.tagName === "DIV" && !document.activeElement.matches("button"),
       "focus lands on the Dialog's panel, not its close button (no ring until Tab)");
+    const panel = dlg.querySelector('[tabindex="-1"]');
+    check(panel.className.includes("max-w-lg") && !panel.className.split(" ").includes("max-w-md"),
+      "Dialog: className styles the panel");
     check(!!dlg.querySelector(".bg-red-100 svg path") && dlg.querySelector(".bg-red-100").className.includes("ring-red-50"),
       "icon= and tone=\"danger\" show a red icon badge");
     dlg.querySelector(".dialog-input").focus();
@@ -344,6 +347,24 @@
     const cards = [...extras.querySelectorAll("h3")].map((h) => h.closest(".rounded-2xl"));
     check(cards[0].className.includes("animate-spidder-beam") && !cards[1].className.includes("animate-spidder-beam"),
       "only a highlighted Card has the beam");
+
+    // className=: yours replaces ours where both set the same thing, and is added otherwise
+    const custom = $(".custom");
+    const has = (el, cls) => el.className.split(" ").includes(cls);
+    const btn = [...custom.querySelectorAll("button")].find((b) => b.textContent === "Custom");
+    check(has(btn, "bg-emerald-600") && !has(btn, "bg-accent") && has(btn, "rounded-full") && !has(btn, "rounded-lg") &&
+      has(btn, "px-8") && !has(btn, "px-3.5"), "Button: your background, corners and padding replace ours");
+    check(has(btn, "inline-flex") && has(btn, "h-9") && has(btn, "text-sm"), "Button: the rest of ours stays");
+    const fieldInput = custom.querySelector('input[aria-label="Custom field"]');
+    check(has(fieldInput, "h-12") && !has(fieldInput, "h-10") && has(fieldInput, "ring-amber-400") &&
+      !has(fieldInput, "ring-zinc-950/12") && has(fieldInput, "ring-1"), "TextField: className styles the text box");
+    const customCard = [...custom.querySelectorAll("h3")].find((h) => h.textContent === "Custom card").closest(".rounded-2xl");
+    check(has(customCard, "p-10") && !has(customCard, "p-6") && has(customCard, "bg-zinc-50") && !has(customCard, "bg-white"),
+      "Card: padding and background replaced");
+    const customBadge = [...custom.querySelectorAll("span")].find((x) => x.textContent === "custom" && x.className);
+    check(has(customBadge, "text-sm") && !has(customBadge, "text-xs") && has(customBadge, "text-emerald-700"),
+      "Badge: a text size replaces the size and leaves the colour");
+    check(!!custom.querySelector(".custom-async [role='status']"), "AsyncView takes className too");
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error.stack ?? error}`);

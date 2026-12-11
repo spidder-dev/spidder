@@ -90,6 +90,7 @@ def Library():
                 description="This cannot be undone.",
                 icon="trash",
                 tone="danger",
+                className="max-w-lg",
                 children=[input(className="dialog-input"), button("inside", className="dialog-inside")],
             )
             if asking
@@ -134,6 +135,17 @@ def Library():
                     Button("Upgrade", variant="beam"),
                     Card("Pro", highlight=True),
                     Card("Plain"),
+                ],
+            ),
+            # className= on top of the components' own classes
+            div(
+                className="custom",
+                children=[
+                    Button("Custom", className="bg-emerald-600 rounded-full px-8"),
+                    TextField("", on_input=lambda v: set_name(v), label="Custom field", className="h-12 ring-amber-400"),
+                    Card("Custom card", className="p-10 bg-zinc-50"),
+                    Badge("custom", tone="green", className="text-sm"),
+                    AsyncView(True, className="custom-async"),
                 ],
             ),
             # Avatars, and a Table with avatar and badge columns

@@ -11,7 +11,8 @@ Components: Button, Badge, Avatar, Card, Stack, Icon, TextField, Checkbox,
 Switch, Select, Tabs, Alert, Spinner, Skeleton, Progress, Toast, AsyncView,
 Dialog, Menu and Table.
 
-The look: zinc greys with an indigo-to-violet accent, surfaces lifted by a
+The look: zinc greys with one accent colour (near-black unless you set
+`accent` under `[tool.spidder]`), surfaces lifted by a
 hairline edge and two soft shadows, tinted icon tiles, and dark glass toasts.
 Motion is short and has a purpose: a sweep of light across a primary button,
 a switch that springs, a dialog that settles into place. It all stops for
@@ -20,6 +21,18 @@ people who ask their system to reduce motion.
 Every control has a visible focus ring for keyboard users, the ARIA roles
 screen readers need, and keyboard support (Escape closes a dialog or menu,
 arrow keys move through a menu).
+
+Every component takes `className=`, Tailwind classes of your own. One that
+sets what the component already sets replaces it, whatever order Tailwind
+writes its CSS in; the rest are added::
+
+    Button("Save", className="bg-emerald-600 rounded-full px-6")   # a green pill
+    Card("Plan", className="p-8 ring-2 ring-amber-400")
+
+It goes on the element you would want to restyle: the outer element of most
+components, the text box of a TextField or Select, the panel of a Dialog,
+and the button of a Menu. To change the accent everywhere at once, set
+`accent` under `[tool.spidder]` in `pyproject.toml`.
 
 They are styled with Tailwind classes, written out in full so a production
 build finds every one."""
@@ -30,6 +43,7 @@ from typing import Callable, Optional
 
 from spidder import (
     after,
+    merge_classes,
     button,
     circle,
     component,
@@ -83,9 +97,9 @@ ICONS = {
     "calendar": "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
 }
 
-# The focus ring every control shares: a soft indigo halo, only for keyboard
+# The focus ring every control shares: a soft halo in the accent, only for keyboard
 # focus (a mouse click does not show it).
-ACCENT_RING = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-indigo-500/60"
+ACCENT_RING = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent/50"
 
 # The raised surface cards, tables and menus share: a hairline edge and two
 # soft shadows, one close and one wide.
@@ -96,17 +110,17 @@ SURFACE = (
 
 # Avatar colours, picked from the name so a person keeps theirs.
 AVATAR_TONES = [
-    "bg-linear-to-br from-indigo-400 to-violet-500",
+    "bg-linear-to-br from-zinc-600 to-zinc-900",
     "bg-linear-to-br from-emerald-400 to-teal-500",
     "bg-linear-to-br from-amber-400 to-orange-500",
     "bg-linear-to-br from-sky-400 to-blue-500",
     "bg-linear-to-br from-rose-400 to-pink-500",
-    "bg-linear-to-br from-fuchsia-400 to-purple-500",
+    "bg-linear-to-br from-lime-500 to-green-600",
 ]
 
 
 @component
-def Icon(name: str, size: str = "md"):
+def Icon(name: str, size: str = "md", className: str = ""):
     """An icon from the set in `ICONS`, drawn in the current text colour:
     check, x, plus, minus, chevron-down/up/left/right, chevrons-up-down,
     arrow-right, info, success, warning, error, search, mail, user, settings,
@@ -119,13 +133,15 @@ def Icon(name: str, size: str = "md"):
         stroke_linecap="round",
         stroke_linejoin="round",
         aria_hidden="true",
-        className="shrink-0 " + ("size-3.5" if size == "sm" else "size-5" if size == "lg" else "size-4"),
+        className=merge_classes(
+            "shrink-0 " + ("size-3.5" if size == "sm" else "size-5" if size == "lg" else "size-4"), className
+        ),
         children=[path(d=ICONS.get(name, ""))],
     )
 
 
 @component
-def Spinner(label: str = "Loading", size: str = "md", variant: str = "ring"):
+def Spinner(label: str = "Loading", size: str = "md", variant: str = "ring", className: str = ""):
     """A loading indicator with a label, for while something loads. Screen
     readers announce the label; `label=""` shows the indicator alone.
     `variant` is "ring" (a spinning arc) or "dots" (three dots bouncing in a
@@ -133,7 +149,9 @@ def Spinner(label: str = "Loading", size: str = "md", variant: str = "ring"):
     return div(
         role="status",
         aria_label=label if label else "Loading",
-        className="inline-flex items-center gap-2.5 text-sm text-zinc-500",
+        className=merge_classes(
+            "inline-flex items-center gap-2.5 text-sm text-zinc-500", className
+        ),
         children=[
             span(
                 aria_hidden="true",
@@ -142,7 +160,7 @@ def Spinner(label: str = "Loading", size: str = "md", variant: str = "ring"):
                 children=[
                     span(
                         key=delay,
-                        className="rounded-full bg-linear-to-br from-indigo-500 to-violet-500 animate-spidder-dots "
+                        className="rounded-full bg-accent animate-spidder-dots "
                         "motion-reduce:animate-pulse "
                         + delay
                         + (" size-1" if size == "sm" else " size-2.5" if size == "lg" else " size-1.5"),
@@ -155,7 +173,7 @@ def Spinner(label: str = "Loading", size: str = "md", variant: str = "ring"):
                 view_box="0 0 24 24",
                 fill="none",
                 aria_hidden="true",
-                className="animate-spin text-indigo-500 motion-reduce:animate-[spin_3s_linear_infinite] "
+                className="animate-spin text-accent motion-reduce:animate-[spin_3s_linear_infinite] "
                 + ("size-3.5" if size == "sm" else "size-6" if size == "lg" else "size-4"),
                 children=[
                     circle(cx="12", cy="12", r="9", stroke="currentColor", stroke_width="3", className="opacity-15"),
@@ -168,7 +186,7 @@ def Spinner(label: str = "Loading", size: str = "md", variant: str = "ring"):
 
 
 @component
-def Skeleton(width: str = "100%", height: str = "1rem", round: bool = False):
+def Skeleton(width: str = "100%", height: str = "1rem", round: bool = False, className: str = ""):
     """A shimmering placeholder in the shape of content that is still
     loading, e.g. `Skeleton("60%")` for a line of text or
     `Skeleton("2.5rem", "2.5rem", round=True)` for an avatar. Hidden from
@@ -176,19 +194,23 @@ def Skeleton(width: str = "100%", height: str = "1rem", round: bool = False):
     return span(
         aria_hidden="true",
         style=f"width: {width}; height: {height}",
-        className="block bg-[linear-gradient(90deg,var(--color-zinc-100)_0%,var(--color-zinc-200)_50%,"
+        className=merge_classes(
+            "block bg-[linear-gradient(90deg,var(--color-zinc-100)_0%,var(--color-zinc-200)_50%,"
         "var(--color-zinc-100)_100%)] bg-size-[200%_100%] animate-spidder-shimmer motion-reduce:animate-none "
-        + ("rounded-full" if round else "rounded-md"),
+        + ("rounded-full" if round else "rounded-md"), className
+        ),
     )
 
 
 @component
-def Progress(value: float, label: str = "", tone: str = "accent"):
+def Progress(value: float, label: str = "", tone: str = "accent", className: str = ""):
     """A progress bar for `value`, from 0 to 100, with an optional label and
     the percentage above it. `tone` is "accent" or "green" (done)."""
     shown = min(max(value, 0), 100)
     return div(
-        className="flex w-full flex-col gap-2",
+        className=merge_classes(
+            "flex w-full flex-col gap-2", className
+        ),
         children=[
             div(
                 className="flex items-center justify-between text-sm",
@@ -215,7 +237,7 @@ def Progress(value: float, label: str = "", tone: str = "accent"):
                         + (
                             "bg-linear-to-r from-emerald-400 to-teal-500"
                             if tone == "green"
-                            else "bg-linear-to-r from-indigo-500 to-violet-500"
+                            else "bg-accent"
                         ),
                         children=[
                             span(
@@ -241,6 +263,7 @@ def Button(
     icon: str = "",
     loading: bool = False,
     end_icon: str = "",
+    className: str = "",
 ):
     """A button. `variant` is "primary", "secondary", "soft", "ghost",
     "danger" or "beam" (light travels round its border: for the one action
@@ -255,7 +278,8 @@ def Button(
         disabled=disabled or loading,
         aria_busy="true" if loading else None,
         on_click=on_click,
-        className="group/button relative isolate inline-flex w-fit shrink-0 cursor-pointer items-center "
+        className=merge_classes(
+            "group/button relative isolate inline-flex w-fit shrink-0 cursor-pointer items-center "
         "justify-center gap-2 overflow-hidden font-medium whitespace-nowrap transition duration-150 ease-out "
         "select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 "
         "motion-reduce:transition-none motion-reduce:active:translate-y-0 " + ACCENT_RING + " "
@@ -264,31 +288,31 @@ def Button(
             "bg-white text-zinc-800 ring-1 ring-zinc-950/10 shadow-[0_1px_2px_rgb(24_24_27/0.06)] "
             "hover:bg-zinc-50 hover:text-zinc-950 hover:ring-zinc-950/15"
             if variant == "secondary"
-            else "bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-600/10 hover:bg-indigo-100/80"
+            else "bg-accent-soft text-accent-ink ring-1 ring-inset ring-accent/10 hover:bg-accent/10"
             if variant == "soft"
             else "text-zinc-600 hover:bg-zinc-950/5 hover:text-zinc-950"
             if variant == "ghost"
             else "border border-transparent font-semibold text-zinc-900 animate-spidder-beam "
             "[background:linear-gradient(white,white)_padding-box,conic-gradient(from_var(--spidder-angle),"
-            "var(--color-zinc-200)_0%,var(--color-zinc-200)_55%,var(--color-indigo-500)_75%,"
-            "var(--color-fuchsia-500)_88%,var(--color-zinc-200)_100%)_border-box] "
-            "shadow-[0_1px_2px_rgb(24_24_27/0.06),0_6px_20px_-8px_rgb(139_92_246/0.5)] hover:text-indigo-700 "
+            "var(--color-zinc-200)_0%,var(--color-zinc-200)_55%,var(--color-accent-light)_75%,"
+            "var(--color-accent)_88%,var(--color-zinc-200)_100%)_border-box] "
+            "shadow-md shadow-accent/15 hover:shadow-lg hover:shadow-accent/20 "
             "motion-reduce:animate-none"
             if variant == "beam"
-            else "bg-linear-to-b from-red-500 to-red-600 text-white ring-1 ring-red-700/70 "
+            else "bg-red-600 bg-linear-to-b from-white/15 to-transparent text-white ring-1 ring-red-700/70 "
             "inset-shadow-[0_1px_0_rgb(255_255_255/0.22)] "
             "shadow-[0_1px_2px_rgb(127_29_29/0.25),0_6px_16px_-6px_rgb(220_38_38/0.55)] "
-            "hover:from-red-500 hover:to-red-500 " + "before:absolute before:inset-0 before:-z-10 before:-translate-x-full "
+            "hover:bg-red-500 " + "before:absolute before:inset-0 before:-z-10 before:-translate-x-full "
             "before:bg-linear-to-r before:from-transparent before:via-white/25 before:to-transparent "
             "before:transition-transform before:duration-700 hover:before:translate-x-full motion-reduce:before:hidden"
             if variant == "danger"
-            else "bg-linear-to-b from-indigo-500 to-violet-600 text-white ring-1 ring-indigo-700/60 "
-            "inset-shadow-[0_1px_0_rgb(255_255_255/0.25)] "
-            "shadow-[0_1px_2px_rgb(49_46_129/0.3),0_6px_16px_-6px_rgb(99_102_241/0.6)] "
-            "hover:shadow-[0_1px_2px_rgb(49_46_129/0.3),0_8px_22px_-6px_rgb(124_58_237/0.65)] "
+            else "bg-accent bg-linear-to-b from-white/15 to-transparent text-accent-contrast ring-1 ring-accent-strong "
+            "inset-shadow-[0_1px_0_rgb(255_255_255/0.18)] shadow-md shadow-accent/25 "
+            "hover:shadow-lg hover:shadow-accent/30 "
             "before:absolute before:inset-0 before:-z-10 before:-translate-x-full "
             "before:bg-linear-to-r before:from-transparent before:via-white/25 before:to-transparent "
             "before:transition-transform before:duration-700 hover:before:translate-x-full motion-reduce:before:hidden"
+        ), className
         ),
         children=[
             Spinner("", size="sm") if loading else Icon(icon, size="sm" if size == "sm" else "md") if icon else None,
@@ -304,12 +328,13 @@ def Button(
 
 
 @component
-def Badge(label: str, tone: str = "slate", dot: bool = False):
+def Badge(label: str, tone: str = "slate", dot: bool = False, className: str = ""):
     """A small label. `tone` is "slate", "green", "amber", "red", "blue" or
     "indigo"; `dot=True` adds a status dot (a green one gently pulses, for
     something live)."""
     return span(
-        className="inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium "
+        className=merge_classes(
+            "inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium "
         "whitespace-nowrap ring-1 ring-inset "
         + (
             "bg-emerald-50 text-emerald-700 ring-emerald-600/20"
@@ -323,6 +348,7 @@ def Badge(label: str, tone: str = "slate", dot: bool = False):
             else "bg-indigo-50 text-indigo-700 ring-indigo-600/20"
             if tone == "indigo"
             else "bg-zinc-50 text-zinc-700 ring-zinc-500/20"
+        ), className
         ),
         children=[
             span(
@@ -360,7 +386,7 @@ def Badge(label: str, tone: str = "slate", dot: bool = False):
 
 
 @component
-def Avatar(name: str, size: str = "md"):
+def Avatar(name: str, size: str = "md", className: str = ""):
     """A person's initials in a coloured circle. The colour comes from the
     name, so the same person always gets the same one. `size` is "sm", "md"
     or "lg"."""
@@ -374,37 +400,41 @@ def Avatar(name: str, size: str = "md"):
         role="img",
         aria_label=name,
         title=name,
-        className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white "
+        className=merge_classes(
+            "inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white "
         "ring-2 ring-white shadow-[0_1px_2px_rgb(24_24_27/0.15)] "
         + ("size-7 text-[11px] " if size == "sm" else "size-12 text-base " if size == "lg" else "size-9 text-sm ")
-        + AVATAR_TONES[tone],
+        + AVATAR_TONES[tone], className
+        ),
     )
 
 
 @component
-def Card(title: str = "", children=None, description: str = "", icon: str = "", highlight: bool = False):
+def Card(title: str = "", children=None, description: str = "", icon: str = "", highlight: bool = False, className: str = ""):
     """A panel. The title, description and `icon` (an `Icon` name, shown in a
     tinted tile beside the title) are optional; `children` go below.
     `highlight=True` sends light round its border and gives it a soft glow,
     to set one card apart, such as the plan you recommend."""
     return div(
-        className="flex flex-col gap-6 rounded-2xl p-6 "
+        className=merge_classes(
+            "flex flex-col gap-6 rounded-2xl p-6 "
         + (
             "border border-transparent animate-spidder-beam motion-reduce:animate-none "
             "[background:linear-gradient(white,white)_padding-box,conic-gradient(from_var(--spidder-angle),"
-            "var(--color-zinc-200)_0%,var(--color-zinc-200)_50%,var(--color-indigo-500)_72%,"
-            "var(--color-fuchsia-500)_86%,var(--color-zinc-200)_100%)_border-box] "
-            "shadow-[0_1px_2px_rgb(24_24_27/0.04),0_16px_40px_-16px_rgb(139_92_246/0.45)]"
+            "var(--color-zinc-200)_0%,var(--color-zinc-200)_50%,var(--color-accent-light)_72%,"
+            "var(--color-accent)_86%,var(--color-zinc-200)_100%)_border-box] "
+            "shadow-xl shadow-accent/10"
             if highlight
             else SURFACE
+        ), className
         ),
         children=[
             div(
                 className="flex items-start gap-3.5",
                 children=[
                     span(
-                        className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-linear-to-b "
-                        "from-indigo-50 to-violet-100/70 text-indigo-600 ring-1 ring-inset ring-indigo-600/10",
+                        className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-ink "
+                        "ring-1 ring-inset ring-accent/10",
                         children=[Icon(icon, size="lg")],
                     )
                     if icon
@@ -426,14 +456,15 @@ def Card(title: str = "", children=None, description: str = "", icon: str = "", 
 
 
 @component
-def Stack(children=None, gap: str = "md", horizontal: bool = False, justify: str = "start"):
+def Stack(children=None, gap: str = "md", horizontal: bool = False, justify: str = "start", className: str = ""):
     """Lays its children out in a column, or a row with `horizontal=True`.
     `gap` is "sm", "md" or "lg"; `justify` is "start", "center", "end" or
     "between", e.g. `Stack(horizontal=True, justify="end")` for a row of
     buttons at the bottom of a dialog."""
     return div(
         children,
-        className="flex "
+        className=merge_classes(
+            "flex "
         + ("flex-row flex-wrap items-center " if horizontal else "flex-col ")
         + ("gap-2 " if gap == "sm" else "gap-6 " if gap == "lg" else "gap-4 ")
         + (
@@ -444,6 +475,7 @@ def Stack(children=None, gap: str = "md", horizontal: bool = False, justify: str
             else "justify-between"
             if justify == "between"
             else "justify-start"
+        ), className
         ),
     )
 
@@ -458,6 +490,7 @@ def TextField(
     hint: str = "",
     error: str = "",
     icon: str = "",
+    className: str = "",
 ):
     """A text box with an optional label, hint and leading `icon`. `on_input`
     receives the text on every keystroke. `error` shows the box in red with
@@ -471,7 +504,7 @@ def TextField(
                 children=[
                     span(
                         className="pointer-events-none absolute left-3 transition-colors duration-150 "
-                        + ("text-red-400" if error else "text-zinc-400 group-focus-within/field:text-indigo-500"),
+                        + ("text-red-400" if error else "text-zinc-400 group-focus-within/field:text-accent-ink"),
                         children=[Icon(icon)],
                     )
                     if icon
@@ -483,15 +516,17 @@ def TextField(
                         aria_label=label,
                         aria_invalid="true" if error else None,
                         on_input=on_input,
-                        className="h-10 w-full rounded-lg bg-white px-3 text-sm text-zinc-950 "
+                        className=merge_classes(
+            "h-10 w-full rounded-lg bg-white px-3 text-sm text-zinc-950 "
                         "shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset transition duration-150 "
                         "placeholder:text-zinc-400 focus:outline-4 focus:outline-offset-0 "
                         + ("pl-9.5 " if icon else "")
                         + (
                             "ring-red-300 focus:ring-red-500 focus:outline-red-500/15"
                             if error
-                            else "ring-zinc-950/12 hover:ring-zinc-950/20 focus:ring-indigo-500 focus:outline-indigo-500/15"
-                        ),
+                            else "ring-zinc-950/12 hover:ring-zinc-950/20 focus:ring-accent focus:outline-accent/10"
+                        ), className
+        ),
                     ),
                 ],
             ),
@@ -508,12 +543,14 @@ def TextField(
 
 
 @component
-def Checkbox(checked: bool, on_change: Callable[[bool], None], label: str, description: str = ""):
+def Checkbox(checked: bool, on_change: Callable[[bool], None], label: str, description: str = "", className: str = ""):
     """A checkbox with its label, and an optional description under it.
     Clicking anywhere on it toggles it; it is a real checkbox underneath, so
     keyboards and forms treat it as one."""
     return label(
-        className="group flex w-fit cursor-pointer items-start gap-3 select-none",
+        className=merge_classes(
+            "group flex w-fit cursor-pointer items-start gap-3 select-none", className
+        ),
         children=[
             input(
                 type="checkbox",
@@ -525,14 +562,14 @@ def Checkbox(checked: bool, on_change: Callable[[bool], None], label: str, descr
             span(
                 className="mt-px flex size-[18px] shrink-0 items-center justify-center rounded-[6px] "
                 "transition duration-150 group-active:scale-90 peer-focus-visible:outline-3 "
-                "peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-500/60 "
+                "peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent/50 "
                 "motion-reduce:transition-none "
                 + (
-                    "bg-linear-to-b from-indigo-500 to-violet-600 text-white ring-1 ring-indigo-700/60 "
-                    "inset-shadow-[0_1px_0_rgb(255_255_255/0.25)] shadow-[0_1px_3px_rgb(99_102_241/0.4)]"
+                    "bg-accent bg-linear-to-b from-white/15 to-transparent text-accent-contrast ring-1 ring-accent-strong "
+                    "inset-shadow-[0_1px_0_rgb(255_255_255/0.18)] shadow-sm shadow-accent/30"
                     if checked
                     else "bg-white text-transparent ring-1 ring-zinc-950/15 shadow-[0_1px_2px_rgb(24_24_27/0.05)] "
-                    "group-hover:ring-indigo-500/50"
+                    "group-hover:ring-accent/40"
                 ),
                 children=[
                     span(
@@ -554,12 +591,14 @@ def Checkbox(checked: bool, on_change: Callable[[bool], None], label: str, descr
 
 
 @component
-def Switch(checked: bool, on_change: Callable[[bool], None], label: str = "", description: str = ""):
+def Switch(checked: bool, on_change: Callable[[bool], None], label: str = "", description: str = "", className: str = ""):
     """An on/off switch, with its label beside it. `on_change` receives the
     new state; clicking the label toggles it too. Its knob stretches while
     pressed and springs across."""
     return div(
-        className="flex w-fit items-start gap-3",
+        className=merge_classes(
+            "flex w-fit items-start gap-3", className
+        ),
         children=[
             button(
                 type="button",
@@ -570,7 +609,7 @@ def Switch(checked: bool, on_change: Callable[[bool], None], label: str = "", de
                 className="group/switch relative mt-px inline-flex h-6 w-11 shrink-0 cursor-pointer items-center "
                 "rounded-full p-0.5 transition-colors duration-200 ease-out motion-reduce:transition-none " + ACCENT_RING + " "
                 + (
-                    "bg-linear-to-r from-indigo-500 to-violet-600 inset-shadow-[0_1px_2px_rgb(0_0_0/0.2)] "
+                    "bg-accent inset-shadow-[0_1px_2px_rgb(0_0_0/0.25)] "
                     "justify-end"
                     if checked
                     else "bg-zinc-200 inset-shadow-[0_1px_2px_rgb(0_0_0/0.1)] hover:bg-zinc-300 justify-start"
@@ -598,7 +637,7 @@ def Switch(checked: bool, on_change: Callable[[bool], None], label: str = "", de
 
 
 @component
-def Select(value: str, options: list, on_change: Callable[[str], None], label: str = ""):
+def Select(value: str, options: list, on_change: Callable[[str], None], label: str = "", className: str = ""):
     """A drop-down of `options`, a list of strings. `on_change` receives the
     option picked."""
     return label(
@@ -612,15 +651,17 @@ def Select(value: str, options: list, on_change: Callable[[str], None], label: s
                         value=value,
                         aria_label=label,
                         on_change=on_change,
-                        className="h-10 w-full cursor-pointer appearance-none rounded-lg bg-white pr-9 pl-3 text-sm "
+                        className=merge_classes(
+            "h-10 w-full cursor-pointer appearance-none rounded-lg bg-white pr-9 pl-3 text-sm "
                         "text-zinc-950 shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset ring-zinc-950/12 "
                         "transition duration-150 hover:ring-zinc-950/20 focus:outline-4 focus:outline-offset-0 "
-                        "focus:outline-indigo-500/15 focus:ring-indigo-500",
+                        "focus:outline-accent/10 focus:ring-accent", className
+        ),
                         children=[option(choice, value=choice, key=choice) for choice in options],
                     ),
                     span(
                         className="pointer-events-none absolute right-2.5 text-zinc-400 transition-colors "
-                        "group-focus-within/field:text-indigo-500",
+                        "group-focus-within/field:text-accent-ink",
                         children=[Icon("chevrons-up-down")],
                     ),
                 ],
@@ -630,16 +671,18 @@ def Select(value: str, options: list, on_change: Callable[[str], None], label: s
 
 
 @component
-def Tabs(tabs: list, selected: str, on_select: Callable[[str], None], variant: str = "pills"):
+def Tabs(tabs: list, selected: str, on_select: Callable[[str], None], variant: str = "pills", className: str = ""):
     """A row of tabs, a list of strings. `on_select` receives the tab clicked;
     show its content yourself, e.g. `Panel() if tab == "Panel" else None`.
     `variant` is "pills" (a segmented control) or "underline"."""
     return div(
         role="tablist",
         className=(
+            merge_classes(
             "flex gap-2 border-b border-zinc-950/10"
             if variant == "underline"
-            else "inline-flex w-fit gap-1 rounded-xl bg-zinc-950/[0.04] p-1 ring-1 ring-inset ring-zinc-950/[0.04]"
+            else "inline-flex w-fit gap-1 rounded-xl bg-zinc-950/[0.04] p-1 ring-1 ring-inset ring-zinc-950/[0.04]", className
+        )
         ),
         children=[
             button(
@@ -656,7 +699,7 @@ def Tabs(tabs: list, selected: str, on_select: Callable[[str], None], variant: s
                         "mb-[-1px] rounded-t-md px-3 pt-1.5 pb-3 after:absolute after:inset-x-2 after:bottom-0 "
                         "after:h-0.5 after:rounded-full after:transition "
                         + (
-                            "text-zinc-950 after:bg-linear-to-r after:from-indigo-500 after:to-violet-500"
+                            "text-zinc-950 after:bg-accent"
                             if tab == selected
                             else "text-zinc-500 after:bg-transparent hover:text-zinc-800 hover:after:bg-zinc-300"
                         )
@@ -679,12 +722,13 @@ def Tabs(tabs: list, selected: str, on_select: Callable[[str], None], variant: s
 
 
 @component
-def Alert(title: str, children=None, tone: str = "info"):
+def Alert(title: str, children=None, tone: str = "info", className: str = ""):
     """A message box with an icon. `tone` is "info", "success", "warning" or
     "error"."""
     return div(
         role="alert",
-        className="relative flex gap-3.5 overflow-hidden rounded-xl bg-white p-4 text-sm ring-1 "
+        className=merge_classes(
+            "relative flex gap-3.5 overflow-hidden rounded-xl bg-white p-4 text-sm ring-1 "
         "shadow-[0_1px_2px_rgb(24_24_27/0.04)] "
         + (
             "bg-linear-to-r from-emerald-50 via-white to-white ring-emerald-600/15"
@@ -694,6 +738,7 @@ def Alert(title: str, children=None, tone: str = "info"):
             else "bg-linear-to-r from-red-50 via-white to-white ring-red-600/15"
             if tone == "error"
             else "bg-linear-to-r from-sky-50 via-white to-white ring-sky-600/15"
+        ), className
         ),
         children=[
             span(
@@ -733,7 +778,7 @@ def Alert(title: str, children=None, tone: str = "info"):
 
 
 @component
-def Toast(message: str, on_close: Callable[[], None], seconds: float = 3, tone: str = "info", title: str = ""):
+def Toast(message: str, on_close: Callable[[], None], seconds: float = 3, tone: str = "info", title: str = "", className: str = ""):
     """A message in the corner of the screen that closes itself after
     `seconds` (a thin bar shows the time left), or when its close button is
     clicked. `tone` is "info", "success" or "error". Show it conditionally
@@ -744,10 +789,12 @@ def Toast(message: str, on_close: Callable[[], None], seconds: float = 3, tone: 
     after(seconds, lambda: on_close())
     return div(
         role="status",
-        className="fixed right-6 bottom-6 z-50 flex w-84 items-start gap-3 overflow-hidden rounded-2xl "
+        className=merge_classes(
+            "fixed right-6 bottom-6 z-50 flex w-84 items-start gap-3 overflow-hidden rounded-2xl "
         "bg-zinc-900/95 p-4 text-sm text-white ring-1 ring-white/10 backdrop-blur-md "
         "shadow-[0_16px_40px_-12px_rgb(0_0_0/0.45)] transition duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] "
-        "starting:translate-y-4 starting:scale-95 starting:opacity-0 motion-reduce:transition-none",
+        "starting:translate-y-4 starting:scale-95 starting:opacity-0 motion-reduce:transition-none", className
+        ),
         children=[
             span(
                 className="flex size-7 shrink-0 items-center justify-center rounded-full ring-1 "
@@ -756,7 +803,7 @@ def Toast(message: str, on_close: Callable[[], None], seconds: float = 3, tone: 
                     if tone == "success"
                     else "bg-red-400/15 text-red-400 ring-red-400/30"
                     if tone == "error"
-                    else "bg-indigo-400/15 text-indigo-300 ring-indigo-400/30"
+                    else "bg-white/10 text-zinc-200 ring-white/20"
                 ),
                 children=[Icon("check" if tone == "success" else "x" if tone == "error" else "info", size="sm")],
             ),
@@ -784,7 +831,7 @@ def Toast(message: str, on_close: Callable[[], None], seconds: float = 3, tone: 
                     if tone == "success"
                     else "bg-linear-to-r from-red-400 to-rose-300"
                     if tone == "error"
-                    else "bg-linear-to-r from-indigo-400 to-violet-300"
+                    else "bg-linear-to-r from-white/70 to-white/30"
                 ),
             ),
         ],
@@ -798,6 +845,7 @@ def AsyncView(
     children=None,
     label: str = "Loading",
     on_retry: Optional[Callable[[], None]] = None,
+    className: str = "",
 ):
     """What to show while data loads: a Spinner while `loading`, an Alert if
     there is an `error` (with a Retry button if you pass `on_retry`), and
@@ -807,6 +855,7 @@ def AsyncView(
         AsyncView(loading, error, on_retry=reload, children=ul([li(u["name"], key=u["id"]) for u in users]))
     """
     return div(
+        className=merge_classes("", className),
         children=[
             div(className="flex justify-center py-8", children=[Spinner(label, variant="dots")])
             if loading
@@ -838,6 +887,7 @@ def Dialog(
     size: str = "md",
     icon: str = "",
     tone: str = "default",
+    className: str = "",
 ):
     """A window over the page. Show it conditionally, and hide it in
     `on_close`, which runs on its close button, on Escape and on a click
@@ -870,12 +920,14 @@ def Dialog(
                     div(
                         tabindex="-1",
                         autofocus=True,
-                        className="pointer-events-auto relative flex w-full flex-col gap-6 rounded-2xl bg-white p-6 "
+                        className=merge_classes(
+            "pointer-events-auto relative flex w-full flex-col gap-6 rounded-2xl bg-white p-6 "
                         "focus:outline-none "
                         "ring-1 ring-zinc-950/10 shadow-[0_24px_64px_-16px_rgb(24_24_27/0.4)] transition duration-300 "
                         "ease-[cubic-bezier(.34,1.56,.64,1)] starting:translate-y-3 starting:scale-95 starting:opacity-0 "
                         "motion-reduce:transition-none "
-                        + ("max-w-sm" if size == "sm" else "max-w-2xl" if size == "lg" else "max-w-md"),
+                        + ("max-w-sm" if size == "sm" else "max-w-2xl" if size == "lg" else "max-w-md"), className
+        ),
                         children=[
                             div(
                                 className="flex items-start gap-4 pr-8",
@@ -885,7 +937,7 @@ def Dialog(
                                         + (
                                             "bg-red-100 text-red-600 ring-red-50"
                                             if tone == "danger"
-                                            else "bg-indigo-100 text-indigo-600 ring-indigo-50"
+                                            else "bg-accent-soft text-accent-ink ring-accent/5"
                                         ),
                                         children=[Icon(icon, size="lg")],
                                     )
@@ -926,6 +978,7 @@ def Menu(
     align: str = "start",
     variant: str = "secondary",
     icon: str = "chevron-down",
+    className: str = "",
 ):
     """A button that opens a list of actions. `items` is a list of dicts:
     `{"label": "Edit"}`, plus optional `"icon"` (an `Icon` name),
@@ -946,6 +999,7 @@ def Menu(
                 on_click=lambda: (set_active(0), set_open(not open)),
                 variant=variant,
                 end_icon=icon,
+                className=className,
             ),
             div(on_click=lambda: set_open(False), className="fixed inset-0 z-40") if open else None,
             div(
@@ -993,7 +1047,7 @@ def Menu(
                                 + (
                                     "opacity-80"
                                     if item.get("danger", False)
-                                    else "text-indigo-500"
+                                    else "text-accent-ink"
                                     if i == active
                                     else "text-zinc-400"
                                 ),
@@ -1026,6 +1080,7 @@ def Table(
     rows: list,
     empty: str = "Nothing here yet",
     striped: bool = False,
+    className: str = "",
 ):
     """A table. `columns` is a list of dicts: `{"key": "name", "label":
     "Name"}`, plus any of:
@@ -1043,7 +1098,9 @@ def Table(
     descending, set_descending = state(False)
     shown = sorted(rows, key=lambda row: row[sort_by], reverse=descending) if sort_by else rows
     return div(
-        className="overflow-x-auto rounded-2xl " + SURFACE,
+        className=merge_classes(
+            "overflow-x-auto rounded-2xl " + SURFACE, className
+        ),
         children=[
             table(
                 className="w-full border-collapse text-left text-sm",
@@ -1071,7 +1128,7 @@ def Table(
                                                 else (set_sort_by(""), set_descending(False)),
                                                 className="group -mx-1.5 inline-flex cursor-pointer items-center gap-1 rounded-md "
                                                 "px-1.5 py-0.5 uppercase transition hover:text-zinc-950 " + ACCENT_RING + " "
-                                                + ("text-indigo-600" if column["key"] == sort_by else ""),
+                                                + ("text-zinc-950" if column["key"] == sort_by else ""),
                                                 children=[
                                                     span(column["label"]),
                                                     span(
@@ -1105,8 +1162,8 @@ def Table(
                         className="divide-y divide-zinc-950/[0.05]",
                         children=[
                             tr(
-                                className="transition-colors hover:bg-indigo-50/40 "
-                                "hover:shadow-[inset_3px_0_0_var(--color-indigo-500)] "
+                                className="transition-colors hover:bg-zinc-50/80 "
+                                "hover:shadow-[inset_3px_0_0_var(--color-accent)] "
                                 + ("even:bg-zinc-50/60" if striped else ""),
                                 children=[
                                     td(

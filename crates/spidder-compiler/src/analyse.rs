@@ -75,6 +75,8 @@ const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
     ("bool", "truthy", 0, 1),
     ("any", "pyAny", 1, 1),
     ("all", "pyAll", 1, 1),
+    // Not a Python builtin: imported from spidder, for `className=` props.
+    ("merge_classes", "mergeClasses", 1, 2),
 ];
 
 /// String and dict methods: (Python name, runtime function, fewest and most

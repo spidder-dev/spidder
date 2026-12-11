@@ -160,6 +160,9 @@ fn dev_command(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
 
+    if let Err(err) = tailwind::theme() {
+        eprintln!("warning: {err}. Using the default accent.");
+    }
     match dev::serve(dev::Options { input, port, component, api }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

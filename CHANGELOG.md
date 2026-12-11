@@ -22,6 +22,13 @@ What changed in each release of spidder on
   right-aligned; `empty=` is shown when there are no rows.
 - **`Icon`**, 24 icons drawn in the current text colour, and `icon=` /
   `end_icon=` on `Button`.
+- **Customising the library.** `accent = "blue-600"` (or any CSS colour)
+  under `[tool.spidder]` sets the accent of every component; `spidder new`
+  writes the line, commented out. And every component takes `className=`:
+  a class of yours that sets what the component sets replaces it (so
+  `Button("Save", className="bg-emerald-600 rounded-full")` is a green pill),
+  and the rest are added. `merge_classes(ours, yours)` from `spidder` does
+  the same for your own components.
 - **`Skeleton`**, shimmering placeholders in the shape of content still
   loading, and **`Progress`**, a progress bar with a label and percentage.
 - `Spinner(variant="dots")`: three dots bouncing in a wave. `AsyncView`
@@ -46,17 +53,17 @@ What changed in each release of spidder on
 
 ### Changed
 
-- **`spidder.ui` has a new look**, with a character of its own: an
-  indigo-to-violet accent, surfaces lifted by a hairline edge and two soft
-  shadows, tinted icon tiles, dark glass toasts, key-cap shortcuts in menus,
-  and a bar that marks the row under the pointer in a table. Motion is short
-  and has a purpose (a sweep of light across a primary button, a switch that
-  springs, a dialog that settles into place), and stops for people who ask
-  their system to reduce motion. A dialog now focuses its panel when it
-  opens, so no focus ring appears until Tab is pressed. Class names changed,
-  so a test that looks for one (such as `bg-slate-900`) needs updating. Apps
-  using the library are about 2–4 KB larger, gzipped; apps that do not are
-  unchanged.
+- **`spidder.ui` has a new look**: one accent colour (near-black by
+  default), surfaces lifted by a hairline edge and two soft shadows, tinted
+  icon tiles, dark glass toasts, key-cap shortcuts in menus, and a bar that
+  marks the row under the pointer in a table. Motion is short and has a
+  purpose (a sweep of light across a primary button, a switch that springs,
+  a dialog that settles into place), and stops for people who ask their
+  system to reduce motion. A dialog now focuses its panel when it opens, so
+  no focus ring appears until Tab is pressed. Class names changed, so a test
+  that looks for one (such as `bg-slate-900`) needs updating. Apps using the
+  library are about 4–5 KB larger, gzipped (2 KB of it is `merge_classes`);
+  apps that do not are unchanged.
 - `AsyncView`'s retry button now reads "Try again".
 - **`spidder dev` uses Tailwind v4.3.5**, the version `spidder build` uses.
   It loaded Tailwind v3 from its old CDN, so classes only v4 has (the

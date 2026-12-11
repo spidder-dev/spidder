@@ -315,6 +315,131 @@ export function attr(el, name, value) {
   if (el.getAttribute(name) !== next) el.setAttribute(name, next);
 }
 
+// --- Merging classes -------------------------------------------------------
+
+/**
+ * Python `merge_classes(ours, yours)`: a component's own Tailwind classes
+ * with the caller's `className=` on top. Where one of yours sets what one of
+ * ours sets (the same property, under the same variants such as `hover:`),
+ * ours is dropped, so yours wins whatever order Tailwind wrote the CSS in.
+ * A broader class also drops the narrower ones it covers: `p-4` drops
+ * `px-3`, `size-10` drops `w-9`, `rounded-xl` drops `rounded-t-lg`.
+ */
+export function mergeClasses(ours, yours) {
+  const theirs = String(yours ?? "").split(/\s+/).filter(Boolean);
+  if (!theirs.length) return String(ours ?? "");
+  const taken = new Set();
+  for (const cls of theirs) {
+    const [variants, group] = classGroup(cls);
+    if (!group) continue;
+    taken.add(variants + group);
+    for (const narrower of CLASS_COVERS[group] ?? []) taken.add(variants + narrower);
+  }
+  const kept = String(ours ?? "").split(/\s+/).filter((cls) => {
+    if (!cls) return false;
+    const [variants, group] = classGroup(cls);
+    return !group || !taken.has(variants + group);
+  });
+  return [...kept, ...theirs].join(" ");
+}
+
+// The settings a broader one includes.
+const CLASS_COVERS = {
+  p: ["px", "py", "pt", "pr", "pb", "pl", "ps", "pe"],
+  px: ["pl", "pr", "ps", "pe"],
+  py: ["pt", "pb"],
+  m: ["mx", "my", "mt", "mr", "mb", "ml", "ms", "me"],
+  mx: ["ml", "mr", "ms", "me"],
+  my: ["mt", "mb"],
+  size: ["w", "h"],
+  inset: ["inset-x", "inset-y", "top", "right", "bottom", "left"],
+  "inset-x": ["left", "right"],
+  "inset-y": ["top", "bottom"],
+  gap: ["gap-x", "gap-y"],
+  rounded: ["rounded-t", "rounded-r", "rounded-b", "rounded-l", "rounded-tl", "rounded-tr", "rounded-br", "rounded-bl"],
+  "border-w": ["border-x-w", "border-y-w", "border-t-w", "border-r-w", "border-b-w", "border-l-w"],
+};
+
+const SINGLE_CLASSES = {
+  display: "block inline-block inline flex inline-flex grid inline-grid hidden contents table table-row table-cell flow-root",
+  position: "static fixed absolute relative sticky",
+  "text-transform": "uppercase lowercase capitalize normal-case",
+  "font-style": "italic not-italic",
+  "text-decoration": "underline overline line-through no-underline",
+  visibility: "visible invisible collapse",
+  "flex-direction": "flex-row flex-row-reverse flex-col flex-col-reverse",
+  "flex-wrap": "flex-wrap flex-wrap-reverse flex-nowrap",
+  "sr-only": "sr-only not-sr-only",
+};
+const SINGLE = new Map(
+  Object.entries(SINGLE_CLASSES).flatMap(([group, names]) => names.split(" ").map((name) => [name, group])),
+);
+
+// Families whose classes set either a colour or something else.
+const COLOURED = ["inset-shadow", "inset-ring", "from", "via", "to", "text", "bg", "border", "ring", "shadow", "outline", "divide", "fill", "stroke", "decoration", "accent", "caret", "placeholder"];
+const HUES = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+const COLOUR = new RegExp(`^(inherit|current|transparent|black|white|(${HUES})-\\d+|accent(-[a-z]+)?)(/.+)?$|^\\[(#|rgb|hsl|oklch|oklab|color|var\\(--color)`);
+const TEXT_SIZE = /^(xs|sm|base|lg|[2-9]?xl|\[\d.*(px|rem|em)\])(\/.+)?$/;
+const FONT_WEIGHT = /^(thin|extralight|light|normal|medium|semibold|bold|extrabold|black|\[\d+\])$/;
+
+/** `[variants, group]` for a class, e.g. `hover:bg-red-500` → `["hover:", "bg-color"]`. */
+function classGroup(cls) {
+  // Variants end at the last `:` outside brackets.
+  let depth = 0;
+  let cut = 0;
+  for (let i = 0; i < cls.length; i++) {
+    if (cls[i] === "[") depth++;
+    else if (cls[i] === "]") depth--;
+    else if (cls[i] === ":" && depth === 0) cut = i + 1;
+  }
+  const variants = cls.slice(0, cut);
+  const utility = cls.slice(cut).replace(/^!|!$/g, "").replace(/^-/, "");
+  if (!utility) return [variants, null];
+  if (SINGLE.has(utility)) return [variants, SINGLE.get(utility)];
+  for (const family of COLOURED) {
+    if (utility !== family && !utility.startsWith(family + "-")) continue;
+    const value = utility.slice(family.length + 1);
+    if (COLOUR.test(value)) return [variants, `${family}-color`];
+    if (family === "text") {
+      if (TEXT_SIZE.test(value)) return [variants, "text-size"];
+      if (/^(left|center|right|justify|start|end)$/.test(value)) return [variants, "text-align"];
+      return [variants, `text-${value.split("-")[0]}`];
+    }
+    if (family === "bg") {
+      if (/^(linear|radial|conic|none)|^\[.*gradient/.test(value)) return [variants, "bg-image"];
+      if (/^(size|cover|contain|auto)/.test(value)) return [variants, "bg-size"];
+      if (/^(fixed|local|scroll|clip|origin|repeat|no-repeat|center|top|bottom|left|right)/.test(value)) {
+        return [variants, `bg-${value.split("-")[0]}`];
+      }
+      return [variants, "bg-color"];
+    }
+    if (family === "border" || family === "outline") {
+      if (/^(solid|dashed|dotted|double|hidden|none)$/.test(value)) return [variants, `${family}-style`];
+      if (family === "outline" && value.startsWith("offset")) return [variants, "outline-offset"];
+      const side = family === "border" ? value.match(/^([xytrblse])(-|$)/) : null;
+      return [variants, side ? `border-${side[1]}-w` : `${family}-w`];
+    }
+    if (family === "ring" || family === "inset-ring") {
+      if (value === "inset") return [variants, "ring-inset"];
+      if (value.startsWith("offset")) return [variants, `${family}-offset`];
+      return [variants, `${family}-w`];
+    }
+    if (family === "shadow" || family === "inset-shadow") return [variants, `${family}-size`];
+    return [variants, `${family}-${value.split("-")[0]}`];
+  }
+  if (utility.startsWith("font-")) {
+    return [variants, FONT_WEIGHT.test(utility.slice(5)) ? "font-weight" : "font-family"];
+  }
+  // Everything else: the class without its value, so `w-9` and `w-full`
+  // are both `w`, and `rounded-t-lg` is `rounded-t`. Values: a number, a
+  // fraction, a size word, or `[...]`.
+  const name = utility
+    .replace(/-\[.*\]$/, "")
+    .replace(/-(\d+(\.\d+)?|\d+\/\d+|px|full|screen|auto|fit|min|max|dvh|svh|lvh|none|xs|sm|md|lg|[2-9]?xl|base|prose)$/, "")
+    .replace(/-(normal|tight|tighter|snug|relaxed|loose|wide|wider|widest|nowrap|pre|pre-line|pre-wrap|break-spaces|hidden|visible|scroll|clip|pointer|default|wait|text|move|not-allowed|in|out|in-out|linear|start|end|center|between|around|evenly|stretch|baseline)$/, "");
+  return [variants, name];
+}
+
 // --- Focus and dialogs ---------------------------------------------------
 
 /**

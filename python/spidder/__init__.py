@@ -67,13 +67,27 @@ from .elements import (
     path,
     circle,
 )
-from .reactive import after, component, delete, every, fetch, on_cleanup, on_mount, patch, post, put, state
+from .reactive import (
+    after,
+    component,
+    delete,
+    every,
+    fetch,
+    merge_classes,
+    on_cleanup,
+    on_mount,
+    patch,
+    post,
+    put,
+    state,
+)
 
 __version__ = "0.3.0"
 
 __all__ = [
     "component",
     "state",
+    "merge_classes",
     "on_mount",
     "on_cleanup",
     "every",

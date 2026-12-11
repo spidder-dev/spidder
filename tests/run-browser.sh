@@ -59,4 +59,7 @@ done
 # the minified release runtime built above.
 echo "== tests/python-semantics.mjs"
 node tests/python-semantics.mjs || status=1
+# merge_classes, in the source and the minified release runtime.
+echo "== tests/class-merge.mjs"
+node tests/class-merge.mjs || status=1
 exit "$status"

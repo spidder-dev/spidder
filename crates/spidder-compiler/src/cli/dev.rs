@@ -415,7 +415,9 @@ fn page(build: &Build) -> String {
         version = build.version,
         // The Tailwind production builds use, and spidder.ui's animations.
         tailwind = super::tailwind::VERSION,
-        theme = super::tailwind::THEME,
+        // A bad `accent` setting is reported by `spidder build`; here the
+        // page keeps the default rather than failing to load.
+        theme = super::tailwind::theme().unwrap_or_else(|_| super::tailwind::THEME.to_string()),
     )
 }
 

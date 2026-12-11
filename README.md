@@ -403,12 +403,35 @@ and the arrow keys move through a menu without scrolling the page.
 
 It is written in the same Python you write, so every call is checked, and a
 release build includes only the components you use. It is styled with
-Tailwind, with a look of its own: an indigo-to-violet accent, soft layered
-shadows, tinted icon tiles and dark glass toasts, with short, purposeful
-motion that stops when the system asks for reduced motion. Every control has
-a focus ring for keyboard users and the ARIA roles screen readers need.
+Tailwind: one accent colour (near-black by default), soft layered shadows,
+tinted icon tiles and dark glass toasts, with short, purposeful motion that
+stops when the system asks for reduced motion. Every control has a focus
+ring for keyboard users and the ARIA roles screen readers need.
 `examples/showcase.py` shows every component on one page; see also
 `examples/gallery.py`, `examples/team.py` and `examples/projects.py`.
+
+### Making it yours
+
+Set the accent once, for every component, in `pyproject.toml`:
+
+```toml
+[tool.spidder]
+accent = "blue-600"      # a Tailwind colour, or any CSS colour: "#2563eb"
+```
+
+And restyle any one component with `className=`. A class of yours that sets
+what the component already sets replaces it; the rest are added:
+
+```python
+Button("Save", className="bg-emerald-600 rounded-full px-6")   # a green pill
+TextField(email, on_input=set_email, className="h-12")         # a taller box
+Card("Plan", className="p-8 ring-2 ring-amber-400")
+```
+
+`className` goes on the element you would restyle: the outer element of
+most components, the text box of a `TextField` or `Select`, the panel of a
+`Dialog`, the button of a `Menu`. Your own components can do the same with
+`merge_classes(ours, className)` from `spidder`.
 
 ## Several files
 
@@ -585,9 +608,10 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 187 Rust tests
-./tests/run-browser.sh                            # 855 checks in Chrome, both builds
+cargo test                                        # 189 Rust tests
+./tests/run-browser.sh                            # 869 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 374 answers checked against CPython
+node tests/class-merge.mjs                        # 26 className merges, source and release
 python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidder -- examples/tasks.py      # compile an example
