@@ -78,6 +78,8 @@ fn new_makes_a_project_that_builds() {
     let input = std::fs::read_to_string(dist.join("styles.css.input")).unwrap();
     assert!(input.contains(r#"@import "tailwindcss" source(none);"#), "{input}");
     assert!(input.contains("@source \"") && input.contains("/dist/app.js\";"), "{input}");
+    // spidder.ui's animations, the same theme the dev page has.
+    assert!(input.contains("@keyframes spidder-beam") && input.contains("@property --spidder-angle"), "{input}");
 
     // The bundle holds the library's classes, for Tailwind to find.
     let bundle = std::fs::read_to_string(dist.join("app.js")).unwrap();

@@ -35,6 +35,33 @@ const BUILDS: &[(&str, &str, bool, &str, &str)] = &[
     ("windows", "x86_64", false, "tailwindcss-windows-x64.exe", "2803583268c53f4713e89943e211081fddb186c0a4a7d07b5c342c6ae853ec95"),
 ];
 
+/// The animations `spidder.ui` uses beyond Tailwind's own, as Tailwind
+/// theme entries (`animate-spidder-dots` and so on). The same text goes to
+/// production builds and to the dev page, so both look the same. Tailwind
+/// emits a keyframe only when a class uses it.
+pub const THEME: &str = r#"@property --spidder-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+@theme {
+  --animate-spidder-dots: spidder-dots 1.2s ease-in-out infinite;
+  --animate-spidder-beam: spidder-beam 4s linear infinite;
+  --animate-spidder-shimmer: spidder-shimmer 1.8s ease-in-out infinite;
+  @keyframes spidder-dots {
+    0%, 80%, 100% { transform: translateY(0) scale(0.85); opacity: 0.45; }
+    40% { transform: translateY(-7px) scale(1); opacity: 1; }
+  }
+  @keyframes spidder-beam {
+    to { --spidder-angle: 360deg; }
+  }
+  @keyframes spidder-shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+}
+"#;
+
 /// Write `out`, the CSS for every Tailwind class in `bundle`.
 pub fn build_css(bundle: &Path, out: &Path) -> Result<(), String> {
     let tailwind = program()?;
@@ -44,7 +71,7 @@ pub fn build_css(bundle: &Path, out: &Path) -> Result<(), String> {
     // holds every class the app can use, the library's included.
     let input = std::env::temp_dir().join(format!("spidder-tailwind-{}.css", std::process::id()));
     let source = bundle.to_string_lossy().replace('\\', "/").replace('"', "\\\"");
-    std::fs::write(&input, format!("@import \"tailwindcss\" source(none);\n@source \"{source}\";\n"))
+    std::fs::write(&input, format!("@import \"tailwindcss\" source(none);\n@source \"{source}\";\n{THEME}"))
         .map_err(|err| format!("cannot write {}: {err}", input.display()))?;
 
     let result = Command::new(&tailwind)
