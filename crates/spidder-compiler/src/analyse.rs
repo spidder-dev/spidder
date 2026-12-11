@@ -29,7 +29,7 @@ const ELEMENTS: &[&str] = &[
     "div", "span", "p", "h1", "h2", "h3", "h4", "h5", "h6", "button", "input", "textarea", "label",
     "a", "ul", "ol", "li", "section", "header", "footer", "nav", "main", "form", "img", "table",
     "thead", "tbody", "tr", "td", "th", "select", "option", "fieldset", "legend", "strong", "em",
-    "small", "code", "pre", "hr", "article", "aside",
+    "small", "code", "pre", "hr", "article", "aside", "dialog", "kbd", "svg", "path", "circle",
 ];
 
 /// Events whose handler can take a parameter, and what it receives.
@@ -42,7 +42,11 @@ const FORM_CONTROLS: &[&str] = &["input", "textarea", "select"];
 const PASSTHROUGH_ATTRS: &[&str] = &[
     "placeholder", "type", "value", "href", "src", "alt", "id", "name", "disabled", "checked",
     "rows", "cols", "target", "rel", "for_", "aria_label", "min", "max", "step", "required",
-    "selected", "title", "role", "maxlength", "autocomplete", "autofocus",
+    "selected", "title", "role", "maxlength", "autocomplete", "autofocus", "tabindex", "colspan",
+    "rowspan", "scope", "style", "width", "height",
+    // SVG, for icons: `svg(view_box="0 0 24 24", children=[path(d="M5 12h14")])`.
+    "view_box", "d", "fill", "stroke", "stroke_width", "stroke_linecap", "stroke_linejoin", "cx",
+    "cy", "r",
 ];
 
 /// Builtins callable from a view.
@@ -105,6 +109,7 @@ fn call_kind(function: &str) -> Kind {
             Kind::List
         }
         "pyMin" | "pyMax" | "pyGet" => Kind::Unknown,
+        "sorted" => Kind::List,
         _ => Kind::Scalar,
     }
 }
@@ -1462,7 +1467,7 @@ impl<'a> Analyser<'a> {
             // Otherwise `a if test else b` in child position swaps subtrees.
             PyExpr::If(cond) => Ok(Node::Show {
                 at: cond.range().start().to_u32(),
-                test: self.truthy(self.expr(&cond.test)?),
+                test: self.condition(&cond.test)?,
                 then: self.branch(&cond.body)?,
                 otherwise: self.branch(&cond.orelse)?,
             }),
@@ -1962,12 +1967,25 @@ impl<'a> Analyser<'a> {
                 handler if handler.starts_with("on_") => {
                     handlers.push(self.handler(handler, &tag, &keyword.value)?);
                 }
+                // `dialog(modal=True, ...)`: shown as a modal once on the page.
+                "modal" => {
+                    let literal_true = matches!(&keyword.value, PyExpr::BooleanLiteral(b) if b.value);
+                    if tag != "dialog" || !literal_true {
+                        return Err(CompileError::new(ErrorKind::ModalAttr, keyword.range().start()));
+                    }
+                    attrs.push(("modal".to_string(), Expr::Bool(true)));
+                }
                 attr if PASSTHROUGH_ATTRS.contains(&attr)
                     || attr.starts_with("aria_")
                     || attr.starts_with("data_") =>
                 {
                     // `for_` exists because `for` is a Python keyword.
-                    let rendered = attr.trim_end_matches('_').replace('_', "-");
+                    // SVG's one camel-case attribute.
+                    let rendered = if attr == "view_box" {
+                        "viewBox".to_string()
+                    } else {
+                        attr.trim_end_matches('_').replace('_', "-")
+                    };
                     attrs.push((rendered, self.expr(&keyword.value)?));
                 }
                 _ => {
@@ -2356,9 +2374,8 @@ impl<'a> Analyser<'a> {
             }
 
             PyExpr::If(cond) => {
-                let test = self.expr(&cond.test)?;
                 Ok(Expr::Cond {
-                    test: Box::new(self.truthy(test)),
+                    test: Box::new(self.condition(&cond.test)?),
                     then: Box::new(self.expr(&cond.body)?),
                     otherwise: Box::new(self.expr(&cond.orelse)?),
                 })
@@ -2510,6 +2527,10 @@ impl<'a> Analyser<'a> {
                         }
                     return Err(self.call_error(call));
                 };
+                // `sorted(rows, key=lambda r: r["name"], reverse=True)`.
+                if func == Builtin::Sorted && !call.arguments.keywords.is_empty() {
+                    return self.sorted_by(call);
+                }
                 if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
                     return Err(CompileError::new(
                         ErrorKind::UnsupportedCall { name: format!("{} with these arguments", func.name()) },
@@ -2525,6 +2546,48 @@ impl<'a> Analyser<'a> {
                 offset,
             )),
         }
+    }
+
+    /// `sorted(items, key=lambda x: ..., reverse=...)`, as Python sorts:
+    /// stable, and in Python's order (comparing a number with a string is
+    /// a `TypeError`).
+    fn sorted_by(&self, call: &ast::ExprCall) -> Result<Expr, CompileError> {
+        let offset = call.range().start();
+        let bad = |problem: &'static str| CompileError::new(ErrorKind::SortedArgs { problem }, offset);
+        let [items] = call.arguments.args.as_ref() else {
+            return Err(bad("no list, or more than one"));
+        };
+        let items = self.expr(items)?;
+        let mut key = Expr::None;
+        let mut reverse = Expr::Bool(false);
+        for keyword in &call.arguments.keywords {
+            match keyword.arg.as_ref().map(|arg| arg.as_str()) {
+                Some("key") => {
+                    let PyExpr::Lambda(lambda) = &keyword.value else {
+                        return Err(bad("a `key=` that is not a lambda"));
+                    };
+                    let params = lambda.parameters.as_deref();
+                    let param = match params {
+                        Some(params)
+                            if params.args.len() == 1
+                                && params.args[0].default.is_none()
+                                && params.vararg.is_none()
+                                && params.kwarg.is_none()
+                                && params.posonlyargs.is_empty()
+                                && params.kwonlyargs.is_empty() =>
+                        {
+                            params.args[0].parameter.name.to_string()
+                        }
+                        _ => return Err(bad("a `key=` lambda that does not take one argument")),
+                    };
+                    let body = self.with_local(&param, LocalKind::Value).expr(&lambda.body)?;
+                    key = Expr::Lambda { param, body: Box::new(body) };
+                }
+                Some("reverse") => reverse = self.expr(&keyword.value)?,
+                _ => return Err(bad("an argument other than `key=` and `reverse=`")),
+            }
+        }
+        Ok(Expr::Call { function: "sorted".to_string(), args: vec![items, key, reverse] })
     }
 
     /// Flatten nested `+` so `a + b + c` yields one list of parts, not a tree.
@@ -2597,6 +2660,22 @@ impl<'a> Analyser<'a> {
     fn logical(&self, op: LogicalOp, operands: Vec<Expr>) -> Expr {
         let native = operands.iter().all(|operand| self.kind(operand) == Kind::Scalar);
         Expr::Logical { op, operands, native }
+    }
+
+    /// The test of `a if test else b`. Besides any value, it may be a
+    /// callback prop on its own, as in `Button("Retry", on_click=on_retry)
+    /// if on_retry else None`: true when the caller passed one.
+    fn condition(&self, test: &PyExpr) -> Result<Expr, CompileError> {
+        if let PyExpr::Name(name) = test {
+            let id = name.id.as_str();
+            if self.local(id).is_none()
+                && self.current.and_then(|current| current.param(id)).is_some()
+                && self.prop(id).is_some_and(|prop| prop.role == PropRole::Callback)
+            {
+                return Ok(Expr::Truthy(Box::new(Expr::VarRead(id.to_string()))));
+            }
+        }
+        Ok(self.truthy(self.expr(test)?))
     }
 
     /// Wrap `expr` so it is tested with Python's truthiness, unless it is a
@@ -2675,7 +2754,11 @@ impl<'a> Analyser<'a> {
                 Some(Signature { defines: Defines::Constant(kind), .. }) => *kind,
                 _ => Kind::Unknown,
             },
-            Expr::VarRead(_) | Expr::Index { .. } | Expr::Logical { .. } | Expr::Helper { .. } => {
+            Expr::VarRead(_)
+            | Expr::Index { .. }
+            | Expr::Logical { .. }
+            | Expr::Helper { .. }
+            | Expr::Lambda { .. } => {
                 Kind::Unknown
             }
         }

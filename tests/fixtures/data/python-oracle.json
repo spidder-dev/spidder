@@ -1442,6 +1442,113 @@
    "ok": ""
   },
   {
+   "call": "sorted",
+   "args": [
+    [
+     10,
+     9,
+     1.5
+    ]
+   ],
+   "python": "sorted([10,9,1.5])",
+   "ok": [
+    1.5,
+    9,
+    10
+   ]
+  },
+  {
+   "call": "sorted",
+   "args": [
+    [
+     3,
+     1,
+     2
+    ],
+    null,
+    true
+   ],
+   "python": "sorted([3,1,2],reverse=True)",
+   "ok": [
+    3,
+    2,
+    1
+   ]
+  },
+  {
+   "call": "sorted",
+   "args": [
+    "bca"
+   ],
+   "python": "sorted('bca')",
+   "ok": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "call": "sorted",
+   "args": [
+    [
+     [
+      1,
+      "b"
+     ],
+     [
+      1,
+      "a"
+     ],
+     [
+      0,
+      "z"
+     ]
+    ]
+   ],
+   "python": "sorted([[1,'b'],[1,'a'],[0,'z']])",
+   "ok": [
+    [
+     0,
+     "z"
+    ],
+    [
+     1,
+     "a"
+    ],
+    [
+     1,
+     "b"
+    ]
+   ]
+  },
+  {
+   "call": "sorted",
+   "args": [
+    [
+     1,
+     "a"
+    ]
+   ],
+   "python": "sorted([1,'a'])",
+   "error": "TypeError"
+  },
+  {
+   "call": "sorted",
+   "args": [
+    [
+     true,
+     0,
+     0.5
+    ]
+   ],
+   "python": "sorted([True,0,0.5])",
+   "ok": [
+    0,
+    0.5,
+    true
+   ]
+  },
+  {
    "call": "pySlice",
    "args": [
     "abc",

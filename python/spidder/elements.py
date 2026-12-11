@@ -53,6 +53,11 @@ __all__ = [
     "hr",
     "article",
     "aside",
+    "dialog",
+    "kbd",
+    "svg",
+    "path",
+    "circle",
 ]
 
 
@@ -113,3 +118,9 @@ pre = _declaration("pre")
 hr = _declaration("hr")
 article = _declaration("article")
 aside = _declaration("aside")
+dialog = _declaration("dialog")
+kbd = _declaration("kbd")
+# SVG, for icons.
+svg = _declaration("svg")
+path = _declaration("path")
+circle = _declaration("circle")

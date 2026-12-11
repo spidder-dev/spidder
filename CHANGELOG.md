@@ -4,6 +4,45 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **`Dialog`**, a modal window: focus moves into it and returns when it
+  closes, the page behind is inert, and Escape, its close button or a click
+  outside run `on_close`.
+  ```python
+  Dialog("Delete project?", on_close=lambda: set_asking(False), children=[...]) if asking else None
+  ```
+- **`Menu`**, a button that opens a list of actions, with icons, shortcuts
+  and red "danger" items. The arrow keys, Home and End move through it,
+  Enter or Space picks, Escape or Tab closes it.
+- **`Table`**: rows of dicts under labelled columns. Clicking a header
+  sorts by it, then reverses, then restores the order; numbers can be
+  right-aligned; `empty=` is shown when there are no rows.
+- **`Icon`**, 24 icons drawn in the current text colour, and `icon=` /
+  `end_icon=` on `Button`.
+- `Button(loading=True)` (a spinner, and disabled), `AsyncView(on_retry=)`
+  (a Retry button on the error), `Badge(dot=True)` and `Stack(justify=)`.
+- **`sorted(xs, key=lambda x: ..., reverse=True)`**, stable as in Python.
+- `dialog(modal=True)`, and `autofocus=True` that works on elements that
+  appear after the page has loaded.
+- Elements `dialog`, `kbd`, `svg`, `path`, `circle`; attributes `tabindex`,
+  `colspan`, `rowspan`, `scope`, `style`, `width`, `height` and SVG's
+  `view_box`, `d`, `fill`, `stroke`, `stroke_width`, ….
+- A callback prop can be tested on its own: `... if on_retry else None`.
+
+### Changed
+
+- **`spidder.ui` has a new look**: zinc greys with an indigo accent, soft
+  shadows, hairline rings, icons in `Alert` and `Toast`, and a short entrance
+  animation. Class names changed, so a test that looks for one (such as
+  `bg-slate-900`) needs updating. Apps using the library are about 2–3 KB
+  larger, gzipped; apps that do not are unchanged.
+- `on_keydown` on an element that is not a form control, a button or a link
+  stops the arrow keys, Home, End, Page Up/Down and Space from scrolling the
+  page.
+
 ## 0.3.0
 
 Apps that save, and Python that just works: send data to a server, write

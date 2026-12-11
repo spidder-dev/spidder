@@ -299,6 +299,18 @@ pub enum ErrorKind {
     )]
     SetterNeedsValue { setter: String, event: String },
 
+    #[error(
+        "`sorted()` takes a list, and optionally `key=lambda x: ...` and `reverse=`: \
+         this one has {problem}"
+    )]
+    SortedArgs { problem: &'static str },
+
+    #[error(
+        "`modal=True` only works on `dialog(...)`, and only as the literal `True`. \
+         To open and close it, show it conditionally: `dialog(..., modal=True) if open else None`"
+    )]
+    ModalAttr,
+
     #[error("`{component}()` has no parameter `{name}` (it takes: {params})")]
     UnknownProp { component: String, name: String, params: String },
 
