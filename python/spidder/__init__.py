@@ -64,7 +64,7 @@ from .elements import (
 )
 from .reactive import after, component, delete, every, fetch, on_cleanup, on_mount, patch, post, put, state
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "component",
