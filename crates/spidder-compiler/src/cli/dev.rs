@@ -47,6 +47,8 @@ struct Shared {
     /// `public/` beside the entry file: images and other files, served as
     /// they are.
     public: PathBuf,
+    /// The backend that `/api/` requests go to.
+    api: Option<String>,
 }
 
 pub struct Options {
@@ -54,6 +56,10 @@ pub struct Options {
     pub port: u16,
     /// Mount this component instead of the last one in the file.
     pub component: Option<String>,
+    /// Forward requests under `/api/` to this backend, e.g.
+    /// `http://127.0.0.1:5000`, so the app can call its own API without the
+    /// browser's cross-origin rules getting in the way.
+    pub api: Option<String>,
 }
 
 /// Run the server until the process is stopped.
@@ -68,6 +74,7 @@ pub fn serve(options: Options) -> Result<(), String> {
         build: Mutex::new(Build { version: 1, outcome: first }),
         changed: Condvar::new(),
         public: options.input.parent().unwrap_or(Path::new("")).join("public"),
+        api: options.api.clone(),
     });
 
     // Printed before serving, so a test or a script can read the port.
@@ -162,14 +169,26 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
-    // Skip the headers; nothing here depends on them.
-    let mut header = String::new();
-    while reader.read_line(&mut header)? > 2 {
-        header.clear();
+    let mut headers = Vec::new();
+    loop {
+        let mut header = String::new();
+        if reader.read_line(&mut header)? <= 2 {
+            break;
+        }
+        headers.push(header.trim_end().to_string());
     }
 
-    let target = request_line.split_whitespace().nth(1).unwrap_or("/");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("GET").to_string();
+    let target = parts.next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+
+    // The app's own API, on the developer's backend.
+    if let Some(api) = &shared.api
+        && (path == "/api" || path.starts_with("/api/"))
+    {
+        return proxy(&mut stream, &mut reader, api, &method, target, &headers);
+    }
 
     match path {
         "/" | "/index.html" => {
@@ -206,6 +225,68 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
 }
 
 const JS: &str = "text/javascript; charset=utf-8";
+
+/// Forward one request to the backend at `api` and copy its answer back.
+///
+/// Plain HTTP only, which is what a backend on the developer's own machine
+/// speaks. The request is sent with `Connection: close`, so the answer ends
+/// when the backend closes the connection.
+fn proxy(
+    stream: &mut TcpStream,
+    reader: &mut BufReader<TcpStream>,
+    api: &str,
+    method: &str,
+    target: &str,
+    headers: &[String],
+) -> std::io::Result<()> {
+    use std::io::Read;
+
+    let length: usize = headers
+        .iter()
+        .find_map(|header| {
+            let (name, value) = header.split_once(':')?;
+            name.trim().eq_ignore_ascii_case("content-length").then(|| value.trim().parse().ok())?
+        })
+        .unwrap_or(0);
+    let mut body = vec![0u8; length];
+    reader.read_exact(&mut body)?;
+
+    let Some((host, base)) = api.strip_prefix("http://").map(|rest| match rest.split_once('/') {
+        Some((host, base)) => (host.to_string(), format!("/{}", base.trim_end_matches('/'))),
+        None => (host_only(rest), String::new()),
+    }) else {
+        let message = format!("--api must start with http:// (got {api})");
+        return respond(stream, "502 Bad Gateway", "text/plain; charset=utf-8", &message);
+    };
+
+    let mut upstream = match TcpStream::connect(&host) {
+        Ok(upstream) => upstream,
+        Err(err) => {
+            let message = format!(
+                "spidder dev could not reach the API at {api}: {err}. Is the backend running?"
+            );
+            return respond(stream, "502 Bad Gateway", "text/plain; charset=utf-8", &message);
+        }
+    };
+    let mut request = format!("{method} {base}{target} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
+    for header in headers {
+        let name = header.split(':').next().unwrap_or("").trim();
+        if !name.eq_ignore_ascii_case("host") && !name.eq_ignore_ascii_case("connection") {
+            request.push_str(header);
+            request.push_str("\r\n");
+        }
+    }
+    request.push_str("\r\n");
+    upstream.write_all(request.as_bytes())?;
+    upstream.write_all(&body)?;
+    upstream.flush()?;
+    std::io::copy(&mut upstream, stream)?;
+    stream.flush()
+}
+
+fn host_only(rest: &str) -> String {
+    rest.trim_end_matches('/').to_string()
+}
 
 /// A file from `public/`, with its content type. Paths that try to leave
 /// the folder (`..`) are refused.

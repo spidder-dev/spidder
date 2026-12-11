@@ -4,6 +4,27 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **`post`, `put`, `patch` and `delete`**, which give a function that sends
+  and the values that follow it:
+  ```python
+  create, creating, error = post("/api/todos", then=reload)
+  create({"text": text})
+  ```
+  A dict or list body is sent as JSON, a string as text. While a request is
+  out, further calls are ignored (a double-click sends once). `then=` runs
+  after success, with the server's answer. The URL is read when the function
+  is called. Leaving the page cancels the request.
+- **`headers=` and `credentials=`** on `fetch` and the four functions above.
+  Headers that read state, such as a sign-in token, fetch again when they
+  change.
+- **`spidder dev --api URL`** forwards `/api/...` requests to your backend,
+  so a server on another port works without cross-origin setup. Also
+  `api = "..."` under `[tool.spidder]`.
+
 ## 0.2.0
 
 Apps that talk to the world: run code over a component's lifetime, and load

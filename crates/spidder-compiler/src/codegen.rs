@@ -120,16 +120,31 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
         // The URL is a getter: read inside an effect, so a change in what it
         // reads fetches again.
         let call = format!(
-            "__rt.fetchJson(() => {url}, {data}, {loading}, {error})",
+            "__rt.fetchJson(() => {url}, {data}, {loading}, {error}{options})",
             url = js(&fetch.url),
             data = js_ident(&fetch.data),
             loading = js_ident(&fetch.loading),
             error = js_ident(&fetch.error),
+            options = options_js(&fetch.options).map(|o| format!(", {o}")).unwrap_or_default(),
         );
         match &fetch.reload {
             Some(reload) => out.push_str(&format!("  const {} = {call};\n", js_ident(reload))),
             None => out.push_str(&format!("  {call};\n")),
         }
+    }
+    for send in &ir.sends {
+        // A function: calling it sends the request. The URL is read then.
+        out.push_str(&format!(
+            "  const {function} = __rt.send({method}, () => {url}, {pending}, {error}, {result}, {then}, {options});\n",
+            function = js_ident(&send.function),
+            method = js_string(&send.method),
+            url = js(&send.url),
+            pending = js_ident(&send.pending),
+            error = js_ident(&send.error),
+            result = send.result.as_deref().map_or("null".to_string(), js_ident),
+            then = send.then.as_ref().map_or("null".to_string(), callback_js),
+            options = options_js(&send.options).unwrap_or_else(|| "null".to_string()),
+        ));
     }
     for item in &ir.lifecycle {
         let action = action_js(&item.action);
@@ -141,7 +156,7 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
         };
         out.push_str(&format!("  {line};\n"));
     }
-    if !ir.signals.is_empty() || !ir.lifecycle.is_empty() {
+    if !ir.signals.is_empty() || !ir.lifecycle.is_empty() || !ir.sends.is_empty() {
         out.push('\n');
     }
 
@@ -338,6 +353,19 @@ fn action_js(action: &Action) -> String {
             format!("({} ? {} : {otherwise})", js(test), action_js(then))
         }
     }
+}
+
+/// `{ headers: () => ..., credentials: "include" }`, or `None` when no
+/// option was given. Headers are a getter, read when the request is made.
+fn options_js(options: &crate::ir::RequestOptions) -> Option<String> {
+    let mut fields = Vec::new();
+    if let Some(headers) = &options.headers {
+        fields.push(format!("headers: () => {}", js(headers)));
+    }
+    if let Some(credentials) = &options.credentials {
+        fields.push(format!("credentials: {}", js_string(credentials)));
+    }
+    (!fields.is_empty()).then(|| format!("{{ {} }}", fields.join(", ")))
 }
 
 /// A callback passed to a component, as a JavaScript function.

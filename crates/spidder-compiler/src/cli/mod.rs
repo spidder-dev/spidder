@@ -21,8 +21,9 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage:
   spidder new <folder>                          start a project
-  spidder dev [app.py] [--port N] [--component NAME]
-                                                serve with live reload
+  spidder dev [app.py] [--port N] [--component NAME] [--api URL]
+                                                serve with live reload; --api forwards
+                                                /api/ requests to your backend
   spidder build [app.py] [--out-dir DIR] [--component NAME] [--no-css]
                                                 build dist/ for production
   spidder explain [app.py]                      show what each value updates
@@ -53,22 +54,25 @@ pub fn main() -> ExitCode {
 /// The entry file when none is given: `[tool.spidder] entry` in the
 /// `pyproject.toml` here, else `app.py`.
 fn default_entry() -> PathBuf {
-    let configured = std::fs::read_to_string("pyproject.toml").ok().and_then(|text| {
-        let mut in_section = false;
-        for line in text.lines() {
-            let line = line.trim();
-            if line.starts_with('[') {
-                in_section = line == "[tool.spidder]";
-            } else if in_section
-                && let Some(value) = line.strip_prefix("entry").map(str::trim_start)
-                && let Some(value) = value.strip_prefix('=')
-            {
-                return Some(value.trim().trim_matches(['"', '\'']).to_string());
-            }
+    PathBuf::from(setting("entry").unwrap_or_else(|| "app.py".to_string()))
+}
+
+/// A string setting under `[tool.spidder]` in the `pyproject.toml` here.
+fn setting(key: &str) -> Option<String> {
+    let text = std::fs::read_to_string("pyproject.toml").ok()?;
+    let mut in_section = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_section = line == "[tool.spidder]";
+        } else if in_section
+            && let Some(value) = line.strip_prefix(key).map(str::trim_start)
+            && let Some(value) = value.strip_prefix('=')
+        {
+            return Some(value.trim().trim_matches(['"', '\'']).to_string());
         }
-        None
-    });
-    PathBuf::from(configured.unwrap_or_else(|| "app.py".to_string()))
+    }
+    None
 }
 
 /// The component a page mounts: the one asked for, or the entry file's last.
@@ -128,9 +132,14 @@ fn dev_command(args: &[String]) -> ExitCode {
     let mut input = None;
     let mut port = 8000u16;
     let mut component = None;
+    let mut api = setting("api");
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--api" => match args.next() {
+                Some(url) => api = Some(url.clone()),
+                None => return usage_error("--api needs the backend's address, e.g. http://127.0.0.1:5000"),
+            },
             "--port" => match args.next().and_then(|value| value.parse().ok()) {
                 Some(value) => port = value,
                 None => return usage_error("--port needs a number"),
@@ -151,7 +160,7 @@ fn dev_command(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
 
-    match dev::serve(dev::Options { input, port, component }) {
+    match dev::serve(dev::Options { input, port, component, api }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");

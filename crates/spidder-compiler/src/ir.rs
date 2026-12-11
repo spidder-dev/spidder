@@ -15,8 +15,11 @@ pub struct Signal {
     /// Variable name bound to the value, e.g. `count`.
     pub name: String,
     /// Variable name bound to the setter, e.g. `set_count`. Empty for a value
-    /// only `fetch` sets, which has no setter.
+    /// only a request sets, which has no setter.
     pub setter: String,
+    /// Where the value comes from: `state()`, `fetch`, or a sending
+    /// function such as `post`.
+    pub origin: Origin,
     /// Initial value. Its shape is also how the analyser infers the signal's
     /// kind (a `state([])` holds a list).
     pub initial: Expr,
@@ -412,6 +415,14 @@ pub enum Node {
     Slot(String),
 }
 
+/// Where a signal's value comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    State,
+    Fetch,
+    Send,
+}
+
 /// `users, loading, error = fetch(url)`, optionally with a fourth name,
 /// `reload`, a function that fetches again.
 ///
@@ -425,6 +436,39 @@ pub struct Fetch {
     pub loading: String,
     pub error: String,
     pub reload: Option<String>,
+    pub options: RequestOptions,
+    pub at: u32,
+}
+
+/// `headers=` and `credentials=`, given to `fetch` or a sending function.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RequestOptions {
+    /// A dict, read when the request is made. For `fetch` it is read inside
+    /// the effect, so a header that reads state (a sign-in token) fetches
+    /// again when it changes.
+    pub headers: Option<Expr>,
+    /// `"omit"`, `"same-origin"` or `"include"`.
+    pub credentials: Option<String>,
+}
+
+/// `create, creating, error = post(url)`, and `put`, `patch`, `delete`:
+/// a function that sends a request, and the signals that follow it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Send {
+    /// `POST`, `PUT`, `PATCH` or `DELETE`.
+    pub method: String,
+    /// Read when the function is called, not before.
+    pub url: Expr,
+    /// The function, called with an optional body: `create({"text": t})`.
+    pub function: String,
+    /// True while a request is out.
+    pub pending: String,
+    pub error: String,
+    /// The server's answer, if a fourth name asks for it.
+    pub result: Option<String>,
+    /// Runs after a successful request, with the answer.
+    pub then: Option<Callback>,
+    pub options: RequestOptions,
     pub at: u32,
 }
 
@@ -457,6 +501,7 @@ pub struct ComponentIR {
     pub props: Vec<Prop>,
     pub signals: Vec<Signal>,
     pub fetches: Vec<Fetch>,
+    pub sends: Vec<Send>,
     pub lifecycle: Vec<Lifecycle>,
     pub root: Node,
 }
