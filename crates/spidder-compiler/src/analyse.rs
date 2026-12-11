@@ -19,7 +19,7 @@ use ruff_text_size::{Ranged, TextSize};
 
 use crate::error::{CompileError, ErrorKind};
 use crate::ir::{
-    Action, Arg, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Fetch, Handler, Index,
+    Action, Arg, ArithOp, Definition, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Fetch, Handler, Index,
     Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Origin, Prop, PropRole,
     RequestOptions, Send, Signal,
 };
@@ -51,10 +51,70 @@ const BUILTINS: &[&str] = &["len", "list", "reversed", "sorted"];
 /// Python builtins we do not support yet. Named so a call to one is reported
 /// as an unsupported function, not as an unknown HTML element.
 const OTHER_PYTHON_BUILTINS: &[&str] = &[
-    "abs", "all", "any", "bool", "dict", "enumerate", "filter", "float", "format", "int",
-    "isinstance", "map", "max", "min", "print", "range", "repr", "round", "set", "str", "sum",
-    "tuple", "type", "zip",
+    "dict", "filter", "format", "isinstance", "map", "print", "repr", "set", "tuple", "type",
 ];
+
+/// More builtins: (Python name, runtime function, fewest and most
+/// arguments). Each behaves as CPython's does.
+const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
+    ("range", "pyRange", 1, 3),
+    ("enumerate", "pyEnumerate", 1, 2),
+    ("zip", "pyZip", 1, 5),
+    ("min", "pyMin", 1, 99),
+    ("max", "pyMax", 1, 99),
+    ("sum", "pySum", 1, 2),
+    ("abs", "pyAbs", 1, 1),
+    ("round", "pyRound", 1, 2),
+    ("str", "str", 0, 1),
+    ("int", "pyInt", 0, 1),
+    ("float", "pyFloat", 0, 1),
+    ("bool", "truthy", 0, 1),
+    ("any", "pyAny", 1, 1),
+    ("all", "pyAll", 1, 1),
+];
+
+/// String and dict methods: (Python name, runtime function, fewest and most
+/// arguments besides the value itself). The runtime function checks the
+/// value's type, as Python would.
+const METHODS: &[(&str, &str, usize, usize)] = &[
+    ("upper", "pyUpper", 0, 0),
+    ("lower", "pyLower", 0, 0),
+    ("strip", "pyStrip", 0, 1),
+    ("lstrip", "pyLstrip", 0, 1),
+    ("rstrip", "pyRstrip", 0, 1),
+    ("capitalize", "pyCapitalize", 0, 0),
+    ("title", "pyTitle", 0, 0),
+    ("split", "pySplit", 0, 2),
+    ("join", "pyJoin", 1, 1),
+    ("replace", "pyReplace", 2, 3),
+    ("startswith", "pyStartswith", 1, 1),
+    ("endswith", "pyEndswith", 1, 1),
+    ("find", "pyFind", 1, 1),
+    ("zfill", "pyZfill", 1, 1),
+    ("isdigit", "pyIsdigit", 0, 0),
+    ("get", "pyGet", 1, 2),
+    ("keys", "pyKeys", 0, 0),
+    ("values", "pyValues", 0, 0),
+    ("items", "pyItems", 0, 0),
+];
+
+/// What a runtime function returns, for kind inference.
+fn call_kind(function: &str) -> Kind {
+    match function {
+        "pyRange" | "pyEnumerate" | "pyZip" | "pySplit" | "pyKeys" | "pyValues" | "pyItems" => {
+            Kind::List
+        }
+        "pyMin" | "pyMax" | "pyGet" => Kind::Unknown,
+        _ => Kind::Scalar,
+    }
+}
+
+/// Whether a call is to a Python builtin we compile, old or new.
+fn is_python_function(call: &ast::ExprCall) -> bool {
+    builtin_name(call).is_some()
+        || matches!(call.func.as_ref(), PyExpr::Name(name)
+            if FUNCTIONS.iter().any(|(python, ..)| *python == name.id.as_str()))
+}
 
 /// Methods that change a list, dict or set in place.
 const MUTATORS: &[&str] = &[
@@ -67,7 +127,11 @@ const MUTATORS: &[&str] = &[
 /// For a single file. A file that uses components from another file needs
 /// their signatures: see `analyse_module`, and `project` for loading files.
 pub fn analyse(source: &str) -> Result<ModuleIR, CompileError> {
-    Ok(analyse_module(source, &[])?.ir)
+    let ir = analyse_module(source, &[])?.ir;
+    if ir.components.is_empty() {
+        return Err(CompileError::new(ErrorKind::NoComponent, TextSize::new(0)));
+    }
+    Ok(ir)
 }
 
 /// A `from module import name, other as alias` line.
@@ -143,12 +207,15 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
 
     let suite = parsed.into_suite();
     let mut functions = Vec::new();
+    let mut tops: Vec<Top> = Vec::new();
     for stmt in &suite {
         if let Some(func) = component_function(stmt)? {
             functions.push(func);
+        } else if let Some(top) = top_definition(stmt)? {
+            tops.push(top);
         }
     }
-    if functions.is_empty() {
+    if functions.is_empty() && tops.is_empty() {
         return Err(CompileError::new(ErrorKind::NoComponent, TextSize::new(0)));
     }
 
@@ -185,6 +252,48 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
         signatures[index].single = renders_one_element(&signatures, index, &mut Vec::new());
     }
 
+    // Constants and helper signatures, top to bottom: as in Python, a
+    // constant or a default can only use what is defined above it.
+    let later: Vec<String> = tops.iter().map(|top| top.name().to_string()).collect();
+    let mut constants: Vec<Option<Expr>> = Vec::new();
+    for (index, top) in tops.iter().enumerate() {
+        let name = top.name().to_string();
+        if let Some(taken) = reserved(&name) {
+            return Err(CompileError::new(ErrorKind::ReservedName { name, taken }, top.at()));
+        }
+        if signatures.iter().any(|existing| existing.name == name) {
+            return Err(CompileError::new(ErrorKind::DuplicateComponent { name }, top.at()));
+        }
+        let above = |err: CompileError| match &err.kind {
+            ErrorKind::UnknownName { name } if later[index..].contains(name) => CompileError::new(
+                ErrorKind::UsedBeforeDefined { name: name.clone() },
+                err.offset,
+            ),
+            _ => err,
+        };
+        let analyser = Analyser::new(&signatures);
+        let signature = match top {
+            Top::Constant { value, .. } => {
+                let value = analyser.expr(value).map_err(above)?;
+                let kind = analyser.kind(&value);
+                constants.push(Some(value));
+                Signature {
+                    name,
+                    params: Vec::new(),
+                    returns: None,
+                    single: false,
+                    defines: Defines::Constant(kind),
+                }
+            }
+            Top::Function(func) => {
+                constants.push(None);
+                let params = helper_params(func, &analyser).map_err(above)?;
+                Signature { name, params, returns: None, single: false, defines: Defines::Function }
+            }
+        };
+        signatures.push(signature);
+    }
+
     // Names imported from a file that was not given to us: calling one as a
     // component is an error that says where it should come from.
     let unresolved: Vec<(String, String)> = import_lines(source)?
@@ -197,7 +306,7 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
         .collect();
 
     // Pass 2: every body.
-    let local = &signatures[imported_count..];
+    let local = &signatures[imported_count..imported_count + functions.len()];
     let components = functions
         .iter()
         .zip(local)
@@ -207,6 +316,21 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
             analyser.component(func, signature)
         })
         .collect::<Result<_, _>>()?;
+    let helpers = &signatures[imported_count + functions.len()..];
+    let mut definitions = Vec::new();
+    for ((top, constant), signature) in tops.iter().zip(constants).zip(helpers) {
+        definitions.push(match (top, constant) {
+            (Top::Constant { .. }, Some(value)) => {
+                Definition::Constant { name: signature.name.clone(), value }
+            }
+            (Top::Function(func), _) => {
+                let mut analyser = Analyser::new(&signatures);
+                analyser.unresolved = &unresolved;
+                analyser.helper(func, signature)?
+            }
+            _ => unreachable!("a constant always has its value"),
+        });
+    }
 
     // One import per module, for the code generator.
     let mut imports: Vec<ModuleImport> = Vec::new();
@@ -219,7 +343,7 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
     }
 
     let own = signatures.split_off(imported_count);
-    Ok(Analysis { ir: ModuleIR { imports, components }, signatures: own })
+    Ok(Analysis { ir: ModuleIR { imports, definitions, components }, signatures: own })
 }
 
 /// Where `local` is named in an import line, for errors.
@@ -262,12 +386,29 @@ pub struct Signature {
     returns: Option<String>,
     /// Whether it renders exactly one element, so it can be a list row.
     single: bool,
+    /// A component, a helper function, or a constant.
+    defines: Defines,
+}
+
+/// What a top-level name in a file is.
+#[derive(Clone, Copy, PartialEq)]
+enum Defines {
+    Component,
+    /// A plain `def`: its parameters are the signature's params.
+    Function,
+    /// `NAME = value`, of this kind.
+    Constant(Kind),
 }
 
 impl Signature {
-    /// The component's name.
+    /// The component's, helper's or constant's name.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Whether this is a component, rather than a helper or a constant.
+    pub fn is_component(&self) -> bool {
+        self.defines == Defines::Component
     }
 
     /// The same signature as seen from another file: its `return` is only
@@ -350,7 +491,7 @@ fn signature(func: &ast::StmtFunctionDef, source: &str) -> Result<Signature, Com
         _ => None,
     });
 
-    Ok(Signature { name, params, returns, single: false })
+    Ok(Signature { name, params, returns, single: false, defines: Defines::Component })
 }
 
 /// What a component name would clash with, if anything.
@@ -514,6 +655,101 @@ fn component_function(stmt: &Stmt) -> Result<Option<&ast::StmtFunctionDef>, Comp
     }
 }
 
+/// A constant or helper function at the top of a file.
+enum Top<'s> {
+    Constant { name: String, value: &'s PyExpr, at: TextSize },
+    Function(&'s ast::StmtFunctionDef),
+}
+
+impl Top<'_> {
+    fn name(&self) -> &str {
+        match self {
+            Top::Constant { name, .. } => name,
+            Top::Function(func) => func.name.as_str(),
+        }
+    }
+
+    fn at(&self) -> TextSize {
+        match self {
+            Top::Constant { at, .. } => *at,
+            Top::Function(func) => func.name.range().start(),
+        }
+    }
+}
+
+/// A top-level statement that defines a constant or a helper, if it is one.
+/// Imports, docstrings and module dunders (`__all__ = [...]`) are not.
+fn top_definition(stmt: &Stmt) -> Result<Option<Top<'_>>, CompileError> {
+    let named = |target: &PyExpr| match target {
+        PyExpr::Name(name) => Some(name.id.to_string()),
+        _ => None,
+    };
+    let dunder = |name: &str| name.starts_with("__") && name.ends_with("__");
+    match stmt {
+        Stmt::FunctionDef(func) if func.decorator_list.is_empty() => Ok(Some(Top::Function(func))),
+        Stmt::Assign(assign) => {
+            let [target] = assign.targets.as_slice() else {
+                return Err(CompileError::new(
+                    ErrorKind::TopLevelAssign { found: "a = b = value" },
+                    assign.range().start(),
+                ));
+            };
+            let Some(name) = named(target) else {
+                return Err(CompileError::new(
+                    ErrorKind::TopLevelAssign { found: "unpacking assignment" },
+                    assign.range().start(),
+                ));
+            };
+            if dunder(&name) {
+                return Ok(None);
+            }
+            Ok(Some(Top::Constant { name, value: &assign.value, at: target.range().start() }))
+        }
+        // `TAX: float = 0.2`.
+        Stmt::AnnAssign(assign) => match (named(&assign.target), assign.value.as_deref()) {
+            (Some(name), Some(value)) if !dunder(&name) => {
+                Ok(Some(Top::Constant { name, value, at: assign.target.range().start() }))
+            }
+            _ => Ok(None),
+        },
+        _ => Ok(None),
+    }
+}
+
+/// A helper's parameters. Defaults are worked out where the `def` is.
+fn helper_params(func: &ast::StmtFunctionDef, analyser: &Analyser) -> Result<Vec<Param>, CompileError> {
+    let parameters = &func.parameters;
+    let unsupported = |found, at: TextSize| {
+        Err(CompileError::new(ErrorKind::UnsupportedParam { found }, at))
+    };
+    if let Some(param) = parameters.posonlyargs.first() {
+        return unsupported("positional-only parameters (`/`)", param.range().start());
+    }
+    if let Some(param) = &parameters.vararg {
+        return unsupported("`*args`", param.range().start());
+    }
+    if let Some(param) = &parameters.kwarg {
+        return unsupported("`**kwargs`", param.range().start());
+    }
+    let declared = parameters.args.iter().map(|param| (param, false));
+    let keyword_only = parameters.kwonlyargs.iter().map(|param| (param, true));
+    declared
+        .chain(keyword_only)
+        .map(|(param, keyword_only)| {
+            let default = param.default.as_deref().map(|value| analyser.expr(value)).transpose()?;
+            Ok(Param {
+                name: param.parameter.name.to_string(),
+                role: PropRole::Value,
+                kind: Kind::Unknown,
+                arity: None,
+                hint: None,
+                default,
+                keyword_only,
+            })
+        })
+        .collect()
+}
+
 /// Whether an assignment's right-hand side is a `state(...)` call.
 /// spidder's lifetime functions, used as statements in a component body.
 const LIFECYCLE: &[&str] = &["on_mount", "on_cleanup", "every", "after"];
@@ -575,12 +811,15 @@ impl Kind {
 }
 
 /// How a loop variable is bound.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum LocalKind {
     /// A list row's item, which is reactive: reading it subscribes.
     Row,
     /// A plain value: a value-position comprehension or a key function.
     Value,
+    /// One name of `for i, todo in ...` in a list row: position `.1` of the
+    /// row's item, `.0`, which is reactive.
+    RowPart(String, usize),
 }
 
 /// What is in scope while walking one component: its props, signals and
@@ -637,8 +876,140 @@ impl<'a> Analyser<'a> {
         self.functions.iter().find(|(function, _)| function == name).map(|(_, arity)| *arity)
     }
 
+    /// The component with this name.
     fn signature(&self, name: &str) -> Option<&'a Signature> {
-        self.components.iter().find(|signature| signature.name == name)
+        self.components.iter().find(|signature| signature.name == name && signature.is_component())
+    }
+
+    /// The helper or constant with this name, defined at the top of this
+    /// file or imported.
+    fn definition(&self, name: &str) -> Option<&'a Signature> {
+        self.components.iter().find(|signature| signature.name == name && !signature.is_component())
+    }
+
+    /// The helper function a call calls, unless a local name shadows it.
+    fn helper_of(&self, call: &ast::ExprCall) -> Option<&'a Signature> {
+        let PyExpr::Name(name) = call.func.as_ref() else { return None };
+        let id = name.id.as_str();
+        if self.local(id).is_some()
+            || self.current.is_some_and(|current| current.param(id).is_some())
+            || self.signals.iter().any(|signal| signal.name == id || signal.setter == id)
+        {
+            return None;
+        }
+        self.definition(id).filter(|signature| signature.defines == Defines::Function)
+    }
+
+    /// Whether a call produces a value rather than a view: a builtin, a
+    /// method, or a helper function.
+    fn is_value_call(&self, call: &ast::ExprCall) -> bool {
+        is_python_function(call) || is_method_call(call) || self.helper_of(call).is_some()
+    }
+
+    /// A helper call's arguments, in parameter order. A trailing argument
+    /// left out is dropped; one in the middle is `None`, for its default.
+    fn helper_args(
+        &self,
+        call: &ast::ExprCall,
+        helper: &Signature,
+    ) -> Result<Vec<Option<Expr>>, CompileError> {
+        let offset = call.range().start();
+        let problem = |problem: String| {
+            CompileError::new(ErrorKind::HelperArguments { name: helper.name.clone(), problem }, offset)
+        };
+        let positional = helper.params.iter().filter(|param| !param.keyword_only).count();
+        let mut args: Vec<Option<Expr>> = vec![None; helper.params.len()];
+        for (index, arg) in call.arguments.args.iter().enumerate() {
+            if matches!(arg, PyExpr::Starred(_)) {
+                return Err(problem("cannot take `*args` here: pass each argument".into()));
+            }
+            if index >= positional {
+                return Err(problem(format!(
+                    "takes {positional} positional argument{} but {} were given",
+                    if positional == 1 { "" } else { "s" },
+                    call.arguments.args.len()
+                )));
+            }
+            args[index] = Some(self.expr(arg)?);
+        }
+        for keyword in &call.arguments.keywords {
+            let Some(name) = &keyword.arg else {
+                return Err(problem("cannot take `**kwargs` here: pass each argument".into()));
+            };
+            let Some(index) = helper.params.iter().position(|param| param.name == name.as_str()) else {
+                return Err(problem(format!("has no parameter `{name}`")));
+            };
+            if args[index].is_some() {
+                return Err(problem(format!("got two values for `{name}`")));
+            }
+            args[index] = Some(self.expr(&keyword.value)?);
+        }
+        for (param, arg) in helper.params.iter().zip(&args) {
+            if arg.is_none() && param.default.is_none() {
+                return Err(problem(format!("is missing its argument `{}`", param.name)));
+            }
+        }
+        while args.last().is_some_and(Option::is_none) {
+            args.pop();
+        }
+        Ok(args)
+    }
+
+    /// Analyse a helper function's body: assignments, then `return`.
+    fn helper(
+        mut self,
+        func: &ast::StmtFunctionDef,
+        signature: &Signature,
+    ) -> Result<Definition, CompileError> {
+        for param in &signature.params {
+            self.locals.push((param.name.clone(), LocalKind::Value));
+        }
+        let mut body = Vec::new();
+        let mut result = None;
+        for (index, stmt) in func.body.iter().enumerate() {
+            let bad = |found| Err(CompileError::new(ErrorKind::HelperStatement { found }, stmt.range().start()));
+            if result.is_some() {
+                return bad("code after `return`");
+            }
+            match stmt {
+                // A docstring.
+                Stmt::Expr(expr) if index == 0 && matches!(expr.value.as_ref(), PyExpr::StringLiteral(_)) => {}
+                Stmt::Assign(assign) => {
+                    let [PyExpr::Name(target)] = assign.targets.as_slice() else {
+                        return bad("an assignment to anything but one name");
+                    };
+                    let value = self.expr(&assign.value)?;
+                    let name = target.id.to_string();
+                    if self.local(&name).is_none() {
+                        self.locals.push((name.clone(), LocalKind::Value));
+                    }
+                    body.push((name, value));
+                }
+                Stmt::Return(ret) => {
+                    result = Some(match ret.value.as_deref() {
+                        Some(value) => self.expr(value)?,
+                        None => Expr::None,
+                    });
+                }
+                Stmt::If(_) => return bad("an `if` statement"),
+                Stmt::For(_) | Stmt::While(_) => {
+                    return bad("a loop (build lists with `[x for x in items]`)");
+                }
+                _ => return bad("this statement"),
+            }
+        }
+        let Some(result) = result else {
+            return Err(CompileError::new(
+                ErrorKind::HelperStatement { found: "a body without a final `return`" },
+                func.name.range().start(),
+            ));
+        };
+        let params = signature
+            .params
+            .iter()
+            .map(|param| (param.name.clone(), param.default.clone()))
+            .collect();
+        Ok(Definition::Function { name: signature.name.clone(), params, body, result })
     }
 
     /// Whether a component's view is exactly one element, so it can be a
@@ -655,7 +1026,7 @@ impl<'a> Analyser<'a> {
     }
 
     fn local(&self, name: &str) -> Option<LocalKind> {
-        self.locals.iter().rev().find(|(local, _)| local == name).map(|(_, kind)| *kind)
+        self.locals.iter().rev().find(|(local, _)| local == name).map(|(_, kind)| kind.clone())
     }
 
     fn component(
@@ -1005,7 +1376,9 @@ impl<'a> Analyser<'a> {
     fn node(&self, expr: &PyExpr) -> Result<Node, CompileError> {
         match expr {
             // `len(items)` and friends in child position are text.
-            PyExpr::Call(call) if builtin_name(call).is_some() => Ok(Node::Text(self.expr(expr)?)),
+            PyExpr::Call(call) if self.is_value_call(call) => {
+                Ok(Node::Text(self.expr(expr)?))
+            }
             PyExpr::Call(call) => {
                 let (node, key) = self.call_node(call)?;
                 if let Some(key) = key {
@@ -1048,25 +1421,36 @@ impl<'a> Analyser<'a> {
 
     /// Analyse `[row for var in source if cond]` in child position.
     fn each(&self, comp: &ast::ExprListComp) -> Result<Node, CompileError> {
-        let (var, source, conditions) = self.generator(comp)?;
+        let (var, unpack, source, conditions) = self.generator(comp)?;
 
         // Filters run over plain items as part of computing the visible list.
         let source = if conditions.is_empty() {
             source
         } else {
+            // With unpacking, the filter's parameter is destructured, so the
+            // item is put back together from its names.
+            let item = if unpack.is_empty() {
+                Expr::VarRead(var.clone())
+            } else {
+                Expr::List(unpack.iter().map(|name| Expr::VarRead(name.clone())).collect())
+            };
             Expr::Comprehension {
-                elt: Box::new(Expr::VarRead(var.clone())),
+                elt: Box::new(item),
                 var: var.clone(),
+                unpack: unpack.clone(),
                 source: Box::new(self.iterable(source)),
                 conditions,
             }
         };
 
         // The row's item is reactive inside the row, so a replaced item updates
-        // only the nodes that read it.
-        let row_scope = self.with_local(&var, LocalKind::Row);
+        // only the nodes that read it. Unpacked names read its positions.
+        let mut row_scope = self.with_local(&var, LocalKind::Row);
+        for (position, name) in unpack.iter().enumerate() {
+            row_scope = row_scope.with_local(name, LocalKind::RowPart(var.clone(), position));
+        }
         let (row, key) = match comp.elt.as_ref() {
-            PyExpr::Call(call) if builtin_name(call).is_none() => {
+            PyExpr::Call(call) if !self.is_value_call(call) => {
                 let (row, key) = row_scope.call_node(call)?;
                 // A row is moved as one DOM node, so a component row must
                 // render exactly one element.
@@ -1098,7 +1482,11 @@ impl<'a> Analyser<'a> {
         let key = match key {
             None => None,
             Some(keyword) => {
-                let key = self.with_local(&var, LocalKind::Value).expr(&keyword.value)?;
+                let mut key_scope = self.with_local(&var, LocalKind::Value);
+                for name in &unpack {
+                    key_scope = key_scope.with_local(name, LocalKind::Value);
+                }
+                let key = key_scope.expr(&keyword.value)?;
                 if key.is_dynamic() {
                     return Err(CompileError::new(
                         ErrorKind::KeyReadsState,
@@ -1113,6 +1501,7 @@ impl<'a> Analyser<'a> {
             at: comp.range().start().to_u32(),
             source,
             var,
+            unpack,
             key,
             row: Box::new(row),
         })
@@ -1120,12 +1509,14 @@ impl<'a> Analyser<'a> {
 
     /// Validate a comprehension's single `for` clause.
     ///
-    /// Returns the loop variable, the source, and the `if` filters analysed
-    /// with the loop variable bound to a plain value.
+    /// Returns the loop variable, the names it is unpacked into (if any),
+    /// the source, and the `if` filters analysed with the loop variable bound
+    /// to a plain value.
+    #[allow(clippy::type_complexity)]
     fn generator(
         &self,
         comp: &ast::ExprListComp,
-    ) -> Result<(String, Expr, Vec<Expr>), CompileError> {
+    ) -> Result<(String, Vec<String>, Expr, Vec<Expr>), CompileError> {
         let offset = comp.range().start();
         let [generator] = comp.generators.as_slice() else {
             return Err(CompileError::new(
@@ -1139,24 +1530,44 @@ impl<'a> Analyser<'a> {
                 offset,
             ));
         }
-        let PyExpr::Name(target) = &generator.target else {
-            return Err(CompileError::new(
-                ErrorKind::ComprehensionShape {
-                    found: "unpacking the loop variable (use a single name)",
-                },
-                generator.target.range().start(),
-            ));
+        // `for todo in ...` or `for i, todo in ...`.
+        let (var, unpack) = match &generator.target {
+            PyExpr::Name(target) => (target.id.to_string(), Vec::new()),
+            PyExpr::Tuple(tuple)
+                if tuple.elts.len() >= 2 && tuple.elts.iter().all(|elt| matches!(elt, PyExpr::Name(_))) =>
+            {
+                let names = tuple
+                    .elts
+                    .iter()
+                    .map(|elt| match elt {
+                        PyExpr::Name(name) => name.id.to_string(),
+                        _ => unreachable!("checked"),
+                    })
+                    .collect();
+                // A name no Python code can write, unique per nesting depth.
+                (format!("__item{}", self.locals.len()), names)
+            }
+            _ => {
+                return Err(CompileError::new(
+                    ErrorKind::ComprehensionShape {
+                        found: "this loop target (use a name, or names: `for i, todo in ...`)",
+                    },
+                    generator.target.range().start(),
+                ));
+            }
         };
 
-        let var = target.id.to_string();
         let source = self.expr(&generator.iter)?;
-        let filter_scope = self.with_local(&var, LocalKind::Value);
+        let mut filter_scope = self.with_local(&var, LocalKind::Value);
+        for name in &unpack {
+            filter_scope = filter_scope.with_local(name, LocalKind::Value);
+        }
         let conditions = generator
             .ifs
             .iter()
             .map(|condition| Ok(filter_scope.truthy(filter_scope.expr(condition)?)))
             .collect::<Result<_, CompileError>>()?;
-        Ok((var, source, conditions))
+        Ok((var, unpack, source, conditions))
     }
 
     /// Analyse a call in the view: a component, or an element.
@@ -1693,16 +2104,25 @@ impl<'a> Analyser<'a> {
             PyExpr::BooleanLiteral(lit) => Ok(Expr::Bool(lit.value)),
             PyExpr::NoneLiteral(_) => Ok(Expr::None),
 
-            // `-1`. Only literals: general arithmetic is a later milestone.
+            // `-1` is a literal; `-x` negates at run time.
             PyExpr::UnaryOp(unary) if matches!(unary.op, ast::UnaryOp::USub) => {
                 match unary.operand.as_ref() {
                     PyExpr::NumberLiteral(lit) => number(&lit.value, true, offset),
-                    _ => Err(CompileError::new(
-                        ErrorKind::UnsupportedExpr { found: "negation of a non-literal" },
-                        offset,
-                    )),
+                    other => Ok(Expr::Neg(Box::new(self.expr(other)?))),
                 }
             }
+            // `+x` is `x` for a number; `pos` checks it is one.
+            PyExpr::UnaryOp(unary) if matches!(unary.op, ast::UnaryOp::UAdd) => Ok(Expr::Call {
+                function: "pyPos".into(),
+                args: vec![self.expr(&unary.operand)?],
+            }),
+
+            // `a - b`, `a * b`, `a / b`, `a // b`, `a % b`, `a ** b`.
+            PyExpr::BinOp(binop) if arith_op(binop.op).is_some() => Ok(Expr::Arith {
+                op: arith_op(binop.op).expect("checked"),
+                left: Box::new(self.expr(&binop.left)?),
+                right: Box::new(self.expr(&binop.right)?),
+            }),
 
             PyExpr::Name(name) => {
                 let id = name.id.to_string();
@@ -1710,6 +2130,10 @@ impl<'a> Analyser<'a> {
                     // A row's item is reactive; a plain loop value is not.
                     Some(LocalKind::Row) => Ok(Expr::SignalRead(id)),
                     Some(LocalKind::Value) => Ok(Expr::VarRead(id)),
+                    Some(LocalKind::RowPart(item, position)) => Ok(Expr::Index {
+                        base: Box::new(Expr::SignalRead(item)),
+                        index: Index::Position(position as i64),
+                    }),
                     None if self.current.and_then(|current| current.param(&id)).is_some() => {
                         let prop = self.prop(&id).expect("not shadowed");
                         match prop.role {
@@ -1733,6 +2157,13 @@ impl<'a> Analyser<'a> {
                     None if self.is_function(&id) => {
                         Err(CompileError::new(ErrorKind::CallbackAsValue { name: id }, offset))
                     }
+                    // A constant from the top of this file, or imported.
+                    None if self.definition(&id).is_some() => {
+                        match self.definition(&id).expect("checked").defines {
+                            Defines::Constant(_) => Ok(Expr::VarRead(id)),
+                            _ => Err(CompileError::new(ErrorKind::HelperAsValue { name: id }, offset)),
+                        }
+                    }
                     None => Err(CompileError::new(ErrorKind::UnknownName { name: id }, offset)),
                 }
             }
@@ -1752,7 +2183,50 @@ impl<'a> Analyser<'a> {
                             parts.push(Expr::Str(literal.value.to_string()));
                         }
                         ast::InterpolatedStringElement::Interpolation(interpolation) => {
-                            parts.push(self.expr(&interpolation.expression)?);
+                            let value = self.expr(&interpolation.expression)?;
+                            let repr = match interpolation.conversion {
+                                ast::ConversionFlag::None | ast::ConversionFlag::Str => false,
+                                ast::ConversionFlag::Repr => true,
+                                ast::ConversionFlag::Ascii => {
+                                    return Err(CompileError::new(
+                                        ErrorKind::UnsupportedExpr { found: "`!a` in an f-string (use `!r`)" },
+                                        interpolation.range().start(),
+                                    ));
+                                }
+                            };
+                            let spec = match &interpolation.format_spec {
+                                None => String::new(),
+                                Some(spec) => {
+                                    let mut text = String::new();
+                                    for part in spec.elements.iter() {
+                                        match part {
+                                            ast::InterpolatedStringElement::Literal(literal) => {
+                                                text.push_str(&literal.value);
+                                            }
+                                            ast::InterpolatedStringElement::Interpolation(_) => {
+                                                return Err(CompileError::new(
+                                                    ErrorKind::UnsupportedExpr {
+                                                        found: "a computed format spec (write it out, e.g. `{x:.2f}`)",
+                                                    },
+                                                    spec.range().start(),
+                                                ));
+                                            }
+                                        }
+                                    }
+                                    text
+                                }
+                            };
+                            if spec.is_empty() && !repr {
+                                parts.push(value);
+                            } else {
+                                if !spec.is_empty() && !valid_format_spec(&spec) {
+                                    return Err(CompileError::new(
+                                        ErrorKind::FormatSpec { spec },
+                                        interpolation.range().start(),
+                                    ));
+                                }
+                                parts.push(Expr::Format { value: Box::new(value), spec, repr });
+                            }
                         }
                     }
                 }
@@ -1832,20 +2306,105 @@ impl<'a> Analyser<'a> {
                 Ok(Expr::Dict(entries))
             }
 
+            // `items[1:3]`, `text[:20]`, `xs[::-1]`.
+            PyExpr::Subscript(subscript) if matches!(subscript.slice.as_ref(), PyExpr::Slice(_)) => {
+                let PyExpr::Slice(slice) = subscript.slice.as_ref() else { unreachable!("checked") };
+                let part = |part: &Option<Box<PyExpr>>| -> Result<Option<Box<Expr>>, CompileError> {
+                    part.as_deref().map(|part| self.expr(part).map(Box::new)).transpose()
+                };
+                Ok(Expr::Slice {
+                    base: Box::new(self.expr(&subscript.value)?),
+                    start: part(&slice.lower)?,
+                    stop: part(&slice.upper)?,
+                    step: part(&slice.step)?,
+                })
+            }
+            // `item["name"]` and `items[0]` as before; `items[i]` at run time.
             PyExpr::Subscript(subscript) => Ok(Expr::Index {
                 base: Box::new(self.expr(&subscript.value)?),
-                index: index(&subscript.slice)?,
+                index: match index(&subscript.slice) {
+                    Ok(index) => index,
+                    Err(_) => Index::Dynamic(Box::new(self.expr(&subscript.slice)?)),
+                },
             }),
 
             PyExpr::ListComp(comp) => {
-                let (var, source, conditions) = self.generator(comp)?;
-                let elt = self.with_local(&var, LocalKind::Value).expr(&comp.elt)?;
+                let (var, unpack, source, conditions) = self.generator(comp)?;
+                let mut scope = self.with_local(&var, LocalKind::Value);
+                for name in &unpack {
+                    scope = scope.with_local(name, LocalKind::Value);
+                }
+                let elt = scope.expr(&comp.elt)?;
                 Ok(Expr::Comprehension {
                     elt: Box::new(elt),
                     var,
+                    unpack,
                     source: Box::new(self.iterable(source)),
                     conditions,
                 })
+            }
+
+            // `name.upper()`, `", ".join(tags)`, `user.get("name", "-")`.
+            PyExpr::Call(call) if is_method_call(call) => {
+                if let Some(err) = self.mutation_error(call) {
+                    return Err(err);
+                }
+                let PyExpr::Attribute(attribute) = call.func.as_ref() else { unreachable!("checked") };
+                let method = attribute.attr.as_str();
+                let Some((_, function, fewest, most)) = METHODS.iter().find(|(name, ..)| *name == method) else {
+                    let supported: Vec<&str> = METHODS.iter().map(|(name, ..)| *name).collect();
+                    return Err(CompileError::new(
+                        ErrorKind::UnsupportedMethod { name: method.to_string(), supported: supported.join(", ") },
+                        offset,
+                    ));
+                };
+                let given = call.arguments.args.len();
+                if !call.arguments.keywords.is_empty() || given < *fewest || given > *most {
+                    return Err(CompileError::new(
+                        ErrorKind::CallArguments { name: format!(".{method}()"), fewest: *fewest, most: *most, given },
+                        offset,
+                    ));
+                }
+                let mut args = vec![self.expr(&attribute.value)?];
+                for arg in call.arguments.args.iter() {
+                    args.push(self.expr(arg)?);
+                }
+                Ok(Expr::Call { function: function.to_string(), args })
+            }
+
+            // `round(x, 2)`, `range(10)`, `int(text)` and the rest.
+            PyExpr::Call(call)
+                if matches!(call.func.as_ref(), PyExpr::Name(name)
+                    if FUNCTIONS.iter().any(|(python, ..)| *python == name.id.as_str())) =>
+            {
+                let PyExpr::Name(name) = call.func.as_ref() else { unreachable!("checked") };
+                let python = name.id.as_str();
+                let (_, function, fewest, most) =
+                    FUNCTIONS.iter().find(|(candidate, ..)| *candidate == python).expect("checked");
+                let given = call.arguments.args.len();
+                if !call.arguments.keywords.is_empty() || given < *fewest || given > *most {
+                    return Err(CompileError::new(
+                        ErrorKind::CallArguments { name: format!("{python}()"), fewest: *fewest, most: *most, given },
+                        offset,
+                    ));
+                }
+                // `str()`, `int()`, `float()`, `bool()` with nothing are constants.
+                if given == 0 {
+                    return Ok(match python {
+                        "str" => Expr::Str(String::new()),
+                        "int" => Expr::Num("0".into()),
+                        "float" => Expr::Num("0.0".into()),
+                        _ => Expr::Bool(false),
+                    });
+                }
+                let args = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<_, _>>()?;
+                Ok(Expr::Call { function: function.to_string(), args })
+            }
+
+            // `money(total)`: a helper defined at the top of a file.
+            PyExpr::Call(call) if self.helper_of(call).is_some() => {
+                let helper = self.helper_of(call).expect("checked");
+                Ok(Expr::Helper { name: helper.name.clone(), args: self.helper_args(call, helper)? })
             }
 
             PyExpr::Call(call) => {
@@ -2010,12 +2569,33 @@ impl<'a> Analyser<'a> {
                 }
             }
             Expr::PropRead(name) => self.prop(name).map_or(Kind::Unknown, |prop| prop.kind),
+            Expr::Arith { op: ArithOp::Mul, left, right } => {
+                if self.kind(left) == Kind::List || self.kind(right) == Kind::List {
+                    Kind::List
+                } else {
+                    Kind::Scalar
+                }
+            }
+            Expr::Arith { .. } | Expr::Neg(_) | Expr::Format { .. } => Kind::Scalar,
+            Expr::Call { function, .. } => call_kind(function),
+            Expr::Slice { base, .. } => match self.kind(base) {
+                Kind::List => Kind::List,
+                Kind::Scalar => Kind::Scalar,
+                _ => Kind::Unknown,
+            },
             Expr::Logical { native: true, .. } => Kind::Scalar,
             Expr::Cond { then, otherwise, .. } => {
                 let (then, otherwise) = (self.kind(then), self.kind(otherwise));
                 if then == otherwise { then } else { Kind::Unknown }
             }
-            Expr::VarRead(_) | Expr::Index { .. } | Expr::Logical { .. } => Kind::Unknown,
+            // A constant's kind is known; a loop variable's is not.
+            Expr::VarRead(name) if self.local(name).is_none() => match self.definition(name) {
+                Some(Signature { defines: Defines::Constant(kind), .. }) => *kind,
+                _ => Kind::Unknown,
+            },
+            Expr::VarRead(_) | Expr::Index { .. } | Expr::Logical { .. } | Expr::Helper { .. } => {
+                Kind::Unknown
+            }
         }
     }
 
@@ -2139,6 +2719,62 @@ fn index(slice: &PyExpr) -> Result<Index, CompileError> {
 /// Whether an expression is a literal string, number, boolean or `None`.
 fn is_scalar_literal(expr: &Expr) -> bool {
     matches!(expr, Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None)
+}
+
+/// The arithmetic operator a Python operator is, other than `+`.
+fn arith_op(op: ast::Operator) -> Option<ArithOp> {
+    Some(match op {
+        ast::Operator::Sub => ArithOp::Sub,
+        ast::Operator::Mult => ArithOp::Mul,
+        ast::Operator::Div => ArithOp::Div,
+        ast::Operator::FloorDiv => ArithOp::FloorDiv,
+        ast::Operator::Mod => ArithOp::Mod,
+        ast::Operator::Pow => ArithOp::Pow,
+        _ => return None,
+    })
+}
+
+/// Whether a call is a method call on a value: `name.upper()`.
+fn is_method_call(call: &ast::ExprCall) -> bool {
+    matches!(call.func.as_ref(), PyExpr::Attribute(attribute)
+        if !MUTATORS.contains(&attribute.attr.as_str()))
+}
+
+/// Whether an f-string format spec is one the runtime understands:
+/// `[[fill]align][sign][0][width][,][.precision][type]`, with type one of
+/// `d f e % s` or none.
+fn valid_format_spec(spec: &str) -> bool {
+    let chars: Vec<char> = spec.chars().collect();
+    let mut i = 0;
+    let align = |c: char| matches!(c, '<' | '>' | '^' | '=');
+    if chars.len() >= 2 && align(chars[1]) {
+        i = 2;
+    } else if !chars.is_empty() && align(chars[0]) {
+        i = 1;
+    }
+    if i < chars.len() && matches!(chars[i], '+' | '-' | ' ') {
+        i += 1;
+    }
+    while i < chars.len() && chars[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i < chars.len() && chars[i] == ',' {
+        i += 1;
+    }
+    if i < chars.len() && chars[i] == '.' {
+        i += 1;
+        let start = i;
+        while i < chars.len() && chars[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == start {
+            return false;
+        }
+    }
+    if i < chars.len() && matches!(chars[i], 'd' | 'f' | 'e' | '%' | 's') {
+        i += 1;
+    }
+    i == chars.len()
 }
 
 fn stmt_label(stmt: &Stmt) -> &'static str {

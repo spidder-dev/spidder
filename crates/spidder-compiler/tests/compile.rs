@@ -622,8 +622,8 @@ def I():
     assert!(js.contains("xs.get().at(-1)"), "{js}");
 
     let sliced = "@component\ndef S():\n    xs, set_xs = state([1])\n    return p(xs[1:])\n";
-    let err = compile(sliced).expect_err("slices should be rejected");
-    assert!(err.to_string().contains("a slice"), "{err}");
+    let js = compile(sliced).expect("slices compile");
+    assert!(js.contains("__rt.pySlice(xs.get(), 1, null, null)"), "{js}");
 }
 
 #[test]
@@ -640,9 +640,10 @@ def L():
 
 #[test]
 fn unsupported_calls_name_the_supported_builtins() {
-    let source = "@component\ndef U():\n    return p(max(1, 2))\n";
+    let source = "@component\ndef U():\n    return p(print(1))\n";
     let err = compile(source).expect_err("should reject");
     assert!(err.to_string().contains("len, list, reversed, sorted"), "{err}");
+    assert!(err.to_string().contains("range"), "{err}");
 }
 
 // --- Dynamic attributes ---------------------------------------------------
@@ -1411,4 +1412,151 @@ fn sending_misuse_is_reported() {
 
     let source = "@component\ndef App():\n    save, saving, error = post(\"/x\")\n    return button(\"x\", on_click=lambda: save(1, 2))\n";
     rejects(source, "callback `save` takes 1 argument(s), found 2", 4);
+}
+
+// --- Everyday Python (Phase 8) ----------------------------------------------
+
+/// The JavaScript for `p(<expr>)` in a component with a few values.
+fn expr_js(expr: &str) -> String {
+    let source = format!(
+        "@component\ndef E():\n    n, set_n = state(7)\n    s, set_s = state(\"ab\")\n    xs, set_xs = state([1, 2])\n    d, set_d = state({{\"a\": 1}})\n    return p({expr})\n"
+    );
+    compile(&source).unwrap_or_else(|err| panic!("`{expr}` should compile: {err}"))
+}
+
+#[test]
+fn arithmetic_follows_python() {
+    // Each operator goes through the runtime, which behaves like Python:
+    // `-7 // 2` is -4, `"ab" * 3` repeats, dividing by zero raises.
+    for (op, function) in [("-", "pySub"), ("*", "pyMul"), ("/", "pyDiv"), ("//", "pyFloordiv"), ("%", "pyMod"), ("**", "pyPow")] {
+        let js = expr_js(&format!("n {op} 2"));
+        assert!(js.contains(&format!("__rt.{function}(n.get(), 2)")), "{op}: {js}");
+    }
+    assert!(expr_js("-n").contains("__rt.pyNeg(n.get())"));
+    assert!(expr_js("+n").contains("__rt.pyPos(n.get())"));
+    // A negative literal stays a literal.
+    assert!(expr_js("-3").contains("(-3)") || expr_js("-3").contains("-3"));
+}
+
+#[test]
+fn builtins_and_methods_call_the_runtime() {
+    assert!(expr_js("round(n / 3, 2)").contains("__rt.pyRound(__rt.pyDiv(n.get(), 3), 2)"));
+    assert!(expr_js("max(n, 10)").contains("__rt.pyMax(n.get(), 10)"));
+    assert!(expr_js("s.upper()").contains("__rt.pyUpper(s.get())"));
+    assert!(expr_js("\", \".join(s.split())").contains("__rt.pyJoin(\", \", __rt.pySplit(s.get()))"));
+    assert!(expr_js("d.get(\"b\", 0)").contains("__rt.pyGet(d.get(), \"b\", 0)"));
+    // With no argument, `str()`, `int()` and friends are constants, written once.
+    assert!(expr_js("int()").contains("createTextNode(\"0\")"), "{}", expr_js("int()"));
+}
+
+#[test]
+fn slices_and_computed_indexes() {
+    assert!(expr_js("xs[1:]").contains("__rt.pySlice(xs.get(), 1, null, null)"));
+    assert!(expr_js("s[::-1]").contains("__rt.pySlice(s.get(), null, null, (-1))") || expr_js("s[::-1]").contains("__rt.pySlice(s.get(), null, null, -1)"));
+    assert!(expr_js("xs[n]").contains("__rt.pyAt(xs.get(), n.get())"));
+    // A literal position keeps the direct form.
+    assert!(expr_js("xs[0]").contains("xs.get().at(0)"));
+}
+
+#[test]
+fn format_specs_and_repr() {
+    let js = expr_js("f\"{n:05d} {s!r}\"");
+    assert!(js.contains("__rt.pyFormat(n.get(), \"05d\", false)"), "{js}");
+    assert!(js.contains("__rt.pyFormat(s.get(), \"\", true)"), "{js}");
+    // A formatted part is already text: no `str()` around it.
+    assert!(!js.contains("__rt.str(__rt.pyFormat"), "{js}");
+}
+
+#[test]
+fn loops_unpack_into_names() {
+    let source = "@component\ndef L():\n    xs, set_xs = state([\"a\"])\n    return ul([li(f\"{i}:{x}\", key=x) for i, x in enumerate(xs)])\n";
+    let js = compile(source).expect("compiles");
+    // The key function destructures; the row reads positions of its item.
+    assert!(js.contains("__rt.pyEnumerate(xs.get()), ([i, x]) => x"), "{js}");
+    assert!(js.contains(".get().at(0)") && js.contains(".get().at(1)"), "{js}");
+
+    // As a value (not rows), the item is destructured in the parameter.
+    let value = expr_js("str([a * b for a, b in zip(xs, xs)])");
+    assert!(value.contains(".map(([a, b]) => __rt.pyMul(a, b))"), "{value}");
+}
+
+#[test]
+fn everyday_python_errors() {
+    let wrap = |expr: &str| format!("@component\ndef E():\n    s, set_s = state(\"x\")\n    return p({expr})\n");
+    rejects(&wrap("s.casefold()"), "casefold", 4);
+    rejects(&wrap("round(1, 2, 3)"), "round", 4);
+    rejects(&wrap("f\"{s:q}\""), "q", 4);
+    rejects(&wrap("f\"{s!a}\""), "", 4);
+}
+
+#[test]
+fn constants_and_helpers_at_the_top_of_a_file() {
+    let source = r#"
+TAX = 0.2
+SIZES: list = ["S", "M"]
+
+def money(amount, places=2):
+    """Format an amount."""
+    rounded = round(amount, places)
+    return f"${rounded:,.2f}"
+
+def taxed(amount, *, rate=TAX):
+    return amount * (1 + rate)
+
+@component
+def Cart():
+    price, set_price = state(10)
+    return div(p(money(taxed(price, rate=0.1))), p(SIZES[-1]), p(money(price, places=0)))
+"#;
+    let js = compile(source).expect("compiles");
+    assert!(js.contains("export const TAX = 0.2;"), "{js}");
+    assert!(js.contains("export const SIZES = [\"S\", \"M\"];"), "{js}");
+    assert!(js.contains("export function money(amount, places = 2) {"), "{js}");
+    assert!(js.contains("  let rounded = __rt.pyRound(amount, places);"), "{js}");
+    assert!(js.contains("export function taxed(amount, rate = TAX) {"), "{js}");
+    // Keywords become positions; the call is live because `price` is read.
+    assert!(js.contains("money(taxed(price.get(), 0.1))"), "{js}");
+    assert!(js.contains("money(price.get(), 0)"), "{js}");
+    assert!(js.contains("SIZES.at(-1)"), "{js}");
+}
+
+#[test]
+fn helpers_can_assign_a_name_again() {
+    let source = "def shout(text):\n    text = text.strip()\n    loud = text.upper()\n    loud = loud + \"!\"\n    return loud\n\n@component\ndef E():\n    return p(shout(\" hi \"))\n";
+    let js = compile(source).expect("compiles");
+    // Declared once; a second `let`, or `let` on a parameter, is a
+    // JavaScript syntax error.
+    assert!(js.contains("  text = __rt.pyStrip(text);"), "{js}");
+    assert!(js.contains("  let loud = __rt.pyUpper(text);"), "{js}");
+    assert!(js.contains("  loud = (__rt.str(loud) + \"!\");"), "{js}");
+    assert_eq!(js.matches("let ").count(), 1, "{js}");
+}
+
+#[test]
+fn helper_calls_are_checked() {
+    let helper = "def area(w, h=1):\n    return w * h\n\n";
+    let wrap = |call: &str| format!("{helper}@component\ndef E():\n    return p({call})\n");
+    rejects(&wrap("area()"), "`area()` is missing its argument `w`", 6);
+    rejects(&wrap("area(1, 2, 3)"), "`area()` takes 2 positional arguments but 3 were given", 6);
+    rejects(&wrap("area(1, depth=2)"), "`area()` has no parameter `depth`", 6);
+    rejects(&wrap("area(1, w=2)"), "`area()` got two values for `w`", 6);
+    rejects(&wrap("str(area)"), "`area` is a function: call it here", 6);
+    // A middle argument left to its default is `undefined` in JavaScript.
+    let js = compile("def box(a, b=1, c=2):\n    return a + b + c\n\n@component\ndef E():\n    return p(box(1, c=5))\n").expect("compiles");
+    assert!(js.contains("box(1, undefined, 5)"), "{js}");
+}
+
+#[test]
+fn helper_and_constant_errors() {
+    rejects("def f(x):\n    if x:\n        return 1\n    return 2\n\n@component\ndef E():\n    return p(f(1))\n", "not an `if` statement", 2);
+    rejects("def f(x):\n    y = x\n\n@component\ndef E():\n    return p(f(1))\n", "without a final `return`", 1);
+    rejects("A = B\nB = 1\n\n@component\ndef E():\n    return p(A)\n", "`B` is used before it is defined", 1);
+    rejects("a, b = 1, 2\n\n@component\ndef E():\n    return p(a)\n", "unpacking assignment", 1);
+    rejects("def span(x):\n    return x\n\n@component\ndef E():\n    return p(\"x\")\n", "cannot be named `span`: that name is an HTML element", 1);
+    rejects("def f(*args):\n    return 1\n\n@component\ndef E():\n    return p(f())\n", "`*args`", 1);
+    // Module dunders are metadata, not constants.
+    compile("__all__ = [\"E\"]\n\n@component\ndef E():\n    return p(\"x\")\n").expect("compiles");
+    // Inside a component, a prop or state shadows a module name, as in Python.
+    let js = compile("N = 1\n\n@component\ndef E(N: int = 2):\n    return p(N)\n").expect("compiles");
+    assert!(js.contains("__rt.str(N())"), "{js}");
 }

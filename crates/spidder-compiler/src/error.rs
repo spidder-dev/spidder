@@ -81,6 +81,27 @@ pub enum ErrorKind {
     UnknownName { name: String },
 
     #[error(
+        "`{name}` is a function: call it here (`{name}(...)`). Only lambdas \
+         can be passed as values"
+    )]
+    HelperAsValue { name: String },
+
+    #[error(
+        "a helper function can only contain assignments and a final `return`, \
+         not {found}. Use `a if test else b` to choose a value"
+    )]
+    HelperStatement { found: &'static str },
+
+    #[error("a top-level `{found}` is not supported: write `NAME = value`")]
+    TopLevelAssign { found: &'static str },
+
+    #[error("`{name}` is used before it is defined: move it below `{name} = ...`")]
+    UsedBeforeDefined { name: String },
+
+    #[error("`{name}()` {problem}")]
+    HelperArguments { name: String, problem: String },
+
+    #[error(
         "`{name}` must be a lambda calling a state setter or a callback prop, \
          e.g. `{name}=lambda: set_count(count + 1)`. To do more, use a tuple, \
          `lambda: (add(), set_text(\"\"))`, or a condition, \
@@ -163,6 +184,22 @@ pub enum ErrorKind {
     #[error("`{name}` is the name of spidder's `{name}()`, so it cannot also be a prop here; rename the prop")]
     ReservedProp { name: String },
 
+    #[error("`.{name}()` is not supported. Supported methods: {supported}")]
+    UnsupportedMethod { name: String, supported: String },
+
+    #[error(
+        "`{name}` takes {}, found {given}",
+        if fewest == most { format!("{fewest} argument(s)") } else { format!("{fewest} to {most} arguments") }
+    )]
+    CallArguments { name: String, fewest: usize, most: usize, given: usize },
+
+    #[error(
+        "unsupported format spec `{spec}` in an f-string. Supported: width and \
+         alignment (`>8`), `,` for thousands, precision (`.2`) and the types `d f e % s`, \
+         e.g. `{{price:,.2f}}`"
+    )]
+    FormatSpec { spec: String },
+
     #[error("no `@component` function found in this file")]
     NoComponent,
 
@@ -199,7 +236,7 @@ pub enum ErrorKind {
     #[error("unsupported index: {found}. Use a literal, e.g. `item[\"name\"]` or `items[0]`")]
     UnsupportedIndex { found: &'static str },
 
-    #[error("`{name}()` is not supported. Supported builtins: len, list, reversed, sorted")]
+    #[error("`{name}()` is not supported. Supported builtins: len, list, reversed, sorted, range, enumerate, zip, min, max, sum, abs, round, str, int, float, bool, any, all")]
     UnsupportedCall { name: String },
 
     // --- Components and props ---------------------------------------------
@@ -211,7 +248,7 @@ pub enum ErrorKind {
     )]
     UnresolvedImport { name: String, module: String },
 
-    #[error("`{module}` has no component `{name}` (it defines: {found})")]
+    #[error("`{module}` defines no `{name}` (it defines: {found})")]
     NoSuchComponent { module: String, name: String, found: String },
 
     #[error("there are two components named `{name}`")]
@@ -219,6 +256,9 @@ pub enum ErrorKind {
 
     #[error("a component cannot be named `{name}`: that name is {taken}")]
     ReservedComponentName { name: String, taken: &'static str },
+
+    #[error("a helper or constant cannot be named `{name}`: that name is {taken}")]
+    ReservedName { name: String, taken: &'static str },
 
     #[error("unsupported component parameter: {found}")]
     UnsupportedParam { found: &'static str },

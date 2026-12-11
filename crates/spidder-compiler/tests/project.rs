@@ -100,7 +100,7 @@ fn a_misspelled_import_names_what_exists() {
         ("app.py", "from ui import Badg\n\n@component\ndef App():\n    return p(\"x\")\n"),
     ]);
     let err = load(&dir, "app.py").err().expect("rejects");
-    assert!(err.contains("`ui` has no component `Badg` (it defines: Badge, Maybe)"), "{err}");
+    assert!(err.contains("`ui` defines no `Badg` (it defines: Badge, Maybe)"), "{err}");
     assert!(err.contains("app.py:1:16"), "{err}");
 }
 
@@ -171,4 +171,44 @@ fn release_bundles_every_file_into_one() {
     assert!(bundle.contains("const Card=__m_parts_card.Card;"), "{bundle}");
     assert!(bundle.contains("export const App=__m_app.App;"), "{bundle}");
     assert!(!bundle.contains("export const Card"), "only the entry's components are exported:\n{bundle}");
+}
+
+const MONEY: &str = r#""""Helpers only: no component."""
+CURRENCY = "$"
+
+def money(amount):
+    return CURRENCY + f"{amount:,.2f}"
+"#;
+
+#[test]
+fn helpers_and_constants_import_across_files() {
+    let dir = folder("helpers", &[
+        ("lib/money.py", MONEY),
+        ("app.py", "from lib.money import money, CURRENCY as SIGN\n\n@component\ndef App():\n    total, set_total = state(5)\n    return div(p(money(total)), p(SIGN))\n"),
+    ]);
+    let project = load(&dir, "app.py").expect("loads");
+    let money_js = module(&project, "lib/money.js");
+    assert!(money_js.contains("export const CURRENCY = \"$\";"), "{money_js}");
+    assert!(money_js.contains("export function money(amount) {"), "{money_js}");
+    let app = module(&project, "app.js");
+    assert!(app.contains(r#"import { money, CURRENCY as SIGN } from "./lib/money.js";"#), "{app}");
+    assert!(app.contains("money(total.get())"), "{app}");
+
+    // A release bundle ships the helper file, though it has no component.
+    let bundle = project.release();
+    assert!(bundle.contains("function money(amount){"), "{bundle}");
+    assert!(bundle.contains("const SIGN=__m_lib_money.CURRENCY;"), "{bundle}");
+}
+
+#[test]
+fn imported_helpers_are_checked_and_the_entry_needs_a_component() {
+    let dir = folder("helper-calls", &[
+        ("lib/money.py", MONEY),
+        ("app.py", "from lib.money import money\n\n@component\ndef App():\n    return p(money(1, 2))\n"),
+        ("only.py", "from lib.money import money\n\nX = money(1)\n"),
+    ]);
+    let err = load(&dir, "app.py").err().expect("rejects");
+    assert!(err.contains("`money()` takes 1 positional argument but 2 were given"), "{err}");
+    let err = load(&dir, "only.py").err().expect("rejects");
+    assert!(err.contains("no `@component`"), "{err}");
 }

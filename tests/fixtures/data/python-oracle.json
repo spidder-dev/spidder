@@ -1,0 +1,1948 @@
+{
+ "python": "3.14.4",
+ "cases": [
+  {
+   "call": "pySub",
+   "args": [
+    7,
+    2
+   ],
+   "python": "7-2",
+   "ok": 5
+  },
+  {
+   "call": "pySub",
+   "args": [
+    1.5,
+    true
+   ],
+   "python": "1.5-True",
+   "ok": 0.5
+  },
+  {
+   "call": "pySub",
+   "args": [
+    "a",
+    1
+   ],
+   "python": "'a'-1",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyMul",
+   "args": [
+    "ab",
+    3
+   ],
+   "python": "'ab'*3",
+   "ok": "ababab"
+  },
+  {
+   "call": "pyMul",
+   "args": [
+    3,
+    "ab"
+   ],
+   "python": "3*'ab'",
+   "ok": "ababab"
+  },
+  {
+   "call": "pyMul",
+   "args": [
+    "ab",
+    -1
+   ],
+   "python": "'ab'*-1",
+   "ok": ""
+  },
+  {
+   "call": "pyMul",
+   "args": [
+    [
+     1,
+     2
+    ],
+    2
+   ],
+   "python": "[1,2]*2",
+   "ok": [
+    1,
+    2,
+    1,
+    2
+   ]
+  },
+  {
+   "call": "pyMul",
+   "args": [
+    "a",
+    1.5
+   ],
+   "python": "'a'*1.5",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyMul",
+   "args": [
+    2.5,
+    4
+   ],
+   "python": "2.5*4",
+   "ok": 10.0
+  },
+  {
+   "call": "pyMul",
+   "args": [
+    null,
+    2
+   ],
+   "python": "None*2",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyDiv",
+   "args": [
+    7,
+    2
+   ],
+   "python": "7/2",
+   "ok": 3.5
+  },
+  {
+   "call": "pyDiv",
+   "args": [
+    1,
+    0
+   ],
+   "python": "1/0",
+   "error": "ZeroDivisionError"
+  },
+  {
+   "call": "pyDiv",
+   "args": [
+    -1,
+    4
+   ],
+   "python": "-1/4",
+   "ok": -0.25
+  },
+  {
+   "call": "pyFloordiv",
+   "args": [
+    7,
+    2
+   ],
+   "python": "7//2",
+   "ok": 3
+  },
+  {
+   "call": "pyFloordiv",
+   "args": [
+    -7,
+    2
+   ],
+   "python": "-7//2",
+   "ok": -4
+  },
+  {
+   "call": "pyFloordiv",
+   "args": [
+    7,
+    -2
+   ],
+   "python": "7//-2",
+   "ok": -4
+  },
+  {
+   "call": "pyFloordiv",
+   "args": [
+    7.5,
+    2
+   ],
+   "python": "7.5//2",
+   "ok": 3.0
+  },
+  {
+   "call": "pyFloordiv",
+   "args": [
+    1,
+    0
+   ],
+   "python": "1//0",
+   "error": "ZeroDivisionError"
+  },
+  {
+   "call": "pyMod",
+   "args": [
+    -7,
+    3
+   ],
+   "python": "-7%3",
+   "ok": 2
+  },
+  {
+   "call": "pyMod",
+   "args": [
+    7,
+    -3
+   ],
+   "python": "7%-3",
+   "ok": -2
+  },
+  {
+   "call": "pyMod",
+   "args": [
+    7.5,
+    2
+   ],
+   "python": "7.5%2",
+   "ok": 1.5
+  },
+  {
+   "call": "pyMod",
+   "args": [
+    -7.5,
+    2
+   ],
+   "python": "-7.5%2",
+   "ok": 0.5
+  },
+  {
+   "call": "pyMod",
+   "args": [
+    5,
+    0
+   ],
+   "python": "5%0",
+   "error": "ZeroDivisionError"
+  },
+  {
+   "call": "pyMod",
+   "args": [
+    6,
+    3
+   ],
+   "python": "6%3",
+   "ok": 0
+  },
+  {
+   "call": "pyPow",
+   "args": [
+    2,
+    10
+   ],
+   "python": "2**10",
+   "ok": 1024
+  },
+  {
+   "call": "pyPow",
+   "args": [
+    2,
+    -1
+   ],
+   "python": "2**-1",
+   "ok": 0.5
+  },
+  {
+   "call": "pyPow",
+   "args": [
+    0,
+    -1
+   ],
+   "python": "0**-1",
+   "error": "ZeroDivisionError"
+  },
+  {
+   "call": "pyPow",
+   "args": [
+    -8,
+    2
+   ],
+   "python": "(-8)**2",
+   "ok": 64
+  },
+  {
+   "call": "pyNeg",
+   "args": [
+    3
+   ],
+   "python": "-3",
+   "ok": -3
+  },
+  {
+   "call": "pyNeg",
+   "args": [
+    true
+   ],
+   "python": "-True",
+   "ok": -1
+  },
+  {
+   "call": "pyNeg",
+   "args": [
+    "a"
+   ],
+   "python": "-'a'",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyPos",
+   "args": [
+    null
+   ],
+   "python": "+None",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyRange",
+   "args": [
+    5
+   ],
+   "python": "list(range(5))",
+   "ok": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "call": "pyRange",
+   "args": [
+    2,
+    8,
+    3
+   ],
+   "python": "list(range(2,8,3))",
+   "ok": [
+    2,
+    5
+   ]
+  },
+  {
+   "call": "pyRange",
+   "args": [
+    5,
+    0,
+    -2
+   ],
+   "python": "list(range(5,0,-2))",
+   "ok": [
+    5,
+    3,
+    1
+   ]
+  },
+  {
+   "call": "pyRange",
+   "args": [
+    1,
+    5,
+    0
+   ],
+   "python": "range(1,5,0)",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyRange",
+   "args": [
+    1.5
+   ],
+   "python": "range(1.5)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyRange",
+   "args": [
+    3,
+    1
+   ],
+   "python": "list(range(3,1))",
+   "ok": []
+  },
+  {
+   "call": "pyEnumerate",
+   "args": [
+    [
+     "a",
+     "b"
+    ]
+   ],
+   "python": "[list(p) for p in enumerate(['a','b'])]",
+   "ok": [
+    [
+     0,
+     "a"
+    ],
+    [
+     1,
+     "b"
+    ]
+   ]
+  },
+  {
+   "call": "pyEnumerate",
+   "args": [
+    "xy",
+    1
+   ],
+   "python": "[list(p) for p in enumerate('xy',1)]",
+   "ok": [
+    [
+     1,
+     "x"
+    ],
+    [
+     2,
+     "y"
+    ]
+   ]
+  },
+  {
+   "call": "pyZip",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ],
+    "ab"
+   ],
+   "python": "[list(p) for p in zip([1,2,3],'ab')]",
+   "ok": [
+    [
+     1,
+     "a"
+    ],
+    [
+     2,
+     "b"
+    ]
+   ]
+  },
+  {
+   "call": "pyMin",
+   "args": [
+    [
+     3,
+     1,
+     2
+    ]
+   ],
+   "python": "min([3,1,2])",
+   "ok": 1
+  },
+  {
+   "call": "pyMin",
+   "args": [
+    3,
+    1,
+    2
+   ],
+   "python": "min(3,1,2)",
+   "ok": 1
+  },
+  {
+   "call": "pyMax",
+   "args": [
+    [
+     "b",
+     "a",
+     "c"
+    ]
+   ],
+   "python": "max(['b','a','c'])",
+   "ok": "c"
+  },
+  {
+   "call": "pyMin",
+   "args": [
+    []
+   ],
+   "python": "min([])",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyMax",
+   "args": [
+    [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      3
+     ],
+     [
+      0,
+      9
+     ]
+    ]
+   ],
+   "python": "max([[1,2],[1,3],[0,9]])",
+   "ok": [
+    1,
+    3
+   ]
+  },
+  {
+   "call": "pyMin",
+   "args": [
+    [
+     1,
+     "a"
+    ]
+   ],
+   "python": "min([1,'a'])",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyMax",
+   "args": [
+    [
+     1,
+     true,
+     1.0
+    ]
+   ],
+   "python": "max([1,True,1.0])",
+   "ok": 1
+  },
+  {
+   "call": "pySum",
+   "args": [
+    [
+     1,
+     2,
+     3.5
+    ]
+   ],
+   "python": "sum([1,2,3.5])",
+   "ok": 6.5
+  },
+  {
+   "call": "pySum",
+   "args": [
+    [
+     1,
+     2
+    ],
+    10
+   ],
+   "python": "sum([1,2],10)",
+   "ok": 13
+  },
+  {
+   "call": "pySum",
+   "args": [
+    [
+     [
+      1
+     ],
+     [
+      2
+     ]
+    ],
+    []
+   ],
+   "python": "sum([[1],[2]],[])",
+   "ok": [
+    1,
+    2
+   ]
+  },
+  {
+   "call": "pySum",
+   "args": [
+    [
+     "a"
+    ],
+    ""
+   ],
+   "python": "sum(['a'],'')",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyAbs",
+   "args": [
+    -3.5
+   ],
+   "python": "abs(-3.5)",
+   "ok": 3.5
+  },
+  {
+   "call": "pyAbs",
+   "args": [
+    "x"
+   ],
+   "python": "abs('x')",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    2.5
+   ],
+   "python": "round(2.5)",
+   "ok": 2
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    3.5
+   ],
+   "python": "round(3.5)",
+   "ok": 4
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    -2.5
+   ],
+   "python": "round(-2.5)",
+   "ok": -2
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    0.125,
+    2
+   ],
+   "python": "round(0.125,2)",
+   "ok": 0.12
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    0.375,
+    2
+   ],
+   "python": "round(0.375,2)",
+   "ok": 0.38
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    2.675,
+    2
+   ],
+   "python": "round(2.675,2)",
+   "ok": 2.67
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    1234.5,
+    -2
+   ],
+   "python": "round(1234.5,-2)",
+   "ok": 1200.0
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    1250,
+    -2
+   ],
+   "python": "round(1250,-2)",
+   "ok": 1200
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    1350,
+    -2
+   ],
+   "python": "round(1350,-2)",
+   "ok": 1400
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    -0.4
+   ],
+   "python": "round(-0.4)",
+   "ok": 0
+  },
+  {
+   "call": "pyRound",
+   "args": [
+    1.23456,
+    3
+   ],
+   "python": "round(1.23456,3)",
+   "ok": 1.235
+  },
+  {
+   "call": "pyInt",
+   "args": [
+    "42"
+   ],
+   "python": "int('42')",
+   "ok": 42
+  },
+  {
+   "call": "pyInt",
+   "args": [
+    " -7 "
+   ],
+   "python": "int(' -7 ')",
+   "ok": -7
+  },
+  {
+   "call": "pyInt",
+   "args": [
+    "1_000"
+   ],
+   "python": "int('1_000')",
+   "ok": 1000
+  },
+  {
+   "call": "pyInt",
+   "args": [
+    "4.2"
+   ],
+   "python": "int('4.2')",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyInt",
+   "args": [
+    "abc"
+   ],
+   "python": "int('abc')",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyInt",
+   "args": [
+    -3.9
+   ],
+   "python": "int(-3.9)",
+   "ok": -3
+  },
+  {
+   "call": "pyInt",
+   "args": [
+    true
+   ],
+   "python": "int(True)",
+   "ok": 1
+  },
+  {
+   "call": "pyInt",
+   "args": [
+    null
+   ],
+   "python": "int(None)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyInt",
+   "args": [
+    ""
+   ],
+   "python": "int('')",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyFloat",
+   "args": [
+    "3.5"
+   ],
+   "python": "float('3.5')",
+   "ok": 3.5
+  },
+  {
+   "call": "pyFloat",
+   "args": [
+    " 1e3 "
+   ],
+   "python": "float(' 1e3 ')",
+   "ok": 1000.0
+  },
+  {
+   "call": "pyFloat",
+   "args": [
+    ".5"
+   ],
+   "python": "float('.5')",
+   "ok": 0.5
+  },
+  {
+   "call": "pyFloat",
+   "args": [
+    "5."
+   ],
+   "python": "float('5.')",
+   "ok": 5.0
+  },
+  {
+   "call": "pyFloat",
+   "args": [
+    "-inf"
+   ],
+   "python": "float('-inf')",
+   "ok": "-inf"
+  },
+  {
+   "call": "pyFloat",
+   "args": [
+    "x"
+   ],
+   "python": "float('x')",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyFloat",
+   "args": [
+    "1_0.5"
+   ],
+   "python": "float('1_0.5')",
+   "ok": 10.5
+  },
+  {
+   "call": "pyAny",
+   "args": [
+    [
+     0,
+     "",
+     null
+    ]
+   ],
+   "python": "any([0,'',None])",
+   "ok": false
+  },
+  {
+   "call": "pyAny",
+   "args": [
+    [
+     0,
+     "a"
+    ]
+   ],
+   "python": "any([0,'a'])",
+   "ok": true
+  },
+  {
+   "call": "pyAll",
+   "args": [
+    []
+   ],
+   "python": "all([])",
+   "ok": true
+  },
+  {
+   "call": "pyAll",
+   "args": [
+    [
+     1,
+     []
+    ]
+   ],
+   "python": "all([1,[]])",
+   "ok": false
+  },
+  {
+   "call": "pyUpper",
+   "args": [
+    "héllo"
+   ],
+   "python": "'héllo'.upper()",
+   "ok": "HÉLLO"
+  },
+  {
+   "call": "pyLower",
+   "args": [
+    "ABC"
+   ],
+   "python": "'ABC'.lower()",
+   "ok": "abc"
+  },
+  {
+   "call": "pyUpper",
+   "args": [
+    5
+   ],
+   "python": "(5).upper()",
+   "error": "AttributeError"
+  },
+  {
+   "call": "pyStrip",
+   "args": [
+    "  hi \n"
+   ],
+   "python": "'  hi \\n'.strip()",
+   "ok": "hi"
+  },
+  {
+   "call": "pyStrip",
+   "args": [
+    "xxhixx",
+    "x"
+   ],
+   "python": "'xxhixx'.strip('x')",
+   "ok": "hi"
+  },
+  {
+   "call": "pyLstrip",
+   "args": [
+    "  a  "
+   ],
+   "python": "'  a  '.lstrip()",
+   "ok": "a  "
+  },
+  {
+   "call": "pyRstrip",
+   "args": [
+    "a.,",
+    "., "
+   ],
+   "python": "'a.,'.rstrip('., ')",
+   "ok": "a"
+  },
+  {
+   "call": "pyCapitalize",
+   "args": [
+    "hELLO world"
+   ],
+   "python": "'hELLO world'.capitalize()",
+   "ok": "Hello world"
+  },
+  {
+   "call": "pyTitle",
+   "args": [
+    "they're 1st bill"
+   ],
+   "python": "\"they're 1st bill\".title()",
+   "ok": "They'Re 1St Bill"
+  },
+  {
+   "call": "pySplit",
+   "args": [
+    "  a  b c "
+   ],
+   "python": "'  a  b c '.split()",
+   "ok": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "call": "pySplit",
+   "args": [
+    "a,b,,c",
+    ","
+   ],
+   "python": "'a,b,,c'.split(',')",
+   "ok": [
+    "a",
+    "b",
+    "",
+    "c"
+   ]
+  },
+  {
+   "call": "pySplit",
+   "args": [
+    "a,b,c",
+    ",",
+    1
+   ],
+   "python": "'a,b,c'.split(',',1)",
+   "ok": [
+    "a",
+    "b,c"
+   ]
+  },
+  {
+   "call": "pySplit",
+   "args": [
+    " a b c ",
+    null,
+    1
+   ],
+   "python": "' a b c '.split(None,1)",
+   "ok": [
+    "a",
+    "b c "
+   ]
+  },
+  {
+   "call": "pySplit",
+   "args": [
+    "",
+    ","
+   ],
+   "python": "''.split(',')",
+   "ok": [
+    ""
+   ]
+  },
+  {
+   "call": "pySplit",
+   "args": [
+    ""
+   ],
+   "python": "''.split()",
+   "ok": []
+  },
+  {
+   "call": "pySplit",
+   "args": [
+    "a",
+    ""
+   ],
+   "python": "'a'.split('')",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyJoin",
+   "args": [
+    ", ",
+    [
+     "a",
+     "b"
+    ]
+   ],
+   "python": "', '.join(['a','b'])",
+   "ok": "a, b"
+  },
+  {
+   "call": "pyJoin",
+   "args": [
+    "-",
+    "abc"
+   ],
+   "python": "'-'.join('abc')",
+   "ok": "a-b-c"
+  },
+  {
+   "call": "pyJoin",
+   "args": [
+    ",",
+    [
+     "a",
+     1
+    ]
+   ],
+   "python": "','.join(['a',1])",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyReplace",
+   "args": [
+    "aaa",
+    "a",
+    "b"
+   ],
+   "python": "'aaa'.replace('a','b')",
+   "ok": "bbb"
+  },
+  {
+   "call": "pyReplace",
+   "args": [
+    "aaa",
+    "a",
+    "b",
+    2
+   ],
+   "python": "'aaa'.replace('a','b',2)",
+   "ok": "bba"
+  },
+  {
+   "call": "pyReplace",
+   "args": [
+    "ab",
+    "",
+    "-"
+   ],
+   "python": "'ab'.replace('','-')",
+   "ok": "-a-b-"
+  },
+  {
+   "call": "pyReplace",
+   "args": [
+    "ab",
+    "",
+    "-",
+    2
+   ],
+   "python": "'ab'.replace('','-',2)",
+   "ok": "-a-b"
+  },
+  {
+   "call": "pyReplace",
+   "args": [
+    "aaa",
+    "a",
+    "b",
+    0
+   ],
+   "python": "'aaa'.replace('a','b',0)",
+   "ok": "aaa"
+  },
+  {
+   "call": "pyStartswith",
+   "args": [
+    "hello",
+    "he"
+   ],
+   "python": "'hello'.startswith('he')",
+   "ok": true
+  },
+  {
+   "call": "pyStartswith",
+   "args": [
+    "hello",
+    [
+     "x",
+     "h"
+    ]
+   ],
+   "python": "'hello'.startswith(('x','h'))",
+   "ok": true
+  },
+  {
+   "call": "pyEndswith",
+   "args": [
+    "hello",
+    "lo"
+   ],
+   "python": "'hello'.endswith('lo')",
+   "ok": true
+  },
+  {
+   "call": "pyFind",
+   "args": [
+    "hello",
+    "l"
+   ],
+   "python": "'hello'.find('l')",
+   "ok": 2
+  },
+  {
+   "call": "pyFind",
+   "args": [
+    "hello",
+    "z"
+   ],
+   "python": "'hello'.find('z')",
+   "ok": -1
+  },
+  {
+   "call": "pyZfill",
+   "args": [
+    "42",
+    5
+   ],
+   "python": "'42'.zfill(5)",
+   "ok": "00042"
+  },
+  {
+   "call": "pyZfill",
+   "args": [
+    "-42",
+    5
+   ],
+   "python": "'-42'.zfill(5)",
+   "ok": "-0042"
+  },
+  {
+   "call": "pyZfill",
+   "args": [
+    "abc",
+    2
+   ],
+   "python": "'abc'.zfill(2)",
+   "ok": "abc"
+  },
+  {
+   "call": "pyIsdigit",
+   "args": [
+    "123"
+   ],
+   "python": "'123'.isdigit()",
+   "ok": true
+  },
+  {
+   "call": "pyIsdigit",
+   "args": [
+    ""
+   ],
+   "python": "''.isdigit()",
+   "ok": false
+  },
+  {
+   "call": "pyIsdigit",
+   "args": [
+    "1a"
+   ],
+   "python": "'1a'.isdigit()",
+   "ok": false
+  },
+  {
+   "call": "pyGet",
+   "args": [
+    {
+     "a": 1
+    },
+    "a"
+   ],
+   "python": "{'a':1}.get('a')",
+   "ok": 1
+  },
+  {
+   "call": "pyGet",
+   "args": [
+    {
+     "a": 1
+    },
+    "b"
+   ],
+   "python": "{'a':1}.get('b')",
+   "ok": null
+  },
+  {
+   "call": "pyGet",
+   "args": [
+    {
+     "a": 1
+    },
+    "b",
+    0
+   ],
+   "python": "{'a':1}.get('b',0)",
+   "ok": 0
+  },
+  {
+   "call": "pyGet",
+   "args": [
+    [
+     1
+    ],
+    "a"
+   ],
+   "python": "[1].get('a')",
+   "error": "AttributeError"
+  },
+  {
+   "call": "pyKeys",
+   "args": [
+    {
+     "a": 1,
+     "b": 2
+    }
+   ],
+   "python": "list({'a':1,'b':2}.keys())",
+   "ok": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "call": "pyValues",
+   "args": [
+    {
+     "a": 1,
+     "b": 2
+    }
+   ],
+   "python": "list({'a':1,'b':2}.values())",
+   "ok": [
+    1,
+    2
+   ]
+  },
+  {
+   "call": "pyItems",
+   "args": [
+    {
+     "a": 1
+    }
+   ],
+   "python": "[list(p) for p in {'a':1}.items()]",
+   "ok": [
+    [
+     "a",
+     1
+    ]
+   ]
+  },
+  {
+   "call": "pyAt",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ],
+    -1
+   ],
+   "python": "[1,2,3][-1]",
+   "ok": 3
+  },
+  {
+   "call": "pyAt",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ],
+    3
+   ],
+   "python": "[1,2,3][3]",
+   "error": "IndexError"
+  },
+  {
+   "call": "pyAt",
+   "args": [
+    "abc",
+    1
+   ],
+   "python": "'abc'[1]",
+   "ok": "b"
+  },
+  {
+   "call": "pyAt",
+   "args": [
+    {
+     "a": 1
+    },
+    "b"
+   ],
+   "python": "{'a':1}['b']",
+   "error": "KeyError"
+  },
+  {
+   "call": "pyAt",
+   "args": [
+    [
+     1
+    ],
+    "a"
+   ],
+   "python": "[1]['a']",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyAt",
+   "args": [
+    5,
+    0
+   ],
+   "python": "(5)[0]",
+   "error": "TypeError"
+  },
+  {
+   "call": "pySlice",
+   "args": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    1,
+    3,
+    null
+   ],
+   "python": "[0,1,2,3,4][1:3]",
+   "ok": [
+    1,
+    2
+   ]
+  },
+  {
+   "call": "pySlice",
+   "args": [
+    "hello",
+    null,
+    null,
+    -1
+   ],
+   "python": "'hello'[::-1]",
+   "ok": "olleh"
+  },
+  {
+   "call": "pySlice",
+   "args": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    -2,
+    null,
+    null
+   ],
+   "python": "[0,1,2,3,4][-2:]",
+   "ok": [
+    3,
+    4
+   ]
+  },
+  {
+   "call": "pySlice",
+   "args": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    null,
+    null,
+    2
+   ],
+   "python": "[0,1,2,3,4][::2]",
+   "ok": [
+    0,
+    2,
+    4
+   ]
+  },
+  {
+   "call": "pySlice",
+   "args": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    4,
+    0,
+    -2
+   ],
+   "python": "[0,1,2,3,4][4:0:-2]",
+   "ok": [
+    4,
+    2
+   ]
+  },
+  {
+   "call": "pySlice",
+   "args": [
+    "abc",
+    5,
+    10,
+    null
+   ],
+   "python": "'abc'[5:10]",
+   "ok": ""
+  },
+  {
+   "call": "pySlice",
+   "args": [
+    "abc",
+    -10,
+    2,
+    null
+   ],
+   "python": "'abc'[-10:2]",
+   "ok": "ab"
+  },
+  {
+   "call": "pySlice",
+   "args": [
+    "abc",
+    null,
+    null,
+    0
+   ],
+   "python": "'abc'[::0]",
+   "error": "ValueError"
+  },
+  {
+   "call": "pySlice",
+   "args": [
+    [
+     0,
+     1,
+     2
+    ],
+    3,
+    1,
+    null
+   ],
+   "python": "[0,1,2][3:1]",
+   "ok": []
+  },
+  {
+   "call": "pySlice",
+   "args": [
+    [
+     0,
+     1,
+     2,
+     3
+    ],
+    -1,
+    -10,
+    -1
+   ],
+   "python": "[0,1,2,3][-1:-10:-1]",
+   "ok": [
+    3,
+    2,
+    1,
+    0
+   ]
+  }
+ ],
+ "page": [
+  {
+   "click": null,
+   "expect": {
+    "arith": "5 21 3.5 3 -4 1 2 49 -7",
+    "repeat": "ababababababab [0, 0]",
+    "format": "1,234.50|00007|   7|**x**|1.2e+03|0.12|87.5%|'  ada lovelace '",
+    "round": "2 4 176.4 7",
+    "builtins": "fast 10 10 7 True False",
+    "convert": "49 7.5 7! True -3",
+    "strings": "[Ada Lovelace] [ADA LOVELACE] ['ada', 'lovelace'] ui-python-fast",
+    "more": "Ada lovelace True 6 007",
+    "slices": "['python', 'fast'] ['fast', 'python', 'ui'] fa aalvlc",
+    "dicts": "3 0 ['ada', 'grace'] [3, 5]",
+    "index": "ui fast",
+    "enum": [
+     "1:ui",
+     "2:python",
+     "3:fast"
+    ],
+    "items": [
+     "ada=3",
+     "grace=5"
+    ],
+    "zip": [
+     "ui0",
+     "python1",
+     "fast2"
+    ],
+    "squares": "1, 4, 9",
+    "helpers": "AL · $1,234.50 · $7.00 · kg",
+    "clamp": "3 0 6 3",
+    "shout": "ADA_LOVELACE! UI?"
+   }
+  },
+  {
+   "click": "more-n",
+   "expect": {
+    "arith": "7 27 4.5 4 -5 0 0 81 -9",
+    "repeat": "ababababababababab [0, 0]",
+    "format": "1,234.50|00009|   9|**x**|1.2e+03|0.12|112.5%|'  ada lovelace '",
+    "round": "2 4 176.4 9",
+    "builtins": "fast 10 12 9 True False",
+    "convert": "51 7.5 9! True -3",
+    "strings": "[Ada Lovelace] [ADA LOVELACE] ['ada', 'lovelace'] ui-python-fast",
+    "more": "Ada lovelace True 6 009",
+    "slices": "['python', 'fast'] ['fast', 'python', 'ui'] fa aalvlc",
+    "dicts": "3 0 ['ada', 'grace'] [3, 5]",
+    "index": "ui fast",
+    "enum": [
+     "1:ui",
+     "2:python",
+     "3:fast"
+    ],
+    "items": [
+     "ada=3",
+     "grace=5"
+    ],
+    "zip": [
+     "ui0",
+     "python1",
+     "fast2"
+    ],
+    "squares": "1, 4, 9",
+    "helpers": "AL · $1,234.50 · $9.00 · kg",
+    "clamp": "3 0 6 3",
+    "shout": "ADA_LOVELACE! UI?"
+   }
+  },
+  {
+   "click": "next",
+   "expect": {
+    "arith": "7 27 4.5 4 -5 0 0 81 -9",
+    "repeat": "ababababababababab [0, 0]",
+    "format": "1,234.50|00009|   9|**x**|1.2e+03|0.12|112.5%|'  ada lovelace '",
+    "round": "2 4 176.4 9",
+    "builtins": "fast 10 12 9 True False",
+    "convert": "51 7.5 9! True -3",
+    "strings": "[Ada Lovelace] [ADA LOVELACE] ['ada', 'lovelace'] ui-python-fast",
+    "more": "Ada lovelace True 6 009",
+    "slices": "['python', 'fast'] ['fast', 'python', 'ui'] fa aalvlc",
+    "dicts": "3 0 ['ada', 'grace'] [3, 5]",
+    "index": "python ui",
+    "enum": [
+     "1:ui",
+     "2:python",
+     "3:fast"
+    ],
+    "items": [
+     "ada=3",
+     "grace=5"
+    ],
+    "zip": [
+     "ui0",
+     "python1",
+     "fast2"
+    ],
+    "squares": "1, 4, 9",
+    "helpers": "AL · $1,234.50 · $9.00 · g",
+    "clamp": "3 0 6 3",
+    "shout": "ADA_LOVELACE! PYTHON?"
+   }
+  },
+  {
+   "click": "add-tag",
+   "expect": {
+    "arith": "7 27 4.5 4 -5 0 0 81 -9",
+    "repeat": "ababababababababab [0, 0]",
+    "format": "1,234.50|00009|   9|**x**|1.2e+03|0.12|112.5%|'  ada lovelace '",
+    "round": "2 4 176.4 9",
+    "builtins": "fast 10 12 9 True False",
+    "convert": "51 7.5 9! True -3",
+    "strings": "[Ada Lovelace] [ADA LOVELACE] ['ada', 'lovelace'] ui-python-fast-new",
+    "more": "Ada lovelace True 6 009",
+    "slices": "['python', 'fast', 'new'] ['new', 'fast', 'python', 'ui'] ne aalvlc",
+    "dicts": "3 0 ['ada', 'grace'] [3, 5]",
+    "index": "python ui",
+    "enum": [
+     "1:ui",
+     "2:python",
+     "3:fast",
+     "4:new"
+    ],
+    "items": [
+     "ada=3",
+     "grace=5"
+    ],
+    "zip": [
+     "ui0",
+     "python1",
+     "fast2",
+     "new3"
+    ],
+    "squares": "1, 4, 9",
+    "helpers": "AL · $1,234.50 · $9.00 · g",
+    "clamp": "3 0 6 3",
+    "shout": "ADA_LOVELACE! PYTHON?"
+   }
+  },
+  {
+   "click": "next",
+   "expect": {
+    "arith": "7 27 4.5 4 -5 0 0 81 -9",
+    "repeat": "ababababababababab [0, 0]",
+    "format": "1,234.50|00009|   9|**x**|1.2e+03|0.12|112.5%|'  ada lovelace '",
+    "round": "2 4 176.4 9",
+    "builtins": "fast 10 12 9 True False",
+    "convert": "51 7.5 9! True -3",
+    "strings": "[Ada Lovelace] [ADA LOVELACE] ['ada', 'lovelace'] ui-python-fast-new",
+    "more": "Ada lovelace True 6 009",
+    "slices": "['python', 'fast', 'new'] ['new', 'fast', 'python', 'ui'] ne aalvlc",
+    "dicts": "3 0 ['ada', 'grace'] [3, 5]",
+    "index": "fast python",
+    "enum": [
+     "1:ui",
+     "2:python",
+     "3:fast",
+     "4:new"
+    ],
+    "items": [
+     "ada=3",
+     "grace=5"
+    ],
+    "zip": [
+     "ui0",
+     "python1",
+     "fast2",
+     "new3"
+    ],
+    "squares": "1, 4, 9",
+    "helpers": "AL · $1,234.50 · $9.00 · kg",
+    "clamp": "3 0 6 3",
+    "shout": "ADA_LOVELACE! FAST?"
+   }
+  },
+  {
+   "click": "next",
+   "expect": {
+    "arith": "7 27 4.5 4 -5 0 0 81 -9",
+    "repeat": "ababababababababab [0, 0]",
+    "format": "1,234.50|00009|   9|**x**|1.2e+03|0.12|112.5%|'  ada lovelace '",
+    "round": "2 4 176.4 9",
+    "builtins": "fast 10 12 9 True False",
+    "convert": "51 7.5 9! True -3",
+    "strings": "[Ada Lovelace] [ADA LOVELACE] ['ada', 'lovelace'] ui-python-fast-new",
+    "more": "Ada lovelace True 6 009",
+    "slices": "['python', 'fast', 'new'] ['new', 'fast', 'python', 'ui'] ne aalvlc",
+    "dicts": "3 0 ['ada', 'grace'] [3, 5]",
+    "index": "new fast",
+    "enum": [
+     "1:ui",
+     "2:python",
+     "3:fast",
+     "4:new"
+    ],
+    "items": [
+     "ada=3",
+     "grace=5"
+    ],
+    "zip": [
+     "ui0",
+     "python1",
+     "fast2",
+     "new3"
+    ],
+    "squares": "1, 4, 9",
+    "helpers": "AL · $1,234.50 · $9.00 · g",
+    "clamp": "3 0 6 3",
+    "shout": "ADA_LOVELACE! NEW?"
+   }
+  }
+ ],
+ "formats": [
+  {
+   "value": 3.14159,
+   "spec": ".2f",
+   "repr": false,
+   "ok": "3.14"
+  },
+  {
+   "value": 0.125,
+   "spec": ".2f",
+   "repr": false,
+   "ok": "0.12"
+  },
+  {
+   "value": 0.375,
+   "spec": ".2f",
+   "repr": false,
+   "ok": "0.38"
+  },
+  {
+   "value": 2.5,
+   "spec": ".0f",
+   "repr": false,
+   "ok": "2"
+  },
+  {
+   "value": 1234567.891,
+   "spec": ",.2f",
+   "repr": false,
+   "ok": "1,234,567.89"
+  },
+  {
+   "value": 1234567,
+   "spec": ",",
+   "repr": false,
+   "ok": "1,234,567"
+  },
+  {
+   "value": 42,
+   "spec": "05d",
+   "repr": false,
+   "ok": "00042"
+  },
+  {
+   "value": -42,
+   "spec": "05d",
+   "repr": false,
+   "ok": "-0042"
+  },
+  {
+   "value": 42,
+   "spec": ">6",
+   "repr": false,
+   "ok": "    42"
+  },
+  {
+   "value": "hi",
+   "spec": "<6",
+   "repr": false,
+   "ok": "hi    "
+  },
+  {
+   "value": "hi",
+   "spec": "^7",
+   "repr": false,
+   "ok": "  hi   "
+  },
+  {
+   "value": "hi",
+   "spec": "*^7",
+   "repr": false,
+   "ok": "**hi***"
+  },
+  {
+   "value": 7,
+   "spec": "+d",
+   "repr": false,
+   "ok": "+7"
+  },
+  {
+   "value": 7,
+   "spec": " d",
+   "repr": false,
+   "ok": " 7"
+  },
+  {
+   "value": 0.256,
+   "spec": ".1%",
+   "repr": false,
+   "ok": "25.6%"
+  },
+  {
+   "value": 12345.678,
+   "spec": ".3e",
+   "repr": false,
+   "ok": "1.235e+04"
+  },
+  {
+   "value": 0.000123,
+   "spec": "e",
+   "repr": false,
+   "ok": "1.230000e-04"
+  },
+  {
+   "value": 3.14159,
+   "spec": ".3",
+   "repr": false,
+   "ok": "3.14"
+  },
+  {
+   "value": 1234.5,
+   "spec": ".2",
+   "repr": false,
+   "ok": "1.2e+03"
+  },
+  {
+   "value": 0.0001234,
+   "spec": ".3",
+   "repr": false,
+   "ok": "0.000123"
+  },
+  {
+   "value": "abcdef",
+   "spec": ".3",
+   "repr": false,
+   "ok": "abc"
+  },
+  {
+   "value": "abc",
+   "spec": ".3s",
+   "repr": false,
+   "ok": "abc"
+  },
+  {
+   "value": 3.5,
+   "spec": "d",
+   "repr": false,
+   "error": "ValueError"
+  },
+  {
+   "value": "x",
+   "spec": "d",
+   "repr": false,
+   "error": "ValueError"
+  },
+  {
+   "value": true,
+   "spec": "",
+   "repr": false,
+   "ok": "True"
+  },
+  {
+   "value": true,
+   "spec": ">5",
+   "repr": false,
+   "ok": "    1"
+  },
+  {
+   "value": null,
+   "spec": "",
+   "repr": false,
+   "ok": "None"
+  },
+  {
+   "value": null,
+   "spec": ">5",
+   "repr": false,
+   "error": "TypeError"
+  },
+  {
+   "value": "it's",
+   "spec": "",
+   "repr": true,
+   "ok": "\"it's\""
+  },
+  {
+   "value": [
+    1,
+    "a"
+   ],
+   "spec": "",
+   "repr": true,
+   "ok": "[1, 'a']"
+  },
+  {
+   "value": -0.0,
+   "spec": ".1f",
+   "repr": false,
+   "ok": "-0.0"
+  },
+  {
+   "value": 1e+22,
+   "spec": ".1f",
+   "repr": false,
+   "ok": "10000000000000000000000.0"
+  },
+  {
+   "value": -1234.5,
+   "spec": ",.1f",
+   "repr": false,
+   "ok": "-1,234.5"
+  },
+  {
+   "value": 5,
+   "spec": "=+6",
+   "repr": false,
+   "ok": "+    5"
+  },
+  {
+   "value": 1.5,
+   "spec": "x<8.2f",
+   "repr": false,
+   "ok": "1.50xxxx"
+  },
+  {
+   "value": 1000000,
+   "spec": ",d",
+   "repr": false,
+   "ok": "1,000,000"
+  },
+  {
+   "value": 2.5,
+   "spec": "",
+   "repr": false,
+   "ok": "2.5"
+  },
+  {
+   "value": 255,
+   "spec": "",
+   "repr": true,
+   "ok": "255"
+  }
+ ]
+}

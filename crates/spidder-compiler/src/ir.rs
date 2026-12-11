@@ -76,15 +76,38 @@ pub enum Expr {
     List(Vec<Expr>),
     /// `{"key": value, **other}`.
     Dict(Vec<DictEntry>),
-    /// `value["key"]` or `value[0]`.
+    /// `value["key"]`, `value[0]` or `value[i]`.
     Index { base: Box<Expr>, index: Index },
+    /// `value[start:stop:step]`, any part optional.
+    Slice {
+        base: Box<Expr>,
+        start: Option<Box<Expr>>,
+        stop: Option<Box<Expr>>,
+        step: Option<Box<Expr>>,
+    },
     /// `[elt for var in source if cond]` in value position.
     Comprehension {
         elt: Box<Expr>,
         var: String,
+        /// `for i, todo in ...`: the names the item is unpacked into. Empty
+        /// for a single name, `var`.
+        unpack: Vec<String>,
         source: Box<Expr>,
         conditions: Vec<Expr>,
     },
+    /// `a - b`, `a * b`, `a / b`, `a // b`, `a % b`, `a ** b`, with Python's
+    /// meaning: `-7 // 2` is -4, `"ab" * 3` repeats, `1 / 0` raises.
+    Arith { op: ArithOp, left: Box<Expr>, right: Box<Expr> },
+    /// `-value`.
+    Neg(Box<Expr>),
+    /// A Python builtin or method, carried out by a runtime function:
+    /// `round(x, 2)` calls `pyRound`, `name.upper()` calls `pyUpper(name)`.
+    Call { function: String, args: Vec<Expr> },
+    /// `{value:spec}` or `{value!r}` in an f-string.
+    Format { value: Box<Expr>, spec: String, repr: bool },
+    /// A call to a helper function defined at the top of a file:
+    /// `money(total)`. `None` is an argument left to its default.
+    Helper { name: String, args: Vec<Option<Expr>> },
     /// A call to a supported builtin, e.g. `len(items)`.
     Builtin { func: Builtin, arg: Box<Expr> },
     /// `item in container`.
@@ -108,6 +131,34 @@ pub enum Index {
     Key(String),
     /// `value[0]`, `value[-1]`.
     Position(i64),
+    /// `value[i]`, read at run time: a list position (negative counts from
+    /// the end) or a dict key.
+    Dynamic(Box<Expr>),
+}
+
+/// An arithmetic operator other than `+`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArithOp {
+    Sub,
+    Mul,
+    Div,
+    FloorDiv,
+    Mod,
+    Pow,
+}
+
+impl ArithOp {
+    /// The runtime function that carries it out.
+    pub fn function(self) -> &'static str {
+        match self {
+            ArithOp::Sub => "pySub",
+            ArithOp::Mul => "pyMul",
+            ArithOp::Div => "pyDiv",
+            ArithOp::FloorDiv => "pyFloordiv",
+            ArithOp::Mod => "pyMod",
+            ArithOp::Pow => "pyPow",
+        }
+    }
 }
 
 /// A supported builtin function.
@@ -220,7 +271,34 @@ impl Expr {
             }
             Expr::Not(inner) | Expr::Truthy(inner) => inner.collect_deps(found),
             Expr::Builtin { arg, .. } => arg.collect_deps(found),
-            Expr::Index { base, .. } => base.collect_deps(found),
+            Expr::Index { base, index } => {
+                base.collect_deps(found);
+                if let Index::Dynamic(index) = index {
+                    index.collect_deps(found);
+                }
+            }
+            Expr::Slice { base, start, stop, step } => {
+                base.collect_deps(found);
+                for part in [start, stop, step].into_iter().flatten() {
+                    part.collect_deps(found);
+                }
+            }
+            Expr::Arith { left, right, .. } => {
+                left.collect_deps(found);
+                right.collect_deps(found);
+            }
+            Expr::Neg(inner) | Expr::Format { value: inner, .. } => inner.collect_deps(found),
+            Expr::Call { args, .. } => {
+                for arg in args {
+                    arg.collect_deps(found);
+                }
+            }
+            // A helper cannot read state, so what it depends on is its arguments.
+            Expr::Helper { args, .. } => {
+                for arg in args.iter().flatten() {
+                    arg.collect_deps(found);
+                }
+            }
             Expr::Cond { test, then, otherwise } => {
                 test.collect_deps(found);
                 then.collect_deps(found);
@@ -394,6 +472,9 @@ pub enum Node {
         source: Expr,
         /// The loop variable's name.
         var: String,
+        /// `for i, todo in ...`: the names the item is unpacked into, read
+        /// from `var` by position. Empty for a single name.
+        unpack: Vec<String>,
         /// Key function body over a plain `var`. `None` keys by the item
         /// itself.
         key: Option<Expr>,
@@ -509,9 +590,35 @@ pub struct ComponentIR {
 /// Every component in one source file, in source order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModuleIR {
-    /// Components this file uses from other files.
+    /// Components, helpers and constants this file uses from other files.
     pub imports: Vec<ModuleImport>,
+    /// Constants and helper functions at the top of the file, in order.
+    pub definitions: Vec<Definition>,
     pub components: Vec<ComponentIR>,
+}
+
+/// A plain value or function at the top of a file, shared by its
+/// components and importable by other files.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Definition {
+    /// `TAX = 0.2`.
+    Constant { name: String, value: Expr },
+    /// `def money(x, places=2): ...`: its parameters with their defaults,
+    /// the assignments in its body, and what it returns.
+    Function {
+        name: String,
+        params: Vec<(String, Option<Expr>)>,
+        body: Vec<(String, Expr)>,
+        result: Expr,
+    },
+}
+
+impl Definition {
+    pub fn name(&self) -> &str {
+        match self {
+            Definition::Constant { name, .. } | Definition::Function { name, .. } => name,
+        }
+    }
 }
 
 /// The components one file uses from one other file.

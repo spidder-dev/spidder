@@ -633,6 +633,659 @@ function repr(value) {
   return str(value);
 }
 
+// --- Python arithmetic, builtins and methods --------------------------------
+//
+// Each helper behaves like the Python it stands for, including its errors:
+// a failure throws an Error whose `name` is the Python exception's name.
+// JavaScript has one number type, so a whole-valued float shows as `2`, not
+// `2.0`; format it (`f"{x:.1f}"`) when the decimal point matters.
+
+function pyError(name, message) {
+  const error = new Error(message);
+  error.name = name;
+  return error;
+}
+
+/** Python ints and floats; `True` and `False` count as 1 and 0. */
+const isNum = (value) => typeof value === "number" || typeof value === "boolean";
+const isInt = (value) => typeof value === "boolean" || Number.isInteger(value);
+const typeOf = (value) =>
+  typeof value === "number" && !Number.isInteger(value) ? "float" : typeName(value);
+
+function operands(symbol, a, b) {
+  if (!isNum(a) || !isNum(b)) {
+    throw pyError(
+      "TypeError",
+      `unsupported operand type(s) for ${symbol}: '${typeOf(a)}' and '${typeOf(b)}'`,
+    );
+  }
+  return [Number(a), Number(b)];
+}
+
+/** Python `a - b`. */
+export function pySub(a, b) {
+  const [x, y] = operands("-", a, b);
+  return x - y;
+}
+
+/** Python `a * b`: numbers multiply, and a string or list repeats. */
+export function pyMul(a, b) {
+  if (isNum(a) && isNum(b)) return Number(a) * Number(b);
+  const [sequence, times] = isNum(a) ? [b, a] : [a, b];
+  if (typeof sequence === "string" || Array.isArray(sequence)) {
+    if (!isInt(times)) {
+      throw pyError("TypeError", `can't multiply sequence by non-int of type '${typeOf(times)}'`);
+    }
+    const count = Math.max(0, Number(times));
+    if (typeof sequence === "string") return sequence.repeat(count);
+    const out = [];
+    for (let i = 0; i < count; i++) out.push(...sequence);
+    return out;
+  }
+  throw pyError(
+    "TypeError",
+    `unsupported operand type(s) for *: '${typeOf(a)}' and '${typeOf(b)}'`,
+  );
+}
+
+/** Python `a / b`: always true division, and dividing by zero raises. */
+export function pyDiv(a, b) {
+  const [x, y] = operands("/", a, b);
+  if (y === 0) throw pyError("ZeroDivisionError", "division by zero");
+  return x / y;
+}
+
+/** Python `a // b`: rounds toward negative infinity, so `-7 // 2` is `-4`. */
+export function pyFloordiv(a, b) {
+  const [x, y] = operands("//", a, b);
+  if (y === 0) {
+    const message = isInt(a) && isInt(b)
+      ? "integer division or modulo by zero"
+      : "float floor division by zero";
+    throw pyError("ZeroDivisionError", message);
+  }
+  return Math.floor(x / y);
+}
+
+/** Python `a % b`: the result takes the divisor's sign, so `-7 % 3` is `2`. */
+export function pyMod(a, b) {
+  if (typeof a === "string") {
+    throw pyError("TypeError", "`%` formatting of strings is not supported: use an f-string");
+  }
+  const [x, y] = operands("%", a, b);
+  if (y === 0) {
+    const message = isInt(a) && isInt(b) ? "integer modulo by zero" : "float modulo";
+    throw pyError("ZeroDivisionError", message);
+  }
+  let r = x % y;
+  if (r !== 0 && r < 0 !== y < 0) r += y;
+  return r;
+}
+
+/** Python `a ** b`. */
+export function pyPow(a, b) {
+  const [x, y] = operands("**", a, b);
+  if (x === 0 && y < 0) {
+    throw pyError("ZeroDivisionError", "zero to a negative power");
+  }
+  return x ** y;
+}
+
+function unary(symbol, value) {
+  if (!isNum(value)) {
+    throw pyError("TypeError", `bad operand type for unary ${symbol}: '${typeOf(value)}'`);
+  }
+  return Number(value);
+}
+
+/** Python `-x`. */
+export function pyNeg(value) {
+  return -unary("-", value);
+}
+
+/** Python `+x`. */
+export function pyPos(value) {
+  return unary("+", value);
+}
+
+function integer(value) {
+  if (!isInt(value)) {
+    throw pyError("TypeError", `'${typeOf(value)}' object cannot be interpreted as an integer`);
+  }
+  return Number(value);
+}
+
+/** Python `range()`, as a list. */
+export function pyRange(start, stop, step = 1) {
+  if (stop === undefined) [start, stop] = [0, start];
+  start = integer(start);
+  stop = integer(stop);
+  step = integer(step);
+  if (step === 0) throw pyError("ValueError", "range() arg 3 must not be zero");
+  const out = [];
+  for (let i = start; step > 0 ? i < stop : i > stop; i += step) out.push(i);
+  return out;
+}
+
+/** Python `enumerate()`, as a list of `[index, item]` pairs. */
+export function pyEnumerate(iterable, start = 0) {
+  start = integer(start);
+  return toList(iterable).map((item, i) => [start + i, item]);
+}
+
+/** Python `zip()`, as a list; it stops at the shortest input. */
+export function pyZip(...iterables) {
+  const lists = iterables.map(toList);
+  const length = Math.min(...lists.map((items) => items.length));
+  return Array.from({ length }, (_, i) => lists.map((items) => items[i]));
+}
+
+/** Python ordering for `<`: numbers, strings, and lists item by item. */
+function compare(a, b) {
+  if (isNum(a) && isNum(b)) return Number(a) - Number(b);
+  if (typeof a === "string" && typeof b === "string") return a < b ? -1 : a > b ? 1 : 0;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      if (!eq(a[i], b[i])) return compare(a[i], b[i]);
+    }
+    return a.length - b.length;
+  }
+  throw pyError(
+    "TypeError",
+    `'<' not supported between instances of '${typeOf(a)}' and '${typeOf(b)}'`,
+  );
+}
+
+function extreme(name, args, better) {
+  const items = args.length === 1 ? toList(args[0]) : args;
+  if (items.length === 0) throw pyError("ValueError", `${name}() arg is an empty sequence`);
+  // The first of several equal items wins, as in Python.
+  return items.reduce((best, item) => (better(compare(item, best)) ? item : best));
+}
+
+/** Python `min()`: of one iterable, or of several arguments. */
+export function pyMin(...args) {
+  return extreme("min", args, (order) => order < 0);
+}
+
+/** Python `max()`: of one iterable, or of several arguments. */
+export function pyMax(...args) {
+  return extreme("max", args, (order) => order > 0);
+}
+
+/** Python `sum()`: numbers, or lists when `start` is a list. */
+export function pySum(iterable, start = 0) {
+  if (typeof start === "string") {
+    throw pyError("TypeError", "sum() can't sum strings [use ''.join(seq) instead]");
+  }
+  return toList(iterable).reduce((total, item) => {
+    if (Array.isArray(total) && Array.isArray(item)) return [...total, ...item];
+    const [x, y] = operands("+", total, item);
+    return x + y;
+  }, start);
+}
+
+/** Python `abs()`. */
+export function pyAbs(value) {
+  if (!isNum(value)) throw pyError("TypeError", `bad operand type for abs(): '${typeOf(value)}'`);
+  return Math.abs(Number(value));
+}
+
+/**
+ * `value` with `digits` decimals, rounded the way Python does: by the exact
+ * binary value, and to the even digit on an exact tie (`0.125` → `0.12`).
+ * JavaScript's `toFixed` rounds ties up instead.
+ */
+function fixed(value, digits) {
+  if (!Number.isFinite(value)) return String(value);
+  if (Math.abs(value) >= 1e21) {
+    // `toFixed` switches to exponent form here; every such value is whole.
+    return BigInt(value).toString() + (digits > 0 ? "." + "0".repeat(digits) : "");
+  }
+  // A tie needs at most `digits + 1` decimals, so this spelling is exact.
+  const exact = value.toFixed(Math.min(100, digits + 30));
+  const point = exact.indexOf(".");
+  const rest = exact.slice(point + 1 + digits);
+  if (/^50*$/.test(rest)) {
+    const kept = exact.slice(0, point + 1 + digits).replace(/\.$/, "");
+    const last = kept[kept.length - 1];
+    if (Number(last) % 2 === 0) return kept;
+    // Round away from zero: let `toFixed` add the one.
+  }
+  return value.toFixed(digits);
+}
+
+/** Python `round()`: ties go to the even neighbour, so `round(2.5)` is `2`. */
+export function pyRound(value, digits) {
+  if (!isNum(value)) {
+    throw pyError("TypeError", `type ${typeOf(value)} doesn't define __round__ method`);
+  }
+  value = Number(value);
+  const places = digits === undefined || digits === null ? 0 : integer(digits);
+  if (!Number.isFinite(value)) {
+    if (digits === undefined || digits === null) {
+      throw pyError(
+        Number.isNaN(value) ? "ValueError" : "OverflowError",
+        Number.isNaN(value)
+          ? "cannot convert float NaN to integer"
+          : "cannot convert float infinity to integer",
+      );
+    }
+    return value;
+  }
+  if (places < 0) {
+    const unit = 10 ** -places;
+    return Number(fixed(value / unit, 0)) * unit;
+  }
+  const rounded = Number(fixed(value, places));
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/** Python `int()`: truncates numbers and parses whole-number text. */
+export function pyInt(value = 0) {
+  if (typeof value === "boolean") return Number(value);
+  if (typeof value === "number") {
+    if (Number.isNaN(value)) throw pyError("ValueError", "cannot convert float NaN to integer");
+    if (!Number.isFinite(value)) {
+      throw pyError("OverflowError", "cannot convert float infinity to integer");
+    }
+    return Math.trunc(value) || 0;
+  }
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (/^[+-]?\d+(_\d+)*$/.test(text)) return Number(text.replace(/_/g, "")) || 0;
+    throw pyError("ValueError", `invalid literal for int() with base 10: ${repr(value)}`);
+  }
+  throw pyError(
+    "TypeError",
+    `int() argument must be a string, a bytes-like object or a real number, not '${typeOf(value)}'`,
+  );
+}
+
+/** Python `float()`. */
+export function pyFloat(value = 0) {
+  if (isNum(value)) return Number(value);
+  if (typeof value === "string") {
+    const text = value.trim().toLowerCase().replace(/^([+-]?)infinity$/, "$1inf");
+    if (/^[+-]?inf$/.test(text)) return text.startsWith("-") ? -Infinity : Infinity;
+    if (/^[+-]?nan$/.test(text)) return NaN;
+    const digits = "\\d+(_\\d+)*";
+    const number = new RegExp(
+      `^[+-]?((${digits})(\\.(${digits})?)?|\\.(${digits}))(e[+-]?${digits})?$`,
+    );
+    if (number.test(text)) return Number(text.replace(/_/g, ""));
+    throw pyError("ValueError", `could not convert string to float: ${repr(value)}`);
+  }
+  throw pyError(
+    "TypeError",
+    `float() argument must be a string or a real number, not '${typeOf(value)}'`,
+  );
+}
+
+/** Python `any()`. */
+export function pyAny(iterable) {
+  return toList(iterable).some(truthy);
+}
+
+/** Python `all()`. */
+export function pyAll(iterable) {
+  return toList(iterable).every(truthy);
+}
+
+// Methods. The receiver comes first: `text.upper()` is `pyUpper(text)`.
+
+function receiver(value, kind, method) {
+  const ok = kind === "str" ? typeof value === "string" : isDict(value);
+  if (!ok) {
+    throw pyError("AttributeError", `'${typeOf(value)}' object has no attribute '${method}'`);
+  }
+  return value;
+}
+
+function strArg(value, method) {
+  if (typeof value !== "string") {
+    throw pyError("TypeError", `${method} arg must be None or str`);
+  }
+  return value;
+}
+
+/** `str.upper()`. */
+export function pyUpper(text) {
+  return receiver(text, "str", "upper").toUpperCase();
+}
+
+/** `str.lower()`. */
+export function pyLower(text) {
+  return receiver(text, "str", "lower").toLowerCase();
+}
+
+const WHITESPACE = " \t\n\r\x0b\x0c\x1c\x1d\x1e\x1f\x85\xa0                　";
+
+function stripChars(text, chars, method, start, end) {
+  receiver(text, "str", method);
+  const set = chars === undefined || chars === null ? WHITESPACE : strArg(chars, method);
+  let i = 0;
+  let j = text.length;
+  if (start) while (i < j && set.includes(text[i])) i++;
+  if (end) while (j > i && set.includes(text[j - 1])) j--;
+  return text.slice(i, j);
+}
+
+/** `str.strip()`. */
+export function pyStrip(text, chars) {
+  return stripChars(text, chars, "strip", true, true);
+}
+
+/** `str.lstrip()`. */
+export function pyLstrip(text, chars) {
+  return stripChars(text, chars, "lstrip", true, false);
+}
+
+/** `str.rstrip()`. */
+export function pyRstrip(text, chars) {
+  return stripChars(text, chars, "rstrip", false, true);
+}
+
+/** `str.capitalize()`: the first letter upper case, the rest lower. */
+export function pyCapitalize(text) {
+  receiver(text, "str", "capitalize");
+  return text.slice(0, 1).toUpperCase() + text.slice(1).toLowerCase();
+}
+
+/** `str.title()`: each run of letters starts upper case, as in Python. */
+export function pyTitle(text) {
+  return receiver(text, "str", "title").replace(
+    /\p{L}+/gu,
+    (word) => word[0].toUpperCase() + word.slice(1).toLowerCase(),
+  );
+}
+
+/** `str.split()`: on whitespace by default, dropping empty parts. */
+export function pySplit(text, separator = null, limit = -1) {
+  receiver(text, "str", "split");
+  limit = integer(limit);
+  if (separator === null || separator === undefined) {
+    const parts = [];
+    let rest = text.replace(/^\s+/, "");
+    while (rest !== "") {
+      if (limit >= 0 && parts.length === limit) {
+        parts.push(rest);
+        break;
+      }
+      const match = /\s+/.exec(rest);
+      if (!match) {
+        parts.push(rest);
+        break;
+      }
+      parts.push(rest.slice(0, match.index));
+      rest = rest.slice(match.index + match[0].length);
+    }
+    return parts;
+  }
+  separator = strArg(separator, "split");
+  if (separator === "") throw pyError("ValueError", "empty separator");
+  const parts = text.split(separator);
+  if (limit < 0 || parts.length <= limit + 1) return parts;
+  return [...parts.slice(0, limit), parts.slice(limit).join(separator)];
+}
+
+/** `str.join()`: every item must already be a string. */
+export function pyJoin(separator, iterable) {
+  receiver(separator, "str", "join");
+  const items = toList(iterable);
+  items.forEach((item, i) => {
+    if (typeof item !== "string") {
+      throw pyError(
+        "TypeError",
+        `sequence item ${i}: expected str instance, ${typeOf(item)} found`,
+      );
+    }
+  });
+  return items.join(separator);
+}
+
+/** `str.replace()`, optionally only the first `count` times. */
+export function pyReplace(text, old, replacement, count = -1) {
+  receiver(text, "str", "replace");
+  strArg(old, "replace");
+  strArg(replacement, "replace");
+  count = integer(count);
+  const parts = text.split(old);
+  if (old === "") {
+    // Python inserts between every character, and at both ends.
+    const chars = [...text];
+    const slots = count < 0 ? chars.length + 1 : Math.min(count, chars.length + 1);
+    let out = "";
+    for (let i = 0; i <= chars.length; i++) {
+      if (i < slots) out += replacement;
+      if (i < chars.length) out += chars[i];
+    }
+    return out;
+  }
+  if (count < 0 || parts.length - 1 <= count) return parts.join(replacement);
+  return parts.slice(0, count + 1).join(replacement) + old + parts.slice(count + 1).join(old);
+}
+
+function affixes(value, method) {
+  const list = Array.isArray(value) ? value : [value];
+  return list.map((item) => {
+    if (typeof item !== "string") {
+      throw pyError(
+        "TypeError",
+        `${method} first arg must be str or a tuple of str, not ${typeOf(item)}`,
+      );
+    }
+    return item;
+  });
+}
+
+/** `str.startswith()`, with one prefix or a list of them. */
+export function pyStartswith(text, prefix) {
+  receiver(text, "str", "startswith");
+  return affixes(prefix, "startswith").some((item) => text.startsWith(item));
+}
+
+/** `str.endswith()`, with one suffix or a list of them. */
+export function pyEndswith(text, suffix) {
+  receiver(text, "str", "endswith");
+  return affixes(suffix, "endswith").some((item) => text.endsWith(item));
+}
+
+/** `str.find()`: the position, or -1. */
+export function pyFind(text, part) {
+  receiver(text, "str", "find");
+  return text.indexOf(strArg(part, "find"));
+}
+
+/** `str.zfill()`: pads with zeros after any sign. */
+export function pyZfill(text, width) {
+  receiver(text, "str", "zfill");
+  width = integer(width);
+  if (text.length >= width) return text;
+  const sign = text[0] === "+" || text[0] === "-" ? text[0] : "";
+  return sign + "0".repeat(width - text.length) + text.slice(sign.length);
+}
+
+/** `str.isdigit()`. */
+export function pyIsdigit(text) {
+  return /^\p{Nd}+$/u.test(receiver(text, "str", "isdigit"));
+}
+
+/** `dict.get()`: the value, or `default` (None) when the key is missing. */
+export function pyGet(dict, key, fallback = null) {
+  receiver(dict, "dict", "get");
+  return Object.hasOwn(dict, key) ? dict[key] : fallback;
+}
+
+/** `dict.keys()`, as a list. */
+export function pyKeys(dict) {
+  return Object.keys(receiver(dict, "dict", "keys"));
+}
+
+/** `dict.values()`, as a list. */
+export function pyValues(dict) {
+  return Object.values(receiver(dict, "dict", "values"));
+}
+
+/** `dict.items()`, as a list of `[key, value]` pairs. */
+export function pyItems(dict) {
+  return Object.entries(receiver(dict, "dict", "items"));
+}
+
+function sequence(value, what) {
+  if (typeof value === "string" || Array.isArray(value)) return value;
+  throw pyError("TypeError", `'${typeOf(value)}' object is not ${what}`);
+}
+
+/** Python `base[i]` for a position or key known only while running. */
+export function pyAt(base, index) {
+  if (isDict(base)) {
+    if (Object.hasOwn(base, index)) return base[index];
+    throw pyError("KeyError", repr(index));
+  }
+  sequence(base, "subscriptable");
+  const kind = typeof base === "string" ? "string" : "list";
+  if (!isInt(index)) {
+    throw pyError("TypeError", `${kind} indices must be integers, not '${typeOf(index)}'`);
+  }
+  const position = Number(index) < 0 ? base.length + Number(index) : Number(index);
+  if (position < 0 || position >= base.length) {
+    throw pyError("IndexError", `${kind} index out of range`);
+  }
+  return base[position];
+}
+
+/** Python `base[start:stop:step]`, for strings and lists. */
+export function pySlice(base, start, stop, step) {
+  sequence(base, "subscriptable");
+  const length = base.length;
+  const bound = (value) => {
+    if (value === null || value === undefined) return null;
+    if (!isInt(value)) {
+      throw pyError(
+        "TypeError",
+        "slice indices must be integers or None or have an __index__ method",
+      );
+    }
+    return Number(value);
+  };
+  step = bound(step) ?? 1;
+  if (step === 0) throw pyError("ValueError", "slice step cannot be zero");
+  // CPython's `slice.indices`: clamp into range, from either end.
+  const clamp = (value, fallback) => {
+    if (value === null) return fallback;
+    if (value < 0) value += length;
+    if (step > 0) return Math.min(Math.max(value, 0), length);
+    return Math.min(Math.max(value, -1), length - 1);
+  };
+  const from = clamp(bound(start), step > 0 ? 0 : length - 1);
+  const to = clamp(bound(stop), step > 0 ? length : -1);
+  const items = typeof base === "string" ? [...base] : base;
+  if (step === 1) {
+    const part = items.slice(from, Math.max(from, to));
+    return typeof base === "string" ? part.join("") : part;
+  }
+  const out = [];
+  for (let i = from; step > 0 ? i < to : i > to; i += step) out.push(items[i]);
+  return typeof base === "string" ? out.join("") : out;
+}
+
+function group(digits) {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/** Python's exponent form: `1.5e+03`, with at least two exponent digits. */
+function exponent(value, digits) {
+  const [mantissa, power] = value.toExponential(digits).split("e");
+  const sign = power[0] === "-" ? "-" : "+";
+  return `${mantissa}e${sign}${power.replace(/^[+-]/, "").padStart(2, "0")}`;
+}
+
+/** Python's general form, used for a precision with no type: `{x:.3}`. */
+function general(value, precision) {
+  if (!Number.isFinite(value)) return String(value);
+  const p = precision === 0 ? 1 : precision;
+  const power = value === 0 ? 0 : Number(value.toExponential(p - 1).split("e")[1]);
+  const text = power >= -4 && power < p ? fixed(value, p - 1 - power) : exponent(value, p - 1);
+  // Trailing zeros go, as does a bare point.
+  return text.replace(/(\.\d*?)0+(?=$|e)/, "$1").replace(/\.(?=$|e)/, "");
+}
+
+const SPEC = /^(?:(.)?([<>^=]))?([+\- ])?(0)?(\d+)?(,)?(?:\.(\d+))?([dfes%])?$/;
+
+/**
+ * An f-string replacement field with a format spec: `f"{price:,.2f}"`.
+ * Supports fill and alignment, sign, width, `,` grouping, precision, and
+ * the types `d`, `f`, `e`, `%` and `s`. `!r` formats the `repr()` instead.
+ */
+export function pyFormat(value, spec, useRepr) {
+  if (useRepr) value = repr(value);
+  if (spec === "") return str(value);
+  const match = SPEC.exec(spec);
+  if (!match) throw pyError("ValueError", `Invalid format specifier '${spec}'`);
+  let [, fill, align, sign, zero, width, comma, precision, type] = match;
+  if (zero && !align) [fill, align] = ["0", "="];
+  fill ??= " ";
+  width = width === undefined ? 0 : Number(width);
+  precision = precision === undefined ? undefined : Number(precision);
+
+  let body;
+  let prefix = "";
+  if (typeof value === "string") {
+    if (type && type !== "s") {
+      throw pyError("ValueError", `Unknown format code '${type}' for object of type 'str'`);
+    }
+    if (sign) throw pyError("ValueError", "Sign not allowed in string format specifier");
+    if (comma) throw pyError("ValueError", "Cannot specify ',' with 's'.");
+    if (align === "=") {
+      throw pyError("ValueError", "'=' alignment not allowed in string format specifier");
+    }
+    body = precision === undefined ? value : [...value].slice(0, precision).join("");
+    align ??= "<";
+  } else if (isNum(value)) {
+    const number = Number(value);
+    if (type === "s") {
+      throw pyError("ValueError", `Unknown format code 's' for object of type '${typeOf(value)}'`);
+    }
+    if (type === "d") {
+      if (!isInt(value)) {
+        throw pyError("ValueError", `Unknown format code 'd' for object of type '${typeOf(value)}'`);
+      }
+      if (precision !== undefined) {
+        throw pyError("ValueError", "Precision not allowed in integer format specifier");
+      }
+    }
+    const negative = number < 0 || Object.is(number, -0);
+    const magnitude = Math.abs(number);
+    let digits;
+    if (type === "f") digits = fixed(magnitude, precision ?? 6);
+    else if (type === "%") digits = fixed(magnitude * 100, precision ?? 6) + "%";
+    else if (type === "e") digits = exponent(magnitude, precision ?? 6);
+    else if (type === "d" || (precision === undefined && isInt(value))) {
+      digits = String(magnitude);
+    } else if (precision !== undefined) digits = general(magnitude, precision);
+    else digits = str(magnitude);
+    if (!Number.isFinite(magnitude)) digits = Number.isNaN(magnitude) ? "nan" : "inf";
+    if (comma) {
+      const [whole, ...rest] = digits.split(/(?=[.e%])/);
+      digits = group(whole) + rest.join("");
+    }
+    prefix = negative && !Number.isNaN(number) ? "-" : sign === "+" ? "+" : sign === " " ? " " : "";
+    body = digits;
+    align ??= ">";
+  } else {
+    throw pyError("TypeError", `unsupported format string passed to ${typeOf(value)}.__format__`);
+  }
+
+  const padding = Math.max(0, width - prefix.length - [...body].length);
+  if (align === "=") return prefix + fill.repeat(padding) + body;
+  const text = prefix + body;
+  if (align === "<") return text + fill.repeat(padding);
+  if (align === ">") return fill.repeat(padding) + text;
+  const left = Math.floor(padding / 2);
+  return fill.repeat(left) + text + fill.repeat(padding - left);
+}
+
 /** Build `fn` inside a fresh scope. Returns its result and a disposer. */
 function scope(fn) {
   const cleanups = [];
