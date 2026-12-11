@@ -269,6 +269,24 @@ pub enum ErrorKind {
     )]
     PropShadowed { name: String },
 
+    #[error(
+        "`{name}` is already defined in this component. A computed value is set \
+         once: give the new value its own name"
+    )]
+    ComputedRedefined { name: String },
+
+    #[error(
+        "a computed value is assigned to one name, e.g. `total = sum(prices)`; \
+         to take values apart, index them: `first = parts[0]`"
+    )]
+    ComputedTarget,
+
+    #[error(
+        "`{name}` is a prop, and a prop keeps its name. Give the computed value \
+         its own, e.g. `clean_{name} = {name}.strip()`"
+    )]
+    ComputedShadowsProp { name: String },
+
     #[error("`{component}()` has no parameter `{name}` (it takes: {params})")]
     UnknownProp { component: String, name: String, params: String },
 

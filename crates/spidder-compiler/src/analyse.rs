@@ -1073,6 +1073,20 @@ impl<'a> Analyser<'a> {
                     let send = self.send(assign, signature)?;
                     sends.push(send);
                 }
+                // `total = sum(...)`: a computed value.
+                Stmt::Assign(assign) => {
+                    let [target] = assign.targets.as_slice() else {
+                        return Err(CompileError::new(ErrorKind::ComputedTarget, assign.range().start()));
+                    };
+                    let computed = self.computed(target, &assign.value, signature)?;
+                    self.signals.push(computed);
+                }
+                // `total: float = sum(...)`.
+                Stmt::AnnAssign(assign) if assign.value.is_some() => {
+                    let value = assign.value.as_deref().expect("checked");
+                    let computed = self.computed(&assign.target, value, signature)?;
+                    self.signals.push(computed);
+                }
                 // `on_mount(lambda: ...)`, `every(1, lambda: ...)`, ...
                 Stmt::Expr(expr)
                     if LIFECYCLE.iter().any(|name| call_to(&expr.value, name).is_some()) =>
@@ -1367,6 +1381,37 @@ impl<'a> Analyser<'a> {
             name: value.id.to_string(),
             setter: setter.id.to_string(),
             initial: self.expr(&call.arguments.args[0])?,
+        })
+    }
+
+    /// `total = sum(...)` in a component body: a value worked out from the
+    /// values above it, recalculated when they change. As in Python, it can
+    /// only use names defined above it.
+    fn computed(
+        &self,
+        target: &PyExpr,
+        value: &PyExpr,
+        signature: &Signature,
+    ) -> Result<Signal, CompileError> {
+        let PyExpr::Name(name) = target else {
+            return Err(CompileError::new(ErrorKind::ComputedTarget, target.range().start()));
+        };
+        let id = name.id.to_string();
+        let at = target.range().start();
+        if signature.param(&id).is_some() {
+            return Err(CompileError::new(ErrorKind::ComputedShadowsProp { name: id }, at));
+        }
+        if self.signals.iter().any(|signal| signal.name == id || signal.setter == id)
+            || self.is_function(&id)
+        {
+            return Err(CompileError::new(ErrorKind::ComputedRedefined { name: id }, at));
+        }
+        Ok(Signal {
+            name: id,
+            setter: String::new(),
+            origin: Origin::Computed,
+            initial: self.expr(value)?,
+            at: at.to_u32(),
         })
     }
 

@@ -502,6 +502,9 @@ pub enum Origin {
     State,
     Fetch,
     Send,
+    /// `total = sum(...)` in a component body: worked out from other values,
+    /// and recalculated when they change. Its `initial` is the expression.
+    Computed,
 }
 
 /// `users, loading, error = fetch(url)`, optionally with a fourth name,

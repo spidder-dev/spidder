@@ -25,7 +25,7 @@
 
 use crate::ir::{
     Action, Arg, Builtin, Callback, CompareOp, ComponentIR, Definition, DictEntry, Expr, Index, LifecycleKind,
-    LogicalOp, ModuleIR, Node, PropRole,
+    LogicalOp, ModuleIR, Node, Origin, PropRole,
 };
 
 /// Emit an ES module exporting one function per component. Imports from
@@ -139,6 +139,15 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
     }
 
     for sig in &ir.signals {
+        // `total = sum(...)`: recalculated when what it reads changes.
+        if sig.origin == Origin::Computed {
+            out.push_str(&format!(
+                "  const {} = __rt.computed(() => {});\n",
+                js_ident(&sig.name),
+                js(&sig.initial),
+            ));
+            continue;
+        }
         // Each `state()` becomes one signal; the setter is a plain function so
         // generated handler code stays readable. Values only `fetch` sets
         // have no setter.

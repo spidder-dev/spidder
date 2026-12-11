@@ -1,0 +1,130 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Computed values</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Values computed in a component body (tests/fixtures/computed.py): what
+  // they show, and how often each text is written. With `?release`, the
+  // release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "computed.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  try {
+    const app = document.getElementById("app");
+    mount(module.Cart, app);
+    await settle();
+    const $ = (selector) => app.querySelector(selector);
+    const text = (selector) => $(selector).textContent;
+    const rows = () => [...app.querySelectorAll(".line")].map((li) => li.textContent);
+    const click = async (name) => {
+      $("." + name).click();
+      await settle();
+    };
+
+    // Count every write to a text, from here on.
+    const writes = {};
+    for (const name of ["summary", "parts", "empty", "done"]) {
+      const observer = new MutationObserver((records) => (writes[name] += records.length));
+      writes[name] = 0;
+      observer.observe($("." + name), { characterData: true, childList: true, subtree: true });
+    }
+    const written = async () => {
+      await settle();
+      const counts = { ...writes };
+      for (const name in writes) writes[name] = 0;
+      return counts;
+    };
+
+    check(text(".summary") === "2 items, 14.70", "a chain of computed values: count, total, tax, grand");
+    check(text(".parts") === "12.25 + 2.45", "computed values read other computed values");
+    check(text(".empty") === "Has items" && $("span").className === "small", "computed values in a conditional and a class");
+    check(JSON.stringify(rows()) === JSON.stringify(["Tea: 9.00 (10.80)", "Cake: 3.25 (3.90)"]), "computed values from props, in list rows");
+
+    await click("add");
+    check(text(".summary") === "3 items, 20.70", "adding an item updates everything computed from it");
+    check($("span").className === "big", "a class computed from a computed value updates");
+    check(rows().length === 3 && rows()[2] === "Pie: 5.00 (6.00)", "the new row computes its own values");
+    let counts = await written();
+    check(counts.summary === 1, `a text showing count and grand is written once, not once per value (written ${counts.summary})`);
+    check(counts.parts === 1, `a text showing total and tax is written once (written ${counts.parts})`);
+    check(counts.empty === 0, `"is_empty" stayed False, so its text was not written (written ${counts.empty})`);
+
+    await click("rename");
+    check(rows()[0] === "Green tea: 9.00 (10.80)", "a renamed item shows in its row");
+    counts = await written();
+    check(counts.summary === 0 && counts.parts === 0, `renaming leaves the total equal, so nothing showing it is written (written ${counts.summary}, ${counts.parts})`);
+    check(text(".done") === "done: [2]" && counts.done === 0, `a computed list that comes out equal is not written either (written ${counts.done})`);
+
+    await click("set-note");
+    check(text(".note") === "grand was 20.70", "a handler reads a computed value's current value");
+    counts = await written();
+    check(counts.summary === 0 && counts.parts === 0, "an unrelated change writes nothing computed");
+
+    const search = $(".search");
+    search.value = "ca";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    check(JSON.stringify(rows()) === JSON.stringify(["Cake: 3.25 (3.90)"]), "a list computed with a filter follows the search text");
+    counts = await written();
+    check(counts.summary === 0, "the search changes what is listed, not the total");
+    search.value = "";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    check(rows().length === 3, "clearing the search lists every item again");
+
+    await click("clear");
+    check(text(".summary") === "0 items, 0.00" && text(".empty") === "Empty", "an empty cart computes zero and Empty");
+    check(rows().length === 0 && $("span").className === "small", "and no rows, and the small class");
+    await written();
+
+    // The runtime directly: how often a computed value recalculates.
+    const rt = await import(release ? "../../dist/release/runtime.js" : "../../dist/runtime.js");
+    const a = rt.signal(1);
+    const other = rt.signal(0);
+    let runs = 0;
+    let effectRuns = 0;
+    let seen = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const unmount = rt.mount(() => {
+      const double = rt.computed(() => (runs++, a.get() * 2));
+      // Reads `a` and `double`: must never see a new `a` with an old `double`.
+      rt.effect(() => {
+        effectRuns++;
+        seen.push([a.get(), double.get()]);
+      });
+      return document.createTextNode("");
+    }, host);
+    check(runs === 1 && effectRuns === 1, "a computed value is worked out once at the start");
+    a.set(2);
+    await settle();
+    check(runs === 2, `one change recalculates it once (ran ${runs - 1} more)`);
+    check(effectRuns === 2 && JSON.stringify(seen.at(-1)) === "[2,4]", `an effect reading it and its input runs once, with both new (ran ${effectRuns - 1} more)`);
+    check(seen.every(([x, d]) => d === x * 2), "the effect never saw a stale computed value");
+    other.set(1);
+    await settle();
+    check(runs === 2, "a change to something it does not read does not recalculate it");
+    a.set(2);
+    await settle();
+    check(runs === 2, "setting an equal value recalculates nothing");
+    unmount();
+    a.set(3);
+    await settle();
+    check(runs === 2 && effectRuns === 2, "after unmounting, it is never recalculated");
+  } catch (error) {
+    check(false, `threw ${error.name}: ${error.message}`);
+  }
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>
