@@ -44,6 +44,13 @@ What changed in each release of spidder on
       return "$" + f"{rounded:,.2f}"
   ```
 
+- **Computed values**: a plain assignment in a component body,
+  `total = sum([i["price"] for i in items])`, is a live value. It is
+  recalculated once when what it reads changes, before anything that shows
+  it, and what shows it is written only if the result is different. No
+  dependency list. `spidder explain` shows it as "computed", with the
+  values it reads wired to it.
+
 ### Changed
 
 - An import that names nothing in the other file now says "`ui` defines no

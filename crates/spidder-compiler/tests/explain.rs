@@ -125,3 +125,13 @@ def Users():
     assert!(users[at("user")].contains("fetched, line 6"), "{report}");
     assert!(users[at("loading") + 1].ends_with("never read"), "{report}");
 }
+
+#[test]
+fn computed_values_are_live_and_wired_from_what_they_read() {
+    let source = "@component\ndef C():\n    items, set_items = state([1])\n    total = sum(items)\n    return p(total)\n";
+    let report = explain(source, "app.py").expect("explains");
+    let items = section(&report, "  items  state, line 3");
+    assert!(items.iter().any(|line| line.contains("`total`, computed") && line.contains("line 4")), "{report}");
+    let total = section(&report, "  total  computed, line 4");
+    assert!(total.iter().any(|line| line.contains("text in <p>")), "{report}");
+}

@@ -36,10 +36,26 @@ A **live value** is anything that can change:
 - a component's **state**: `count, set_count = state(0)`
 - a **prop**, when the caller passes something that changes
 - the **item of a list row**: `t` in `[li(t["text"]) for t in todos]`
+- a **computed value**: `total = sum([i["price"] for i in items])` in a
+  component body
 
 Anything computed from a live value is live too: `f"Clicks: {count}"`,
 `"done" if t["done"] else "open"`, `len(todos)`. You never mark it, wrap it or
 list its dependencies; the compiler sees what each expression reads.
+
+### Computed value
+
+A plain assignment in a component body names a value worked out from others:
+
+```python
+total = sum([i["price"] * i["qty"] for i in items])
+tax = total * 0.2
+```
+
+It is recalculated **once** when something it reads changes, before anything
+that shows it, and the places that show it are written only if the result is
+different. A change to something it does not read costs nothing. It is what
+React's `useMemo` is for, without the dependency list.
 
 ### Wire
 
@@ -116,7 +132,8 @@ spidder does not need them:
 | React | Why spidder has no equivalent |
 |---|---|
 | `useEffect(fn, [deps])` dependency arrays | The compiler finds dependencies itself. A missing or extra entry cannot happen. |
-| `useMemo`, `useCallback`, `React.memo` | They avoid repeating work on re-render. There is no re-render. |
+| `useMemo`'s dependency list | A computed value (`total = sum(...)`) knows what it reads. |
+| `useCallback`, `React.memo` | They avoid repeating work on re-render. There is no re-render. |
 | "rules of hooks" (no hooks in conditions) | They exist because hooks are matched by call order on every re-render. Our body runs once. |
 
 The lifetime functions follow the same rule. `on_mount` and `on_cleanup` run

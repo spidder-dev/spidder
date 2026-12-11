@@ -282,6 +282,21 @@ def Invoice():
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
 
+A plain assignment in a component is a **computed value**, recalculated
+once when what it reads changes, with no dependency list:
+
+```python
+@component
+def Cart():
+    items, set_items = state([])
+    total = sum([i["price"] * i["qty"] for i in items])
+    tax = total * TAX
+    return p(f"{len(items)} items, {total + tax:,.2f}")
+```
+
+The places that show it are written only when the result is different, and
+`spidder explain` shows the chain: `items → total → text in <p>`.
+
 A helper's body holds assignments and a final `return`. Calls to it are
 checked like component calls, and a live value passed to it stays live:
 `p(money(price))` updates when `price` changes. One difference from Python:
@@ -438,7 +453,7 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, constants and helper functions,
+string and dict methods, computed values, constants and helper functions,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
 event values and forms, the `spidder.ui` component library, lifetime
@@ -458,8 +473,7 @@ error: `mising` is not defined in this component
 ```
 
 Not yet supported — the next milestones, roughly in order: more library
-components (dialog, menu, table), values computed in a component body
-(`total = price * qty`; use a helper today), a router, and the WASM backend.
+components (dialog, menu, table), a router, and the WASM backend.
 
 Known gaps worth knowing about:
 
@@ -534,6 +548,8 @@ Written for someone joining the project: assumes Python, not Rust.
 - [docs/PHASE-8.md](docs/PHASE-8.md) — everyday Python: arithmetic,
   builtins, methods, slices, unpacking, format specs, constants and helpers,
   and how each is checked against CPython itself.
+- [docs/PHASE-9.md](docs/PHASE-9.md) — computed values: `total = sum(...)`
+  in a component, recalculated once and before anything that shows it.
 
 All are also PDFs in `docs/`. Code listings in the docs are quoted from real
 compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
@@ -551,8 +567,8 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 173 Rust tests
-./tests/run-browser.sh                            # 681 checks in Chrome, both builds
+cargo test                                        # 178 Rust tests
+./tests/run-browser.sh                            # 735 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 362 answers checked against CPython
 python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)

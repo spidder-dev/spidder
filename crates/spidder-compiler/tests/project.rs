@@ -212,3 +212,18 @@ fn imported_helpers_are_checked_and_the_entry_needs_a_component() {
     let err = load(&dir, "only.py").err().expect("rejects");
     assert!(err.contains("no `@component`"), "{err}");
 }
+
+#[test]
+fn computed_values_ship_only_when_used() {
+    let dir = folder("computed-shaking", &[
+        ("plain.py", "@component\ndef App():\n    n, set_n = state(0)\n    return button(f\"{n}\", on_click=lambda: set_n(n + 1))\n"),
+        ("computed.py", "@component\ndef App():\n    n, set_n = state(0)\n    double = n * 2\n    return button(f\"{double}\", on_click=lambda: set_n(n + 1))\n"),
+    ]);
+    // The scheduler knows about computed values, but must not pull in
+    // `computed()` (and the `eq` it uses) for an app that has none.
+    let plain = load(&dir, "plain.py").expect("loads").release();
+    assert!(!plain.contains("function computed"), "{plain}");
+    assert!(!plain.contains("function eq"), "{plain}");
+    let computed = load(&dir, "computed.py").expect("loads").release();
+    assert!(computed.contains("function computed"), "{computed}");
+}

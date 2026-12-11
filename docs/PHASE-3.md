@@ -79,6 +79,7 @@ const __rt=(()=>{
 let CURRENT=null;
 let OWNER=null;
 const PENDING=new Set();
+const PENDING_COMPUTED=new Set();
 let flushing=false;
 ```
 <!-- /snippet -->

@@ -1560,3 +1560,47 @@ fn helper_and_constant_errors() {
     let js = compile("N = 1\n\n@component\ndef E(N: int = 2):\n    return p(N)\n").expect("compiles");
     assert!(js.contains("__rt.str(N())"), "{js}");
 }
+
+// --- Computed values (Phase 9) ----------------------------------------------
+
+#[test]
+fn assignments_in_a_component_are_computed_values() {
+    let source = r#"
+@component
+def Cart(rate: float = 0.2):
+    items, set_items = state([1, 2])
+    total = sum(items)
+    taxed: float = total * (1 + rate)
+    return div(p(f"{taxed:.2f}"), button("x", on_click=lambda: set_items([total])))
+"#;
+    let js = compile(source).expect("compiles");
+    // In source order, each reading the values above it.
+    assert!(js.contains("  const total = __rt.computed(() => __rt.pySum(items.get()));"), "{js}");
+    assert!(js.contains("  const taxed = __rt.computed(() => __rt.pyMul(total.get(), (1 + rate())));"), "{js}");
+    assert!(js.find("const total").unwrap() < js.find("const taxed").unwrap(), "{js}");
+    // Shown like state, and read by a handler like state.
+    assert!(js.contains("__rt.pyFormat(taxed.get(), \".2f\", false)"), "{js}");
+    assert!(js.contains("set_items([total.get()])"), "{js}");
+}
+
+#[test]
+fn computed_values_have_kinds() {
+    // A computed list is a list: its truthiness and `==` follow Python.
+    let source = "@component\ndef C():\n    xs, set_xs = state([1])\n    evens = [x for x in xs if x % 2 == 0]\n    return p(\"some\" if evens else \"none\")\n";
+    let js = compile(source).expect("compiles");
+    assert!(js.contains("__rt.truthy(evens.get())"), "{js}");
+}
+
+#[test]
+fn computed_value_errors() {
+    let body = |line: &str| format!("@component\ndef C(label: str):\n    n, set_n = state(1)\n    {line}\n    return p(\"x\")\n");
+    rejects(&body("label = label.strip()"), "`label` is a prop, and a prop keeps its name", 4);
+    rejects(&body("n = n + 1"), "`n` is already defined in this component", 4);
+    rejects(&body("set_n = 1"), "`set_n` is already defined in this component", 4);
+    rejects(&body("a, b = n, n"), "a computed value is assigned to one name", 4);
+    rejects(&body("a = b = n"), "a computed value is assigned to one name", 4);
+    // As in Python, only names defined above can be used.
+    rejects(&body("double = later * 2\n    later = n"), "`later` is not defined", 4);
+    let twice = "@component\ndef C():\n    n, set_n = state(1)\n    a = n\n    a = n * 2\n    return p(a)\n";
+    rejects(twice, "`a` is already defined in this component", 5);
+}

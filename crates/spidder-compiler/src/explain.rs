@@ -131,6 +131,7 @@ impl<'a> Explainer<'a> {
                 crate::ir::Origin::State => String::new(),
                 crate::ir::Origin::Fetch => "fetched".to_string(),
                 crate::ir::Origin::Send => "sent".to_string(),
+                crate::ir::Origin::Computed => "computed".to_string(),
             };
             live.push(Live::new(&signal.name, Kind::State, line_of(source, signal.at), detail));
         }
@@ -162,6 +163,13 @@ impl<'a> Explainer<'a> {
             self.handler_reads(&read, &Context::default());
             if let Some(then) = &send.then {
                 self.handler_reads(then, &Context::default());
+            }
+        }
+        // A computed value is a wire from what it reads.
+        for signal in &self.component.signals {
+            if signal.origin == crate::ir::Origin::Computed {
+                let line = line_of(self.source, signal.at);
+                self.wire(&signal.initial, format!("`{}`, computed", signal.name), line, &Context::default());
             }
         }
         self.node(&self.component.root, &Context::default());
@@ -349,6 +357,7 @@ impl Report {
             let kind = match live.kind {
                 Kind::State if live.detail == "fetched" => "fetched".to_string(),
                 Kind::State if live.detail == "sent" => "set by a request".to_string(),
+                Kind::State if live.detail == "computed" => "computed".to_string(),
                 Kind::State => "state".to_string(),
                 Kind::Prop => "prop".to_string(),
                 Kind::Row => format!("row item of {}", live.detail),
