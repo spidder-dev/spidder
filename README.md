@@ -279,7 +279,7 @@ def Invoice():
 | Kind | Supported |
 |---|---|
 | Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
-| Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted` |
+| Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted`; `sorted(xs, key=lambda x: x["age"], reverse=True)` |
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
@@ -381,21 +381,31 @@ Card("Profile", children=[
 
 | For | Components |
 |---|---|
-| Actions and labels | `Button`, `Badge` |
+| Actions and labels | `Button` (with `icon=`, `loading=`), `Badge`, `Icon` |
 | Layout | `Card`, `Stack`, `Tabs` |
 | Form input | `TextField`, `Checkbox`, `Switch`, `Select` |
 | Feedback | `Alert`, `Toast` (closes itself), `Spinner` |
-| Loading data | `AsyncView`: a Spinner while loading, an Alert on error, then your content |
+| Overlays | `Dialog` (modal), `Menu` (a button that opens a list of actions) |
+| Data | `Table` (click a header to sort), `AsyncView`: a Spinner while loading, an Alert on error, then your content |
 
 ```python
-users, loading, error = fetch("/api/users")
-AsyncView(loading, error, children=ul([li(u["name"], key=u["id"]) for u in users]))
+users, loading, error, reload = fetch("/api/users")
+AsyncView(loading, error, on_retry=reload, children=ul([li(u["name"], key=u["id"]) for u in users]))
+
+Table([{"key": "name", "label": "Name"}, {"key": "age", "label": "Age", "align": "right"}], users)
+
+Dialog("Delete project?", on_close=lambda: set_asking(False), children=[...]) if asking else None
 ```
+
+The dialog and menu do the work that is easy to get wrong: focus moves into
+them and back out, Escape closes them, the page behind a dialog is inert,
+and the arrow keys move through a menu without scrolling the page.
 
 It is written in the same Python you write, so every call is checked, and a
 release build includes only the components you use. It is styled with
-Tailwind, with one palette, focus rings for keyboard users, and ARIA roles for
-screen readers. See `examples/gallery.py` and `examples/team.py`.
+Tailwind: zinc greys with an indigo accent, icons, focus rings for keyboard
+users, and ARIA roles for screen readers. See `examples/gallery.py`,
+`examples/team.py` and `examples/projects.py`.
 
 ## Several files
 
@@ -475,8 +485,8 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: more library
-components (dialog, menu, table), a router, and the WASM backend.
+Not yet supported — the next milestones, roughly in order: a router, custom
+table cells, and the WASM backend.
 
 Known gaps worth knowing about:
 
@@ -553,6 +563,8 @@ Written for someone joining the project: assumes Python, not Rust.
   and how each is checked against CPython itself.
 - [docs/PHASE-9.md](docs/PHASE-9.md) — computed values: `total = sum(...)`
   in a component, recalculated once and before anything that shows it.
+- [docs/PHASE-10.md](docs/PHASE-10.md) — `Dialog`, `Menu` and `Table`:
+  focus, keyboard and sorting, and the four compiler additions they needed.
 
 All are also PDFs in `docs/`. Code listings in the docs are quoted from real
 compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
@@ -570,9 +582,9 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 180 Rust tests
-./tests/run-browser.sh                            # 737 checks in Chrome, both builds
-node tests/python-semantics.mjs                   # 362 answers checked against CPython
+cargo test                                        # 186 Rust tests
+./tests/run-browser.sh                            # 823 checks in Chrome, both builds
+node tests/python-semantics.mjs                   # 374 answers checked against CPython
 python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 cargo run --bin spidder -- examples/tasks.py      # compile an example
