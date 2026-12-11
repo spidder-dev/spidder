@@ -1399,10 +1399,15 @@ fn sending_misuse_is_reported() {
     rejects(source, "`post()` takes one URL", 3);
 
     let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", body={})\n    return p(\"x\")\n";
-    rejects(source, "`post()` does not take `body=`", 3);
+    rejects(source, "`post()` does not take `body=`; it takes `headers=`, `credentials=` and `then=`", 3);
 
     let source = "@component\ndef App():\n    data, loading, error = fetch(\"/x\", then=None)\n    return p(\"x\")\n";
-    rejects(source, "`fetch()` does not take `then=`", 3);
+    rejects(source, "`fetch()` does not take `then=`, and needs none", 3);
+    let err = compile(source).expect_err("rejects").to_string();
+    assert!(err.contains("then=reload") && !err.contains("except"), "{err}");
+
+    let source = "@component\ndef App():\n    data, loading, error = fetch(\"/x\", timeout=5)\n    return p(\"x\")\n";
+    rejects(source, "`fetch()` does not take `timeout=`; it takes `headers=` and `credentials=`", 3);
 
     let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", credentials=\"all\")\n    return p(\"x\")\n";
     rejects(source, "`credentials=` is \"omit\", \"same-origin\" or \"include\"", 3);
@@ -1603,4 +1608,34 @@ fn computed_value_errors() {
     rejects(&body("double = later * 2\n    later = n"), "`later` is not defined", 4);
     let twice = "@component\ndef C():\n    n, set_n = state(1)\n    a = n\n    a = n * 2\n    return p(a)\n";
     rejects(twice, "`a` is already defined in this component", 5);
+}
+
+#[test]
+fn setters_can_be_passed_as_callbacks() {
+    let source = r#"
+from typing import Callable
+
+@component
+def Picker(on_pick: Callable[[str], None]):
+    return button("L", on_click=lambda: on_pick("L"))
+
+@component
+def App():
+    size, set_size = state("M")
+    user, set_user = state(None)
+    save, saving, error = post("/api/x", then=set_user)
+    return div(input(value=size, on_input=set_size), Picker(on_pick=set_size))
+"#;
+    let js = compile(source).expect("compiles");
+    // `on_input=set_size` is `lambda v: set_size(v)`.
+    assert!(js.contains("set_size(__rt.value(__e))"), "{js}");
+    assert!(js.contains("Picker({ on_pick: set_size })"), "{js}");
+    assert!(js.contains("__rt.send(\"POST\", () => \"/api/x\", saving, error, null, set_user, null)"), "{js}");
+
+    // A click gives no value, so a setter there would set nothing.
+    let click = "@component\ndef C():\n    open, set_open = state(False)\n    return button(\"x\", on_click=set_open)\n";
+    rejects(click, "`set_open` needs the new value, and `on_click` gives none: write `on_click=lambda: set_open(...)`", 4);
+    // A callback prop declared to take two values cannot take a setter.
+    let two = "from typing import Callable\n\n@component\ndef P(on_pair: Callable[[str, str], None]):\n    return p(\"x\")\n\n@component\ndef C():\n    v, set_v = state(\"\")\n    return P(on_pair=set_v)\n";
+    rejects(two, "on_pair", 10);
 }

@@ -868,6 +868,15 @@ impl<'a> Analyser<'a> {
         self.function_arity(name).is_some()
     }
 
+    /// Whether `name` is a state setter, not shadowed by a local name.
+    /// A setter is a function of one argument, so it can be passed where a
+    /// callback goes: `on_change=set_size` is `lambda v: set_size(v)`.
+    fn is_setter(&self, name: &str) -> bool {
+        self.local(name).is_none()
+            && !name.is_empty()
+            && self.signals.iter().any(|signal| signal.setter == name)
+    }
+
     /// The most arguments a function the body defined takes.
     fn function_arity(&self, name: &str) -> Option<usize> {
         if self.local(name).is_some() {
@@ -1270,11 +1279,16 @@ impl<'a> Analyser<'a> {
     ) -> Result<(RequestOptions, Option<(Callback, TextSize)>), CompileError> {
         let mut options = RequestOptions::default();
         let mut then = None;
+        let takes = if allow_then {
+            "`headers=`, `credentials=` and `then=`"
+        } else {
+            "`headers=` and `credentials=`"
+        };
         for keyword in &call.arguments.keywords {
             let at = keyword.range().start();
             let Some(name) = keyword.arg.as_ref().map(|id| id.as_str()) else {
                 return Err(CompileError::new(
-                    ErrorKind::RequestKeyword { function: function.into(), name: "**".into() },
+                    ErrorKind::RequestKeyword { function: function.into(), name: "**".into(), takes },
                     at,
                 ));
             };
@@ -1297,8 +1311,10 @@ impl<'a> Analyser<'a> {
                             let (params, action) = self.lambda("then", lambda)?;
                             Callback::Lambda { params, action }
                         }
+                        // `then=set_user`: the setter gets the server's answer.
                         PyExpr::Name(callee)
                             if self.is_function(callee.id.as_str())
+                                || self.is_setter(callee.id.as_str())
                                 || self.prop(callee.id.as_str())
                                     .is_some_and(|prop| prop.role == PropRole::Callback) =>
                         {
@@ -1308,9 +1324,10 @@ impl<'a> Analyser<'a> {
                     };
                     then = Some((callback, at));
                 }
+                "then" => return Err(CompileError::new(ErrorKind::FetchThen, at)),
                 other => {
                     return Err(CompileError::new(
-                        ErrorKind::RequestKeyword { function: function.into(), name: other.into() },
+                        ErrorKind::RequestKeyword { function: function.into(), name: other.into(), takes },
                         at,
                     ));
                 }
@@ -1769,6 +1786,16 @@ impl<'a> Analyser<'a> {
                         }
                     Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
                 }
+                // `Picker(on_pick=set_size)`: the setter takes one value.
+                PyExpr::Name(name) if self.is_setter(name.id.as_str()) => {
+                    if let Some(expected) = param.arity.filter(|expected| *expected != 1) {
+                        return Err(CompileError::new(
+                            ErrorKind::CallbackArity { name: param.name.clone(), expected, found: 1 },
+                            offset,
+                        ));
+                    }
+                    Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
+                }
                 // `Button("Reload", on_click=reload)`.
                 PyExpr::Name(name) if self.is_function(name.id.as_str()) => {
                     if let Some(expected) = param.arity.filter(|expected| *expected != 0) {
@@ -2012,6 +2039,16 @@ impl<'a> Analyser<'a> {
                 }
                 let gives = has_value && prop.arity != Some(0);
                 (Callback::Forward(callee.id.to_string()), gives)
+            }
+            // `on_input=set_text`: the setter gets the event's value.
+            PyExpr::Name(callee) if self.is_setter(callee.id.as_str()) => {
+                if !has_value {
+                    return Err(CompileError::new(
+                        ErrorKind::SetterNeedsValue { setter: callee.id.to_string(), event: name.to_string() },
+                        offset,
+                    ));
+                }
+                (Callback::Forward(callee.id.to_string()), true)
             }
             // `on_click=reload`: takes nothing, so gets nothing.
             PyExpr::Name(callee) if self.is_function(callee.id.as_str()) => {

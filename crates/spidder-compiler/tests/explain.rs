@@ -135,3 +135,13 @@ fn computed_values_are_live_and_wired_from_what_they_read() {
     let total = section(&report, "  total  computed, line 4");
     assert!(total.iter().any(|line| line.contains("text in <p>")), "{report}");
 }
+
+#[test]
+fn unpacked_rows_are_shown_by_their_names() {
+    let source = "@component\ndef C():\n    items, set_items = state([\"a\"])\n    return ul([li(f\"{i}. {item}\", key=item) for i, item in enumerate(items, 1)])\n";
+    let report = explain(source, "app.py").expect("explains");
+    assert!(report.contains("  i, item  row item of the list in <ul>, line 4"), "{report}");
+    assert!(!report.contains("__item"), "an internal name leaked:\n{report}");
+    let row = section(&report, "  i, item  row item");
+    assert!(row.iter().any(|line| line.contains("text in <li>") && line.contains("(in each row)")), "{report}");
+}

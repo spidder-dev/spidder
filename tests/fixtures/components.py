@@ -90,7 +90,8 @@ def Components():
             ),
             button("toggle", className="toggle", on_click=lambda: set_show(not show)),
             button("inc", className="app-inc", on_click=lambda: set_count(count + 1)),
-            Toolbar(on_pick=lambda value: set_picked(value)),
+            # A setter passed straight on, as a callback prop.
+            Toolbar(on_pick=set_picked),
             Picker([], on_pick=lambda value: set_picked(value)),
             p(f"picked {picked}", className="picked"),
             ul(

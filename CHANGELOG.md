@@ -51,8 +51,18 @@ What changed in each release of spidder on
   dependency list. `spidder explain` shows it as "computed", with the
   values it reads wired to it.
 
+- **A setter can be passed where a callback goes**, when there is a value
+  to give it: `input(on_input=set_text)`, `select(on_change=set_size)`,
+  `Picker(on_pick=set_size)`, `post(url, then=set_user)`. On `on_click`,
+  which gives no value, it is an error that shows the lambda to write.
+
 ### Changed
 
+- `fetch(url, then=...)` explains that `fetch` needs no `then=`, and how to
+  reload after saving. Other unknown keywords list only what that function
+  takes.
+- `spidder explain` shows an unpacked list row by the names written,
+  `i, item`, not an internal name.
 - An import that names nothing in the other file now says "`ui` defines no
   `Badg`" (it can be a helper or a constant, not only a component).
 

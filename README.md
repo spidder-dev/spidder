@@ -244,8 +244,10 @@ form(
 | the same on a number or range input | a number, or `None` when empty |
 | `on_keydown`, `on_keyup` | the key's name, e.g. `"Enter"` |
 
-A tuple runs several calls in order, and `... if test else ...` picks one.
-Submitting a form never reloads the page.
+A setter can be passed directly when the event gives a value:
+`on_input=set_text` is `lambda t: set_text(t)`. A tuple runs several calls
+in order, and `... if test else ...` picks one. Submitting a form never
+reloads the page.
 
 ## Everyday Python
 
@@ -567,8 +569,8 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 178 Rust tests
-./tests/run-browser.sh                            # 735 checks in Chrome, both builds
+cargo test                                        # 180 Rust tests
+./tests/run-browser.sh                            # 737 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 362 answers checked against CPython
 python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)

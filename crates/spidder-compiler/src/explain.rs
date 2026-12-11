@@ -282,7 +282,7 @@ impl<'a> Explainer<'a> {
                 }
             }
 
-            Node::Each { at, source, var, row, .. } => {
+            Node::Each { at, source, var, unpack, row, .. } => {
                 let line = self.line(*at);
                 let list = match &context.element {
                     Some((tag, _)) => format!("the list in <{tag}>"),
@@ -290,9 +290,12 @@ impl<'a> Explainer<'a> {
                 };
                 self.wire(source, format!("which rows {list} has"), line, context);
 
-                // The row's item is live inside the row.
+                // The row's item is live inside the row. Unpacked
+                // (`for i, item in ...`), it is shown by the names written;
+                // reads of either are reads of the one item behind them.
                 let index = self.live.len();
-                self.live.push(Live::new(var, Kind::Row, line, list.clone()));
+                let shown = if unpack.is_empty() { var.clone() } else { unpack.join(", ") };
+                self.live.push(Live::new(&shown, Kind::Row, line, list.clone()));
                 let mut inner = context.with_note("in each row".to_string());
                 inner.rows.push((var.clone(), index));
                 self.node(row, &inner);
