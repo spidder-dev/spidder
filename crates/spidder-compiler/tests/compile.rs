@@ -1639,3 +1639,94 @@ def App():
     let two = "from typing import Callable\n\n@component\ndef P(on_pair: Callable[[str, str], None]):\n    return p(\"x\")\n\n@component\ndef C():\n    v, set_v = state(\"\")\n    return P(on_pair=set_v)\n";
     rejects(two, "on_pair", 10);
 }
+
+#[test]
+fn svg_elements_are_made_in_the_svg_namespace() {
+    let source = r#"
+@component
+def Check():
+    return svg(view_box="0 0 24 24", stroke_width="2", className="size-4", children=[path(d="M5 12h14")])
+"#;
+    let js = compile(source).expect("compiles");
+    assert!(js.contains(r#"document.createElementNS("http://www.w3.org/2000/svg", "svg")"#), "{js}");
+    assert!(js.contains(r#"document.createElementNS("http://www.w3.org/2000/svg", "path")"#), "{js}");
+    // `className` is read-only on an SVG element.
+    assert!(js.contains(r#".setAttribute("class", "size-4")"#), "{js}");
+    assert!(!js.contains(".className = \"size-4\""), "{js}");
+    // `view_box` is SVG's one camel-case attribute; the rest use dashes.
+    assert!(js.contains("\"viewBox\""), "{js}");
+    assert!(js.contains("\"stroke-width\""), "{js}");
+}
+
+#[test]
+fn a_modal_dialog_is_shown_with_show_modal() {
+    let source = r#"
+@component
+def D():
+    open, set_open = state(True)
+    return dialog(modal=True, on_close=lambda: set_open(False), children=[input(autofocus=True)]) if open else None
+"#;
+    let js = compile(source).expect("compiles");
+    assert!(js.contains("__rt.modal("), "{js}");
+    assert!(!js.contains("\"modal\""), "`modal` is not written as an attribute:\n{js}");
+    assert!(js.contains("__rt.focusSoon("), "an element that appears later is focused:\n{js}");
+
+    let body = |call: &str| format!("@component\ndef D():\n    return {call}\n");
+    rejects(&body("div(modal=True)"), "`modal=True` only works on `dialog(...)`", 3);
+    rejects(&body("dialog(modal=False)"), "and only as the literal `True`", 3);
+}
+
+#[test]
+fn keydown_on_a_custom_widget_keeps_the_page_still() {
+    let source = r#"
+@component
+def W():
+    k, set_k = state("")
+    return div(
+        div(tabindex="0", on_keydown=lambda key: set_k(key)),
+        input(on_keydown=lambda key: set_k(key)),
+    )
+"#;
+    let js = compile(source).expect("compiles");
+    // Only the div's handler stops arrow keys scrolling; the input keeps its
+    // own keys (moving the caret).
+    assert_eq!(js.matches("__rt.widgetKeys(__e)").count(), 1, "{js}");
+}
+
+#[test]
+fn sorted_takes_a_key_and_reverse() {
+    let source = r#"
+@component
+def T():
+    rows, set_rows = state([{"n": "b"}, {"n": "a"}])
+    desc, set_desc = state(False)
+    shown = sorted(rows, key=lambda row: row["n"], reverse=desc)
+    return p(str(len(shown)))
+"#;
+    let js = compile(source).expect("compiles");
+    assert!(js.contains("__rt.sorted("), "{js}");
+    assert!(js.contains("((row) => "), "the key is a JavaScript function:\n{js}");
+
+    let body = |expr: &str| {
+        format!("@component\ndef T():\n    rows, set_rows = state([])\n    return p(str(len({expr})))\n")
+    };
+    rejects(&body("sorted(rows, key=len)"), "`sorted()` takes a list, and optionally `key=lambda x: ...` and `reverse=`: this one has a `key=` that is not a lambda", 4);
+    rejects(&body("sorted(rows, key=lambda a, b: a)"), "this one has a `key=` lambda that does not take one argument", 4);
+    rejects(&body("sorted(rows, cmp=1)"), "this one has an argument other than `key=` and `reverse=`", 4);
+}
+
+#[test]
+fn an_optional_callback_can_be_tested() {
+    let source = r#"
+from typing import Callable, Optional
+
+@component
+def Retry(on_retry: Optional[Callable[[], None]] = None):
+    return div(button("Retry", on_click=on_retry) if on_retry else None)
+"#;
+    let js = compile(source).expect("compiles");
+    assert!(js.contains("__rt.truthy(on_retry)"), "{js}");
+    // Anywhere else it is still not a value.
+    let shown = "from typing import Callable\n\n@component\ndef R(on_retry: Callable[[], None]):\n    return p(on_retry)\n";
+    rejects(shown, "`on_retry` is a callback", 5);
+}

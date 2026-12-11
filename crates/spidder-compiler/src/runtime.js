@@ -315,6 +315,52 @@ export function attr(el, name, value) {
   if (el.getAttribute(name) !== next) el.setAttribute(name, next);
 }
 
+// --- Focus and dialogs ---------------------------------------------------
+
+/**
+ * Show a `dialog(modal=True)` with `showModal()` once it is on the page: the
+ * browser then keeps focus inside it, makes the rest of the page inert, and
+ * closes it on Escape (firing `close`). When it leaves, focus goes back to
+ * where it was.
+ */
+export function modal(el) {
+  const previous = document.activeElement;
+  queueMicrotask(() => {
+    if (el.isConnected && !el.open) el.showModal();
+  });
+  // After it has left: while an open modal is on the page, everything else
+  // is inert and cannot take focus.
+  if (OWNER) OWNER.push(() => queueMicrotask(() => giveFocusBack(previous, el)));
+}
+
+/**
+ * Focus an `autofocus` element once it is on the page (browsers only honour
+ * the attribute while the page loads), and give focus back when it leaves.
+ */
+export function focusSoon(el) {
+  const previous = document.activeElement;
+  queueMicrotask(() => {
+    if (el.isConnected) el.focus();
+  });
+  if (OWNER) OWNER.push(() => giveFocusBack(previous, el));
+}
+
+function giveFocusBack(previous, el) {
+  const active = document.activeElement;
+  // Only if focus is still in what is leaving: never steal it from elsewhere.
+  const lost = !active || active === document.body || el.contains(active);
+  if (lost && previous && previous !== document.body && previous.isConnected) previous.focus();
+}
+
+const NAV_KEYS = new Set([
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", " ",
+]);
+
+/** Keep navigation keys pressed on a custom widget from scrolling the page. */
+export function widgetKeys(event) {
+  if (event.target === event.currentTarget && NAV_KEYS.has(event.key)) event.preventDefault();
+}
+
 // --- Lifetime -----------------------------------------------------------
 
 /**
@@ -617,8 +663,15 @@ export function reversed(value) {
  * Python `sorted(x)`. JavaScript's default sort compares as strings, so
  * `[10, 9]` would stay `[10, 9]`; this orders numbers numerically.
  */
-export function sorted(value) {
-  return list(value).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+export function sorted(value, key = null, reverse = false) {
+  const items = list(value);
+  const keys = key ? items.map(key) : items;
+  const flip = truthy(reverse) ? -1 : 1;
+  // Sort positions, so equal keys keep their order (Python's sort is stable,
+  // with or without `reverse`).
+  const order = items.map((_, i) => i);
+  order.sort((i, j) => flip * Math.sign(compare(keys[i], keys[j])) || i - j);
+  return order.map((i) => items[i]);
 }
 
 /** The items of an iterable, without copying a list that already is one. */

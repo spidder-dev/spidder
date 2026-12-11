@@ -227,3 +227,22 @@ fn computed_values_ship_only_when_used() {
     let computed = load(&dir, "computed.py").expect("loads").release();
     assert!(computed.contains("function computed"), "{computed}");
 }
+
+#[test]
+fn focus_and_key_helpers_ship_only_when_used() {
+    let dir = folder("focus-shaking", &[
+        ("plain.py", "@component\ndef App():\n    d = {\"a\": 1}\n    return p(str(list(d.keys())))\n"),
+        ("widget.py", "@component\ndef App():\n    k, set_k = state(\"\")\n    return div(tabindex=\"0\", on_keydown=lambda key: set_k(key))\n"),
+        ("dialog.py", "@component\ndef App():\n    return dialog(modal=True, children=[input(autofocus=True)])\n"),
+    ]);
+    // `Object.keys` and `.keys()` must not pull in the runtime's `widgetKeys`
+    // (it was once named `keys`, and shipped to every app).
+    let plain = load(&dir, "plain.py").expect("loads").release();
+    for helper in ["NAV_KEYS", "widgetKeys", "function modal", "function focusSoon", "giveFocusBack"] {
+        assert!(!plain.contains(helper), "{helper} is not shipped:\n{plain}");
+    }
+    let widget = load(&dir, "widget.py").expect("loads").release();
+    assert!(widget.contains("function widgetKeys"), "{widget}");
+    let dialog = load(&dir, "dialog.py").expect("loads").release();
+    assert!(dialog.contains("function modal") && dialog.contains("function focusSoon"), "{dialog}");
+}

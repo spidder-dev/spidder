@@ -81,7 +81,7 @@ fn new_makes_a_project_that_builds() {
 
     // The bundle holds the library's classes, for Tailwind to find.
     let bundle = std::fs::read_to_string(dist.join("app.js")).unwrap();
-    assert!(bundle.contains("bg-slate-900"), "Button's classes are in the bundle");
+    assert!(bundle.contains("from-indigo-500"), "Button's classes are in the bundle");
 }
 
 #[test]

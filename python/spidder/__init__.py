@@ -61,6 +61,11 @@ from .elements import (
     hr,
     article,
     aside,
+    dialog,
+    kbd,
+    svg,
+    path,
+    circle,
 )
 from .reactive import after, component, delete, every, fetch, on_cleanup, on_mount, patch, post, put, state
 
@@ -120,4 +125,9 @@ __all__ = [
     "hr",
     "article",
     "aside",
+    "dialog",
+    "kbd",
+    "svg",
+    "path",
+    "circle",
 ]

@@ -213,17 +213,37 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
     out.push_str("}\n");
 }
 
+/// Elements created in the SVG namespace.
+const SVG_TAGS: &[&str] = &["svg", "path", "circle"];
+
+/// Elements whose keys do something of their own (typing, clicking), so a
+/// keydown handler on them leaves the browser's behaviour alone.
+const NATIVE_KEYS: &[&str] = &["input", "textarea", "select", "button", "a"];
+
 /// Emit construction code for one node, returning the JS variable holding it.
 fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
     match node {
         Node::Element { tag, class_name, attrs, handlers, children, .. } => {
             let var = next_var(counter, "el");
-            out.push_str(&format!(
-                "  const {var} = document.createElement({tag});\n",
-                tag = js_string(tag),
-            ));
+            let svg = SVG_TAGS.contains(&tag.as_str());
+            if svg {
+                out.push_str(&format!(
+                    "  const {var} = document.createElementNS(\"http://www.w3.org/2000/svg\", {tag});\n",
+                    tag = js_string(tag),
+                ));
+            } else {
+                out.push_str(&format!(
+                    "  const {var} = document.createElement({tag});\n",
+                    tag = js_string(tag),
+                ));
+            }
 
             match class_name {
+                // An SVG element's `className` is read-only.
+                Some(Expr::Str(classes)) if svg => out.push_str(&format!(
+                    "  {var}.setAttribute(\"class\", {classes});\n",
+                    classes = js_string(classes),
+                )),
                 Some(Expr::Str(classes)) => out.push_str(&format!(
                     "  {var}.className = {classes};\n",
                     classes = js_string(classes),
@@ -235,7 +255,18 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
             // `value` is written after the children are appended.
             let after_children = |name: &str| tag == "select" && name == "value";
             for (name, value) in attrs.iter().filter(|(name, _)| !after_children(name)) {
-                emit_attr(&var, name, value, out);
+                match (name.as_str(), value) {
+                    // Shown with `showModal()` once on the page: Escape,
+                    // focus kept inside, the rest of the page inert.
+                    ("modal", _) => out.push_str(&format!("  __rt.modal({var});\n")),
+                    // The attribute only works on page load; an element
+                    // that appears later is focused by the runtime.
+                    ("autofocus", Expr::Bool(true)) => {
+                        emit_attr(&var, name, value, out);
+                        out.push_str(&format!("  __rt.focusSoon({var});\n"));
+                    }
+                    _ => emit_attr(&var, name, value, out),
+                }
             }
             for handler in handlers {
                 // One listener per event. It runs the setter, which notifies
@@ -244,7 +275,15 @@ fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
                 // receives the event's value instead (`__rt.value`).
                 let value = "__rt.value(__e)";
                 // A submitted form must not reload the page.
-                let prevent = if handler.event == "submit" { "__e.preventDefault(); " } else { "" };
+                // Arrow keys and Space on a custom widget (a menu, say) must
+                // not scroll the page; form controls and buttons keep theirs.
+                let prevent = if handler.event == "submit" {
+                    "__e.preventDefault(); "
+                } else if handler.event == "keydown" && !NATIVE_KEYS.contains(&tag.as_str()) {
+                    "__rt.widgetKeys(__e); "
+                } else {
+                    ""
+                };
                 let body = match &handler.callback {
                     Callback::Lambda { params, action } => match params.as_slice() {
                         [param] => format!(
@@ -655,6 +694,7 @@ fn js(expr: &Expr) -> String {
             let call = format!("__rt.contains({}, {})", js(container), js(item));
             if *negated { format!("(!{call})") } else { call }
         }
+        Expr::Lambda { param, body } => format!("(({}) => {})", js_ident(param), js(body)),
     }
 }
 

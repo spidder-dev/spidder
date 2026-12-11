@@ -1,8 +1,15 @@
 # spidder.ui in a real browser: tests/browser/library.html.
-from spidder import component, state, div, p, button
+from spidder import component, state, div, p, button, input
 from spidder.ui import (
-    Alert, AsyncView, Badge, Button, Card, Checkbox, Select, Spinner, Stack, Switch, Tabs, TextField, Toast,
+    Alert, AsyncView, Badge, Button, Card, Checkbox, Dialog, Icon, Menu, Select, Spinner, Stack, Switch, Table, Tabs,
+    TextField, Toast,
 )
+
+PEOPLE = [
+    {"id": 1, "name": "Grace", "age": 45},
+    {"id": 2, "name": "Ada", "age": 36},
+    {"id": 3, "name": "Linus", "age": 36},
+]
 
 
 @component
@@ -16,6 +23,11 @@ def Library():
     closed, set_closed = state(0)
     phase, set_phase = state("loading")
     clicks, set_clicks = state(0)
+    retries, set_retries = state(0)
+    asking, set_asking = state(False)
+    closes, set_closes = state(0)
+    picked, set_picked = state("")
+    people, set_people = state(PEOPLE)
 
     return div(
         className="library",
@@ -60,5 +72,53 @@ def Library():
             ),
             button("fail", className="async-fail", on_click=lambda: set_phase("error")),
             button("done", className="async-done", on_click=lambda: set_phase("done")),
+            # With `on_retry`, the error shows a Retry button.
+            div(
+                className="retry-box",
+                children=[
+                    AsyncView(False, "Offline", on_retry=lambda: set_retries(retries + 1)),
+                ],
+            ),
+            p(f"retries={retries}", className="out-retries"),
+            Icon("check"),
+            Button("Saving", loading=True, on_click=lambda: set_clicks(clicks + 1000)),
+            # Dialog
+            button("open dialog", className="open-dialog", on_click=lambda: set_asking(True)),
+            Dialog(
+                "Delete project?",
+                on_close=lambda: (set_asking(False), set_closes(closes + 1)),
+                description="This cannot be undone.",
+                children=[input(className="dialog-input"), button("inside", className="dialog-inside")],
+            )
+            if asking
+            else None,
+            p(f"closes={closes}", className="out-closes"),
+            # Menu
+            Menu(
+                "Actions",
+                [
+                    {"label": "Edit", "icon": "edit", "shortcut": "E"},
+                    {"label": "Copy"},
+                    {"label": "Delete", "danger": True},
+                ],
+                on_select=lambda label: set_picked(label),
+            ),
+            p(f"picked={picked}", className="out-picked"),
+            # Table
+            div(
+                className="table-box",
+                children=[
+                    Table(
+                        [
+                            {"key": "name", "label": "Name"},
+                            {"key": "age", "label": "Age", "align": "right"},
+                            {"key": "id", "label": "ID", "sortable": False},
+                        ],
+                        people,
+                        empty="No people",
+                    ),
+                ],
+            ),
+            button("clear people", className="clear-people", on_click=lambda: set_people([])),
         ],
     )

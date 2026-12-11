@@ -112,6 +112,9 @@ pub enum Expr {
     Builtin { func: Builtin, arg: Box<Expr> },
     /// `item in container`.
     Contains { item: Box<Expr>, container: Box<Expr>, negated: bool },
+    /// `lambda row: row["name"]`, as `sorted()`'s `key=`. `param` is read
+    /// with `VarRead` in the body.
+    Lambda { param: String, body: Box<Expr> },
 }
 
 /// One entry of a dict literal.
@@ -324,6 +327,7 @@ impl Expr {
                 item.collect_deps(found);
                 container.collect_deps(found);
             }
+            Expr::Lambda { body, .. } => body.collect_deps(found),
             Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None | Expr::VarRead(_) => {}
         }
     }

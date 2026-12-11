@@ -61,6 +61,8 @@ CASES = [
  ("pyAt",[[1,2,3],-1],"[1,2,3][-1]"),("pyAt",[[1,2,3],3],"[1,2,3][3]"),("pyAt",["abc",1],"'abc'[1]"),("pyAt",[{"a":1},"b"],"{'a':1}['b']"),("pyAt",[[1],"a"],"[1]['a']"),("pyAt",[5,0],"(5)[0]"),
  ("pySlice",[[0,1,2,3,4],1,3,None],"[0,1,2,3,4][1:3]"),("pySlice",["hello",None,None,-1],"'hello'[::-1]"),("pySlice",[[0,1,2,3,4],-2,None,None],"[0,1,2,3,4][-2:]"),
  ("pySlice",[[0,1,2,3,4],None,None,2],"[0,1,2,3,4][::2]"),("pySlice",[[0,1,2,3,4],4,0,-2],"[0,1,2,3,4][4:0:-2]"),("pySlice",["abc",5,10,None],"'abc'[5:10]"),
+ ("sorted",[[10,9,1.5]],"sorted([10,9,1.5])"),("sorted",[[3,1,2],None,True],"sorted([3,1,2],reverse=True)"),("sorted",["bca"],"sorted('bca')"),
+ ("sorted",[[[1,"b"],[1,"a"],[0,"z"]]],"sorted([[1,'b'],[1,'a'],[0,'z']])"),("sorted",[[1,"a"]],"sorted([1,'a'])"),("sorted",[[True,0,0.5]],"sorted([True,0,0.5])"),
  ("pySlice",["abc",-10,2,None],"'abc'[-10:2]"),("pySlice",["abc",None,None,0],"'abc'[::0]"),("pySlice",[[0,1,2],3,1,None],"[0,1,2][3:1]"),("pySlice",[[0,1,2,3],-1,-10,-1],"[0,1,2,3][-1:-10:-1]"),
 ]
 FORMATS = [  # (value, spec, repr)
