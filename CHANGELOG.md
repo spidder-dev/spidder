@@ -24,6 +24,30 @@ What changed in each release of spidder on
 - **`spidder dev --api URL`** forwards `/api/...` requests to your backend,
   so a server on another port works without cross-origin setup. Also
   `api = "..."` under `[tool.spidder]`.
+- **Everyday Python**, behaving as CPython does, errors included:
+  - arithmetic `-`, `*`, `/`, `//`, `%`, `**` and unary `-`; `*` repeats
+    strings and lists;
+  - builtins `range`, `enumerate`, `zip`, `min`, `max`, `sum`, `abs`,
+    `round`, `str`, `int`, `float`, `bool`, `any`, `all`;
+  - string methods (`strip`, `split`, `join`, `replace`, `title`, …) and
+    dict methods (`get`, `keys`, `values`, `items`);
+  - slices (`xs[1:]`, `s[::-1]`) and computed indexes (`xs[i]`, `d[key]`);
+  - unpacking in loops: `for i, todo in enumerate(todos)`;
+  - format specs in f-strings: `{price:,.2f}`, `{n:05d}`, `{x!r}`.
+- **Constants and helper functions** at the top of a file, usable in its
+  components and importable from other files:
+  ```python
+  TAX = 0.2
+
+  def money(amount, places=2):
+      rounded = round(amount, places)
+      return "$" + f"{rounded:,.2f}"
+  ```
+
+### Changed
+
+- An import that names nothing in the other file now says "`ui` defines no
+  `Badg`" (it can be a helper or a constant, not only a component).
 
 ## 0.2.0
 
