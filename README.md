@@ -448,7 +448,8 @@ boolean attributes expect.
 
 ## Status
 
-Pre-alpha, published on PyPI as 0.1.0. The compiler accepts a deliberately
+Pre-alpha, published on PyPI ([CHANGELOG.md](CHANGELOG.md) lists each
+version). The compiler accepts a deliberately
 small subset: components,
 `state`, nested elements, static `className` and attributes, text children,
 f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons

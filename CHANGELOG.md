@@ -4,7 +4,11 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.3.0
+
+Apps that save, and Python that just works: send data to a server, write
+everyday Python in components (checked against CPython itself), and name
+values worked out from state, with no dependency lists.
 
 ### Added
 
