@@ -103,7 +103,8 @@ pub enum ErrorKind {
 
     #[error(
         "`{name}` must be a lambda calling a state setter or a callback prop, \
-         e.g. `{name}=lambda: set_count(count + 1)`. To do more, use a tuple, \
+         e.g. `{name}=lambda: set_count(count + 1)`, or a setter itself where \
+         the event gives a value, `on_input=set_text`. To do more, use a tuple, \
          `lambda: (add(), set_text(\"\"))`, or a condition, \
          `lambda: add() if ready else None`"
     )]
@@ -159,11 +160,16 @@ pub enum ErrorKind {
     )]
     SendArguments { name: String },
 
+    #[error("`{function}()` does not take `{name}=`; it takes {takes}")]
+    RequestKeyword { function: String, name: String, takes: &'static str },
+
     #[error(
-        "`{function}()` does not take `{name}=`; it takes `headers=`, `credentials=`, \
-         and (except `fetch`) `then=`"
+        "`fetch()` does not take `then=`, and needs none: when the answer arrives, \
+         its data, loading and error values change and the page follows. To load \
+         again after saving, take `reload` from it and pass that on: \
+         `data, loading, error, reload = fetch(url)`, then `post(url, then=reload)`"
     )]
-    RequestKeyword { function: String, name: String },
+    FetchThen,
 
     #[error("`credentials=` is \"omit\", \"same-origin\" or \"include\"")]
     RequestCredentials,
@@ -286,6 +292,12 @@ pub enum ErrorKind {
          its own, e.g. `clean_{name} = {name}.strip()`"
     )]
     ComputedShadowsProp { name: String },
+
+    #[error(
+        "`{setter}` needs the new value, and `{event}` gives none: write \
+         `{event}=lambda: {setter}(...)` with the value to set"
+    )]
+    SetterNeedsValue { setter: String, event: String },
 
     #[error("`{component}()` has no parameter `{name}` (it takes: {params})")]
     UnknownProp { component: String, name: String, params: String },

@@ -25,12 +25,12 @@ def Forms():
             ),
             p(f"typed: {text}", className="typed"),
             ul([li(t) for t in todos], className="todos"),
-            input(type="checkbox", className="agree", checked=agree, on_change=lambda c: set_agree(c)),
+            input(type="checkbox", className="agree", checked=agree, on_change=set_agree),
             p("agreed" if agree else "not agreed", className="agreed"),
             select(
                 className="size",
                 value=size,
-                on_change=lambda s: set_size(s),
+                on_change=set_size,  # a setter gets the value directly
                 children=[option("S", value="s"), option("M", value="m"), option("L", value="l")],
             ),
             p(f"size {size}", className="size-out"),

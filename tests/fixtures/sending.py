@@ -26,6 +26,7 @@ def Sending(token: str):
     todos, loading, error, reload = fetch("/api/todos")
     text, set_text = state("")
     last, set_last = state("")
+    answer, set_answer = state(None)
 
     create, creating, create_error, created = post(
         "/api/todos?delay=150", then=lambda item: (set_text(""), reload())
@@ -37,6 +38,8 @@ def Sending(token: str):
     record, recording, record_error = post("/api/inspect", then=lambda answer: set_last(answer["body"]))
     fail, failing, fail_error = post("/api/status?code=500", then=lambda: set_last("then ran"))
     slow, slow_pending, slow_error = post("/api/echo?delay=300&value=slow")
+    # A setter as `then=`: it gets the server's answer.
+    echo, echoing, echo_error = post("/api/echo?value=hi", then=set_answer)
     # A header that reads `token`: a new token fetches again.
     who, who_loading, who_error = fetch("/api/inspect", headers={"Authorization": f"Bearer {token}"})
 
@@ -65,6 +68,8 @@ def Sending(token: str):
             p(f"{noted['content_type']}|{noted['body']}" if noted else "-", className="noted"),
             button("record", className="record", on_click=lambda: record({"a": 1})),
             p(last, className="last"),
+            button("echo", className="echo", on_click=lambda: echo()),
+            p(answer["value"] if answer else "-", className="answer"),
             button("fail", className="fail", on_click=lambda: fail()),
             p(fail_error if fail_error else "no error", className="fail-error"),
             button("slow", className="slow", on_click=lambda: slow()),

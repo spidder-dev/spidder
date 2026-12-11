@@ -114,6 +114,8 @@
     check(text(".noted") === "text/plain; charset=utf-8|plain words", `a string body is sent as text (${text(".noted")})`);
     $(".record").click();
     check(await until(() => text(".last") === '{"a":1}'), "then= receives the server's answer");
+    $(".echo").click();
+    check(await until(() => text(".answer") === "hi"), "then= can be a setter, which receives the answer");
 
     // ---- failure ------------------------------------------------------------
     $(".fail").click();
