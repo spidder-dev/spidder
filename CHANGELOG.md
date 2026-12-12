@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.5.0
+
+The components become a package of their own, spidder-ui, developed in the
+open at spidder-dev/components. `pip install spidder` installs it, so apps
+don't change, and `pip install -U spidder-ui` brings newer components without
+waiting for a new compiler.
 
 ### Changed
 
