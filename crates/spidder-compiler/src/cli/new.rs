@@ -29,7 +29,7 @@ pub fn create(dir: &Path) -> Result<(), String> {
         ("app.py", APP.to_string()),
         ("components/greeting.py", GREETING.to_string()),
         ("pyproject.toml", PYPROJECT.replace("{name}", &package_name(&name))),
-        (".gitignore", "dist/\n__pycache__/\n".to_string()),
+        (".gitignore", GITIGNORE.to_string()),
         ("public/.gitkeep", String::new()),
     ];
     for (path, contents) in files {
@@ -50,6 +50,11 @@ fn package_name(name: &str) -> String {
         .collect();
     cleaned.trim_matches('-').to_string()
 }
+
+/// What git should leave out: the build, Python's caches, and the virtual
+/// environment that `uv venv`, `python -m venv .venv` or `uv run` makes in
+/// the project. (`uv.lock` is kept: it pins the versions.)
+const GITIGNORE: &str = "dist/\n__pycache__/\n.venv/\n";
 
 const APP: &str = r#"from spidder import component, state, div, h1, p
 from spidder.ui import Button, Card, Stack, TextField

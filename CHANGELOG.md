@@ -4,6 +4,14 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- The `.gitignore` that `spidder new` writes also leaves out `.venv/`, the
+  virtual environment `uv venv`, `python -m venv .venv` or `uv run` makes in
+  the project, so it is no longer committed by accident.
+
 ## 0.4.0
 
 A component library worth building on: a modal `Dialog`, a keyboard-driven

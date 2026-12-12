@@ -56,6 +56,9 @@ fn new_makes_a_project_that_builds() {
     }
     let pyproject = std::fs::read_to_string(project.join("pyproject.toml")).unwrap();
     assert!(pyproject.contains("name = \"my-app\""), "{pyproject}");
+    // The build, caches and a virtual environment in the project stay out of git.
+    let gitignore = std::fs::read_to_string(project.join(".gitignore")).unwrap();
+    assert_eq!(gitignore.lines().collect::<Vec<_>>(), ["dist/", "__pycache__/", ".venv/"], "{gitignore}");
 
     // Inside it, `spidder build` needs no arguments: the entry comes from
     // pyproject.toml.
