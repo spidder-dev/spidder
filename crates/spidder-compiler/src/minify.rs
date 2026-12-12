@@ -13,8 +13,87 @@
 /// Minify `source`. Panics only on JavaScript this crate did not write, such
 /// as an unterminated string.
 pub fn minify(source: &str) -> String {
-    let bytes = source.as_bytes();
     let mut out = String::with_capacity(source.len() / 2);
+    for token in tokens(source) {
+        if !out.is_empty() && token.gap {
+            if token.newline {
+                out.push('\n');
+            } else if needs_space(out.as_bytes()[out.len() - 1], token.text.as_bytes()[0]) {
+                out.push(' ');
+            }
+        }
+        out.push_str(token.text);
+    }
+    out.push('\n');
+    out
+}
+
+/// The words in `source` that can name a top-level declaration: every
+/// identifier in its code, including the code inside a template literal's
+/// `${...}`, but not the text of strings, templates and regexes, and not a
+/// property after `.`, as in `a.every(...)`. A spread, `...list`, is a name.
+/// The bundler keeps a runtime declaration whose name is one of these.
+pub fn identifiers(source: &str) -> std::collections::BTreeSet<&str> {
+    let mut found = std::collections::BTreeSet::new();
+    add_identifiers(source, &mut found);
+    found
+}
+
+fn add_identifiers<'a>(source: &'a str, found: &mut std::collections::BTreeSet<&'a str>) {
+    let all = tokens(source);
+    for (index, token) in all.iter().enumerate() {
+        let first = token.text.as_bytes()[0];
+        if first == b'`' {
+            for code in template_code(token.text) {
+                add_identifiers(code, found);
+            }
+            continue;
+        }
+        if !is_word(first) || first.is_ascii_digit() {
+            continue;
+        }
+        let dot = |back: usize| index >= back && all[index - back].text == ".";
+        // `a.name` is a property; `...name` is a spread of the variable.
+        if dot(1) && !(dot(2) && dot(3)) {
+            continue;
+        }
+        found.insert(token.text);
+    }
+}
+
+/// The code inside each `${...}` of a template literal.
+fn template_code(template: &str) -> Vec<&str> {
+    let bytes = template.as_bytes();
+    let mut code = Vec::new();
+    let mut i = 1;
+    while i < bytes.len() - 1 {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'$' if bytes.get(i + 1) == Some(&b'{') => {
+                let end = skip_code_block(bytes, i + 2);
+                code.push(&template[i + 2..end - 1]);
+                i = end;
+            }
+            _ => i += 1,
+        }
+    }
+    code
+}
+
+/// A token of JavaScript, and what separated it from the one before.
+struct Token<'a> {
+    text: &'a str,
+    /// Whitespace or a comment came before it.
+    gap: bool,
+    /// That gap held a line break.
+    newline: bool,
+}
+
+/// Split `source` into tokens, leaving out whitespace and comments. A string,
+/// template literal or regex is one token.
+fn tokens(source: &str) -> Vec<Token<'_>> {
+    let bytes = source.as_bytes();
+    let mut tokens = Vec::new();
     let mut i = 0;
     // Whether the gap since the last token held a line break.
     let mut gap_newline = false;
@@ -68,23 +147,14 @@ pub fn minify(source: &str) -> String {
             }
             _ => i + char_len(c),
         };
-        let token = &source[i..end];
-
-        if !out.is_empty() && gap {
-            if gap_newline {
-                out.push('\n');
-            } else if needs_space(out.as_bytes()[out.len() - 1], token.as_bytes()[0]) {
-                out.push(' ');
-            }
-        }
-        out.push_str(token);
+        let text = &source[i..end];
+        tokens.push(Token { text, gap, newline: gap_newline });
         gap = false;
         gap_newline = false;
-        last = Last::of(token);
+        last = Last::of(text);
         i = end;
     }
-    out.push('\n');
-    out
+    tokens
 }
 
 /// What came before a `/`, which decides whether it starts a regex.
@@ -222,7 +292,23 @@ fn skip_regex(bytes: &[u8], start: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::minify;
+    use super::{identifiers, minify};
+
+    #[test]
+    fn identifiers_are_code_not_text_or_properties() {
+        let found = identifiers(
+            "const list = a.every((x) => eq(x)); log(`${str(k)} or more`, 'or', \"list\"); f(...rest, b?.keys);",
+        );
+        let words: Vec<&str> = found.into_iter().collect();
+        assert_eq!(words, ["a", "b", "const", "eq", "f", "k", "list", "log", "rest", "str", "x"]);
+    }
+
+    #[test]
+    fn identifiers_follow_nested_templates() {
+        let found = identifiers("`a ${b ? `c ${d}` : e} f`");
+        let words: Vec<&str> = found.into_iter().collect();
+        assert_eq!(words, ["b", "d", "e"]);
+    }
 
     #[test]
     fn removes_comments_and_indentation() {

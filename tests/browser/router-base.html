@@ -71,6 +71,19 @@
     await settle();
     check($(".home") !== null, "/app (without its slash) is the app's /");
 
+    // A folder's index.html is the folder, as a static host serves it.
+    history.pushState(null, "", "/app/users/ada");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    history.pushState(null, "", "/app/index.html");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    check($(".home") !== null, `/app/index.html is the app's / (${app.textContent})`);
+    history.pushState(null, "", "/app/users/index.html");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    check($(".users") !== null, `/app/users/index.html is /users/ (${app.textContent})`);
+
     // Outside the folder is not one of the app's pages.
     history.pushState(null, "", "/users/ada");
     dispatchEvent(new PopStateEvent("popstate"));

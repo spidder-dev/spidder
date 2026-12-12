@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="spidder-base" content="/tests/browser/router-reload.html/" />
+<title>spidder router tests: reloading keeps the scroll position</title>
+<div id="app"></div>
+<div style="height: 5000px"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // tests/fixtures/router.py, reloaded once. The page is its app's folder, so
+  // it shows the app's /. First visit: scroll down and reload. Second: the
+  // app must return to where the page was, as a browser does for a plain
+  // page. With `?release`, the release bundle.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "router.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { App } = module;
+  const step = `router-reload${release ? "-release" : ""}`;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  const app = document.getElementById("app");
+  if (!sessionStorage.getItem(step)) {
+    mount(App, app);
+    scrollTo(0, 1500);
+    sessionStorage.setItem(step, String(scrollY));
+    location.reload();
+  } else {
+    const before = Number(sessionStorage.getItem(step));
+    sessionStorage.removeItem(step);
+    try {
+      mount(App, app);
+      check(app.querySelector(".home") !== null, "the page is the app's /");
+      await settle();
+      check(before === 1500, `(the page scrolled before the reload: ${before})`);
+      check(scrollY === 1500, `a reload returns to where the page was (${scrollY})`);
+    } catch (error) {
+      check(false, `threw: ${error.stack ?? error}`);
+    }
+    lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+    document.getElementById("results").textContent = lines.join("\n");
+  }
+</script>

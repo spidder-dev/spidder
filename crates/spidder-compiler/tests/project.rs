@@ -169,8 +169,9 @@ fn release_bundles_every_file_into_one() {
     assert!(!bundle.contains("import "), "{bundle}");
     assert!(bundle.contains("const Badge=__m_ui.Badge;"), "{bundle}");
     assert!(bundle.contains("const Card=__m_parts_card.Card;"), "{bundle}");
-    assert!(bundle.contains("export const App=__m_app.App;"), "{bundle}");
-    assert!(!bundle.contains("export const Card"), "only the entry's components are exported:\n{bundle}");
+    assert!(bundle.contains("const __x_App=__m_app.App;"), "{bundle}");
+    assert!(bundle.contains("__x_App as App"), "{bundle}");
+    assert!(!bundle.contains("as Card"), "only the entry's components are exported:\n{bundle}");
 }
 
 const MONEY: &str = r#""""Helpers only: no component."""

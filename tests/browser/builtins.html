@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder: components named like JavaScript's built-ins</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // tests/fixtures/builtins.py exports components called Number, Map and
+  // Set, names the runtime uses for JavaScript's own. With `?release`, the
+  // release bundle, where they once took the runtime's place.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "builtins.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { App } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  try {
+    const app = document.getElementById("app");
+    const $ = (selector) => app.querySelector(selector);
+    mount(App, app);
+    check($(".number")?.textContent === "number 42", `int() and Number() still work (${app.textContent})`);
+    check($(".map")?.textContent === "map of Paris" && $(".set")?.textContent === "set of 1", "the components show");
+    $(".more").click();
+    await settle();
+    check($(".number").textContent === "number 43" && $(".set").textContent === "set of 2",
+      `an update runs, through the runtime's Set and Map (${app.textContent})`);
+    const input = $(".text");
+    input.value = "99";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    check($(".number").textContent === "number 101", `typing reaches int() (${$(".number").textContent})`);
+    check(typeof module.Number === "function" && module.Number !== globalThis.Number, "the bundle exports the component as Number");
+    check(globalThis.Number.isInteger(3) && new globalThis.Map().size === 0, "and JavaScript's own are untouched");
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

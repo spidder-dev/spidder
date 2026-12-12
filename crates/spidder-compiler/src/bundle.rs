@@ -17,7 +17,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::minify::minify;
+use crate::minify::{identifiers, minify};
 
 /// Runtime functions every bundle exports, so a page can mount components
 /// and drive their props from JavaScript.
@@ -67,17 +67,25 @@ pub fn release(runtime: &str, modules: &[Module]) -> String {
         out.push_str(&format!("return {{ {} }};\n}})();\n", module.exports.join(", ")));
     }
 
+    // Exported under other names: a top-level `const Number` for a component
+    // called `Number` would be what the runtime reaches when it calls
+    // JavaScript's `Number()`, and the same for `Map`, `Set`, `Math`...
     let entry = modules.last().expect("at least one module");
+    let mut exported: Vec<&str> = Vec::new();
     for name in &entry.exports {
-        out.push_str(&format!("export const {name} = {}.{name};\n", scope_name(&entry.id)));
+        out.push_str(&format!("const __x_{name} = {}.{name};\n", scope_name(&entry.id)));
+        exported.push(name);
     }
     for name in PUBLIC_API {
         // A component of the same name wins; the runtime's stays reachable
         // through the component module's own import of it.
         if !entry.exports.iter().any(|export| export == name) {
-            out.push_str(&format!("export const {name} = __rt.{name};\n"));
+            out.push_str(&format!("const __x_{name} = __rt.{name};\n"));
+            exported.push(name);
         }
     }
+    let aliases: Vec<String> = exported.iter().map(|name| format!("__x_{name} as {name}")).collect();
+    out.push_str(&format!("export {{ {} }};\n", aliases.join(", ")));
     minify(&out)
 }
 
@@ -132,13 +140,11 @@ fn declarations(runtime: &str) -> Vec<Declaration> {
 
     let names: Vec<String> = declarations.iter().map(|d| d.name.clone()).collect();
     for declaration in &mut declarations {
-        // Words in the minified code: comments are gone, so a name mentioned
-        // in a comment does not count. A name inside a string still does,
-        // which can only keep too much, never too little.
-        let code = minify(&declaration.code);
-        let words: BTreeSet<&str> = code
-            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$'))
-            .collect();
+        // Names in its code: not in comments, strings or the text of a
+        // template, and not properties (`a.every`), so a word that only
+        // looks like a runtime name keeps nothing. A local variable with a
+        // runtime name still does, which can only keep too much.
+        let words = identifiers(&declaration.code);
         declaration.refers_to = names
             .iter()
             .filter(|name| **name != declaration.name && words.contains(name.as_str()))
@@ -230,11 +236,40 @@ function schedule(n) { /* uses each? no: comments do not count */ return n; }
     }
 
     #[test]
+    fn a_property_or_a_string_with_a_runtime_name_keeps_nothing() {
+        // `a.each(...)`, `"each"` and the text of a template only look like the
+        // runtime's `each`; `${longest(v)}` inside a template is a real use.
+        let runtime = format!(
+            "{RUNTIME}\nexport function check(a, v) {{ a.each(); log(\"each\", `each of ${{longest(v)}}`); }}\n"
+        );
+        let bundle = release(&runtime, &[module("function App() { return __rt.check([], 1); }\n")]);
+        assert!(!bundle.contains("function each"), "`each` is only named, never used:\n{bundle}");
+        assert!(bundle.contains("function longest"), "`longest` is called inside a template:\n{bundle}");
+    }
+
+    #[test]
     fn exports_the_entry_and_the_public_api() {
         let bundle = release(RUNTIME, &[module("function App() {}\n")]);
-        assert!(bundle.contains("export const App=__m_app.App;"), "{bundle}");
-        assert!(bundle.contains("export const mount=__rt.mount;"), "{bundle}");
+        assert!(bundle.contains("const __x_App=__m_app.App;"), "{bundle}");
+        assert!(bundle.contains("const __x_mount=__rt.mount;"), "{bundle}");
+        assert!(bundle.contains("export{__x_App as App,"), "{bundle}");
+        assert!(bundle.contains("__x_mount as mount"), "{bundle}");
         assert!(!bundle.contains("export function"), "the runtime's exports are scoped:\n{bundle}");
+    }
+
+    #[test]
+    fn a_component_named_like_a_javascript_builtin_hides_nothing() {
+        // The runtime calls `Number()`: a component called `Number` must not
+        // be a name at the bundle's top level.
+        let app = Module {
+            id: "app".into(),
+            code: "function Number() {}\n".into(),
+            exports: vec!["Number".into()],
+            imports: vec![],
+        };
+        let bundle = release(RUNTIME, &[app]);
+        assert!(!bundle.contains("const Number"), "{bundle}");
+        assert!(bundle.contains("__x_Number as Number"), "{bundle}");
     }
 
     #[test]
@@ -254,6 +289,6 @@ function schedule(n) { /* uses each? no: comments do not count */ return n; }
         let bundle = release(RUNTIME, &[ui, app]);
         assert!(bundle.contains("const __m_ui=(()=>{"), "{bundle}");
         assert!(bundle.contains("const Badge=__m_ui.Badge;"), "{bundle}");
-        assert!(!bundle.contains("export const Badge"), "only the entry is exported:\n{bundle}");
+        assert!(!bundle.contains("as Badge"), "only the entry is exported:\n{bundle}");
     }
 }
