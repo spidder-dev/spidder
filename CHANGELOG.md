@@ -4,7 +4,13 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.6.0
+
+Apps can have pages. A `Router` shows the page for the URL's path from a
+table the compiler checks, links between pages don't reload, the back
+button returns to where each page was, and `spidder build` prepares the app
+for GitHub Pages, Netlify, Vercel, Cloudflare Pages or Surge, at the site's
+root or in a sub-folder.
 
 ### Added
 

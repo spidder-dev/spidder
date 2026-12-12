@@ -739,7 +739,7 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 200 Rust tests
+cargo test                                        # 224 Rust tests
 ./tests/run-browser.sh                            # 869 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 374 answers checked against CPython
 node tests/class-merge.mjs                        # 26 className merges, source and release
