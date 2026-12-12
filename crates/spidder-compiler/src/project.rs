@@ -10,10 +10,10 @@
 //! | `from .ui import Badge` | `ui.py` beside the importing file |
 //! | `from ..ui import Badge` | `ui.py` one folder up |
 //!
-//! `spidder.ui`, the component library, ships inside the compiler: it is
-//! spidder Python like any other file, compiled and checked with the app.
-//! It is developed in github.com/spidder-dev/components, one file each;
-//! `python/spidder/ui.py` is a copy that `tools/sync-components.sh` makes.
+//! `spidder.ui` (or `spidder_ui`), the component library, is spidder Python
+//! like any other file, compiled and checked with the app. It comes from the
+//! `spidder-ui` package installed beside the compiler, or from the compiler's
+//! built-in copy: see `library.rs`.
 //!
 //! A module with no such file (`typing`, `spidder`) is not ours, and is left
 //! alone: calling one of its names as a component is reported by the
@@ -28,10 +28,10 @@ use crate::error::{CompileError, ErrorKind};
 use crate::ir::{Arg, ComponentIR, Expr, ModuleIR, Node};
 use crate::{bundle, codegen};
 
-/// Modules that ship with spidder: (module name, path shown in errors and
-/// used for output, source). They import nothing but `spidder` itself.
-const LIBRARY: &[(&str, &str, &str)] =
-    &[("spidder.ui", "spidder/ui.py", include_str!("../../../python/spidder/ui.py"))];
+use crate::library::Library;
+
+/// Where the component library's JavaScript goes in a development build.
+const LIBRARY_OUT: &str = "spidder/ui.js";
 
 /// An entry file and everything it imports, dependencies first.
 pub struct Project {
@@ -58,9 +58,21 @@ pub struct Module {
 impl Project {
     /// Load `entry` and, recursively, every file it imports components from.
     /// An error is returned as a report naming the file and line.
+    /// `spidder.ui` is the copy built into the compiler.
     pub fn load(entry: &Path) -> Result<Project, String> {
+        Project::load_with(entry, &Library::built_in())
+    }
+
+    /// Load `entry`, compiling `spidder.ui` from `library`.
+    pub fn load_with(entry: &Path, library: &Library) -> Result<Project, String> {
         let root = entry.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut loader = Loader { root, modules: Vec::new(), by_path: HashMap::new(), stack: Vec::new() };
+        let mut loader = Loader {
+            root,
+            modules: Vec::new(),
+            by_path: HashMap::new(),
+            stack: Vec::new(),
+            library: library.clone(),
+        };
         loader.load(entry)?;
         // Imported files may hold only helpers and constants; the file that
         // is compiled must have a component to mount.
@@ -350,6 +362,8 @@ struct Loader {
     by_path: HashMap<PathBuf, usize>,
     /// Files being loaded, outermost first, to report circular imports.
     stack: Vec<(PathBuf, PathBuf)>,
+    /// What `spidder.ui` and `spidder_ui` compile from.
+    library: Library,
 }
 
 impl Loader {
@@ -383,9 +397,10 @@ impl Loader {
             if line.module == "spidder" {
                 continue;
             }
-            let loaded = match LIBRARY.iter().find(|(module, _, _)| *module == line.module) {
-                Some((_, file, source)) => Some(self.load_library(file, source)),
-                None => self.resolve(&line.module, path).map(|file| self.load(&file)),
+            let loaded = if crate::library::MODULES.contains(&line.module.as_str()) {
+                Some(self.load_library())
+            } else {
+                self.resolve(&line.module, path).map(|file| self.load(&file))
             };
             let Some(loaded) = loaded else { continue };
             let index = match loaded {
@@ -441,18 +456,19 @@ impl Loader {
         Ok(index)
     }
 
-    /// Load a module that ships with spidder.
-    fn load_library(&mut self, file: &str, source: &str) -> Result<usize, String> {
-        let key = PathBuf::from(format!("<spidder>/{file}"));
+    /// Load the component library, once, whichever name imports it.
+    fn load_library(&mut self) -> Result<usize, String> {
+        let key = PathBuf::from("<spidder>/spidder/ui.py");
         if let Some(index) = self.by_path.get(&key) {
             return Ok(*index);
         }
-        // An error here is a bug in spidder, but report it like any other.
-        let analysis = analyse::analyse_module(source, &[]).map_err(|err| err.report(source, file))?;
+        let Library { source, shown, .. } = &self.library;
+        // An error here is a bug in the components, but report it like any other.
+        let analysis = analyse::analyse_module(source, &[]).map_err(|err| err.report(source, shown))?;
         self.modules.push(Module {
-            path: PathBuf::from(file),
+            path: PathBuf::from(shown),
             source: source.to_string(),
-            out: Path::new(file).with_extension("js"),
+            out: PathBuf::from(LIBRARY_OUT),
             analysis,
             imported: Vec::new(),
             deps: Vec::new(),

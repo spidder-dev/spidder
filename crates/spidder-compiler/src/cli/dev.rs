@@ -136,7 +136,7 @@ fn modified(path: &Path) -> Option<SystemTime> {
 
 /// Compile the project, returning the build and the source files it read.
 fn compile(input: &Path, component: Option<&str>) -> (Result<Compiled, String>, Vec<PathBuf>) {
-    match crate::project::Project::load(input) {
+    match crate::project::Project::load_with(input, super::library()) {
         Ok(project) => {
             let sources = project.sources();
             super::build::print_warnings(&project);

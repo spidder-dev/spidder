@@ -410,11 +410,22 @@ ring for keyboard users and the ARIA roles screen readers need.
 `examples/showcase.py` shows every component on one page; see also
 `examples/gallery.py`, `examples/team.py` and `examples/projects.py`.
 
-The components are developed in their own public repository,
+The components are their own package on PyPI,
+[spidder-ui](https://pypi.org/project/spidder-ui/), which `pip install spidder`
+installs too. `pip install -U spidder-ui` updates them without a new compiler,
+and `spidder --version` says which version an app compiles against. Apps
+import them as `spidder.ui` or `spidder_ui`; both are the same module.
+
+They are developed in a public repository,
 [spidder-dev/components](https://github.com/spidder-dev/components), one
 file each, with a playground and a guide for contributors. Working on one
-there needs only `pip install spidder`. `python/spidder/ui.py` here is a copy,
-made by `tools/sync-components.sh`: change the components there, not here.
+there needs only `pip install spidder`.
+
+The compiler looks for the package in the Python environment it is
+installed in. When the package isn't there, as in a cargo build or the tests,
+it uses its built-in copy, `crates/spidder-compiler/library/spidder_ui.py`.
+`tools/sync-components.sh` makes that copy from the repository: change the
+components there, not here.
 
 ### Making it yours
 
@@ -641,9 +652,12 @@ order, row identity, row content and disposal after every step.
 
 ## Releasing
 
-1. Take the newest components with `tools/sync-components.sh` (or
-   `tools/sync-components.sh <ref>` for a chosen commit), run the tests, and
-   commit `python/spidder/ui.py`. Add what changed in them to the changelog.
+1. If the components changed, release spidder-ui first (see its
+   repository), then refresh the built-in copy with
+   `tools/sync-components.sh` (or `tools/sync-components.sh <ref>` for a
+   chosen commit), run the tests, and commit
+   `crates/spidder-compiler/library/spidder_ui.py`. If the release needs a
+   newer spidder-ui, raise `spidder-ui>=` in `pyproject.toml`.
 2. Set the new version in `pyproject.toml`, `Cargo.toml` and
    `python/spidder/__init__.py`.
 3. Merge to `main`, then `git tag vX.Y.Z && git push origin vX.Y.Z`.

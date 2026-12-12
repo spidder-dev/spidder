@@ -21,6 +21,7 @@ pub mod cli;
 pub mod codegen;
 pub mod error;
 pub mod explain;
+pub mod library;
 pub mod lint;
 pub mod minify;
 pub mod project;
