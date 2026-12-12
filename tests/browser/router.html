@@ -1,0 +1,146 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder router tests</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/router.py and moves between its pages: by links,
+  // by navigate(), and by the browser's back button. With `?release`, the
+  // release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "router.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { App } = module;
+  const testPage = location.pathname + location.search;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const popped = () => new Promise((resolve) => addEventListener("popstate", resolve, { once: true }));
+
+  // Whether the router took a click. A listener on window runs after the
+  // router's own (on document), records what it decided, and then stops
+  // the browser from following the link, so the test stays on this page.
+  let taken = null;
+  addEventListener("click", (event) => {
+    taken = event.defaultPrevented;
+    event.preventDefault();
+  });
+  const click = (el, options = {}) => {
+    taken = null;
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...options }));
+    return taken;
+  };
+
+  try {
+    const app = document.getElementById("app");
+    const $ = (selector) => app.querySelector(selector);
+
+    // The page for the path the app opens at.
+    history.replaceState(null, "", "/users/ada");
+    const unmount = mount(App, app);
+    check($(".user")?.textContent === "User ada", `opens at its path: /users/ada shows User ada (${app.textContent})`);
+
+    // A link to one of the app's pages: no reload, new path, new page.
+    const before = history.length;
+    check(click($(".nav-home")) === true, "the router takes a click on a link to its own page");
+    await settle();
+    check(location.pathname === "/" && $(".home") && !$(".user"), `/ shows Home, and only Home (${app.textContent})`);
+    check(history.length === before + 1, "the visit is added to the history, for the back button");
+
+    // A trailing slash is ignored.
+    click($(".nav-users"));
+    await settle();
+    check($(".users") !== null, `/users/ shows the /users page (${location.pathname})`);
+
+    // To a page with a param, by a link inside a page.
+    click($(".to-ada"));
+    await settle();
+    const heading = $(".user");
+    check(heading?.textContent === "User ada", "a link inside a page works too");
+    $(".bump").click();
+    await settle();
+    check($(".bump").textContent === "clicks 1", "the page's state works");
+
+    // Another id on the same route: the page is kept, the param changes.
+    const writes = [];
+    const observer = new MutationObserver((records) => writes.push(...records));
+    observer.observe(app, { subtree: true, childList: true, characterData: true, attributes: true });
+    history.pushState(null, "", "/users/grace");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    writes.push(...observer.takeRecords());
+    observer.disconnect();
+    check(writes.length === 1 && writes[0].type === "characterData",
+      `a new id is one DOM write, to the text that shows it (${writes.map((w) => w.type).join(", ")})`);
+    check($(".user") === heading, "a new id keeps the page: the same <h1> node is on the page");
+    check(heading.textContent === "User grace", `and only the text that reads the param changes (${heading.textContent})`);
+    check($(".bump").textContent === "clicks 1", `the page's state survives (${$(".bump").textContent})`);
+
+    // The browser's back button.
+    const back = popped();
+    history.back();
+    await back;
+    await settle();
+    check(location.pathname === "/users/ada" && heading.textContent === "User ada", `back returns to /users/ada (${location.pathname})`);
+
+    // Back to /users, then navigate() from a handler.
+    const back2 = popped();
+    history.back();
+    await back2;
+    await settle();
+    check($(".users") !== null && heading.isConnected === false, "leaving a route removes its page");
+    $(".to-grace").click();
+    await settle();
+    check(location.pathname === "/users/grace" && $(".user")?.textContent === "User grace",
+      `navigate() in a handler goes to its path (${location.pathname})`);
+    check($(".bump").textContent === "clicks 0", "coming back to a route builds its page afresh");
+
+    // Fixed text wins over a param, whatever the table's order.
+    history.pushState(null, "", "/users/new");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    check($(".new-user") !== null && !$(".user"), `/users/new shows its own page, not User with id "new" (${app.textContent})`);
+
+    // Two params, decoded.
+    history.pushState(null, "", "/users/ada/posts/hello%20world");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    check($(".post")?.textContent === "hello world by ada", `params are decoded and passed by name (${$(".post")?.textContent})`);
+
+    // No match, and a path that cannot be decoded.
+    history.pushState(null, "", "/nope");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    check($(".not-found")?.textContent === "Not found", `an unknown path shows not_found (${app.textContent})`);
+    history.pushState(null, "", "/users/%E0%A4%A");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    check($(".not-found") !== null, "a path with a broken % escape shows not_found, without an error");
+
+    // Links the router must leave to the browser.
+    check(click($(".nav-out")) === false, "a link to another site is left alone");
+    check(click($(".nav-blank")) === false, "a link with target=_blank is left alone");
+    check(click($(".nav-home"), { ctrlKey: true }) === false, "a Ctrl-click (new tab) is left alone");
+    check(click($(".nav-home"), { button: 1 }) === false, "a middle click is left alone");
+    check(location.pathname === "/users/%E0%A4%A", "none of them changed the page");
+
+    // Unmounted: the URL changes nothing any more.
+    unmount();
+    history.pushState(null, "", "/");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    check(app.childNodes.length === 0, "after unmount, nothing is written");
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+
+  history.replaceState(null, "", testPage);
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

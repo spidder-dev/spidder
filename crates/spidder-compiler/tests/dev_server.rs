@@ -161,6 +161,20 @@ fn component_can_be_chosen() {
 }
 
 #[test]
+fn a_page_path_serves_an_app_with_pages() {
+    let source = "@component\ndef Home():\n    return p(\"home\")\n\n\
+                  @component\ndef App():\n    return div(Router({\"/\": Home}))\n";
+    let file = temp_file("paths", source);
+    let server = start(&file, &[]);
+    let (status, page) = get(&server, "/users/42");
+    assert!(status.contains("200"), "{status}");
+    assert!(page.contains("mount(App,"), "{page}");
+    // A missing file is still a 404, not the app.
+    let (status, _) = get(&server, "/missing.png");
+    assert!(status.contains("404"), "{status}");
+}
+
+#[test]
 fn error_reports_are_escaped() {
     // `<` in the source must not become markup in the error page.
     let source = "@component\ndef App():\n    return p(\"<b>\" + nope)\n";

@@ -4,6 +4,28 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **Pages.** `Router({"/": Home, "/users/<id>": User}, not_found=NotFound)`
+  shows the page for the URL's path. A `<param>` is passed to its page as
+  the prop of the same name. Links to the app's own pages change the page
+  without reloading it, the back button works, and `navigate("/users/42")`
+  goes to a page from an event handler. Moving between paths of one page
+  (`/users/1` to `/users/2`) keeps the page and writes only what reads the
+  param. The compiler checks the table: each page is a component, and each
+  param one of its props.
+- `spidder dev` serves an app with a `Router` at every path, and
+  `spidder build` writes it as `404.html` too, for GitHub Pages. Such an app
+  loads its files from the site's root (`/app.js`), so it works at any
+  path; an app without one is built exactly as before.
+
+### Changed
+
+- `Router` and `navigate` are now reserved names: a component cannot be
+  called either.
+
 ## 0.5.0
 
 The components become a package of their own, spidder-ui, developed in the

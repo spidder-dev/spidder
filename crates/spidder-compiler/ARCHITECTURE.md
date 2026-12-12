@@ -63,6 +63,7 @@ component's syntax tree. Each file adds the methods for one part of Python:
 | `view.rs` | The view it returns: elements, text, `a if c else b`, list comprehensions |
 | `component_call.rs` | Calling another component: arguments checked, `children=` passed as a slot |
 | `functions.rs` | Calling a helper function the file defines |
+| `router.rs` | `Router({...})`: the table of pages, each path and page checked |
 | `events.rs` | `on_click=lambda: ...` and the actions a handler can take |
 | `expr.rs` | Expressions: operators, f-strings, builtins, methods, comprehensions |
 | `kinds.rs` | The small type inference that decides where Python and JavaScript disagree |
@@ -138,6 +139,7 @@ commented, which is easiest to read in DevTools.
 | Change how imports are found | `project/loader.rs` |
 | Change what a release build keeps or how it is minified | `bundle.rs`, `minify.rs` |
 | Change `spidder dev`, `build` or `new` | `cli/dev.rs`, `cli/build.rs`, `cli/new.rs` |
+| Change how pages are matched or links followed | `router`, `matchRoute` and `followLink` in `runtime.js`; the checks on the table are in `analyse/router.rs` |
 | Change a component in `spidder.ui` | Not here: [spidder-dev/components](https://github.com/spidder-dev/components), then `tools/sync-components.sh` |
 
 ## Checking a change

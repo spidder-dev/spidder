@@ -68,12 +68,14 @@ from .elements import (
     circle,
 )
 from .reactive import (
+    Router,
     after,
     component,
     delete,
     every,
     fetch,
     merge_classes,
+    navigate,
     on_cleanup,
     on_mount,
     patch,
@@ -97,6 +99,8 @@ __all__ = [
     "put",
     "patch",
     "delete",
+    "Router",
+    "navigate",
     "a",
     "button",
     "div",

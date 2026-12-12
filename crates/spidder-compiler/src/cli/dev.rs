@@ -38,6 +38,9 @@ struct Compiled {
     entry: String,
     /// The component that `/` mounts.
     component: String,
+    /// Whether the app shows pages with a `Router`, so a path such as
+    /// `/users/42` is one of its pages.
+    router: bool,
 }
 
 /// The latest build, and a signal for waiting until it changes.
@@ -154,7 +157,7 @@ fn build(
     let component = super::mounted_component(&project.entry().analysis.ir, component, input)?;
     let url = |path: &Path| path.to_string_lossy().replace('\\', "/");
     let modules = project.emit().into_iter().map(|(path, js)| (url(&path), js)).collect();
-    Ok(Compiled { modules, entry: url(&project.entry().out), component })
+    Ok(Compiled { modules, entry: url(&project.entry().out), component, router: project.has_router() })
 }
 
 fn report(outcome: &Result<Compiled, String>, input: &Path) {
@@ -219,6 +222,19 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         }
         other => match public_file(&shared.public, other) {
             Some((bytes, kind)) => respond_bytes(&mut stream, "200 OK", kind, &bytes),
+            // In an app with pages, a path that is not a file, `/users/42`,
+            // is one of them: the app is served, and its `Router` shows the
+            // page. While the app does not compile, the error is served, so
+            // reloading any page shows it.
+            None if !other.rsplit('/').next().unwrap_or("").contains('.') => {
+                let build = shared.build.lock().expect("build lock");
+                if build.outcome.as_ref().map_or(true, |compiled| compiled.router) {
+                    let page = page(&build);
+                    respond(&mut stream, "200 OK", "text/html; charset=utf-8", &page)
+                } else {
+                    respond(&mut stream, "404 Not Found", "text/plain", "not found")
+                }
+            }
             None => respond(&mut stream, "404 Not Found", "text/plain", "not found"),
         },
     }

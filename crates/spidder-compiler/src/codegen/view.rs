@@ -180,6 +180,30 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
             var
         }
 
+        Node::Router { routes, not_found, .. } => {
+            let var = next_var(counter, "router");
+            // Each page is built with `__p`, which reads one of its params:
+            // a getter, like any prop, so a param that changes updates
+            // only the nodes that read it.
+            let page = |name: &str, params: Vec<&str>| {
+                let fields: Vec<String> =
+                    params.iter().map(|param| format!("{param}: () => __p({})", js_string(param))).collect();
+                let props = if fields.is_empty() { String::new() } else { format!("{{ {} }}", fields.join(", ")) };
+                format!("(__p) => {}({props})", js_ident(name))
+            };
+            let table: Vec<String> = routes
+                .iter()
+                .map(|route| format!("    [{}, {}],
+", js_string(&route.pattern), page(&route.page, route.params().collect())))
+                .collect();
+            let not_found = not_found.as_deref().map_or("null".to_string(), |name| page(name, Vec::new()));
+            out.push_str(&format!(
+                "  const {var} = __rt.router([\n{}  ], {not_found});\n",
+                table.concat(),
+            ));
+            var
+        }
+
         Node::Slot(name) => {
             let var = next_var(counter, "slot");
             out.push_str(&format!(
@@ -230,6 +254,7 @@ pub(super) fn action_js(action: &Action) -> String {
             let otherwise = otherwise.as_deref().map_or("undefined".to_string(), action_js);
             format!("({} ? {} : {otherwise})", js(test), action_js(then))
         }
+        Action::Navigate(to) => format!("__rt.navigate({})", js(to)),
     }
 }
 

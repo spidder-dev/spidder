@@ -168,6 +168,13 @@ impl<'a> Analyser<'a> {
             .map(|arg| scope.expr(arg))
             .collect::<Result<Vec<_>, _>>()?;
 
+        // `navigate("/users/" + id)`: go to another page.
+        if callee == "navigate" {
+            let [to] = <[Expr; 1]>::try_from(args).map_err(|args| {
+                CompileError::new(ErrorKind::NavigateArity { found: args.len() }, call.range().start())
+            })?;
+            return Ok(Action::Navigate(to));
+        }
         if let Some(prop) = scope.prop(&callee).filter(|prop| prop.role == PropRole::Callback) {
             if let Some(expected) = prop.arity
                 && args.len() != expected {

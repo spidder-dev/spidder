@@ -62,6 +62,8 @@ enum Kind {
     Prop,
     /// A list row's item, which is live inside its row.
     Row,
+    /// The URL's path, which a `Router` reads.
+    Url,
 }
 
 /// One live value and where it goes.
@@ -321,6 +323,28 @@ impl<'a> Explainer<'a> {
 
             // The caller's elements: explained in the caller.
             Node::Slot(_) => {}
+
+            // The path decides which page shows; within one route, it sets
+            // the page's params and nothing else.
+            Node::Router { at, routes, .. } => {
+                let line = self.line(*at);
+                let mut url = Live::new("the URL's path", Kind::Url, line, String::new());
+                let note = context.note.clone();
+                url.wires.push(Wire { target: "which page the Router shows".to_string(), line, context: note.clone() });
+                for route in routes {
+                    for param in route.params() {
+                        url.wires.push(Wire {
+                            target: format!("prop `{param}` of {}", route.page),
+                            line,
+                            context: Some(match &note {
+                                Some(outer) => format!("{outer}, while `{}` shows", route.pattern),
+                                None => format!("while `{}` shows", route.pattern),
+                            }),
+                        });
+                    }
+                }
+                self.live.push(url);
+            }
         }
     }
 }
@@ -334,6 +358,7 @@ fn describe(node: &Node) -> String {
         Node::Show { .. } => "a nested conditional".to_string(),
         Node::Each { .. } => "a list".to_string(),
         Node::Slot(name) => format!("`{name}`"),
+        Node::Router { .. } => "the Router's page".to_string(),
     }
 }
 
@@ -364,6 +389,7 @@ impl Report {
                 Kind::State => "state".to_string(),
                 Kind::Prop => "prop".to_string(),
                 Kind::Row => format!("row item of {}", live.detail),
+                Kind::Url => "changes on navigation".to_string(),
             };
             let _ = writeln!(out, "  {}  {kind}, line {}", live.name, live.line);
             for wire in &live.wires {

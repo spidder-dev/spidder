@@ -262,6 +262,166 @@ export function each(source, keyOf, buildRow) {
 }
 
 /**
+ * The URL's path, as a signal: `/users/42`. Created on first use, along
+ * with the listeners that keep it current: the browser's back and forward
+ * buttons, and clicks on the app's own links.
+ */
+let PATH = null;
+
+function path() {
+  if (!PATH) {
+    PATH = signal(location.pathname);
+    addEventListener("popstate", () => PATH.set(location.pathname));
+    document.addEventListener("click", followLink);
+  }
+  return PATH;
+}
+
+/**
+ * A click on a link to another page of this app changes the page in place,
+ * without reloading it. Left alone, as a browser would treat them: links to
+ * other sites, links opened in a new tab or window (a modifier key, or
+ * `target`), downloads, links marked `rel="external"`, and links to a
+ * `#section` of the page already shown.
+ */
+function followLink(event) {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest?.("a[href]");
+  if (!link || !(link instanceof HTMLAnchorElement)) return;
+  if ((link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+  if (link.relList.contains("external")) return;
+  const url = new URL(link.href);
+  if (url.origin !== location.origin) return;
+  if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
+  event.preventDefault();
+  navigate(url.pathname + url.search + url.hash);
+}
+
+/**
+ * `navigate("/users/42")`: show another page of the app. The address bar
+ * changes and the back button returns, as with a link. A full URL to
+ * another site is opened the ordinary way.
+ */
+export function navigate(to) {
+  const url = new URL(str(to), location.href);
+  if (url.origin !== location.origin) {
+    location.assign(url.href);
+    return;
+  }
+  const next = url.pathname + url.search + url.hash;
+  if (next !== location.pathname + location.search + location.hash) {
+    history.pushState(null, "", next);
+  }
+  path().set(location.pathname);
+  // Once the new page is built: to its `#section`, or else to the top.
+  queueMicrotask(() => {
+    const target = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)));
+    if (target) target.scrollIntoView();
+    else scrollTo(0, 0);
+  });
+}
+
+/**
+ * The page for the URL's path, from a table of `[pattern, build]` rows.
+ *
+ * A pattern is `/users/<id>`: fixed parts, and params that match any one
+ * part of the path. Where several patterns match, the most specific wins:
+ * fixed text beats a param at the first place they differ, so
+ * `/users/new` shows its own page rather than `/users/<id>` with `id`
+ * "new". A trailing slash in the path is ignored. `build(p)` builds a page,
+ * reading its params with `p("id")`; `notFound` (or null) is built when no
+ * pattern matches.
+ *
+ * A page is built when its route starts to match and disposed when another
+ * one does. Between two paths of the same route only the params change, so
+ * the page stays and only the nodes that read them are written.
+ */
+export function router(routes, notFound) {
+  const table = routes.map(([pattern, build]) => [
+    pattern.split("/").filter(Boolean).map((part) => (part.startsWith("<") ? { param: part.slice(1, -1) } : part)),
+    build,
+  ]);
+  const anchor = document.createComment("");
+  const fragment = document.createDocumentFragment();
+  fragment.appendChild(anchor);
+
+  let shown; // the index of the route shown, -1 for not found
+  let params = {}; // one signal per param of the route shown
+  let nodes = [];
+  let disposePage = null;
+
+  const clear = () => {
+    if (disposePage) disposePage();
+    for (const node of nodes) node.remove();
+    nodes = [];
+    disposePage = null;
+  };
+  if (OWNER) {
+    OWNER.push(() => {
+      clear();
+      anchor.remove();
+    });
+  }
+
+  effect(() => {
+    const [index, values] = matchRoute(table, path().get());
+    if (index === shown) {
+      for (const name in values) params[name].set(values[name]);
+      return;
+    }
+    shown = index;
+    untrack(() => {
+      clear();
+      const build = index === -1 ? notFound : table[index][1];
+      if (!build) return;
+      params = {};
+      for (const name in values) params[name] = signal(values[name]);
+      const [node, dispose] = scope(() => build((name) => params[name].get()));
+      nodes = node.nodeType === 11 ? [...node.childNodes] : [node];
+      disposePage = dispose;
+      anchor.parentNode.insertBefore(node, anchor);
+    });
+  });
+
+  return fragment;
+}
+
+/** The index of the route `path` shows, and its params; -1 if none. */
+function matchRoute(table, path) {
+  let parts;
+  try {
+    parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return [-1, {}]; // A malformed `%` escape is no page of the app.
+  }
+  let best = -1;
+  let bestRank = "";
+  let bestValues = {};
+  table.forEach(([segments], index) => {
+    if (segments.length !== parts.length) return;
+    const values = {};
+    let rank = "";
+    for (let i = 0; i < segments.length; i++) {
+      const segment = segments[i];
+      if (typeof segment === "string") {
+        if (segment !== parts[i]) return;
+        rank += "1";
+      } else {
+        values[segment.param] = parts[i];
+        rank += "0";
+      }
+    }
+    if (best === -1 || rank > bestRank) {
+      best = index;
+      bestRank = rank;
+      bestValues = values;
+    }
+  });
+  return [best, bestValues];
+}
+
+/**
  * Put a component on the page.
  *
  * Builds `component(props)` inside its own scope and appends it to `target`.

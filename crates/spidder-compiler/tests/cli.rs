@@ -112,6 +112,34 @@ fn build_without_css() {
 }
 
 #[test]
+fn an_app_with_pages_loads_from_the_root_and_has_a_404_page() {
+    let dir = folder("pages");
+    std::fs::write(
+        dir.join("app.py"),
+        "@component\ndef Home():\n    return p(\"home\")\n\n\
+         @component\ndef App():\n    return div(Router({\"/\": Home}))\n",
+    )
+    .unwrap();
+    let built = spidder(&dir, &["build", "--no-css"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(index.contains("from \"/app.js\""), "{index}");
+    let not_found = std::fs::read_to_string(dir.join("dist/404.html")).unwrap();
+    assert_eq!(index, not_found);
+}
+
+#[test]
+fn an_app_without_pages_loads_beside_its_page() {
+    let dir = folder("onepage");
+    std::fs::write(dir.join("app.py"), "@component\ndef App():\n    return p(\"hi\")\n").unwrap();
+    let built = spidder(&dir, &["build", "--no-css"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(index.contains("from \"./app.js\""), "{index}");
+    assert!(!dir.join("dist/404.html").exists());
+}
+
+#[test]
 fn assembled_class_names_are_warned_about() {
     let dir = folder("warn");
     std::fs::write(

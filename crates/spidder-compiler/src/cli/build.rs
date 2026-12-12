@@ -50,8 +50,18 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
         written.push(format!("styles.css ({} KB)", kb(size)));
     }
 
-    write("index.html", &index_html(&stem, &component, options.css))?;
+    // An app with pages is opened at any of its paths, `/users/42` say, so
+    // it loads its files from the site's root rather than beside the path.
+    // A host shows `404.html` for a path it has no file for, as GitHub
+    // Pages does: there, the same page, which then shows the right one.
+    let router = project.has_router();
+    let page = index_html(&stem, &component, options.css, if router { "/" } else { "./" });
+    write("index.html", &page)?;
     written.push("index.html".to_string());
+    if router {
+        write("404.html", &page)?;
+        written.push("404.html (the app again, for its other paths)".to_string());
+    }
 
     let public = options.entry.parent().unwrap_or(Path::new("")).join("public");
     if public.is_dir() {
@@ -72,8 +82,10 @@ pub fn print_warnings(project: &Project) {
     }
 }
 
-fn index_html(stem: &str, component: &str, css: bool) -> String {
-    let stylesheet = if css { "\n    <link rel=\"stylesheet\" href=\"./styles.css\" />" } else { "" };
+/// `base` is where the page loads its files from: `./` beside the page, or
+/// `/` from the site's root.
+fn index_html(stem: &str, component: &str, css: bool, base: &str) -> String {
+    let stylesheet = if css { format!("\n    <link rel=\"stylesheet\" href=\"{base}styles.css\" />") } else { String::new() };
     format!(
         r#"<!doctype html>
 <html lang="en">
@@ -85,7 +97,7 @@ fn index_html(stem: &str, component: &str, css: bool) -> String {
   <body>
     <div id="app"></div>
     <script type="module">
-      import {{ mount, {component} }} from "./{stem}.js";
+      import {{ mount, {component} }} from "{base}{stem}.js";
       mount({component}, document.getElementById("app"));
     </script>
   </body>
