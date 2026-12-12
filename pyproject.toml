@@ -9,6 +9,8 @@ description = "Build web UIs in pure Python. Compiled, surgical DOM, no virtual 
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
+# The components; apps import them as spidder.ui (see python/spidder/ui.py).
+dependencies = ["spidder-ui>=0.1.0"]
 keywords = ["ui", "frontend", "web", "wasm", "reactive", "compiler"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",

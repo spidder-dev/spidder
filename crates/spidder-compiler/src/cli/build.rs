@@ -23,7 +23,7 @@ pub struct Options<'a> {
 
 /// Build, printing warnings as they are found. Returns what was written.
 pub fn build(options: &Options) -> Result<Vec<String>, String> {
-    let project = Project::load(options.entry)?;
+    let project = Project::load_with(options.entry, super::library())?;
     print_warnings(&project);
 
     let entry = project.entry();

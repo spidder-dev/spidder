@@ -18,6 +18,16 @@ mod tailwind;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::OnceLock;
+
+use crate::library::Library;
+
+/// The component library apps compile against: the installed `spidder-ui`
+/// package, else the built-in copy. Looked up once per run.
+pub(crate) fn library() -> &'static Library {
+    static LIBRARY: OnceLock<Library> = OnceLock::new();
+    LIBRARY.get_or_init(Library::find)
+}
 
 const USAGE: &str = "usage:
   spidder new <folder>                          start a project
@@ -47,7 +57,7 @@ pub fn main() -> ExitCode {
             ExitCode::from(2)
         }
         Some("-V" | "--version") => {
-            println!("spidder {} (Tailwind {})", env!("CARGO_PKG_VERSION"), tailwind::VERSION);
+            println!("spidder {} (Tailwind {}, {})", env!("CARGO_PKG_VERSION"), tailwind::VERSION, library().describe());
             ExitCode::SUCCESS
         }
         Some("new") => new_command(&args[1..]),
@@ -243,7 +253,7 @@ fn explain_command(args: &[String]) -> ExitCode {
     let input = input.display().to_string();
     let input = input.as_str();
     // Loaded with the files it imports, so their components can be called.
-    match crate::project::Project::load(Path::new(input)) {
+    match crate::project::Project::load_with(Path::new(input), library()) {
         Ok(project) => {
             let entry = project.entry();
             print!(
@@ -307,7 +317,7 @@ fn build_command(args: &[String]) -> ExitCode {
     }
 
     // The file and every file it imports components from.
-    let project = match crate::project::Project::load(Path::new(&input)) {
+    let project = match crate::project::Project::load_with(Path::new(&input), library()) {
         Ok(project) => project,
         Err(report) => {
             eprintln!("{report}");

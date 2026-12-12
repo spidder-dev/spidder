@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use spidder_compiler::library::Library;
 use spidder_compiler::project::Project;
 
 fn app(name: &str, source: &str) -> PathBuf {
@@ -250,4 +251,61 @@ def Panel(className: str = ""):
     let bundle = Project::load(&entry).expect("loads").release();
     assert!(!merges_classes(&bundle), "your own components gain too:\n{bundle}");
     assert!(bundle.contains("p-4"), "{bundle}");
+}
+
+/// A library standing in for an installed spidder-ui package.
+fn installed(source: &str) -> Library {
+    Library {
+        source: source.to_string().into(),
+        shown: "/env/lib/python3.12/site-packages/spidder_ui/__init__.py".into(),
+        version: Some("9.9.9".into()),
+    }
+}
+
+const INSTALLED: &str = r#"from spidder import component, button
+
+@component
+def Button(label: str, className: str = ""):
+    return button(label, className="installed-button")
+"#;
+
+#[test]
+fn an_installed_spidder_ui_replaces_the_built_in_copy() {
+    let source = "from spidder import component, div\nfrom spidder.ui import Button\n\n@component\ndef App():\n    return div(Button(\"Save\"))\n";
+    let project = Project::load_with(&app("installed", source), &installed(INSTALLED)).expect("loads");
+    let emitted = project.emit();
+    let (_, ui_js) = emitted.iter().find(|(out, _)| out == Path::new("spidder/ui.js")).expect("ui.js");
+    assert!(ui_js.contains("installed-button"), "{ui_js}");
+    // Without it, the built-in copy is used.
+    let built_in = Project::load(&app("built-in", source)).expect("loads").emit();
+    let (_, ui_js) = built_in.iter().find(|(out, _)| out == Path::new("spidder/ui.js")).expect("ui.js");
+    assert!(!ui_js.contains("installed-button"));
+}
+
+#[test]
+fn spidder_ui_and_spidder_dot_ui_are_one_module() {
+    let source = r#"from spidder import component, state, div
+from spidder.ui import Button
+from spidder_ui import TextField
+
+@component
+def App():
+    name, set_name = state("")
+    return div(Button("Save"), TextField(name, on_input=set_name, label="Name"))
+"#;
+    let project = Project::load(&app("both-names", source)).expect("loads");
+    assert_eq!(project.modules.iter().filter(|module| module.library).count(), 1, "the library loads once");
+    let emitted = project.emit();
+    let (_, app_js) = emitted.iter().find(|(out, _)| out == Path::new("app.js")).expect("app.js");
+    assert!(app_js.contains(r#"import { Button } from "./spidder/ui.js";"#), "{app_js}");
+    assert!(app_js.contains(r#"import { TextField } from "./spidder/ui.js";"#), "{app_js}");
+    assert_eq!(emitted.iter().filter(|(out, _)| out.ends_with("ui.js")).count(), 1, "one ui.js");
+}
+
+#[test]
+fn an_error_in_an_installed_library_names_its_file() {
+    let broken = "from spidder import component, div\n\n@component\ndef Button(label: str):\n    return div(label, sise=1)\n";
+    let source = "from spidder import component, div\nfrom spidder_ui import Button\n\n@component\ndef App():\n    return div(Button(\"Save\"))\n";
+    let err = Project::load_with(&app("broken", source), &installed(broken)).err().expect("rejects");
+    assert!(err.contains("site-packages/spidder_ui/__init__.py"), "{err}");
 }
