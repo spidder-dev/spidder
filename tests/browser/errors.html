@@ -1,0 +1,140 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder error tests</title>
+<div id="app"></div>
+<div id="fresh"></div>
+<div id="bare"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/errors.py: pages that raise, a computed value that
+  // raises, and an event handler that raises. With `?release`, the release
+  // bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "errors.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { App, Fresh, Bare } = module;
+  const testPage = location.pathname + location.search;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const go = async (path) => {
+    history.pushState(null, "", path);
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+  };
+
+  // Every error reported as uncaught, as the console and `spidder dev` see
+  // them. preventDefault keeps them out of the console.
+  const reported = [];
+  addEventListener("error", (event) => {
+    reported.push(event.error?.message ?? String(event.message));
+    event.preventDefault();
+  });
+  const reports = async (fn) => {
+    const before = reported.length;
+    await fn();
+    return reported.slice(before);
+  };
+  const type = (el, text) => {
+    el.value = text;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  try {
+    const app = document.getElementById("app");
+    const $ = (selector) => app.querySelector(selector);
+    const message = "ValueError: invalid literal for int() with base 10: 'abc'";
+
+    history.replaceState(null, "", "/n/5");
+    const unmount = mount(App, app);
+    await settle();
+    check($(".number")?.textContent === "Number 6" && !$(".oops"), `/n/5 shows its page (${app.textContent})`);
+    $(".bump").click();
+    await settle();
+    check($(".bump").textContent === "clicks 1", "the page works");
+
+    // The same page, a param it can't handle: the error page, with the message.
+    let errors = await reports(() => go("/n/abc"));
+    check(!$(".number") && $(".oops")?.textContent === message, `/n/abc shows the error page (${app.textContent})`);
+    check(errors.length === 1, `the error is reported once (${errors.length}: ${errors.join(" | ")})`);
+
+    // The next path builds its page afresh.
+    await go("/n/7");
+    check($(".number")?.textContent === "Number 8" && !$(".oops"), `the next path shows its page again (${app.textContent})`);
+    check($(".bump").textContent === "clicks 0", "built afresh: its state starts over");
+
+    // A component that raises while it is built.
+    errors = await reports(() => go("/crash"));
+    check(!$(".crash") && $(".oops")?.textContent === "ValueError: invalid literal for int() with base 10: 'crash'",
+      `a page that raises while it is built shows the error page (${app.textContent})`);
+    check(errors.length === 1, `reported once (${errors.length})`);
+
+    // A page built for a path it can't handle (here, coming from another
+    // page; opening the app there is the same build).
+    errors = await reports(() => go("/n/abc"));
+    check($(".oops")?.textContent === message && !$(".number"), `building the page for /n/abc shows the error page (${app.textContent})`);
+    check(errors.length === 1, `reported once (${errors.length})`);
+    await go("/n/2");
+    check($(".number")?.textContent === "Number 3", "and the next path its page");
+
+    // An error in an event handler is not the page's.
+    errors = await reports(async () => {
+      $(".raise").click();
+      await settle();
+    });
+    check($(".number")?.textContent === "Number 3" && !$(".oops"), `an error in a click handler leaves the page (${app.textContent})`);
+    check(errors.length === 1 && errors[0].includes("'x'"), `and is reported (${errors.join(" | ")})`);
+
+    // A computed value outside any page: not written while it fails, and
+    // never shown as NaN.
+    check($(".double").textContent === "double 8", "a computed value shows (double 8)");
+    errors = await reports(async () => {
+      type($(".double-input"), "x");
+      await settle();
+    });
+    check($(".double").textContent === "double 8", `while it fails, what shows it is not written (${$(".double").textContent})`);
+    check($(".raw").textContent === "is 4", `not even as text (${$(".raw").textContent})`);
+    check(errors.length === 1, `reported once, though three things read it (${errors.length})`);
+    type($(".double-input"), "5");
+    await settle();
+    check($(".double").textContent === "double 10", `it recovers (${$(".double").textContent})`);
+    unmount();
+
+    // A value that fails the first time: nothing, rather than "double NaN".
+    const fresh = document.getElementById("fresh");
+    const unmount3 = mount(Fresh, fresh);
+    await settle();
+    const freshText = fresh.querySelector(".double").textContent;
+    check(freshText === "", `a value that fails at first shows nothing, not NaN (${JSON.stringify(freshText)})`);
+    const freshRaw = fresh.querySelector(".raw").textContent;
+    check(freshRaw === "", `nor any stand-in for it (${JSON.stringify(freshRaw)})`);
+    type(fresh.querySelector(".double-input"), "3");
+    await settle();
+    check(fresh.querySelector(".double").textContent === "double 6", "and shows once it can be worked out");
+    unmount3();
+
+    // Without an error page, a page that fails leaves nothing.
+    const bare = document.getElementById("bare");
+    await go("/n/4");
+    const unmount4 = mount(Bare, bare);
+    await settle();
+    check(bare.querySelector(".number")?.textContent === "Number 5", "a router with no error page shows its page");
+    await go("/n/abc");
+    check(bare.textContent === "", `a page that fails leaves nothing (${JSON.stringify(bare.textContent)})`);
+    await go("/n/9");
+    check(bare.querySelector(".number")?.textContent === "Number 10", "and the next path shows its page");
+    unmount4();
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+
+  history.replaceState(null, "", testPage);
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

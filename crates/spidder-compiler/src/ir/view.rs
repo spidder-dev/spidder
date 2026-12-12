@@ -179,6 +179,9 @@ pub enum Node {
         routes: Vec<Route>,
         /// Shown when no route matches; `None` shows nothing.
         not_found: Option<String>,
+        /// Shown in place of a page that raised an error, and whether it
+        /// takes the error's text as `message`; `None` shows nothing.
+        error: Option<(String, bool)>,
     },
 }
 

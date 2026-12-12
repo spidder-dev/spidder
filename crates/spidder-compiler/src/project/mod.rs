@@ -282,9 +282,10 @@ fn calls(node: &Node, found: &mut Vec<String>) {
                 }
             }
         }
-        Node::Router { routes, not_found, .. } => {
+        Node::Router { routes, not_found, error, .. } => {
             found.extend(routes.iter().map(|route| route.page.clone()));
             found.extend(not_found.iter().cloned());
+            found.extend(error.iter().map(|(name, _)| name.clone()));
         }
         Node::Text(_) | Node::Slot(_) => {}
     }

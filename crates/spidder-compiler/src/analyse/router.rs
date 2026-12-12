@@ -1,5 +1,5 @@
-//! `Router({"/": Home, "/users/<id>": User}, not_found=NotFound)`: the
-//! table of an app's pages, read and checked when the app is compiled.
+//! `Router({"/": Home, "/users/<id>": User}, not_found=NotFound, error=Oops)`:
+//! the table of an app's pages, read and checked when the app is compiled.
 //!
 //! The table is not a value at run time. Each page must be a component this
 //! file can call, and each `<param>` in a pattern must be one of the page's
@@ -17,6 +17,7 @@ impl<'a> Analyser<'a> {
         };
 
         let mut not_found = None;
+        let mut error = None;
         for keyword in &call.arguments.keywords {
             match keyword.arg.as_ref().map(|id| id.as_str()) {
                 Some("not_found") => {
@@ -28,6 +29,33 @@ impl<'a> Analyser<'a> {
                         ));
                     }
                     not_found = Some(page.name.clone());
+                }
+                Some("error") => {
+                    let page = self.route_page(&keyword.value)?;
+                    let at = keyword.value.range().start();
+                    // It is given the error's text as `message`, and nothing else.
+                    if let Some(param) =
+                        page.params.iter().find(|param| param.default.is_none() && param.name != "message")
+                    {
+                        return Err(CompileError::new(
+                            ErrorKind::ErrorPageProps { page: page.name.clone(), name: param.name.clone() },
+                            at,
+                        ));
+                    }
+                    let message = page.param("message");
+                    if let Some(param) = message {
+                        let hint = param.hint.as_deref().filter(|hint| *hint != "str");
+                        if param.role != PropRole::Value || hint.is_some() {
+                            return Err(CompileError::new(
+                                ErrorKind::ErrorPageMessage {
+                                    page: page.name.clone(),
+                                    hint: hint.unwrap_or("a callback").to_string(),
+                                },
+                                at,
+                            ));
+                        }
+                    }
+                    error = Some((page.name.clone(), message.is_some()));
                 }
                 _ => return Err(CompileError::new(ErrorKind::RouterKeyword, keyword.range().start())),
             }
@@ -66,6 +94,7 @@ impl<'a> Analyser<'a> {
             at: offset.to_u32(),
             routes: routes.into_iter().map(|(route, _)| route).collect(),
             not_found,
+            error,
         })
     }
 

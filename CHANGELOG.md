@@ -4,6 +4,28 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **Error pages.** `Router(..., error=Oops)`: a page that raises an error,
+  while it is built or later, is taken away and `Oops` is shown in its
+  place, given the error as `message: str` (such as "ValueError: invalid
+  literal for int() with base 10: 'abc'"). Without `error=`, nothing is
+  shown in its place. The next change of path builds its page afresh. The
+  compiler checks that the error page needs nothing but `message`.
+- `spidder dev` shows an error the app raises while it runs in a panel on
+  the page, with the component and the file it came from, as it shows
+  compile errors.
+
+### Changed
+
+- A computed value whose calculation raises now raises again wherever it is
+  read, as Python would. What shows it is not written, instead of being
+  written with a stand-in: `/n/abc` with `n = int(id)` showed "Number NaN".
+  It recovers once the calculation succeeds. An error that passes through
+  several readers is reported once.
+
 ## 0.6.1
 
 Fixes for apps with pages, and smaller release bundles.

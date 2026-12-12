@@ -391,7 +391,7 @@ pub enum ErrorKind {
     )]
     RouterTable,
 
-    #[error("`Router()` takes the table of pages and `not_found=`, nothing else")]
+    #[error("`Router()` takes the table of pages, `not_found=` and `error=`, nothing else")]
     RouterKeyword,
 
     #[error("a path in `Router()` is a string starting with `/`, e.g. `\"/about\"` or `\"/users/<id>\"`")]
@@ -435,6 +435,18 @@ pub enum ErrorKind {
 
     #[error("the `not_found` page is given no props, but `{page}()` needs `{name}`. Give it a default")]
     NotFoundProps { page: String, name: String },
+
+    #[error(
+        "the `error` page is given only `message`, the error's text, but `{page}()` \
+         needs `{name}`. Give it a default"
+    )]
+    ErrorPageProps { page: String, name: String },
+
+    #[error(
+        "the `error` page is given `message` as text, such as \"ValueError: ...\", \
+         but `{page}()` declares it as {hint}. Declare `message: str`"
+    )]
+    ErrorPageMessage { page: String, hint: String },
 
     #[error("`navigate()` takes one path, e.g. `navigate(\"/users/\" + id)`, found {found} arguments")]
     NavigateArity { found: usize },

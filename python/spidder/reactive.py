@@ -179,7 +179,11 @@ def merge_classes(ours: str, yours: str = "") -> str:
     return f"{ours} {yours}".strip()
 
 
-def Router(routes: dict, not_found: Optional[Callable[..., Any]] = None) -> Any:
+def Router(
+    routes: dict,
+    not_found: Optional[Callable[..., Any]] = None,
+    error: Optional[Callable[..., Any]] = None,
+) -> Any:
     """Show the page for the URL's path, from a table of paths and pages::
 
         @component
@@ -206,6 +210,19 @@ def Router(routes: dict, not_found: Optional[Callable[..., Any]] = None) -> Any:
     page without reloading it; so does ``navigate()``. Moving between paths
     of the same page (``/users/1`` to ``/users/2``) keeps the page and
     updates only what reads the param.
+
+    A page that raises an error, while it is built or later (``int(id)`` at
+    ``/users/abc``, say), is taken away, and ``error=`` is shown in its
+    place. It may take the error as ``message: str``, such as ``"ValueError:
+    invalid literal for int() with base 10: 'abc'"``::
+
+        @component
+        def Oops(message: str):
+            return p(f"Something went wrong: {message}")
+
+    Without ``error=``, nothing is shown in the page's place. The next change
+    of path builds its page afresh. An error in an event handler is not the
+    page's: the page stays.
     """
     raise _declaration_only("Router")
 

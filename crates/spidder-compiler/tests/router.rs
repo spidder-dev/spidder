@@ -23,6 +23,22 @@ def Tab(tab: str):
 @component
 def Missing(title: str = "Not found"):
     return h1(title)
+
+@component
+def Oops(message: str):
+    return p(message)
+
+@component
+def Sorry():
+    return p("Sorry")
+
+@component
+def Broken(message: str, code: str):
+    return p(message)
+
+@component
+def Counted(message: int):
+    return p(message)
 "#;
 
 /// The error compiling `App` returning `view` gives, with its line.
@@ -179,4 +195,36 @@ fn links_and_images_within_the_app_go_through_its_folder() {
     assert!(js.contains(r#"setAttribute("href", "https://example.com")"#), "{js}");
     assert!(js.contains(r#"setAttribute("src", __rt.appUrl("/logo.png"))"#), "{js}");
     assert!(js.contains(r#"setAttribute("src", "logo.png")"#), "{js}");
+}
+
+#[test]
+fn an_error_page_is_given_the_message() {
+    let js = compiles(r#"div(Router({"/": Home}, error=Oops))"#);
+    assert!(js.contains(r#"], null, (__p) => Oops({ message: () => __p("message") }));"#), "{js}");
+    // It need not read the message.
+    let js = compiles(r#"div(Router({"/": Home}, not_found=Missing, error=Sorry))"#);
+    assert!(js.contains("], (__p) => Missing(), (__p) => Sorry());"), "{js}");
+}
+
+#[test]
+fn a_router_without_an_error_page_compiles_as_before() {
+    let js = compiles(r#"div(Router({"/": Home}, not_found=Missing))"#);
+    assert!(js.contains("], (__p) => Missing());"), "{js}");
+}
+
+#[test]
+fn an_error_page_takes_only_the_message() {
+    let report = error(r#"div(Router({"/": Home}, error=Broken))"#);
+    assert!(report.contains("the `error` page is given only `message`"), "{report}");
+    assert!(report.contains("`Broken()` needs `code`"), "{report}");
+    let report = error(r#"div(Router({"/": Home}, error=Counted))"#);
+    assert!(report.contains("declares it as int. Declare `message: str`"), "{report}");
+    let report = error(r#"div(Router({"/": Home}, error=Oops()))"#);
+    assert!(report.contains("write `Oops`, not `Oops(...)`"), "{report}");
+}
+
+#[test]
+fn the_keywords_are_named_in_the_error() {
+    let report = error(r#"div(Router({"/": Home}, fallback=Missing))"#);
+    assert!(report.contains("`Router()` takes the table of pages, `not_found=` and `error=`, nothing else"), "{report}");
 }

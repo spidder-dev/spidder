@@ -545,6 +545,33 @@ def Search():
 typing doesn't fill the back button. Going back or forward returns to where
 the page was scrolled; a new page starts at the top, or at its `#section`.
 
+### When a page raises an error
+
+A page can fail while it runs: `int(id)` at `/people/abc` raises
+`ValueError`, as in Python. The router takes that page away, and shows
+`error=` in its place, given the error as `message`:
+
+```python
+@component
+def Oops(message: str):
+    return p(f"Something went wrong: {message}")
+
+
+Router({"/people/<id>": Person}, not_found=NotFound, error=Oops)
+```
+
+`Oops` shows "Something went wrong: ValueError: invalid literal for int()
+with base 10: 'abc'". Without `error=`, nothing is shown in the page's
+place, never a page left half-updated. The next change of path builds its
+page afresh. An error in an event handler isn't the page's: the page stays,
+and the error is reported.
+
+Anywhere in an app, a computed value whose calculation raises raises again
+wherever it is read, so what shows it keeps its last good text, or stays
+empty, and never shows a stand-in such as `NaN`. Each error is reported
+once, in the browser's console, and `spidder dev` shows it in a panel on the
+page, with the component and the file it came from.
+
 ### Putting an app with pages online
 
 A static host has no file at `/people/42`, so it must be told to show the
@@ -739,7 +766,7 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 228 Rust tests
+cargo test                                        # 233 Rust tests
 ./tests/run-browser.sh                            # 869 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 374 answers checked against CPython
 node tests/class-merge.mjs                        # 26 className merges, source and release

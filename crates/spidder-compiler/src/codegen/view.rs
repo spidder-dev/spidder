@@ -184,7 +184,7 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
             var
         }
 
-        Node::Router { routes, not_found, .. } => {
+        Node::Router { routes, not_found, error, .. } => {
             let var = next_var(counter, "router");
             // Each page is built with `__p`, which reads one of its params:
             // a getter, like any prop, so a param that changes updates
@@ -201,8 +201,14 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
 ", js_string(&route.pattern), page(&route.page, route.params().collect())))
                 .collect();
             let not_found = not_found.as_deref().map_or("null".to_string(), |name| page(name, Vec::new()));
+            // Only a router with an error page passes one, so others compile as before.
+            let error = match error {
+                Some((name, true)) => format!(", {}", page(name, vec!["message"])),
+                Some((name, false)) => format!(", {}", page(name, Vec::new())),
+                None => String::new(),
+            };
             out.push_str(&format!(
-                "  const {var} = __rt.router([\n{}  ], {not_found});\n",
+                "  const {var} = __rt.router([\n{}  ], {not_found}{error});\n",
                 table.concat(),
             ));
             var
