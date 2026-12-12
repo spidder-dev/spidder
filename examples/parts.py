@@ -1,4 +1,5 @@
-"""A small component library, imported by examples/dashboard.py."""
+"""Three small components of your own, imported by examples/dashboard.py
+and examples/widgets/stat.py: a file of shared parts beside the app."""
 
 from typing import Callable
 
