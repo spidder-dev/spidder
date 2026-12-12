@@ -16,6 +16,11 @@ Fixes for apps with pages, and smaller release bundles.
 - A folder's `index.html` is now that folder: `/myapp/index.html` shows the
   app's `/` page, not its not-found page, and `/docs/index.html` shows
   `/docs/`. Static hosts serve both addresses for the same file.
+- A component named like one of JavaScript's built-ins, such as `Number`,
+  `Map` or `Set`, broke the release bundle: the runtime, calling
+  JavaScript's own `Number()` or `new Set()`, reached the component
+  instead. The bundle now exports components under other names inside it.
+  Development builds were not affected.
 - Release bundles no longer carry runtime helpers that nothing calls. The
   bundler kept any helper whose name appeared in the code it kept, even as
   a property (`a.every(...)`) or inside a string (`"list"`). Apps get
