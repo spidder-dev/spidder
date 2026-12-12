@@ -12,6 +12,8 @@
 //!
 //! `spidder.ui`, the component library, ships inside the compiler: it is
 //! spidder Python like any other file, compiled and checked with the app.
+//! It is developed in github.com/spidder-dev/components, one file each;
+//! `python/spidder/ui.py` is a copy that `tools/sync-components.sh` makes.
 //!
 //! A module with no such file (`typing`, `spidder`) is not ours, and is left
 //! alone: calling one of its names as a component is reported by the

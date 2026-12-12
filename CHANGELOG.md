@@ -8,6 +8,12 @@ What changed in each release of spidder on
 
 ### Changed
 
+- `spidder.ui`'s components are now developed in their own public
+  repository, [spidder-dev/components](https://github.com/spidder-dev/components):
+  one file per component, a preview of each, and a guide for contributors.
+  Working on a component there needs only `pip install spidder`. Nothing
+  changes for apps: the components still ship inside spidder, and
+  `from spidder.ui import Button` works as before.
 - The `.gitignore` that `spidder new` writes also leaves out `.venv/`, the
   virtual environment `uv venv`, `python -m venv .venv` or `uv run` makes in
   the project, so it is no longer committed by accident.

@@ -1,3 +1,6 @@
+# Generated from https://github.com/spidder-dev/components (f5055de)
+# by its tools/bundle.py. Change the components there: this file is
+# replaced whenever spidder takes a new copy.
 """spidder.ui — components that look good with no styling of your own.
 
     from spidder.ui import Button, Card, Dialog, Menu, Table
@@ -6,6 +9,9 @@ These are ordinary spidder components, written in the same Python you write.
 The compiler ships them and compiles them with your app, so each call is
 checked like any other (a wrong prop is a compile error at your line), and a
 release build includes only the ones you use.
+
+They are developed at https://github.com/spidder-dev/components, one file
+each, and contributions are welcome there.
 
 Components: Button, Badge, Avatar, Card, Stack, Icon, TextField, Checkbox,
 Switch, Select, Tabs, Alert, Spinner, Skeleton, Progress, Toast, AsyncView,
@@ -53,7 +59,6 @@ from spidder import (
     h3,
     input,
     kbd,
-    label,
     option,
     p,
     path,
@@ -67,6 +72,17 @@ from spidder import (
     th,
     thead,
     tr,
+)
+
+# The focus ring every control shares: a soft halo in the accent, only for keyboard
+# focus (a mouse click does not show it).
+ACCENT_RING = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent/50"
+
+# The raised surface cards, tables and menus share: a hairline edge and two
+# soft shadows, one close and one wide.
+SURFACE = (
+    "bg-white ring-1 ring-zinc-950/[0.07] "
+    "shadow-[0_1px_2px_rgb(24_24_27/0.04),0_8px_24px_-8px_rgb(24_24_27/0.08)]"
 )
 
 # Icons, drawn on a 24×24 grid with a 2px round stroke. `Icon("check")`.
@@ -96,17 +112,6 @@ ICONS = {
     "more": "M5 12h.01M12 12h.01M19 12h.01",
     "calendar": "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
 }
-
-# The focus ring every control shares: a soft halo in the accent, only for keyboard
-# focus (a mouse click does not show it).
-ACCENT_RING = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent/50"
-
-# The raised surface cards, tables and menus share: a hairline edge and two
-# soft shadows, one close and one wide.
-SURFACE = (
-    "bg-white ring-1 ring-zinc-950/[0.07] "
-    "shadow-[0_1px_2px_rgb(24_24_27/0.04),0_8px_24px_-8px_rgb(24_24_27/0.08)]"
-)
 
 # Avatar colours, picked from the name so a person keeps theirs.
 AVATAR_TONES = [
