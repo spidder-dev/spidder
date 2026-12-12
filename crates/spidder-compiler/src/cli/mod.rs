@@ -33,8 +33,16 @@ const USAGE: &str = "usage:
 
 pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Asking for help, anywhere: `spidder --help`, `spidder new -h`. Never a
+    // folder or file named `--help`.
+    if matches!(args.first().map(String::as_str), Some("help"))
+        || args.iter().any(|arg| arg == "-h" || arg == "--help")
+    {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
     match args.first().map(String::as_str) {
-        None | Some("-h" | "--help" | "help") => {
+        None => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
         }
@@ -114,6 +122,9 @@ fn new_command(args: &[String]) -> ExitCode {
     let [folder] = args else {
         return usage_error("new needs a folder name, e.g. `spidder new myapp`");
     };
+    if folder.starts_with('-') {
+        return usage_error(&format!("`{folder}` is not a folder name: new takes no options, e.g. `spidder new myapp`"));
+    }
     let dir = Path::new(folder);
     match new::create(dir) {
         Ok(()) => {

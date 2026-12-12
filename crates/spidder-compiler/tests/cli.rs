@@ -56,6 +56,9 @@ fn new_makes_a_project_that_builds() {
     }
     let pyproject = std::fs::read_to_string(project.join("pyproject.toml")).unwrap();
     assert!(pyproject.contains("name = \"my-app\""), "{pyproject}");
+    // The build, caches and a virtual environment in the project stay out of git.
+    let gitignore = std::fs::read_to_string(project.join(".gitignore")).unwrap();
+    assert_eq!(gitignore.lines().collect::<Vec<_>>(), ["dist/", "__pycache__/", ".venv/"], "{gitignore}");
 
     // Inside it, `spidder build` needs no arguments: the entry comes from
     // pyproject.toml.
@@ -188,4 +191,37 @@ fn the_accent_is_set_in_pyproject() {
     let built = spidder(&project, &["build"], Some(&tailwind));
     assert!(!built.status.success());
     assert!(text(&built.stderr).contains("is not a colour"), "{}", text(&built.stderr));
+}
+
+#[test]
+fn help_is_help_never_a_folder_or_a_file() {
+    let dir = folder("help");
+    for args in [
+        &["--help"][..],
+        &["help"],
+        &["new", "--help"],
+        &["new", "-h"],
+        &["dev", "--help"],
+        &["dev", "-h"],
+        &["build", "-h"],
+        &["explain", "--help"],
+        &["runtime", "--help"],
+        &["app.py", "--help"],
+    ] {
+        let out = spidder(&dir, args, None);
+        assert!(out.status.success(), "{args:?}: {}", text(&out.stderr));
+        assert!(text(&out.stdout).contains("spidder new <folder>"), "{args:?} prints the usage");
+    }
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "no folder or file was made");
+
+    // Any other option after `new` is refused, not made into a folder.
+    let out = spidder(&dir, &["new", "--force"], None);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("`--force` is not a folder name"), "{}", text(&out.stderr));
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "no folder was made");
+
+    // With nothing at all, the usage is an error.
+    let out = spidder(&dir, &[], None);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("spidder new <folder>"));
 }
