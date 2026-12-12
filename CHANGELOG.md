@@ -12,6 +12,15 @@ What changed in each release of spidder on
   virtual environment `uv venv`, `python -m venv .venv` or `uv run` makes in
   the project, so it is no longer committed by accident.
 
+### Fixed
+
+- `spidder new --help` (or `-h`) made a project in a folder named `--help`.
+  `-h` and `--help` now print the usage after any command (`spidder dev -h`
+  looked for a file named `-h`; `spidder build --help` was an error), to
+  standard output and exiting 0, as `spidder --help` now does too. `spidder`
+  alone still prints it as an error. `spidder new` refuses any other folder
+  name starting with `-`.
+
 ## 0.4.0
 
 A component library worth building on: a modal `Dialog`, a keyboard-driven

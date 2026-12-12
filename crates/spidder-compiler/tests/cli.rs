@@ -192,3 +192,36 @@ fn the_accent_is_set_in_pyproject() {
     assert!(!built.status.success());
     assert!(text(&built.stderr).contains("is not a colour"), "{}", text(&built.stderr));
 }
+
+#[test]
+fn help_is_help_never_a_folder_or_a_file() {
+    let dir = folder("help");
+    for args in [
+        &["--help"][..],
+        &["help"],
+        &["new", "--help"],
+        &["new", "-h"],
+        &["dev", "--help"],
+        &["dev", "-h"],
+        &["build", "-h"],
+        &["explain", "--help"],
+        &["runtime", "--help"],
+        &["app.py", "--help"],
+    ] {
+        let out = spidder(&dir, args, None);
+        assert!(out.status.success(), "{args:?}: {}", text(&out.stderr));
+        assert!(text(&out.stdout).contains("spidder new <folder>"), "{args:?} prints the usage");
+    }
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "no folder or file was made");
+
+    // Any other option after `new` is refused, not made into a folder.
+    let out = spidder(&dir, &["new", "--force"], None);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("`--force` is not a folder name"), "{}", text(&out.stderr));
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "no folder was made");
+
+    // With nothing at all, the usage is an error.
+    let out = spidder(&dir, &[], None);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("spidder new <folder>"));
+}
