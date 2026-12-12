@@ -410,6 +410,12 @@ ring for keyboard users and the ARIA roles screen readers need.
 `examples/showcase.py` shows every component on one page; see also
 `examples/gallery.py`, `examples/team.py` and `examples/projects.py`.
 
+The components are developed in their own public repository,
+[spidder-dev/components](https://github.com/spidder-dev/components), one
+file each, with a playground and a guide for contributors. Working on one
+there needs only `pip install spidder`. `python/spidder/ui.py` here is a copy,
+made by `tools/sync-components.sh`: change the components there, not here.
+
 ### Making it yours
 
 Set the accent once, for every component, in `pyproject.toml`:
@@ -626,6 +632,7 @@ cargo run --bin spidder -- explain examples/tasks.py   # print its wires
 cargo run --bin spidder -- examples/dashboard.py --release   # three files, one bundle
 cargo run --bin spidder -- dev examples/gallery.py    # the component library
 python3 -m http.server -d dist                    # then open localhost:8000
+tools/sync-components.sh                          # a new copy of spidder.ui from spidder-dev/components
 ```
 
 The browser suite runs the real compiled output against Chrome's real DOM,
@@ -634,9 +641,12 @@ order, row identity, row content and disposal after every step.
 
 ## Releasing
 
-1. Set the new version in `pyproject.toml`, `Cargo.toml` and
+1. Take the newest components with `tools/sync-components.sh` (or
+   `tools/sync-components.sh <ref>` for a chosen commit), run the tests, and
+   commit `python/spidder/ui.py`. Add what changed in them to the changelog.
+2. Set the new version in `pyproject.toml`, `Cargo.toml` and
    `python/spidder/__init__.py`.
-2. Merge to `main`, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. Merge to `main`, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 `.github/workflows/release.yml` builds wheels for Linux, macOS and Windows,
 tests them, checks the tag matches the version, and publishes to PyPI with
