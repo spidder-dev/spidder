@@ -387,11 +387,72 @@ fn events(stream: &mut TcpStream, shared: &Shared, since: u64) -> std::io::Resul
     }
 }
 
+/// Errors the app raises while it runs, shown in a panel as compile errors
+/// are: the Python exception, and the component and file it came from, read
+/// from the error's stack. A page with an `error=` page still shows it; this
+/// is for whoever is developing the app. Runs before the app, so it sees
+/// errors raised while the app is first built.
+const RUNTIME_ERRORS: &str = r#"
+      (() => {
+        let list = null;
+        // The component and the Python file of the first frame in the app's own code.
+        const locate = async (error) => {
+          const stack = (error && error.stack) || "";
+          for (const match of stack.matchAll(/(https?:\/\/[^\s)]+?\.js):(\d+):\d+/g)) {
+            const url = new URL(match[1]);
+            if (url.origin !== location.origin || url.pathname === "/runtime.js") continue;
+            const file = url.pathname.slice(1).replace(/\.js$/, ".py");
+            try {
+              const lines = (await (await fetch(url)).text()).split("\n");
+              for (let i = Number(match[2]) - 1; i >= 0; i--) {
+                const found = lines[i].match(/^(?:export )?function (\w+)\(/);
+                if (found) return `in ${found[1]}, ${file}`;
+              }
+            } catch {}
+            return `in ${file}`;
+          }
+          return "";
+        };
+        const show = async (error) => {
+          const text = error instanceof Error
+            ? (error.message ? `${error.name}: ${error.message}` : error.name)
+            : String(error);
+          const where = await locate(error);
+          if (!list) {
+            const panel = document.createElement("div");
+            panel.id = "spidder-runtime-error";
+            panel.style.cssText = "position:fixed;left:1rem;right:1rem;bottom:1rem;z-index:2147483647;max-height:45vh;overflow:auto;background:#1e1e1e;color:#fee2e2;border:1px solid #f87171;border-radius:8px;padding:1rem 1.25rem;font:13px/1.5 ui-monospace,monospace;box-shadow:0 10px 40px rgba(0,0,0,.5)";
+            const head = document.createElement("div");
+            head.style.cssText = "display:flex;justify-content:space-between;gap:1rem;color:#fca5a5;font-weight:bold;margin-bottom:.5rem";
+            head.textContent = "Your app raised an error while it ran. The browser's console has the full trace.";
+            const close = document.createElement("button");
+            close.textContent = "×";
+            close.title = "Hide until the next error";
+            close.style.cssText = "background:none;border:0;color:#fca5a5;font-size:18px;cursor:pointer;line-height:1";
+            close.onclick = () => { panel.remove(); list = null; };
+            head.appendChild(close);
+            list = document.createElement("ol");
+            list.style.cssText = "margin:0;padding:0;list-style:none";
+            panel.append(head, list);
+            document.body.appendChild(panel);
+          }
+          const item = document.createElement("li");
+          item.style.cssText = "padding:.35rem 0;border-top:1px solid rgba(248,113,113,.25);white-space:pre-wrap";
+          item.textContent = where ? `${text}\n  ${where}` : text;
+          list.appendChild(item);
+          while (list.children.length > 5) list.firstChild.remove();
+        };
+        addEventListener("error", (event) => show(event.error ?? event.message));
+        addEventListener("unhandledrejection", (event) => show(event.reason));
+      })();
+    "#;
+
 /// The page: the app, or the compile error, plus the reload hook.
 fn page(build: &Build) -> String {
     let body = match &build.outcome {
         Ok(compiled) => format!(
             r#"<div id="app"></div>
+    <script>{RUNTIME_ERRORS}</script>
     <script type="module">
       import {{ mount }} from "/runtime.js";
       import {{ {name} }} from "/{entry}";
@@ -444,6 +505,20 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dev_page_shows_errors_the_app_raises() {
+        let ok = Build {
+            version: 1,
+            outcome: Ok(Compiled { modules: Vec::new(), component: "App".into(), entry: "app.js".into(), router: false }),
+        };
+        let html = page(&ok);
+        let panel = html.find("spidder-runtime-error").expect("the error panel");
+        // Before the app, so errors while it is first built are seen.
+        assert!(panel < html.find("mount(App").unwrap(), "{html}");
+        assert!(html.contains(r#"addEventListener("error""#), "{html}");
+        assert!(html.contains(r#"addEventListener("unhandledrejection""#), "{html}");
+    }
 
     #[test]
     fn the_dev_page_uses_the_tailwind_production_builds_use() {

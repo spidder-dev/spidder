@@ -18,6 +18,17 @@ let CURRENT = null;
 /** Cleanups for the scope currently being built, or null at the top level. */
 let OWNER = null;
 
+/**
+ * Told about an error in an effect or computed value created while it is
+ * set: a `Router` sets it while it builds a page, so that a page that fails
+ * is taken away. Null outside any page.
+ */
+let CATCHER = null;
+
+/** Errors already reported, so one that passes through several readers is
+ * reported once. */
+const REPORTED = new WeakSet();
+
 /** Effects queued for the next microtask, deduplicated. Computed values
  * have their own queue, which always runs first (see `flush`). */
 const PENDING = new Set();
@@ -49,7 +60,7 @@ export function signal(initial) {
 
 /** Run `fn` now, and again whenever a signal it read changes. */
 export function effect(fn) {
-  const node = { fn, sources: new Set(), disposed: false };
+  const node = { fn, sources: new Set(), disposed: false, catcher: CATCHER };
   if (OWNER) OWNER.push(() => dispose(node));
   run(node);
   return () => dispose(node);
@@ -60,14 +71,30 @@ export function effect(fn) {
  * It is recalculated once when something it read changes, and the places
  * that show it update only if the result is different, so an unrelated
  * change costs nothing.
+ *
+ * If working it out raises an error, reading it raises the same error, as
+ * Python would at the line that computed it: what shows the value is not
+ * written, rather than written with a wrong one, and nothing is ever shown
+ * as `undefined` or `NaN`. It recovers when a later calculation succeeds.
  */
 export function computed(fn) {
   const value = signal(undefined);
   let last;
   let first = true;
+  let failure = null;
   const node = {
     fn() {
-      const next = fn();
+      let next;
+      try {
+        next = fn();
+      } catch (error) {
+        failure = error;
+        first = true;
+        // A new object each time, so whatever reads the value runs, and fails too.
+        value.set({});
+        throw error;
+      }
+      failure = null;
       // A list or dict that comes out equal changes nothing either.
       if (first || !eq(last, next)) value.set(next);
       first = false;
@@ -76,10 +103,17 @@ export function computed(fn) {
     sources: new Set(),
     disposed: false,
     derived: true, // Not `computed`: the release build would then ship `computed()`.
+    catcher: CATCHER,
   };
   if (OWNER) OWNER.push(() => dispose(node));
   run(node);
-  return { get: value.get };
+  return {
+    get() {
+      const current = value.get();
+      if (failure) throw failure;
+      return current;
+    },
+  };
 }
 
 /** Run `fn` without subscribing the current effect to anything it reads. */
@@ -494,8 +528,15 @@ function goTo(target, replace) {
  * A page is built when its route starts to match and disposed when another
  * one does. Between two paths of the same route only the params change, so
  * the page stays and only the nodes that read them are written.
+ *
+ * A page that raises an error, while it is built or later, is taken away:
+ * `failed` (or null, for nothing) is built in its place, and reads the
+ * error's message as the param `message`, such as "ValueError: invalid
+ * literal for int() with base 10: 'abc'". The next change of path builds
+ * the page for it afresh. An error in an event handler is not the page's:
+ * it is reported, and the page stays.
  */
-export function router(routes, notFound) {
+export function router(routes, notFound, failed = null) {
   const table = routes.map(([pattern, build]) => [
     pattern.split("/").filter(Boolean).map((part) => (part.startsWith("<") ? { param: part.slice(1, -1) } : part)),
     build,
@@ -504,8 +545,9 @@ export function router(routes, notFound) {
   const fragment = document.createDocumentFragment();
   fragment.appendChild(anchor);
 
-  let shown; // the index of the route shown, -1 for not found
+  let shown; // the index of the route shown, -1 for not found, -2 for a failed page
   let params = {}; // one signal per param of the route shown
+  const outer = CATCHER; // told if the page shown for a failure fails too
   let nodes = [];
   let disposePage = null;
 
@@ -522,28 +564,71 @@ export function router(routes, notFound) {
     });
   }
 
+  // Build a page with its params, and place it. Errors in it go to `catcher`.
+  const show = (build, values, catcher) => {
+    params = {};
+    for (const name in values) params[name] = signal(values[name]);
+    const previous = CATCHER;
+    CATCHER = catcher;
+    let built;
+    try {
+      built = scope(() => build((name) => params[name].get()));
+    } finally {
+      CATCHER = previous;
+    }
+    const [node, dispose] = built;
+    nodes = node.nodeType === 11 ? [...node.childNodes] : [node];
+    disposePage = dispose;
+    anchor.parentNode.insertBefore(node, anchor);
+  };
+
+  // The page shown has failed: once, after the effect that failed has
+  // finished, take it away and show `failed` with the message.
+  let page = 0; // which page is shown, so a late error from an old one is ignored
+  const fail = (error) => {
+    const which = page;
+    queueMicrotask(() => {
+      if (which !== page || shown === -2) return;
+      page++;
+      shown = -2;
+      untrack(() => {
+        clear();
+        if (failed) show(failed, { message: errorMessage(error) }, outer);
+      });
+    });
+  };
+
   effect(() => {
     const current = urlSignals().get();
     const [index, values] = current === null ? [-1, {}] : matchRoute(table, current);
     if (index === shown) {
+      page++; // an error from the old params is no longer this page's
       for (const name in values) params[name].set(values[name]);
       return;
     }
     shown = index;
+    page++;
     untrack(() => {
       clear();
       const build = index === -1 ? notFound : table[index][1];
       if (!build) return;
-      params = {};
-      for (const name in values) params[name] = signal(values[name]);
-      const [node, dispose] = scope(() => build((name) => params[name].get()));
-      nodes = node.nodeType === 11 ? [...node.childNodes] : [node];
-      disposePage = dispose;
-      anchor.parentNode.insertBefore(node, anchor);
+      try {
+        show(build, values, fail);
+      } catch (error) {
+        // The component itself raised, not one of its live values.
+        report(error);
+        fail(error);
+      }
     });
   });
 
   return fragment;
+}
+
+/** An error as Python prints its last line: `ValueError: invalid literal ...`. */
+function errorMessage(error) {
+  if (error instanceof Error) return error.message ? `${error.name}: ${error.message}` : error.name;
+  return String(error);
 }
 
 /** The index of the route `path` shows, and its params; -1 if none. */
@@ -1813,15 +1898,22 @@ export function pyFormat(value, spec, useRepr) {
   return fill.repeat(left) + text + fill.repeat(padding - left);
 }
 
-/** Build `fn` inside a fresh scope. Returns its result and a disposer. */
+/**
+ * Build `fn` inside a fresh scope. Returns its result and a disposer. If
+ * `fn` raises, what it had started is stopped before the error goes on.
+ */
 function scope(fn) {
   const cleanups = [];
   const previous = OWNER;
   OWNER = cleanups;
+  const dispose = () => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+  };
   try {
-    return [fn(), () => {
-      for (const cleanup of cleanups.splice(0)) cleanup();
-    }];
+    return [fn(), dispose];
+  } catch (error) {
+    dispose();
+    throw error;
   } finally {
     OWNER = previous;
   }
@@ -1836,11 +1928,24 @@ function run(node) {
     node.fn();
   } catch (error) {
     // One failing effect must not abort the rest of the flush. Report it the
-    // way an uncaught error would be, and carry on.
-    (globalThis.reportError ?? console.error)(error);
+    // way an uncaught error would be, tell the page it belongs to, and carry on.
+    report(error);
+    node.catcher?.(error);
   } finally {
     CURRENT = previous;
   }
+}
+
+/**
+ * Report an error as an uncaught one would be: in the console, and to
+ * `spidder dev`'s error panel. Once: a computed value that failed raises the
+ * same error in everything that reads it.
+ */
+function report(error) {
+  const object = typeof error === "object" && error !== null;
+  if (object && REPORTED.has(error)) return;
+  if (object) REPORTED.add(error);
+  (globalThis.reportError ?? console.error)(error);
 }
 
 function unsubscribe(node) {
