@@ -1,0 +1,349 @@
+//! The view a component returns: elements, text, conditionals (`a if c else
+//! b`) and list comprehensions, which become keyed lists.
+
+use super::*;
+
+impl<'a> Analyser<'a> {
+    /// Analyse a view expression into a `Node`.
+    pub(super) fn node(&self, expr: &PyExpr) -> Result<Node, CompileError> {
+        match expr {
+            // `len(items)` and friends in child position are text.
+            PyExpr::Call(call) if self.is_value_call(call) => {
+                Ok(Node::Text(self.expr(expr)?))
+            }
+            PyExpr::Call(call) => {
+                let (node, key) = self.call_node(call)?;
+                if let Some(key) = key {
+                    return Err(CompileError::new(ErrorKind::KeyOutsideList, key.range().start()));
+                }
+                Ok(node)
+            }
+            // `children` in child position: where the caller's elements go.
+            PyExpr::Name(name) if self.is_slot(name.id.as_str()) => {
+                Ok(Node::Slot(name.id.to_string()))
+            }
+            // When both branches are plain values (`"On" if x else "Off"`),
+            // keep one text node and rewrite it, rather than swapping nodes.
+            PyExpr::If(cond)
+                if self.is_text_value(&cond.body) && self.is_text_value(&cond.orelse) =>
+            {
+                Ok(Node::Text(self.expr(expr)?))
+            }
+            // Otherwise `a if test else b` in child position swaps subtrees.
+            PyExpr::If(cond) => Ok(Node::Show {
+                at: cond.range().start().to_u32(),
+                test: self.condition(&cond.test)?,
+                then: self.branch(&cond.body)?,
+                otherwise: self.branch(&cond.orelse)?,
+            }),
+            // `[li(t) for t in todos]` in child position renders a keyed list.
+            PyExpr::ListComp(comp) => self.each(comp),
+            // A bare literal or name in child position is text.
+            _ => Ok(Node::Text(self.expr(expr)?)),
+        }
+    }
+
+    /// Analyse one branch of a conditional. `None` means "render nothing".
+    pub(super) fn branch(&self, expr: &PyExpr) -> Result<Option<Box<Node>>, CompileError> {
+        match expr {
+            PyExpr::NoneLiteral(_) => Ok(None),
+            other => Ok(Some(Box::new(self.node(other)?))),
+        }
+    }
+
+    /// Analyse `[row for var in source if cond]` in child position.
+    pub(super) fn each(&self, comp: &ast::ExprListComp) -> Result<Node, CompileError> {
+        let (var, unpack, source, conditions) = self.generator(comp)?;
+
+        // Filters run over plain items as part of computing the visible list.
+        let source = if conditions.is_empty() {
+            source
+        } else {
+            // With unpacking, the filter's parameter is destructured, so the
+            // item is put back together from its names.
+            let item = if unpack.is_empty() {
+                Expr::VarRead(var.clone())
+            } else {
+                Expr::List(unpack.iter().map(|name| Expr::VarRead(name.clone())).collect())
+            };
+            Expr::Comprehension {
+                elt: Box::new(item),
+                var: var.clone(),
+                unpack: unpack.clone(),
+                source: Box::new(self.iterable(source)),
+                conditions,
+            }
+        };
+
+        // The row's item is reactive inside the row, so a replaced item updates
+        // only the nodes that read it. Unpacked names read its positions.
+        let mut row_scope = self.with_local(&var, LocalKind::Row);
+        for (position, name) in unpack.iter().enumerate() {
+            row_scope = row_scope.with_local(name, LocalKind::RowPart(var.clone(), position));
+        }
+        let (row, key) = match comp.elt.as_ref() {
+            PyExpr::Call(call) if !self.is_value_call(call) => {
+                let (row, key) = row_scope.call_node(call)?;
+                // A row is moved as one DOM node, so a component row must
+                // render exactly one element.
+                if let Node::Component { name, .. } = &row
+                    && !self.single_element(name) {
+                        return Err(CompileError::new(
+                            ErrorKind::ComponentRowRoot { name: name.clone() },
+                            call.range().start(),
+                        ));
+                    }
+                (row, key)
+            }
+            PyExpr::If(_) => {
+                return Err(CompileError::new(
+                    ErrorKind::RowRoot { found: "a conditional" },
+                    comp.elt.range().start(),
+                ));
+            }
+            PyExpr::ListComp(_) => {
+                return Err(CompileError::new(
+                    ErrorKind::RowRoot { found: "a nested list" },
+                    comp.elt.range().start(),
+                ));
+            }
+            other => (Node::Text(row_scope.expr(other)?), None),
+        };
+
+        // The key is computed from the plain item, before any row exists.
+        let key = match key {
+            None => None,
+            Some(keyword) => {
+                let mut key_scope = self.with_local(&var, LocalKind::Value);
+                for name in &unpack {
+                    key_scope = key_scope.with_local(name, LocalKind::Value);
+                }
+                let key = key_scope.expr(&keyword.value)?;
+                if key.is_dynamic() {
+                    return Err(CompileError::new(
+                        ErrorKind::KeyReadsState,
+                        keyword.range().start(),
+                    ));
+                }
+                Some(key)
+            }
+        };
+
+        Ok(Node::Each {
+            at: comp.range().start().to_u32(),
+            source,
+            var,
+            unpack,
+            key,
+            row: Box::new(row),
+        })
+    }
+
+    /// Validate a comprehension's single `for` clause.
+    ///
+    /// Returns the loop variable, the names it is unpacked into (if any),
+    /// the source, and the `if` filters analysed with the loop variable bound
+    /// to a plain value.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn generator(
+        &self,
+        comp: &ast::ExprListComp,
+    ) -> Result<(String, Vec<String>, Expr, Vec<Expr>), CompileError> {
+        let offset = comp.range().start();
+        let [generator] = comp.generators.as_slice() else {
+            return Err(CompileError::new(
+                ErrorKind::ComprehensionShape { found: "more than one `for` clause" },
+                offset,
+            ));
+        };
+        if generator.is_async {
+            return Err(CompileError::new(
+                ErrorKind::ComprehensionShape { found: "`async for`" },
+                offset,
+            ));
+        }
+        // `for todo in ...` or `for i, todo in ...`.
+        let (var, unpack) = match &generator.target {
+            PyExpr::Name(target) => (target.id.to_string(), Vec::new()),
+            PyExpr::Tuple(tuple)
+                if tuple.elts.len() >= 2 && tuple.elts.iter().all(|elt| matches!(elt, PyExpr::Name(_))) =>
+            {
+                let names = tuple
+                    .elts
+                    .iter()
+                    .map(|elt| match elt {
+                        PyExpr::Name(name) => name.id.to_string(),
+                        _ => unreachable!("checked"),
+                    })
+                    .collect();
+                // A name no Python code can write, unique per nesting depth.
+                (format!("__item{}", self.locals.len()), names)
+            }
+            _ => {
+                return Err(CompileError::new(
+                    ErrorKind::ComprehensionShape {
+                        found: "this loop target (use a name, or names: `for i, todo in ...`)",
+                    },
+                    generator.target.range().start(),
+                ));
+            }
+        };
+
+        let source = self.expr(&generator.iter)?;
+        let mut filter_scope = self.with_local(&var, LocalKind::Value);
+        for name in &unpack {
+            filter_scope = filter_scope.with_local(name, LocalKind::Value);
+        }
+        let conditions = generator
+            .ifs
+            .iter()
+            .map(|condition| Ok(filter_scope.truthy(filter_scope.expr(condition)?)))
+            .collect::<Result<_, CompileError>>()?;
+        Ok((var, unpack, source, conditions))
+    }
+
+    /// Analyse a call in the view: a component, or an element.
+    pub(super) fn call_node<'c>(
+        &self,
+        call: &'c ast::ExprCall,
+    ) -> Result<(Node, Option<&'c ast::Keyword>), CompileError> {
+        match call.func.as_ref() {
+            PyExpr::Name(callee) if self.signature(callee.id.as_str()).is_some() => {
+                self.component_call(call)
+            }
+            _ => self.element(call),
+        }
+    }
+
+    /// Analyse `div(...)`, `button(...)` and friends.
+    ///
+    /// Returns the node and, separately, any `key=` keyword: only a list's
+    /// row may carry one, and the caller decides whether that is the case.
+    pub(super) fn element<'c>(
+        &self,
+        call: &'c ast::ExprCall,
+    ) -> Result<(Node, Option<&'c ast::Keyword>), CompileError> {
+        let offset = call.range().start();
+        let PyExpr::Name(callee) = call.func.as_ref() else {
+            return Err(self.call_error(call));
+        };
+
+        let tag = callee.id.to_string();
+        if let Some((_, module)) = self.unresolved.iter().find(|(local, _)| *local == tag) {
+            return Err(CompileError::new(
+                ErrorKind::UnresolvedImport { name: tag, module: module.clone() },
+                offset,
+            ));
+        }
+        if OTHER_PYTHON_BUILTINS.contains(&tag.as_str()) {
+            return Err(self.call_error(call));
+        }
+        if !ELEMENTS.contains(&tag.as_str()) {
+            return Err(CompileError::new(
+                ErrorKind::UnknownElement { tag, supported: ELEMENTS.join(", ") },
+                offset,
+            ));
+        }
+
+        let mut class_name = None;
+        let mut attrs = Vec::new();
+        let mut handlers = Vec::new();
+        let mut children = Vec::new();
+        let mut key = None;
+
+        // Positional arguments are children: `button("Click me")`. A list
+        // literal is several children, as with `children=[...]`:
+        // `ul([li("a"), li("b")])`.
+        for arg in &call.arguments.args {
+            match arg {
+                PyExpr::List(list) => {
+                    for child in &list.elts {
+                        children.push(self.node(child)?);
+                    }
+                }
+                other => children.push(self.node(other)?),
+            }
+        }
+
+        for keyword in &call.arguments.keywords {
+            let Some(name) = keyword.arg.as_ref().map(|id| id.as_str()) else {
+                return Err(CompileError::new(
+                    ErrorKind::UnsupportedExpr { found: "**kwargs" },
+                    keyword.range().start(),
+                ));
+            };
+
+            match name {
+                "key" => key = Some(keyword),
+                "className" | "class_name" => {
+                    // Constant classes are written once; classes that read
+                    // state get one effect, like dynamic text.
+                    class_name = Some(self.expr(&keyword.value)?);
+                }
+                "children" => match &keyword.value {
+                    PyExpr::List(list) => {
+                        for child in &list.elts {
+                            children.push(self.node(child)?);
+                        }
+                    }
+                    comp @ PyExpr::ListComp(_) => children.push(self.node(comp)?),
+                    PyExpr::Name(name) if self.is_slot(name.id.as_str()) => {
+                        children.push(Node::Slot(name.id.to_string()));
+                    }
+                    _ => {
+                        return Err(CompileError::new(
+                            ErrorKind::UnsupportedExpr { found: "non-list children" },
+                            keyword.range().start(),
+                        ));
+                    }
+                },
+                handler if handler.starts_with("on_") => {
+                    handlers.push(self.handler(handler, &tag, &keyword.value)?);
+                }
+                // `dialog(modal=True, ...)`: shown as a modal once on the page.
+                "modal" => {
+                    let literal_true = matches!(&keyword.value, PyExpr::BooleanLiteral(b) if b.value);
+                    if tag != "dialog" || !literal_true {
+                        return Err(CompileError::new(ErrorKind::ModalAttr, keyword.range().start()));
+                    }
+                    attrs.push(("modal".to_string(), Expr::Bool(true)));
+                }
+                attr if PASSTHROUGH_ATTRS.contains(&attr)
+                    || attr.starts_with("aria_")
+                    || attr.starts_with("data_") =>
+                {
+                    // `for_` exists because `for` is a Python keyword.
+                    // SVG's one camel-case attribute.
+                    let rendered = if attr == "view_box" {
+                        "viewBox".to_string()
+                    } else {
+                        attr.trim_end_matches('_').replace('_', "-")
+                    };
+                    attrs.push((rendered, self.expr(&keyword.value)?));
+                }
+                _ => {
+                    return Err(CompileError::new(
+                        ErrorKind::UnsupportedExpr { found: "unknown attribute" },
+                        keyword.range().start(),
+                    ));
+                }
+            }
+        }
+
+        Ok((Node::Element { at: offset.to_u32(), tag, class_name, attrs, handlers, children }, key))
+    }
+
+    /// Whether a conditional's branch is a plain value that renders as text.
+    ///
+    /// Excludes element and component calls, nested conditionals, lists,
+    /// `children`, and `None` — a `None` branch means "render nothing", which
+    /// a text node cannot express.
+    pub(super) fn is_text_value(&self, expr: &PyExpr) -> bool {
+        match expr {
+            PyExpr::Call(_) | PyExpr::If(_) | PyExpr::NoneLiteral(_) | PyExpr::ListComp(_) => false,
+            PyExpr::Name(name) => !self.is_slot(name.id.as_str()),
+            _ => true,
+        }
+    }
+
+}

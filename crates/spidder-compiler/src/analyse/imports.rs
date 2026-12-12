@@ -1,0 +1,72 @@
+//! Import lines: what a file imports from which module, and the components
+//! it can then call.
+
+use super::*;
+
+/// A `from module import name, other as alias` line.
+#[derive(Debug, Clone)]
+pub struct ImportLine {
+    /// The module as written, with one leading dot per relative level:
+    /// `ui`, `components.ui`, `.ui`, `..shared`.
+    pub module: String,
+    pub names: Vec<ImportedName>,
+}
+
+/// One name on an import line.
+#[derive(Debug, Clone)]
+pub struct ImportedName {
+    /// The name in the other module.
+    pub name: String,
+    /// The name in this one: the same, or the `as` alias.
+    pub local: String,
+    /// Byte offset of the name, for errors.
+    pub at: u32,
+}
+
+/// Every top-level `from ... import ...` line in `source`.
+pub fn import_lines(source: &str) -> Result<Vec<ImportLine>, CompileError> {
+    let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
+        CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
+    })?;
+    let mut lines = Vec::new();
+    for stmt in parsed.suite() {
+        let Stmt::ImportFrom(import) = stmt else { continue };
+        let mut module = ".".repeat(import.level as usize);
+        if let Some(name) = &import.module {
+            module.push_str(name.as_str());
+        }
+        let names = import
+            .names
+            .iter()
+            .map(|alias| ImportedName {
+                name: alias.name.to_string(),
+                local: alias.asname.as_ref().unwrap_or(&alias.name).to_string(),
+                at: alias.range().start().to_u32(),
+            })
+            .collect();
+        lines.push(ImportLine { module, names });
+    }
+    Ok(lines)
+}
+
+/// A component defined in another file, as this file imports it.
+#[derive(Clone)]
+pub struct Imported {
+    /// The module it comes from, as written in the import line.
+    pub module: String,
+    /// Its name there.
+    pub name: String,
+    /// Its name here.
+    pub local: String,
+    pub signature: Signature,
+}
+
+/// Where `local` is named in an import line, for errors.
+pub(super) fn import_offset(source: &str, local: &str) -> TextSize {
+    import_lines(source)
+        .ok()
+        .and_then(|lines| {
+            lines.into_iter().flat_map(|line| line.names).find(|name| name.local == local)
+        })
+        .map_or(TextSize::new(0), |name| TextSize::new(name.at))
+}

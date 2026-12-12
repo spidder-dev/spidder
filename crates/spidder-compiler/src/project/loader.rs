@@ -1,0 +1,188 @@
+//! Loading a project: read the entry file, follow its imports to other
+//! files and to spidder.ui, and analyse each file once.
+
+use super::*;
+
+pub(super) struct Loader {
+    pub(super) root: PathBuf,
+    pub(super) modules: Vec<Module>,
+    /// Canonical path to module index, so a shared file loads once.
+    pub(super) by_path: HashMap<PathBuf, usize>,
+    /// Files being loaded, outermost first, to report circular imports.
+    pub(super) stack: Vec<(PathBuf, PathBuf)>,
+    /// What `spidder.ui` and `spidder_ui` compile from.
+    pub(super) library: Library,
+}
+
+impl Loader {
+    pub(super) fn load(&mut self, path: &Path) -> Result<usize, String> {
+        let display = path.display().to_string();
+        let canonical = std::fs::canonicalize(path)
+            .map_err(|err| format!("error: cannot read {display}: {err}"))?;
+        if let Some(index) = self.by_path.get(&canonical) {
+            return Ok(*index);
+        }
+        if let Some(start) = self.stack.iter().position(|(seen, _)| *seen == canonical) {
+            let mut chain: Vec<String> =
+                self.stack[start..].iter().map(|(_, shown)| shown.display().to_string()).collect();
+            chain.push(display);
+            return Err(format!(
+                "error: circular import: {}. Components can use each other within one file, \
+                 but two files cannot import from each other",
+                chain.join(" → ")
+            ));
+        }
+
+        let source = std::fs::read_to_string(path)
+            .map_err(|err| format!("error: cannot read {display}: {err}"))?;
+        let report = |err: CompileError| err.report(&source, &display);
+        let lines = analyse::import_lines(&source).map_err(report)?;
+
+        self.stack.push((canonical.clone(), path.to_path_buf()));
+        let mut imported = Vec::new();
+        let mut deps: Vec<(String, usize)> = Vec::new();
+        for line in &lines {
+            if line.module == "spidder" {
+                continue;
+            }
+            let loaded = if crate::library::MODULES.contains(&line.module.as_str()) {
+                Some(self.load_library())
+            } else {
+                self.resolve(&line.module, path).map(|file| self.load(&file))
+            };
+            let Some(loaded) = loaded else { continue };
+            let index = match loaded {
+                Ok(index) => index,
+                Err(err) => {
+                    self.stack.pop();
+                    return Err(err);
+                }
+            };
+            if !deps.iter().any(|(dep, _)| *dep == line.module) {
+                deps.push((line.module.clone(), index));
+            }
+            let dep = &self.modules[index];
+            for name in &line.names {
+                let Some(signature) =
+                    dep.analysis.signatures.iter().find(|signature| signature.name() == name.name)
+                else {
+                    self.stack.pop();
+                    let found: Vec<&str> =
+                        dep.analysis.signatures.iter().map(|signature| signature.name()).collect();
+                    return Err(report(CompileError::new(
+                        ErrorKind::NoSuchComponent {
+                            module: line.module.clone(),
+                            name: name.name.clone(),
+                            found: found.join(", "),
+                        },
+                        name.at.into(),
+                    )));
+                };
+                imported.push(Imported {
+                    module: line.module.clone(),
+                    name: name.name.clone(),
+                    local: name.local.clone(),
+                    signature: signature.exported(),
+                });
+            }
+        }
+        self.stack.pop();
+
+        let analysis = analyse::analyse_module(&source, &imported).map_err(report)?;
+        let out = self.output_path(path)?;
+        self.modules.push(Module {
+            path: path.to_path_buf(),
+            source,
+            out,
+            analysis,
+            imported,
+            deps,
+            library: false,
+        });
+        let index = self.modules.len() - 1;
+        self.by_path.insert(canonical, index);
+        Ok(index)
+    }
+
+    /// Load the component library, once, whichever name imports it.
+    pub(super) fn load_library(&mut self) -> Result<usize, String> {
+        let key = PathBuf::from("<spidder>/spidder/ui.py");
+        if let Some(index) = self.by_path.get(&key) {
+            return Ok(*index);
+        }
+        let Library { source, shown, .. } = &self.library;
+        // An error here is a bug in the components, but report it like any other.
+        let analysis = analyse::analyse_module(source, &[]).map_err(|err| err.report(source, shown))?;
+        self.modules.push(Module {
+            path: PathBuf::from(shown),
+            source: source.to_string(),
+            out: PathBuf::from(LIBRARY_OUT),
+            analysis,
+            imported: Vec::new(),
+            deps: Vec::new(),
+            library: true,
+        });
+        let index = self.modules.len() - 1;
+        self.by_path.insert(key, index);
+        Ok(index)
+    }
+
+    /// The file a module name refers to, if it is one of ours.
+    pub(super) fn resolve(&self, module: &str, importer: &Path) -> Option<PathBuf> {
+        let level = module.chars().take_while(|c| *c == '.').count();
+        let name = &module[level..];
+        if name.is_empty() {
+            // `from . import ui` names modules, not components.
+            return None;
+        }
+        let mut base = if level == 0 {
+            self.root.clone()
+        } else {
+            importer.parent().map(Path::to_path_buf).unwrap_or_default()
+        };
+        for _ in 1..level {
+            base = base.parent().map(Path::to_path_buf).unwrap_or_default();
+        }
+        let file = base.join(format!("{}.py", name.replace('.', "/")));
+        file.is_file().then_some(file)
+    }
+
+    /// Where a file's JavaScript goes, mirroring its place under the root.
+    pub(super) fn output_path(&self, path: &Path) -> Result<PathBuf, String> {
+        let root = std::fs::canonicalize(if self.root.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            &self.root
+        })
+        .map_err(|err| format!("error: cannot read {}: {err}", self.root.display()))?;
+        let file = std::fs::canonicalize(path)
+            .map_err(|err| format!("error: cannot read {}: {err}", path.display()))?;
+        let inside = file.strip_prefix(&root).map_err(|_| {
+            format!(
+                "error: {} is outside {}, the entry file's folder. Importing from \
+                 outside it is not supported yet",
+                path.display(),
+                root.display()
+            )
+        })?;
+        Ok(inside.with_extension("js"))
+    }
+}
+
+/// The import path from a module in folder `from` to the file `to`, both
+/// relative to the output folder: always starting with `./` or `../`.
+pub(super) fn relative(from: &Path, to: &Path) -> String {
+    let parts = |path: &Path| -> Vec<String> {
+        path.components()
+            .filter_map(|part| match part {
+                Component::Normal(name) => Some(name.to_string_lossy().to_string()),
+                _ => None,
+            })
+            .collect()
+    };
+    let (from, to) = (parts(from), parts(to));
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let ups = from.len() - common;
+    let rest = to[common..].join("/");
+    if ups == 0 { format!("./{rest}") } else { format!("{}{rest}", "../".repeat(ups)) }
+}

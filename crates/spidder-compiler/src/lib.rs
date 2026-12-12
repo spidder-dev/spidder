@@ -14,6 +14,9 @@
 //! validates the whole developer experience at a fraction of the cost of a WASM
 //! backend. The rendering model is already final — real DOM nodes wired to
 //! signals, one effect per dynamic value, no virtual DOM and no diffing.
+//!
+//! `ARCHITECTURE.md`, beside `src/`, maps every file and says where to make
+//! common changes.
 
 pub mod analyse;
 pub mod bundle;

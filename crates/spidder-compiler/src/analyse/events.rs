@@ -1,0 +1,202 @@
+//! Event handlers: `on_click=lambda: ...` and the like, and the actions a
+//! handler may take (set state, call a callback, start a request).
+
+use super::*;
+
+impl<'a> Analyser<'a> {
+    /// Analyse an element's `on_click=lambda: set_count(count + 1)`, its
+    /// `on_input=lambda text: set_name(text)`, or `on_click=on_save` passing
+    /// on a callback prop.
+    pub(super) fn handler(&self, name: &str, tag: &str, value: &PyExpr) -> Result<Handler, CompileError> {
+        let offset = value.range().start();
+        let event = name.trim_start_matches("on_").to_string();
+        let has_value = VALUE_EVENTS.contains(&event.as_str());
+        // What was typed or picked only exists on a form control.
+        if matches!(event.as_str(), "input" | "change") && !FORM_CONTROLS.contains(&tag) {
+            return Err(CompileError::new(
+                ErrorKind::ValueEventOnElement { name: name.to_string(), tag: tag.to_string() },
+                offset,
+            ));
+        }
+
+        let (callback, gives_value) = match value {
+            PyExpr::Lambda(lambda) => {
+                let count = lambda.parameters.as_ref().map_or(0, |params| params.len());
+                if count > 1 {
+                    return Err(CompileError::new(
+                        ErrorKind::HandlerTooManyParams { name: name.to_string() },
+                        offset,
+                    ));
+                }
+                if count == 1 && !has_value {
+                    return Err(CompileError::new(
+                        ErrorKind::HandlerParams { name: name.to_string() },
+                        offset,
+                    ));
+                }
+                let (params, action) = self.lambda(name, lambda)?;
+                let gives = !params.is_empty();
+                (Callback::Lambda { params, action }, gives)
+            }
+            PyExpr::Name(callee)
+                if self.prop(callee.id.as_str())
+                    .is_some_and(|prop| prop.role == PropRole::Callback) =>
+            {
+                let prop = self.prop(callee.id.as_str()).expect("checked");
+                // A value event hands its value on, unless the callback is
+                // declared to take none; other events hand on nothing.
+                let wants = if has_value { 1 } else { 0 };
+                match prop.arity {
+                    Some(arity) if arity > wants || (!has_value && arity != 0) => {
+                        return Err(CompileError::new(
+                            ErrorKind::CallbackArity {
+                                name: prop.name.clone(),
+                                expected: arity,
+                                found: wants,
+                            },
+                            offset,
+                        ));
+                    }
+                    _ => {}
+                }
+                let gives = has_value && prop.arity != Some(0);
+                (Callback::Forward(callee.id.to_string()), gives)
+            }
+            // `on_input=set_text`: the setter gets the event's value.
+            PyExpr::Name(callee) if self.is_setter(callee.id.as_str()) => {
+                if !has_value {
+                    return Err(CompileError::new(
+                        ErrorKind::SetterNeedsValue { setter: callee.id.to_string(), event: name.to_string() },
+                        offset,
+                    ));
+                }
+                (Callback::Forward(callee.id.to_string()), true)
+            }
+            // `on_click=reload`: takes nothing, so gets nothing.
+            PyExpr::Name(callee) if self.is_function(callee.id.as_str()) => {
+                (Callback::Forward(callee.id.to_string()), false)
+            }
+            _ => {
+                return Err(CompileError::new(
+                    ErrorKind::UnsupportedHandler { name: name.to_string() },
+                    offset,
+                ));
+            }
+        };
+        Ok(Handler { event, callback, gives_value })
+    }
+
+    /// Analyse `lambda a, b: set_x(...)` or `lambda: on_select(...)`.
+    ///
+    /// `name` is the handler or callback prop it is passed to, for errors.
+    /// Parameters are plain values inside the body.
+    pub(super) fn lambda(
+        &self,
+        name: &str,
+        lambda: &ast::ExprLambda,
+    ) -> Result<(Vec<String>, Action), CompileError> {
+        let offset = lambda.range().start();
+        let unsupported =
+            || CompileError::new(ErrorKind::UnsupportedHandler { name: name.to_string() }, offset);
+
+        let mut params = Vec::new();
+        let mut scope = self.clone();
+        if let Some(parameters) = &lambda.parameters {
+            if parameters.vararg.is_some()
+                || parameters.kwarg.is_some()
+                || !parameters.posonlyargs.is_empty()
+                || !parameters.kwonlyargs.is_empty()
+                || parameters.args.iter().any(|param| param.default.is_some())
+            {
+                return Err(unsupported());
+            }
+            for param in &parameters.args {
+                let param = param.parameter.name.to_string();
+                scope = scope.with_local(&param, LocalKind::Value);
+                params.push(param);
+            }
+        }
+
+        let action = scope.action(name, &lambda.body, offset)?;
+        Ok((params, action))
+    }
+
+    /// Analyse a lambda's body: a call, a tuple of calls, or a call under
+    /// `if ... else`.
+    pub(super) fn action(&self, name: &str, body: &PyExpr, offset: TextSize) -> Result<Action, CompileError> {
+        let unsupported =
+            || CompileError::new(ErrorKind::UnsupportedHandler { name: name.to_string() }, offset);
+        let call = match body {
+            PyExpr::Call(call) => call,
+            // `(add(), set_text(""))`.
+            PyExpr::Tuple(tuple) if !tuple.elts.is_empty() => {
+                let actions = tuple
+                    .elts
+                    .iter()
+                    .map(|elt| self.action(name, elt, elt.range().start()))
+                    .collect::<Result<_, _>>()?;
+                return Ok(Action::Sequence(actions));
+            }
+            // `add() if ready else None`.
+            PyExpr::If(cond) => {
+                let test = self.truthy(self.expr(&cond.test)?);
+                let then = Box::new(self.action(name, &cond.body, cond.body.range().start())?);
+                let otherwise = match cond.orelse.as_ref() {
+                    PyExpr::NoneLiteral(_) => None,
+                    other => Some(Box::new(self.action(name, other, other.range().start())?)),
+                };
+                return Ok(Action::If { test, then, otherwise });
+            }
+            _ => return Err(unsupported()),
+        };
+        let scope = self;
+        // `lambda: todos.append(x)` is the classic bug; explain it.
+        if let Some(err) = scope.mutation_error(call) {
+            return Err(err);
+        }
+        let PyExpr::Name(callee) = call.func.as_ref() else {
+            return Err(unsupported());
+        };
+        if !call.arguments.keywords.is_empty() {
+            return Err(unsupported());
+        }
+        let callee = callee.id.to_string();
+        let args = call
+            .arguments
+            .args
+            .iter()
+            .map(|arg| scope.expr(arg))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        if let Some(prop) = scope.prop(&callee).filter(|prop| prop.role == PropRole::Callback) {
+            if let Some(expected) = prop.arity
+                && args.len() != expected {
+                    return Err(CompileError::new(
+                        ErrorKind::CallbackArity { name: callee, expected, found: args.len() },
+                        call.range().start(),
+                    ));
+                }
+            return Ok(Action::Call { callback: callee, args });
+        }
+        // `reload()`, `create({"text": text})`.
+        if let Some(arity) = scope.function_arity(&callee) {
+            if args.len() > arity {
+                return Err(CompileError::new(
+                    ErrorKind::CallbackArity { name: callee, expected: arity, found: args.len() },
+                    call.range().start(),
+                ));
+            }
+            return Ok(Action::Call { callback: callee, args });
+        }
+        if scope.local(&callee).is_none()
+            && scope.signals.iter().any(|signal| signal.setter == callee)
+        {
+            let [arg] = <[Expr; 1]>::try_from(args).map_err(|_| unsupported())?;
+            return Ok(Action::Set { setter: callee, arg });
+        }
+        Err(CompileError::new(ErrorKind::UnknownSetter { setter: callee }, offset))
+    }
+
+    // --- Values ---------------------------------------------------------
+
+}

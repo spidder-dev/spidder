@@ -1,0 +1,91 @@
+//! Error messages that need to look at what was written, to say what is
+//! wrong and what to write instead.
+
+use super::*;
+
+pub(super) fn stmt_label(stmt: &Stmt) -> &'static str {
+    match stmt {
+        Stmt::If(_) => {
+            "an `if` statement. A component body runs once, so branch in the view \
+             instead: `p(\"Open\") if is_open else p(\"Closed\")`"
+        }
+        Stmt::For(_) => {
+            "a `for` loop. A component body runs once, so render lists in the view \
+             with a comprehension instead: `ul([li(t) for t in todos])`"
+        }
+        Stmt::While(_) => "`while`",
+        Stmt::FunctionDef(_) => "a nested function",
+        Stmt::ClassDef(_) => "a class",
+        Stmt::Assign(_) => "an assignment that is not `state(...)`",
+        Stmt::Import(_) | Stmt::ImportFrom(_) => "an import inside a component",
+        _ => "this statement",
+    }
+}
+
+pub(super) fn expr_label(expr: &PyExpr) -> &'static str {
+    match expr {
+        PyExpr::Call(_) => "a function call",
+        PyExpr::Attribute(_) => "an attribute access (use `item[\"field\"]` for dicts)",
+        PyExpr::Lambda(_) => "a lambda",
+        PyExpr::Set(_) | PyExpr::SetComp(_) => "a set",
+        PyExpr::DictComp(_) => "a dict comprehension",
+        PyExpr::Generator(_) => "a generator expression (use a list comprehension)",
+        PyExpr::Tuple(_) => "a tuple",
+        PyExpr::BinOp(_) => "an operator other than `+`",
+        _ => "this expression",
+    }
+}
+
+impl<'a> Analyser<'a> {
+    /// If `call` mutates a value in place, explain the immutable alternative.
+    pub(super) fn mutation_error(&self, call: &ast::ExprCall) -> Option<CompileError> {
+        let PyExpr::Attribute(attribute) = call.func.as_ref() else {
+            return None;
+        };
+        let method = attribute.attr.as_str();
+        if !MUTATORS.contains(&method) {
+            return None;
+        }
+        let target = match attribute.value.as_ref() {
+            PyExpr::Name(name) => name.id.to_string(),
+            _ => "value".to_string(),
+        };
+        let setter = self
+            .signals
+            .iter()
+            .find(|signal| signal.name == target)
+            .map(|signal| signal.setter.clone())
+            .unwrap_or_else(|| format!("set_{target}"));
+        let hint = match method {
+            "append" => format!("`{setter}({target} + [item])`"),
+            "extend" => format!("`{setter}({target} + more)`"),
+            "remove" | "pop" | "discard" => {
+                format!("`{setter}([x for x in {target} if x != item])`")
+            }
+            "sort" => format!("`{setter}(sorted({target}))`"),
+            "reverse" => format!("`{setter}(list(reversed({target})))`"),
+            "update" => format!("`{setter}({{**{target}, \"key\": value}})`"),
+            "clear" => format!("`{setter}([])`"),
+            _ => format!("build the new value, then call `{setter}(...)`"),
+        };
+        Some(CompileError::new(
+            ErrorKind::Mutation { target, method: method.to_string(), hint },
+            call.range().start(),
+        ))
+    }
+
+    /// The error for a call that is neither an element nor a builtin.
+    pub(super) fn call_error(&self, call: &ast::ExprCall) -> CompileError {
+        let offset = call.range().start();
+        match call.func.as_ref() {
+            PyExpr::Name(name) => {
+                CompileError::new(ErrorKind::UnsupportedCall { name: name.id.to_string() }, offset)
+            }
+            PyExpr::Attribute(attribute) => CompileError::new(
+                ErrorKind::UnsupportedCall { name: format!(".{}", attribute.attr) },
+                offset,
+            ),
+            _ => CompileError::new(ErrorKind::UnsupportedExpr { found: "a function call" }, offset),
+        }
+    }
+}

@@ -1,0 +1,138 @@
+//! Kinds: the little the analyser knows about a value's type, which is
+//! enough to tell where Python and JavaScript disagree (truthiness, `==`,
+//! iteration) and to write the code that makes them agree.
+
+use super::*;
+
+/// The kind of a value that is one of two kinds.
+pub(super) fn join_kinds(a: Kind, b: Kind) -> Kind {
+    if a == b { a } else { Kind::Unknown }
+}
+
+/// What the analyser knows statically about a value's type.
+///
+/// Coarse on purpose: it only needs to answer "do JavaScript and Python agree
+/// here?". They agree on truthiness and `==` for scalars (strings, numbers,
+/// booleans, `None`) and disagree for lists and dicts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Scalar,
+    List,
+    Dict,
+    Unknown,
+}
+
+impl Kind {
+    /// The Python type names, for diagnostics.
+    pub(super) fn describe(self) -> &'static str {
+        match self {
+            Kind::Scalar => "a str, number, bool or None",
+            Kind::List => "a list",
+            Kind::Dict => "a dict",
+            Kind::Unknown => "a value",
+        }
+    }
+}
+
+/// How a loop variable is bound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum LocalKind {
+    /// A list row's item, which is reactive: reading it subscribes.
+    Row,
+    /// A plain value: a value-position comprehension or a key function.
+    Value,
+    /// One name of `for i, todo in ...` in a list row: position `.1` of the
+    /// row's item, `.0`, which is reactive.
+    RowPart(String, usize),
+}
+
+impl<'a> Analyser<'a> {
+    /// Infer the kind of an analysed expression.
+    pub(super) fn kind(&self, expr: &Expr) -> Kind {
+        match expr {
+            Expr::Str(_)
+            | Expr::Num(_)
+            | Expr::Bool(_)
+            | Expr::None
+            | Expr::Concat(_)
+            | Expr::Compare { .. }
+            | Expr::Not(_)
+            | Expr::Truthy(_)
+            | Expr::Contains { .. }
+            | Expr::Builtin { func: Builtin::Len, .. } => Kind::Scalar,
+            Expr::List(_)
+            | Expr::ListConcat(_)
+            | Expr::Comprehension { .. }
+            | Expr::Builtin { func: Builtin::List | Builtin::Reversed | Builtin::Sorted, .. } => {
+                Kind::List
+            }
+            Expr::Dict(_) => Kind::Dict,
+            Expr::SignalRead(name) => {
+                if self.local(name).is_some() {
+                    return Kind::Unknown;
+                }
+                match self.signals.iter().find(|signal| &signal.name == name) {
+                    // `None` initially says nothing about later values.
+                    Some(signal) if signal.initial == Expr::None => Kind::Unknown,
+                    Some(signal) => self.kind(&signal.initial),
+                    None => Kind::Unknown,
+                }
+            }
+            Expr::PropRead(name) => self.prop(name).map_or(Kind::Unknown, |prop| prop.kind),
+            Expr::Arith { op: ArithOp::Mul, left, right } => {
+                if self.kind(left) == Kind::List || self.kind(right) == Kind::List {
+                    Kind::List
+                } else {
+                    Kind::Scalar
+                }
+            }
+            Expr::Arith { .. } | Expr::Neg(_) | Expr::Format { .. } => Kind::Scalar,
+            Expr::Call { function, .. } => call_kind(function),
+            Expr::Slice { base, .. } => match self.kind(base) {
+                Kind::List => Kind::List,
+                Kind::Scalar => Kind::Scalar,
+                _ => Kind::Unknown,
+            },
+            Expr::Logical { native: true, .. } => Kind::Scalar,
+            Expr::Cond { then, otherwise, .. } => {
+                let (then, otherwise) = (self.kind(then), self.kind(otherwise));
+                if then == otherwise { then } else { Kind::Unknown }
+            }
+            // A constant's kind is known; a loop variable's is not.
+            Expr::VarRead(name) if self.local(name).is_none() => match self.definition(name) {
+                Some(Signature { defines: Defines::Constant(kind), .. }) => *kind,
+                _ => Kind::Unknown,
+            },
+            Expr::VarRead(_)
+            | Expr::Index { .. }
+            | Expr::Logical { .. }
+            | Expr::Helper { .. }
+            | Expr::Lambda { .. } => {
+                Kind::Unknown
+            }
+        }
+    }
+
+    // --- Diagnostics ----------------------------------------------------
+
+    /// Wrap `expr` so it is tested with Python's truthiness, unless it is a
+    /// scalar, where JavaScript already agrees.
+    pub(super) fn truthy(&self, expr: Expr) -> Expr {
+        if self.kind(&expr) == Kind::Scalar {
+            expr
+        } else {
+            Expr::Truthy(Box::new(expr))
+        }
+    }
+
+    /// Ensure a comprehension source is a list, converting strings and dicts
+    /// the way Python iterates them.
+    pub(super) fn iterable(&self, source: Expr) -> Expr {
+        if self.kind(&source) == Kind::List {
+            source
+        } else {
+            Expr::Builtin { func: Builtin::List, arg: Box::new(source) }
+        }
+    }
+
+}

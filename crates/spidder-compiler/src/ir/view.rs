@@ -1,0 +1,174 @@
+//! Views: the element tree a component returns, its props, and the
+//! handlers and actions its events run.
+
+use super::*;
+
+/// An element's event handler, e.g. `on_click=lambda: set_count(count + 1)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Handler {
+    /// DOM event name, e.g. `click`.
+    pub event: String,
+    /// What runs when the event fires. A lambda takes at most one parameter,
+    /// which receives the event's value (see `Handler::gives_value`).
+    pub callback: Callback,
+    /// Whether the callback receives the event's value: what was typed or
+    /// picked for `input`/`change`, the key for `keydown`/`keyup`.
+    pub gives_value: bool,
+}
+
+/// A function value: an element's handler, or a callback prop's argument.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Callback {
+    /// `lambda a, b: action`.
+    Lambda { params: Vec<String>, action: Action },
+    /// A callback prop passed on unchanged, e.g. `on_click=on_save`.
+    Forward(String),
+}
+
+/// The body of a lambda: calls that tell some state about the event.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// `set_count(count + 1)`.
+    Set { setter: String, arg: Expr },
+    /// `on_select(item["id"])`: a callback prop, called with arguments.
+    Call { callback: String, args: Vec<Expr> },
+    /// `(add(), set_text(""))`: several, in order.
+    Sequence(Vec<Action>),
+    /// `add() if key == "Enter" else None`: one or the other, or nothing.
+    If { test: Expr, then: Box<Action>, otherwise: Option<Box<Action>> },
+}
+
+impl Action {
+    /// Every expression the action evaluates, in order.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        match self {
+            Action::Set { arg, .. } => vec![arg],
+            Action::Call { args, .. } => args.iter().collect(),
+            Action::Sequence(actions) => actions.iter().flat_map(Action::exprs).collect(),
+            Action::If { test, then, otherwise } => {
+                let mut exprs = vec![test];
+                exprs.extend(then.exprs());
+                if let Some(otherwise) = otherwise {
+                    exprs.extend(otherwise.exprs());
+                }
+                exprs
+            }
+        }
+    }
+}
+
+/// What a component's parameter receives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropRole {
+    /// A value, read through a getter.
+    Value,
+    /// A function to call: named `on_*` or annotated `Callable`.
+    Callback,
+    /// Elements to place in the component's view: the `children` parameter.
+    Children,
+}
+
+/// One of a component's parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prop {
+    pub name: String,
+    pub role: PropRole,
+    /// The default, used when the caller does not pass this prop. Always a
+    /// constant: it is analysed with nothing in scope.
+    pub default: Option<Expr>,
+}
+
+/// An argument passed to a component, already bound to its parameter.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Arg {
+    /// Passed as a getter, so the child tracks the parent's state.
+    Value(Expr),
+    Callback(Callback),
+    /// Built by the child, wherever it places `children`, inside the child's
+    /// scope: a hidden slot is never built, and a removed one is disposed.
+    Children(Vec<Node>),
+}
+
+/// A node in the component's view tree.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Node {
+    Element {
+        /// Byte offset of this node in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
+        /// HTML tag, e.g. `div`.
+        tag: String,
+        /// Tailwind utility classes. A constant is written once at
+        /// construction; an expression that reads state gets one effect.
+        class_name: Option<Expr>,
+        /// Other attributes such as `placeholder` or `disabled`, static or
+        /// dynamic like `class_name`. `None` and `False` omit the attribute;
+        /// `True` sets it empty, as HTML boolean attributes expect.
+        attrs: Vec<(String, Expr)>,
+        handlers: Vec<Handler>,
+        children: Vec<Node>,
+    },
+    /// A text child. Dynamic text becomes an effect over one text node.
+    Text(Expr),
+    /// Conditional rendering: `then if test else otherwise` in child position.
+    ///
+    /// Only the *truthiness* of `test` is tracked. `count > 0` going from 1 to
+    /// 2 leaves the branch alone; only a flip between true and false swaps it.
+    /// A branch of `None` renders nothing.
+    Show {
+        /// Byte offset of this node in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
+        test: Expr,
+        then: Option<Box<Node>>,
+        otherwise: Option<Box<Node>>,
+    },
+    /// Keyed list rendering: `[row for var in source]` in child position.
+    ///
+    /// Each row is built once per key and then kept. When the list changes,
+    /// surviving rows are reused (and moved, if reordered), new keys get new
+    /// rows, and rows whose keys vanished are disposed. Inside a row, `var`
+    /// is reactive: if a key's item is replaced, only the nodes that read the
+    /// changed parts update.
+    Each {
+        /// Byte offset of this node in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
+        /// The list, as an expression. Re-evaluated when it changes.
+        source: Expr,
+        /// The loop variable's name.
+        var: String,
+        /// `for i, todo in ...`: the names the item is unpacked into, read
+        /// from `var` by position. Empty for a single name.
+        unpack: Vec<String>,
+        /// Key function body over a plain `var`. `None` keys by the item
+        /// itself.
+        key: Option<Expr>,
+        /// The row template. Always an element, a text node, or a component
+        /// whose root is an element, so a row is exactly one DOM node.
+        row: Box<Node>,
+    },
+    /// Another component, built in place. Its body runs once, here.
+    Component {
+        /// Byte offset of this node in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
+        name: String,
+        /// Arguments bound to parameter names, as Python would bind them.
+        /// Parameters left out take their default inside the component.
+        args: Vec<(String, Arg)>,
+    },
+    /// Where a component places the `children` it was given.
+    Slot(String),
+}
+
+/// Where a signal's value comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    State,
+    Fetch,
+    Send,
+    /// `total = sum(...)` in a component body: worked out from other values,
+    /// and recalculated when they change. Its `initial` is the expression.
+    Computed,
+}

@@ -1,0 +1,262 @@
+//! Expressions: the JavaScript for each IR `Expr`, and the helpers that
+//! spell names and strings safely.
+
+use super::*;
+
+/// Whether an expression always produces a string, so it needs no `str()`.
+pub(super) fn is_text(expr: &Expr) -> bool {
+    matches!(expr, Expr::Str(_) | Expr::Format { .. })
+        || matches!(expr, Expr::Call { function, .. } if function == "str")
+}
+
+/// Render an expression for display in a text node, formatted like Python's
+/// `str()`.
+///
+/// A concatenation containing a string literal is already a string with each
+/// part formatted, so it skips the outer `__rt.str` call.
+pub(super) fn display(expr: &Expr) -> String {
+    match expr {
+        other if is_text(other) => js(other),
+        Expr::Concat(parts) if parts.iter().any(|part| matches!(part, Expr::Str(_))) => js(expr),
+        other => format!("__rt.str({})", js(other)),
+    }
+}
+
+/// Render a static text value, folding literals to their Python spelling.
+pub(super) fn static_text(expr: &Expr) -> String {
+    match expr {
+        Expr::Str(text) | Expr::Num(text) => js_string(text),
+        Expr::Bool(value) => js_string(if *value { "True" } else { "False" }),
+        Expr::None => js_string("None"),
+        other => display(other),
+    }
+}
+
+/// Render any expression as JavaScript.
+pub(super) fn js(expr: &Expr) -> String {
+    match expr {
+        Expr::Str(text) => js_string(text),
+        Expr::Num(text) => text.clone(),
+        Expr::Bool(true) => "true".into(),
+        Expr::Bool(false) => "false".into(),
+        Expr::None => "null".into(),
+        Expr::SignalRead(name) => format!("{}.get()", js_ident(name)),
+        Expr::VarRead(name) => js_ident(name),
+        Expr::PropRead(name) => format!("{}()", js_ident(name)),
+
+        Expr::Concat(parts) => {
+            // Mirrors Python's `+`: if any part is a string the result is a
+            // string, so numeric-only addition still adds.
+            let any_string = parts.iter().any(|part| matches!(part, Expr::Str(_)));
+            let rendered: Vec<String> = parts
+                .iter()
+                .filter(|part| !matches!(part, Expr::Str(text) if text.is_empty()) || !any_string)
+                .map(|part| {
+                    if any_string && !is_text(part) {
+                        format!("__rt.str({})", js(part))
+                    } else {
+                        js(part)
+                    }
+                })
+                .collect();
+            match rendered.as_slice() {
+                [] => "\"\"".into(),
+                // `f"{x}"` reduces to one formatted part, already a string.
+                [single] if any_string && single.starts_with("__rt.str(") => single.clone(),
+                _ => format!("({})", rendered.join(" + ")),
+            }
+        }
+
+        Expr::ListConcat(parts) => {
+            let rendered: Vec<String> = parts
+                .iter()
+                .flat_map(|part| match part {
+                    // Inline literal items instead of spreading a fresh array.
+                    Expr::List(items) => items.iter().map(js).collect::<Vec<_>>(),
+                    other => vec![format!("...{}", js(other))],
+                })
+                .collect();
+            format!("[{}]", rendered.join(", "))
+        }
+
+        Expr::Compare { left, op, right } => match op.as_js() {
+            Some(op) => format!("({} {op} {})", js(left), js(right)),
+            None => {
+                let call = format!("__rt.eq({}, {})", js(left), js(right));
+                if *op == CompareOp::DeepNotEq { format!("(!{call})") } else { call }
+            }
+        },
+
+        Expr::Not(inner) => format!("(!{})", js(inner)),
+        Expr::Truthy(inner) => format!("__rt.truthy({})", js(inner)),
+
+        Expr::Logical { op, operands, native: true } => {
+            let parts: Vec<String> = operands.iter().map(js).collect();
+            format!("({})", parts.join(&format!(" {} ", op.as_js())))
+        }
+        Expr::Logical { op, operands, native: false } => {
+            // Python's `and` / `or` with Python truthiness, still
+            // short-circuiting: later operands are thunks, so a guard like
+            // `item and item["name"]` never evaluates the right side on None.
+            let func = match op {
+                LogicalOp::And => "__rt.and",
+                LogicalOp::Or => "__rt.or",
+            };
+            let mut rendered = js(operands.last().expect("at least two operands"));
+            for operand in operands.iter().rev().skip(1) {
+                rendered = format!("{func}({}, () => {rendered})", js(operand));
+            }
+            rendered
+        }
+
+        Expr::Cond { test, then, otherwise } => {
+            format!("({} ? {} : {})", js(test), js(then), js(otherwise))
+        }
+
+        Expr::List(items) => {
+            let rendered: Vec<String> = items.iter().map(js).collect();
+            format!("[{}]", rendered.join(", "))
+        }
+
+        Expr::Dict(entries) => {
+            let rendered: Vec<String> = entries
+                .iter()
+                .map(|entry| match entry {
+                    DictEntry::Pair(key, value) => format!("{}: {}", js_string(key), js(value)),
+                    DictEntry::Spread(value) => format!("...{}", js(value)),
+                })
+                .collect();
+            // Parenthesised so it is an expression, not a block.
+            format!("({{{}}})", rendered.join(", "))
+        }
+
+        Expr::Index { base, index } => match index {
+            Index::Key(key) => format!("{}[{}]", js(base), js_string(key)),
+            // `.at()` handles negative positions the way Python does.
+            Index::Position(position) => format!("{}.at({position})", js(base)),
+            // Checked at run time: an integer position, or a dict key.
+            Index::Dynamic(index) => format!("__rt.pyAt({}, {})", js(base), js(index)),
+        },
+        Expr::Slice { base, start, stop, step } => {
+            let part = |part: &Option<Box<Expr>>| part.as_deref().map_or("null".to_string(), js);
+            format!("__rt.pySlice({}, {}, {}, {})", js(base), part(start), part(stop), part(step))
+        }
+        Expr::Arith { op, left, right } => format!("__rt.{}({}, {})", op.function(), js(left), js(right)),
+        Expr::Neg(inner) => format!("__rt.pyNeg({})", js(inner)),
+        Expr::Call { function, args } => {
+            let args: Vec<String> = args.iter().map(js).collect();
+            format!("__rt.{function}({})", args.join(", "))
+        }
+        Expr::Format { value, spec, repr } => {
+            format!("__rt.pyFormat({}, {}, {repr})", js(value), js_string(spec))
+        }
+        // A left-out argument in the middle is `undefined`, so JavaScript
+        // uses the parameter's default, as Python would.
+        Expr::Helper { name, args } => {
+            let args: Vec<String> =
+                args.iter().map(|arg| arg.as_ref().map_or("undefined".into(), js)).collect();
+            format!("{}({})", js_ident(name), args.join(", "))
+        }
+
+        Expr::Comprehension { elt, var, unpack, source, conditions } => {
+            // `for i, t in ...` destructures the item: `([i, t]) => ...`.
+            let param = pattern(var, unpack);
+            let mut out = js(source);
+            if !conditions.is_empty() {
+                let tests: Vec<String> = conditions.iter().map(js).collect();
+                out.push_str(&format!(".filter(({param}) => {})", tests.join(" && ")));
+            }
+            // `[t for t in items if ...]` keeps items as they are.
+            if !matches!(elt.as_ref(), Expr::VarRead(name) if name == var) {
+                out.push_str(&format!(".map(({param}) => {})", js(elt)));
+            }
+            out
+        }
+
+        Expr::Builtin { func, arg } => {
+            let name = match func {
+                Builtin::Len => "len",
+                Builtin::List => "list",
+                Builtin::Reversed => "reversed",
+                Builtin::Sorted => "sorted",
+            };
+            format!("__rt.{name}({})", js(arg))
+        }
+
+        Expr::Contains { item, container, negated } => {
+            let call = format!("__rt.contains({}, {})", js(container), js(item));
+            if *negated { format!("(!{call})") } else { call }
+        }
+        Expr::Lambda { param, body } => format!("(({}) => {})", js_ident(param), js(body)),
+    }
+}
+
+/// The JavaScript parameter for a loop variable: `todo`, or `[i, todo]`
+/// when the item is unpacked.
+pub(super) fn pattern(var: &str, unpack: &[String]) -> String {
+    if unpack.is_empty() {
+        js_ident(var)
+    } else {
+        format!("[{}]", unpack.iter().map(|name| js_ident(name)).collect::<Vec<_>>().join(", "))
+    }
+}
+
+pub(super) fn next_var(counter: &mut usize, prefix: &str) -> String {
+    *counter += 1;
+    format!("__{prefix}{counter}")
+}
+
+/// The JavaScript name a Python identifier is emitted as.
+pub fn js_name(name: &str) -> String {
+    js_ident(name)
+}
+
+/// Keep generated identifiers from colliding with JS reserved words.
+///
+/// A clashing name gets a `$` suffix. Python identifiers cannot contain `$`,
+/// so the renamed identifier can never collide with another Python name
+/// (`new` becomes `new$`, which no Python `new_` can produce).
+pub(super) fn js_ident(name: &str) -> String {
+    const RESERVED: &[&str] = &[
+        // Reserved words, including those reserved only in strict mode,
+        // which ES modules always are.
+        "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete",
+        "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if",
+        "implements", "import", "in", "instanceof", "interface", "let", "new", "null", "package",
+        "private", "protected", "public", "return", "static", "super", "switch", "this", "throw",
+        "true", "try", "typeof", "var", "void", "while", "with", "yield", "await", "of",
+        // Not assignable in strict mode.
+        "eval", "arguments",
+        // Globals the generated code itself uses. A state named `document`
+        // would otherwise break every `document.createElement` after it.
+        "document", "window", "globalThis", "undefined",
+    ];
+    if RESERVED.contains(&name) {
+        format!("{name}$")
+    } else {
+        name.to_string()
+    }
+}
+
+/// Encode a Rust string as a JS string literal.
+pub(super) fn js_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            // Escape line separators, which are literal newlines in JS source.
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            // Escape `<` so generated code is safe inside a <script> tag.
+            '<' => out.push_str("\\u003c"),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}

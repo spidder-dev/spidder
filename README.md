@@ -583,6 +583,9 @@ near-native speed for compute *between* DOM updates.
 
 Written for someone joining the project: assumes Python, not Rust.
 
+- [crates/spidder-compiler/ARCHITECTURE.md](crates/spidder-compiler/ARCHITECTURE.md)
+  — a map of the compiler's source: the stages, what each file does, and
+  which files to change for common tasks. Read this before changing it.
 - [docs/CONCEPTS.md](docs/CONCEPTS.md) — the vocabulary: which words we kept
   from React, which are ours (build, live value, wire, no reruns), and what we
   leave out on purpose.
