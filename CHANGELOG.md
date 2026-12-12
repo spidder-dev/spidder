@@ -62,8 +62,16 @@ What changed in each release of spidder on
   system to reduce motion. A dialog now focuses its panel when it opens, so
   no focus ring appears until Tab is pressed. Class names changed, so a test
   that looks for one (such as `bg-slate-900`) needs updating. Apps using the
-  library are about 4–5 KB larger, gzipped (2 KB of it is `merge_classes`);
-  apps that do not are unchanged.
+  library are about 3–4 KB larger, gzipped, than in 0.3.0 (`team.py` 5.4 →
+  8.3 KB, `gallery.py` 5.9 → 9.8 KB); apps that do not are unchanged.
+- **A release build leaves out class merging when nothing is restyled.**
+  When no component is given a `className`, every `merge_classes` in the
+  bundle is compiled to the component's own classes, and the runtime's
+  merging (about 2 KB gzipped) is not shipped. Passing a `className` on
+  unchanged, as `Menu` does to its `Button`, does not count. Passing any
+  other `className`, or giving a component in the entry file a `className`
+  parameter (a page can mount those with any props), keeps it. Development
+  builds are unchanged.
 - `AsyncView`'s retry button now reads "Try again".
 - **`spidder dev` uses Tailwind v4.3.5**, the version `spidder build` uses.
   It loaded Tailwind v3 from its old CDN, so classes only v4 has (the

@@ -81,3 +81,173 @@ def App():
     let bundle = Project::load(&app("children", source)).expect("loads").release();
     assert!(bundle.contains("function Card(") && bundle.contains("function Badge("), "{bundle}");
 }
+
+/// Whether a release bundle carries the runtime's class merging. `flow-root`
+/// is in its table of classes that set one property; the library's own
+/// styles never use it.
+fn merges_classes(bundle: &str) -> bool {
+    bundle.contains("flow-root")
+}
+
+#[test]
+fn a_release_leaves_out_class_merging_when_nothing_is_restyled() {
+    let bundle = Project::load(&app("plain", APP)).expect("loads").release();
+    assert!(!merges_classes(&bundle), "no className= anywhere, so no merging:\n{bundle}");
+    // The library's own classes are still there, as written.
+    assert!(bundle.contains("rounded-xl"), "{bundle}");
+
+    // Passing a className on is not restyling: `Menu` hands its own to its
+    // `Button`, and so can a component of yours.
+    let entry = app(
+        "forward-empty",
+        r#"from spidder import component, div, state
+from spidder.ui import Menu
+from save import Save
+
+@component
+def App():
+    picked, set_picked = state("")
+    return div(Save(), Menu("Actions", [{"label": "Edit"}], on_select=lambda l: set_picked(l)), picked)
+"#,
+    );
+    std::fs::write(
+        entry.with_file_name("save.py"),
+        r#"from spidder import component
+from spidder.ui import Button
+
+@component
+def Save(className: str = ""):
+    return Button("Save", className=className)
+"#,
+    )
+    .unwrap();
+    let bundle = Project::load(&entry).expect("loads").release();
+    assert!(!merges_classes(&bundle), "every className passed on is empty:\n{bundle}");
+
+    // A development build keeps the whole runtime, merging included.
+    let project = Project::load(&app("plain-dev", APP)).expect("loads");
+    let emitted = project.emit();
+    let (_, ui_js) = emitted.iter().find(|(out, _)| out == Path::new("spidder/ui.js")).expect("ui.js");
+    assert!(ui_js.contains("__rt.mergeClasses("), "{ui_js}");
+}
+
+#[test]
+fn a_release_keeps_class_merging_when_anything_could_restyle() {
+    let cases = [
+        // Restyling a library component.
+        ("library", APP.replace(r#"Button("Save")"#, r#"Button("Save", className="bg-emerald-600")"#)),
+        // Through a component of yours that passes its className on.
+        (
+            "forwarded",
+            r#"from spidder import component, div
+from spidder.ui import Button
+
+@component
+def Save(className: str = ""):
+    return Button("Save", className=className)
+
+@component
+def App():
+    return div(Save(className="rounded-full"))
+"#
+            .to_string(),
+        ),
+        // An entry component a page could mount with a className from JavaScript.
+        (
+            "mounted",
+            r#"from spidder import component, div, merge_classes
+from spidder.ui import Button
+
+@component
+def App(className: str = ""):
+    return div(Button("Save"), className=merge_classes("p-4", className))
+"#
+            .to_string(),
+        ),
+        // Restyling a component placed inside another's children.
+        (
+            "children",
+            r#"from spidder import component
+from spidder.ui import Button, Card
+
+@component
+def App():
+    return Card("Title", children=[Button("Save", className="bg-red-600")])
+"#
+            .to_string(),
+        ),
+        // merge_classes called on two classes of your own.
+        (
+            "direct",
+            r#"from spidder import component, div, merge_classes
+from spidder.ui import Button
+
+@component
+def App():
+    return div(Button("Save"), className=merge_classes("p-4", "p-8"))
+"#
+            .to_string(),
+        ),
+    ];
+    for (name, source) in cases {
+        let bundle = Project::load(&app(name, &source)).expect("loads").release();
+        assert!(merges_classes(&bundle), "{name}: classes can be restyled, so merging stays:\n{bundle}");
+    }
+
+    // A className that is not empty by default, in a file the entry imports
+    // (in the entry file, a page could pass one, and that keeps merging too).
+    let entry = app(
+        "default",
+        r#"from spidder import component
+from panel import Panel
+
+@component
+def App():
+    return Panel()
+"#,
+    );
+    std::fs::write(
+        entry.with_file_name("panel.py"),
+        r#"from spidder import component, div, merge_classes
+from spidder.ui import Button
+
+@component
+def Panel(className: str = "p-8"):
+    return div(Button("Save"), className=merge_classes("p-4", className))
+"#,
+    )
+    .unwrap();
+    let bundle = Project::load(&entry).expect("loads").release();
+    assert!(merges_classes(&bundle), "a default of \"p-8\" is merged, so merging stays:\n{bundle}");
+
+    // Another parameter passed on as a className is not always empty.
+    std::fs::write(
+        entry.with_file_name("panel.py"),
+        r#"from spidder import component
+from spidder.ui import Button
+
+@component
+def Panel(tone: str = "bg-red-600"):
+    return Button("Save", className=tone)
+"#,
+    )
+    .unwrap();
+    let bundle = Project::load(&entry).expect("loads").release();
+    assert!(merges_classes(&bundle), "`tone` is passed as a className, so merging stays:\n{bundle}");
+
+    // The same file with an empty default: nothing restyles, so it goes.
+    std::fs::write(
+        entry.with_file_name("panel.py"),
+        r#"from spidder import component, div, merge_classes
+from spidder.ui import Button
+
+@component
+def Panel(className: str = ""):
+    return div(Button("Save"), className=merge_classes("p-4", className))
+"#,
+    )
+    .unwrap();
+    let bundle = Project::load(&entry).expect("loads").release();
+    assert!(!merges_classes(&bundle), "your own components gain too:\n{bundle}");
+    assert!(bundle.contains("p-4"), "{bundle}");
+}

@@ -433,6 +433,12 @@ most components, the text box of a `TextField` or `Select`, the panel of a
 `Dialog`, the button of a `Menu`. Your own components can do the same with
 `merge_classes(ours, className)` from `spidder`.
 
+Merging costs about 2 KB gzipped in a release build, and only an app that
+restyles something pays it. If no component is given a `className`, and
+no component in the entry file takes one (a page can mount those with any
+props), `spidder build` compiles each `merge_classes` to the component's
+own classes and leaves the merging out.
+
 ## Several files
 
 Components can live in their own files and be imported the Python way:
@@ -608,7 +614,7 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 189 Rust tests
+cargo test                                        # 191 Rust tests
 ./tests/run-browser.sh                            # 869 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 374 answers checked against CPython
 node tests/class-merge.mjs                        # 26 className merges, source and release
