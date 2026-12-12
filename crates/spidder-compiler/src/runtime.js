@@ -325,10 +325,15 @@ export function urlQuery() {
   return { get: QUERY.get };
 }
 
-/** The path within the app, or null when the URL is outside its folder. */
+/**
+ * The path within the app, or null when the URL is outside its folder. A
+ * folder's `index.html` is the folder, as a static host serves it:
+ * `/myapp/index.html` is `/`, and `/docs/index.html` is `/docs/`.
+ */
 function appPath() {
   const folder = appBase();
-  const pathname = location.pathname;
+  let pathname = location.pathname;
+  if (pathname.endsWith("/index.html")) pathname = pathname.slice(0, -"index.html".length);
   if (!folder) return pathname;
   if (pathname === folder) return "/";
   return pathname.startsWith(folder + "/") ? pathname.slice(folder.length) : null;
@@ -377,6 +382,10 @@ function startHistory() {
   if (!ENTRY) {
     ENTRY = newEntry();
     history.replaceState({ ...history.state, spidder: ENTRY }, "");
+  } else if (SCROLLS.has(ENTRY)) {
+    // A visit the app has seen before: a reload, or back to it from another
+    // site. Once the first page is built, return to where it was.
+    restoreScroll(location.hash);
   }
   addEventListener("pagehide", () => {
     leaveEntry();
@@ -1584,8 +1593,9 @@ export function pyReplace(text, old, replacement, count = -1) {
 }
 
 function affixes(value, method) {
-  const list = Array.isArray(value) ? value : [value];
-  return list.map((item) => {
+  // Not called `list`: the release bundler would take that for the runtime's `list`.
+  const wanted = Array.isArray(value) ? value : [value];
+  return wanted.map((item) => {
     if (typeof item !== "string") {
       throw pyError(
         "TypeError",

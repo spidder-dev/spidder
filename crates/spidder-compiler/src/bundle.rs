@@ -17,7 +17,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::minify::minify;
+use crate::minify::{identifiers, minify};
 
 /// Runtime functions every bundle exports, so a page can mount components
 /// and drive their props from JavaScript.
@@ -132,13 +132,11 @@ fn declarations(runtime: &str) -> Vec<Declaration> {
 
     let names: Vec<String> = declarations.iter().map(|d| d.name.clone()).collect();
     for declaration in &mut declarations {
-        // Words in the minified code: comments are gone, so a name mentioned
-        // in a comment does not count. A name inside a string still does,
-        // which can only keep too much, never too little.
-        let code = minify(&declaration.code);
-        let words: BTreeSet<&str> = code
-            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$'))
-            .collect();
+        // Names in its code: not in comments, strings or the text of a
+        // template, and not properties (`a.every`), so a word that only
+        // looks like a runtime name keeps nothing. A local variable with a
+        // runtime name still does, which can only keep too much.
+        let words = identifiers(&declaration.code);
         declaration.refers_to = names
             .iter()
             .filter(|name| **name != declaration.name && words.contains(name.as_str()))
@@ -227,6 +225,18 @@ function schedule(n) { /* uses each? no: comments do not count */ return n; }
     fn follows_references_between_declarations() {
         let bundle = release(RUNTIME, &[module("function App() { return __rt.each(); }\n")]);
         assert!(bundle.contains("function each") && bundle.contains("function longest"), "{bundle}");
+    }
+
+    #[test]
+    fn a_property_or_a_string_with_a_runtime_name_keeps_nothing() {
+        // `a.each(...)`, `"each"` and the text of a template only look like the
+        // runtime's `each`; `${longest(v)}` inside a template is a real use.
+        let runtime = format!(
+            "{RUNTIME}\nexport function check(a, v) {{ a.each(); log(\"each\", `each of ${{longest(v)}}`); }}\n"
+        );
+        let bundle = release(&runtime, &[module("function App() { return __rt.check([], 1); }\n")]);
+        assert!(!bundle.contains("function each"), "`each` is only named, never used:\n{bundle}");
+        assert!(bundle.contains("function longest"), "`longest` is called inside a template:\n{bundle}");
     }
 
     #[test]

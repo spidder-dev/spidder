@@ -4,6 +4,25 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.6.1
+
+Fixes for apps with pages, and smaller release bundles.
+
+### Fixed
+
+- Reloading a page of an app with a `Router` or `location()` now returns to
+  where the page was scrolled, as a browser does for a plain page. It
+  started at the top.
+- A folder's `index.html` is now that folder: `/myapp/index.html` shows the
+  app's `/` page, not its not-found page, and `/docs/index.html` shows
+  `/docs/`. Static hosts serve both addresses for the same file.
+- Release bundles no longer carry runtime helpers that nothing calls. The
+  bundler kept any helper whose name appeared in the code it kept, even as
+  a property (`a.every(...)`) or inside a string (`"list"`). Apps get
+  smaller: the two-page app in the tutorial by 13% gzipped, the examples
+  and test apps by up to 4%, and a few not at all. What every app does is
+  unchanged: all browser checks pass against both builds.
+
 ## 0.6.0
 
 Apps can have pages. A `Router` shows the page for the URL's path from a
