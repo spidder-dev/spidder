@@ -36,13 +36,16 @@ pub enum Action {
     Sequence(Vec<Action>),
     /// `add() if key == "Enter" else None`: one or the other, or nothing.
     If { test: Expr, then: Box<Action>, otherwise: Option<Box<Action>> },
+    /// `navigate("/users/" + id)`: go to another page of the app. With
+    /// `replace=True` the visit replaces the current one in the history.
+    Navigate { to: Expr, replace: bool },
 }
 
 impl Action {
     /// Every expression the action evaluates, in order.
     pub fn exprs(&self) -> Vec<&Expr> {
         match self {
-            Action::Set { arg, .. } => vec![arg],
+            Action::Set { arg, .. } | Action::Navigate { to: arg, .. } => vec![arg],
             Action::Call { args, .. } => args.iter().collect(),
             Action::Sequence(actions) => actions.iter().flat_map(Action::exprs).collect(),
             Action::If { test, then, otherwise } => {
@@ -160,6 +163,52 @@ pub enum Node {
     },
     /// Where a component places the `children` it was given.
     Slot(String),
+    /// `Router({"/": Home, "/users/<id>": User}, not_found=NotFound)`: the
+    /// page whose pattern matches the URL's path.
+    ///
+    /// A page is built when its route starts to match and kept while it
+    /// does. Moving between paths of the same route (`/users/1` to
+    /// `/users/2`) builds nothing: the page's params change, and only the
+    /// nodes that read them update.
+    Router {
+        /// Byte offset of this node in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
+        /// In the order written. The runtime picks the most specific match,
+        /// so the order does not matter.
+        routes: Vec<Route>,
+        /// Shown when no route matches; `None` shows nothing.
+        not_found: Option<String>,
+    },
+}
+
+/// One row of a `Router`'s table: a path pattern and the page it shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Route {
+    /// As written, e.g. `/users/<id>`.
+    pub pattern: String,
+    pub segments: Vec<Segment>,
+    /// The component shown, which takes each param as a prop of its name.
+    pub page: String,
+}
+
+impl Route {
+    /// The names of the pattern's params, e.g. `id` in `/users/<id>`.
+    pub fn params(&self) -> impl Iterator<Item = &str> {
+        self.segments.iter().filter_map(|segment| match segment {
+            Segment::Param(name) => Some(name.as_str()),
+            Segment::Fixed(_) => None,
+        })
+    }
+}
+
+/// One part of a path pattern, between slashes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Segment {
+    /// Text the path must have here, e.g. `users`.
+    Fixed(String),
+    /// `<id>`: any one part of the path, given to the page as `id`.
+    Param(String),
 }
 
 /// Where a signal's value comes from.
@@ -171,4 +220,9 @@ pub enum Origin {
     /// `total = sum(...)` in a component body: worked out from other values,
     /// and recalculated when they change. Its `initial` is the expression.
     Computed,
+    /// The first name of `path, query = location()`: the URL's path, within
+    /// the app.
+    UrlPath,
+    /// The second: the query string, as a dict.
+    UrlQuery,
 }

@@ -95,6 +95,15 @@ impl Project {
         self.modules.last().expect("the entry is always loaded")
     }
 
+    /// Whether any file shows pages with a `Router`, so the app answers at
+    /// paths other than `/`.
+    pub fn has_router(&self) -> bool {
+        self.modules
+            .iter()
+            .flat_map(|module| &module.analysis.ir.components)
+            .any(|component| has_router(&component.root))
+    }
+
     /// Every source file in the project, for a watcher. Library modules are
     /// part of the compiler, not files to watch.
     pub fn sources(&self) -> Vec<PathBuf> {
@@ -242,6 +251,21 @@ impl Project {
     }
 }
 
+/// Whether a view holds a `Router`, anywhere inside it.
+fn has_router(node: &Node) -> bool {
+    match node {
+        Node::Router { .. } => true,
+        Node::Element { children, .. } => children.iter().any(has_router),
+        Node::Show { then, otherwise, .. } => then.iter().chain(otherwise.iter()).any(|branch| has_router(branch)),
+        Node::Each { row, .. } => has_router(row),
+        Node::Component { args, .. } => args.iter().any(|(_, arg)| match arg {
+            Arg::Children(nodes) => nodes.iter().any(has_router),
+            _ => false,
+        }),
+        Node::Text(_) | Node::Slot(_) => false,
+    }
+}
+
 /// The names of the components a view calls, including inside `children`.
 fn calls(node: &Node, found: &mut Vec<String>) {
     match node {
@@ -257,6 +281,10 @@ fn calls(node: &Node, found: &mut Vec<String>) {
                     nodes.iter().for_each(|child| calls(child, found));
                 }
             }
+        }
+        Node::Router { routes, not_found, .. } => {
+            found.extend(routes.iter().map(|route| route.page.clone()));
+            found.extend(not_found.iter().cloned());
         }
         Node::Text(_) | Node::Slot(_) => {}
     }

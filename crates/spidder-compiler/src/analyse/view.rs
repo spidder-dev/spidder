@@ -211,6 +211,8 @@ impl<'a> Analyser<'a> {
             PyExpr::Name(callee) if self.signature(callee.id.as_str()).is_some() => {
                 self.component_call(call)
             }
+            // `Router` is reserved, so it can't be one of the app's components.
+            PyExpr::Name(callee) if callee.id.as_str() == "Router" => Ok((self.router(call)?, None)),
             _ => self.element(call),
         }
     }

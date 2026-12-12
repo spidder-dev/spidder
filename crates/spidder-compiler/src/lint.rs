@@ -71,7 +71,7 @@ fn node(component: &ComponentIR, node: &Node, found: &mut Vec<Warning>) {
                 }
             }
         }
-        Node::Text(_) | Node::Slot(_) => {}
+        Node::Text(_) | Node::Slot(_) | Node::Router { .. } => {}
     }
 }
 

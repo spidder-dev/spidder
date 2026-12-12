@@ -262,6 +262,316 @@ export function each(source, keyOf, buildRow) {
 }
 
 /**
+ * The folder the app is served from, without its last slash: "" at the
+ * site's root, "/docs" for an app at `example.com/docs/`. `spidder build
+ * --base /docs/` writes it into the page as
+ * `<meta name="spidder-base" content="/docs/">`.
+ */
+let APP_BASE = null;
+
+function appBase() {
+  if (APP_BASE === null) {
+    const meta = document.querySelector('meta[name="spidder-base"]');
+    APP_BASE = (meta?.content ?? "").replace(/\/+$/, "");
+  }
+  return APP_BASE;
+}
+
+/**
+ * An address in the app: a path starting with `/` gets the app's folder in
+ * front, so `a(href="/people")` works wherever the app is served. Anything
+ * else (another site, `//cdn...`, `#top`, a relative path) is left as it is.
+ */
+export function appUrl(value) {
+  if (typeof value === "string" && value.startsWith("/") && !value.startsWith("//")) {
+    return appBase() + value;
+  }
+  return value;
+}
+
+/**
+ * The URL, as signals: the path within the app (`/users/42`, the folder
+ * left off) and the query string as a dict of its first values. Created on
+ * first use, with the listeners that keep them current: the back and
+ * forward buttons, and clicks on the app's own links.
+ */
+let PATH = null;
+let QUERY = null;
+
+function urlSignals() {
+  if (!PATH) {
+    PATH = signal(appPath());
+    QUERY = signal(readQuery());
+    startHistory();
+    addEventListener("popstate", (event) => {
+      leaveEntry();
+      ENTRY = event.state?.spidder ?? newEntry();
+      readLocation();
+      restoreScroll(location.hash);
+    });
+    document.addEventListener("click", followLink);
+  }
+  return PATH;
+}
+
+/** `path, query = location()`: the first name. */
+export function urlPath() {
+  return { get: urlSignals().get };
+}
+
+/** `path, query = location()`: the second name. */
+export function urlQuery() {
+  urlSignals();
+  return { get: QUERY.get };
+}
+
+/** The path within the app, or null when the URL is outside its folder. */
+function appPath() {
+  const folder = appBase();
+  const pathname = location.pathname;
+  if (!folder) return pathname;
+  if (pathname === folder) return "/";
+  return pathname.startsWith(folder + "/") ? pathname.slice(folder.length) : null;
+}
+
+function readQuery() {
+  const values = {};
+  for (const [key, value] of new URLSearchParams(location.search)) {
+    if (!(key in values)) values[key] = value;
+  }
+  return values;
+}
+
+/** Bring the signals up to date with the address bar. */
+function readLocation() {
+  PATH.set(appPath());
+  const next = readQuery();
+  // A dict that comes out equal changes nothing, as with a computed value.
+  if (!eq(QUERY.get(), next)) QUERY.set(next);
+}
+
+/**
+ * Scroll positions, by history entry. Each entry the app makes carries a
+ * key in `history.state`, and the position is kept here when the app leaves
+ * it, so going back returns to where the page was, once it is rebuilt.
+ * They are kept in sessionStorage over a reload.
+ */
+let ENTRY = null;
+let SCROLLS = new Map();
+let ENTRIES_MADE = 0;
+
+function newEntry() {
+  return `${Date.now().toString(36)}.${ENTRIES_MADE++}`;
+}
+
+function startHistory() {
+  // The browser restores the position before the new page is built; the
+  // app does it after.
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  try {
+    SCROLLS = new Map(JSON.parse(sessionStorage.getItem("spidder-scroll") ?? "[]"));
+  } catch {
+    SCROLLS = new Map();
+  }
+  ENTRY = history.state?.spidder;
+  if (!ENTRY) {
+    ENTRY = newEntry();
+    history.replaceState({ ...history.state, spidder: ENTRY }, "");
+  }
+  addEventListener("pagehide", () => {
+    leaveEntry();
+    try {
+      sessionStorage.setItem("spidder-scroll", JSON.stringify([...SCROLLS].slice(-50)));
+    } catch {
+      // Storage full or blocked: positions are lost on reload, nothing else.
+    }
+  });
+}
+
+/** Remember where the current entry is scrolled to, before leaving it. */
+function leaveEntry() {
+  SCROLLS.set(ENTRY, [scrollX, scrollY]);
+}
+
+/**
+ * Once the new page is built: back where it was (going back or forward),
+ * else to its `#section`, else to the top.
+ */
+function restoreScroll(hash, saved = true) {
+  queueMicrotask(() => {
+    let target = null;
+    try {
+      target = hash && document.getElementById(decodeURIComponent(hash.slice(1)));
+    } catch {
+      target = null;
+    }
+    const position = saved && SCROLLS.get(ENTRY);
+    if (position) scrollTo(position[0], position[1]);
+    else if (target) target.scrollIntoView();
+    else scrollTo(0, 0);
+  });
+}
+
+/**
+ * A click on a link to another page of this app changes the page in place,
+ * without reloading it. Left alone, as a browser would treat them: links to
+ * other sites or outside the app's folder, links opened in a new tab or
+ * window (a modifier key, or `target`), downloads, links marked
+ * `rel="external"`, and links to a `#section` of the page already shown.
+ */
+function followLink(event) {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest?.("a[href]");
+  if (!link || !(link instanceof HTMLAnchorElement)) return;
+  if ((link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+  if (link.relList.contains("external")) return;
+  const to = new URL(link.href);
+  if (to.origin !== location.origin) return;
+  if (to.pathname === location.pathname && to.search === location.search && to.hash) return;
+  const folder = appBase();
+  if (folder && to.pathname !== folder && !to.pathname.startsWith(folder + "/")) return;
+  event.preventDefault();
+  goTo(to, false);
+}
+
+/**
+ * `navigate("/users/42")`: show another page of the app. The address bar
+ * changes and the back button returns, as with a link; with `replace`, the
+ * visit takes the place of the current one instead, as for a search box
+ * that updates `?q=` while typing. A path starting with `/` is within the
+ * app's folder. A full URL to another site is opened the ordinary way.
+ */
+export function navigate(to, replace = false) {
+  const target = new URL(appUrl(str(to)), location.href);
+  if (target.origin !== location.origin) {
+    location.assign(target.href);
+    return;
+  }
+  goTo(target, replace);
+}
+
+function goTo(target, replace) {
+  urlSignals();
+  const next = target.pathname + target.search + target.hash;
+  // A link to the page already shown: to its `#section`, or the top.
+  if (next === location.pathname + location.search + location.hash) {
+    restoreScroll(target.hash, false);
+    return;
+  }
+  if (replace) {
+    history.replaceState({ ...history.state, spidder: ENTRY }, "", next);
+    readLocation();
+    return;
+  }
+  leaveEntry();
+  ENTRY = newEntry();
+  history.pushState({ spidder: ENTRY }, "", next);
+  readLocation();
+  restoreScroll(target.hash, false);
+}
+
+/**
+ * The page for the URL's path, from a table of `[pattern, build]` rows.
+ *
+ * A pattern is `/users/<id>`: fixed parts, and params that match any one
+ * part of the path. Where several patterns match, the most specific wins:
+ * fixed text beats a param at the first place they differ, so
+ * `/users/new` shows its own page rather than `/users/<id>` with `id`
+ * "new". A trailing slash in the path is ignored. `build(p)` builds a page,
+ * reading its params with `p("id")`; `notFound` (or null) is built when no
+ * pattern matches.
+ *
+ * A page is built when its route starts to match and disposed when another
+ * one does. Between two paths of the same route only the params change, so
+ * the page stays and only the nodes that read them are written.
+ */
+export function router(routes, notFound) {
+  const table = routes.map(([pattern, build]) => [
+    pattern.split("/").filter(Boolean).map((part) => (part.startsWith("<") ? { param: part.slice(1, -1) } : part)),
+    build,
+  ]);
+  const anchor = document.createComment("");
+  const fragment = document.createDocumentFragment();
+  fragment.appendChild(anchor);
+
+  let shown; // the index of the route shown, -1 for not found
+  let params = {}; // one signal per param of the route shown
+  let nodes = [];
+  let disposePage = null;
+
+  const clear = () => {
+    if (disposePage) disposePage();
+    for (const node of nodes) node.remove();
+    nodes = [];
+    disposePage = null;
+  };
+  if (OWNER) {
+    OWNER.push(() => {
+      clear();
+      anchor.remove();
+    });
+  }
+
+  effect(() => {
+    const current = urlSignals().get();
+    const [index, values] = current === null ? [-1, {}] : matchRoute(table, current);
+    if (index === shown) {
+      for (const name in values) params[name].set(values[name]);
+      return;
+    }
+    shown = index;
+    untrack(() => {
+      clear();
+      const build = index === -1 ? notFound : table[index][1];
+      if (!build) return;
+      params = {};
+      for (const name in values) params[name] = signal(values[name]);
+      const [node, dispose] = scope(() => build((name) => params[name].get()));
+      nodes = node.nodeType === 11 ? [...node.childNodes] : [node];
+      disposePage = dispose;
+      anchor.parentNode.insertBefore(node, anchor);
+    });
+  });
+
+  return fragment;
+}
+
+/** The index of the route `path` shows, and its params; -1 if none. */
+function matchRoute(table, path) {
+  let parts;
+  try {
+    parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return [-1, {}]; // A malformed `%` escape is no page of the app.
+  }
+  let best = -1;
+  let bestRank = "";
+  let bestValues = {};
+  table.forEach(([segments], index) => {
+    if (segments.length !== parts.length) return;
+    const values = {};
+    let rank = "";
+    for (let i = 0; i < segments.length; i++) {
+      const segment = segments[i];
+      if (typeof segment === "string") {
+        if (segment !== parts[i]) return;
+        rank += "1";
+      } else {
+        values[segment.param] = parts[i];
+        rank += "0";
+      }
+    }
+    if (best === -1 || rank > bestRank) {
+      best = index;
+      bestRank = rank;
+      bestValues = values;
+    }
+  });
+  return [best, bestValues];
+}
+
+/**
  * Put a component on the page.
  *
  * Builds `component(props)` inside its own scope and appends it to `target`.

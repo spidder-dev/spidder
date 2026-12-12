@@ -33,6 +33,7 @@ mod functions;
 mod imports;
 mod kinds;
 mod names;
+mod router;
 mod signature;
 mod view;
 

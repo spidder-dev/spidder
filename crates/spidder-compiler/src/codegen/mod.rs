@@ -156,6 +156,13 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
             ));
             continue;
         }
+        // `path, query = location()`: the runtime's own signals, shared by
+        // every component that reads the URL.
+        if matches!(sig.origin, Origin::UrlPath | Origin::UrlQuery) {
+            let source = if sig.origin == Origin::UrlPath { "urlPath" } else { "urlQuery" };
+            out.push_str(&format!("  const {} = __rt.{source}();\n", js_ident(&sig.name)));
+            continue;
+        }
         // Each `state()` becomes one signal; the setter is a plain function so
         // generated handler code stays readable. Values only `fetch` sets
         // have no setter.

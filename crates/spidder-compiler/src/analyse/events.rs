@@ -157,6 +157,10 @@ impl<'a> Analyser<'a> {
         let PyExpr::Name(callee) = call.func.as_ref() else {
             return Err(unsupported());
         };
+        // `navigate("/users/" + id)`, `navigate(url, replace=True)`.
+        if callee.id.as_str() == "navigate" {
+            return scope.navigate(call);
+        }
         if !call.arguments.keywords.is_empty() {
             return Err(unsupported());
         }
@@ -195,6 +199,22 @@ impl<'a> Analyser<'a> {
             return Ok(Action::Set { setter: callee, arg });
         }
         Err(CompileError::new(ErrorKind::UnknownSetter { setter: callee }, offset))
+    }
+
+    /// `navigate(path)` or `navigate(path, replace=True)` in a handler.
+    fn navigate(&self, call: &ast::ExprCall) -> Result<Action, CompileError> {
+        let offset = call.range().start();
+        let [to] = call.arguments.args.as_ref() else {
+            return Err(CompileError::new(ErrorKind::NavigateArity { found: call.arguments.args.len() }, offset));
+        };
+        let mut replace = false;
+        for keyword in &call.arguments.keywords {
+            match (keyword.arg.as_ref().map(|id| id.as_str()), &keyword.value) {
+                (Some("replace"), PyExpr::BooleanLiteral(value)) => replace = value.value,
+                _ => return Err(CompileError::new(ErrorKind::NavigateKeyword, keyword.range().start())),
+            }
+        }
+        Ok(Action::Navigate { to: self.expr(to)?, replace })
     }
 
     // --- Values ---------------------------------------------------------

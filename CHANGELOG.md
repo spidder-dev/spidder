@@ -4,6 +4,40 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **Pages.** `Router({"/": Home, "/users/<id>": User}, not_found=NotFound)`
+  shows the page for the URL's path. A `<param>` is passed to its page as
+  the prop of the same name. Links to the app's own pages change the page
+  without reloading it, the back button works, and `navigate("/users/42")`
+  goes to a page from an event handler. Moving between paths of one page
+  (`/users/1` to `/users/2`) keeps the page and writes only what reads the
+  param. The compiler checks the table: each page is a component, and each
+  param one of its props.
+- `path, query = location()`: the URL's path within the app and its query
+  string, as live values, to mark the active link or keep a search in the
+  URL. `navigate(url, replace=True)` changes the URL without adding a visit
+  to the history.
+- Going back or forward returns to where the page was scrolled, once it is
+  rebuilt; a new page starts at the top, or at its `#section`.
+- `spidder dev` serves an app with a `Router` at every path. `spidder build
+  --host github|netlify|vercel|cloudflare|surge` writes what that host needs
+  to show the app at every path (`404.html` for GitHub Pages, the default;
+  `_redirects`; `vercel.json`; nothing; `200.html`).
+- `spidder build --base /myapp/` builds an app served from a sub-folder.
+  Paths in the app stay as written: links and images at `/...` and
+  `navigate("/...")` get the folder in front. `base` and `host` can be set
+  under `[tool.spidder]` in `pyproject.toml`.
+- An app with a `Router` loads its files from its folder (`/app.js`), so it
+  works at any path. An app without one is built exactly as before.
+
+### Changed
+
+- `Router`, `navigate` and `location` are now reserved names: a component
+  cannot be called any of them.
+
 ## 0.5.0
 
 The components become a package of their own, spidder-ui, developed in the

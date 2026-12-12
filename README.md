@@ -474,6 +474,107 @@ Constants and helper functions import the same way
 from, and checks each call against the real signature in the other file, so
 a wrong prop or argument is still a compile error with a line number.
 
+## Pages
+
+`Router` shows the page for the URL's path, from a table of paths and the
+components that draw them:
+
+```python
+from spidder import component, Router, navigate, div, nav, a, h1, button
+
+
+@component
+def App():
+    return div(
+        nav(a("Home", href="/"), a("People", href="/people")),
+        Router(
+            {
+                "/": Home,
+                "/people": People,
+                "/people/<id>": Person,
+            },
+            not_found=NotFound,
+        ),
+    )
+
+
+@component
+def Person(id: str):
+    return div(
+        h1(f"Person {id}"),
+        button("Back to everyone", on_click=lambda: navigate("/people")),
+    )
+```
+
+- A `<param>` matches any one part of the path, and the page gets it as the
+  prop of the same name, as a string: `/people/42` shows `Person(id="42")`.
+- Where two paths could match, fixed text wins over a param, so
+  `/people/new` can have its own page whatever the table's order.
+- Links to the app's own pages, `a("People", href="/people")`, change the
+  page without reloading it, and the back button works. Links to other
+  sites, links with `target`, and Ctrl- or Cmd-clicks behave as they always
+  do. `navigate("/people")` does the same from an event handler.
+- Moving between paths of one page, `/people/1` to `/people/2`, keeps the
+  page: its state survives, and only the nodes that read `id` are written.
+  `spidder explain` lists those wires.
+- The compiler checks the table: each page is a component, each param is
+  one of its props, and every prop a page needs comes from its path.
+
+`path, query = location()` gives any component the URL as two live values:
+the path within the app and the query string, as a dict. A nav bar can mark
+the page shown, and a search page can keep its query in the URL:
+
+```python
+@component
+def NavLink(label: str, to: str):
+    path, _ = location()
+    return a(label, href=to, className="font-semibold" if path == to else "")
+
+
+@component
+def Search():
+    _, query = location()
+    return div(
+        input(value=query.get("q", ""),
+              on_input=lambda text: navigate("?q=" + text, replace=True)),
+        p(f"Results for {query.get('q', '')}"),
+    )
+```
+
+`replace=True` changes the URL without adding a visit to the history, so
+typing doesn't fill the back button. Going back or forward returns to where
+the page was scrolled; a new page starts at the top, or at its `#section`.
+
+### Putting an app with pages online
+
+A static host has no file at `/people/42`, so it must be told to show the
+app there. `spidder build --host` writes what each host reads:
+
+| `--host` | Writes | For |
+|---|---|---|
+| `github` (the default) | `404.html`, the app again | GitHub Pages |
+| `netlify` | `_redirects`: `/* /index.html 200` | Netlify |
+| `vercel` | `vercel.json` with the same rewrite | Vercel, deploying the folder itself (`vercel deploy dist`) |
+| `cloudflare` | nothing | Cloudflare Pages, which shows `index.html` for unknown paths as long as there is no `404.html` |
+| `surge` | `200.html`, the app again | Surge |
+
+An app served from a sub-folder, such as a GitHub Pages project site at
+`you.github.io/myapp/`, is built with `--base /myapp/`. Its paths stay as
+written: `"/people"` in the table, `a(href="/people")` and
+`navigate("/people")` all mean `/myapp/people`, and `location()` gives
+`/people`. A link or image written `/...` gets the folder in front;
+other addresses are left alone. Both can go in `pyproject.toml`:
+
+```toml
+[tool.spidder]
+base = "/myapp/"
+host = "github"
+```
+
+GitHub Pages serves `404.html` with the status 404: people see the right
+page, but a search engine sees a missing one. `spidder dev` serves an app
+with pages at every path, always from the root.
+
 ## Release builds
 
 ```sh
@@ -521,8 +622,8 @@ conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
 event values and forms, the `spidder.ui` component library, lifetime
 functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, `post`,
-`put`, `patch` and `delete`, and `on_*` handlers that call setters or callback
-props.
+`put`, `patch` and `delete`, pages with `Router` and `navigate`, and `on_*`
+handlers that call setters or callback props.
 
 Anything outside that subset is **rejected with a Python line number**, never
 silently miscompiled:
@@ -535,8 +636,8 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: a router, custom
-table cells, and the WASM backend.
+Not yet supported — the next milestones, roughly in order: custom table
+cells, and the WASM backend.
 
 Known gaps worth knowing about:
 
@@ -544,6 +645,9 @@ Known gaps worth knowing about:
   do not rename variables, by choice: that keeps the minifier unable to
   change meaning.
 - **Imports stay within the entry file's folder.**
+- **Query values are text you encode yourself.** `navigate("?q=" + text)`
+  is fine for plain words, but a value holding `&`, `#` or `+` needs
+  encoding, and spidder has no `quote()` yet.
 - **Tailwind:** `spidder build` makes the CSS, downloading Tailwind (about
   100 MB) on the first build. The dev server still loads Tailwind from its
   CDN, so development needs a connection.

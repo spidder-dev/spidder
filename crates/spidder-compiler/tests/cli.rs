@@ -112,6 +112,98 @@ fn build_without_css() {
 }
 
 #[test]
+fn an_app_with_pages_loads_from_the_root_and_has_a_404_page() {
+    let dir = folder("pages");
+    std::fs::write(
+        dir.join("app.py"),
+        "@component\ndef Home():\n    return p(\"home\")\n\n\
+         @component\ndef App():\n    return div(Router({\"/\": Home}))\n",
+    )
+    .unwrap();
+    let built = spidder(&dir, &["build", "--no-css"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(index.contains("from \"/app.js\""), "{index}");
+    let not_found = std::fs::read_to_string(dir.join("dist/404.html")).unwrap();
+    assert_eq!(index, not_found);
+}
+
+/// An app with one page, `Home`, in its own folder.
+fn app_with_pages(name: &str) -> PathBuf {
+    let dir = folder(name);
+    std::fs::write(
+        dir.join("app.py"),
+        "@component\ndef Home():\n    return p(\"home\")\n\n\
+         @component\ndef App():\n    return div(Router({\"/\": Home}))\n",
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn a_folder_is_written_into_the_page() {
+    let dir = app_with_pages("base");
+    let built = spidder(&dir, &["build", "--no-css", "--base", "docs"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(index.contains(r#"<meta name="spidder-base" content="/docs/" />"#), "{index}");
+    assert!(index.contains("from \"/docs/app.js\""), "{index}");
+    let refused = spidder(&dir, &["build", "--no-css", "--base", "../up"], None);
+    assert!(!refused.status.success());
+    assert!(text(&refused.stderr).contains("--base must be a folder"), "{}", text(&refused.stderr));
+}
+
+#[test]
+fn each_host_gets_its_own_file() {
+    let cases: [(&str, &str, &str); 4] = [
+        ("netlify", "_redirects", "/docs/* /docs/index.html 200"),
+        ("vercel", "vercel.json", r#""source": "/docs/(.*)", "destination": "/docs/index.html""#),
+        ("surge", "200.html", "spidder-base"),
+        ("github", "404.html", "spidder-base"),
+    ];
+    for (host, file, holds) in cases {
+        let dir = app_with_pages(&format!("host-{host}"));
+        let built = spidder(&dir, &["build", "--no-css", "--base", "/docs/", "--host", host], None);
+        assert!(built.status.success(), "{}", text(&built.stderr));
+        let written = std::fs::read_to_string(dir.join("dist").join(file)).unwrap();
+        assert!(written.contains(holds), "{host}: {written}");
+        // Only that host's file: on Cloudflare a 404.html turns its
+        // single-page mode off.
+        let others = ["_redirects", "vercel.json", "200.html", "404.html"];
+        for other in others.iter().filter(|other| **other != file) {
+            assert!(!dir.join("dist").join(other).exists(), "{host} also wrote {other}");
+        }
+    }
+    let dir = app_with_pages("host-cloudflare");
+    let built = spidder(&dir, &["build", "--no-css", "--host", "cloudflare"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert!(!dir.join("dist/404.html").exists() && !dir.join("dist/_redirects").exists());
+    let refused = spidder(&dir, &["build", "--no-css", "--host", "geocities"], None);
+    assert!(text(&refused.stderr).contains("unknown host `geocities`"), "{}", text(&refused.stderr));
+}
+
+#[test]
+fn the_folder_and_host_come_from_pyproject() {
+    let dir = app_with_pages("host-pyproject");
+    std::fs::write(dir.join("pyproject.toml"), "[tool.spidder]\nbase = \"/site/\"\nhost = \"netlify\"\n").unwrap();
+    let built = spidder(&dir, &["build", "--no-css"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let rule = std::fs::read_to_string(dir.join("dist/_redirects")).unwrap();
+    assert_eq!(rule, "/site/* /site/index.html 200\n");
+}
+
+#[test]
+fn an_app_without_pages_loads_beside_its_page() {
+    let dir = folder("onepage");
+    std::fs::write(dir.join("app.py"), "@component\ndef App():\n    return p(\"hi\")\n").unwrap();
+    let built = spidder(&dir, &["build", "--no-css"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(index.contains("from \"./app.js\""), "{index}");
+    assert!(!dir.join("dist/404.html").exists());
+}
+
+#[test]
 fn assembled_class_names_are_warned_about() {
     let dir = folder("warn");
     std::fs::write(

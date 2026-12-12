@@ -36,6 +36,18 @@ impl<'a> Analyser<'a> {
                     }
                     self.signals.push(signal);
                 }
+                // `path, query = location()`: the URL, live.
+                Stmt::Assign(assign) if call_to(&assign.value, "location").is_some() => {
+                    for signal in self.location(assign)? {
+                        if signature.param(&signal.name).is_some() {
+                            return Err(CompileError::new(
+                                ErrorKind::PropShadowed { name: signal.name.clone() },
+                                assign.range().start(),
+                            ));
+                        }
+                        self.signals.push(signal);
+                    }
+                }
                 // `users, loading, error = fetch(url)`.
                 Stmt::Assign(assign) if call_to(&assign.value, "fetch").is_some() => {
                     let fetch = self.fetch(assign, signature)?;
@@ -365,6 +377,31 @@ impl<'a> Analyser<'a> {
             setter: setter.id.to_string(),
             initial: self.expr(&call.arguments.args[0])?,
         })
+    }
+
+    /// `path, query = location()`: two live values, the URL's path within
+    /// the app (a string) and its query string (a dict of strings).
+    fn location(&self, assign: &ast::StmtAssign) -> Result<[Signal; 2], CompileError> {
+        let offset = assign.range().start();
+        let binding = || CompileError::new(ErrorKind::LocationBinding, offset);
+        let [PyExpr::Tuple(target)] = assign.targets.as_slice() else { return Err(binding()) };
+        let [PyExpr::Name(path), PyExpr::Name(query)] = target.elts.as_slice() else { return Err(binding()) };
+        let call = call_to(&assign.value, "location").expect("caller checked");
+        if !call.arguments.is_empty() {
+            return Err(binding());
+        }
+        let at = offset.to_u32();
+        let value = |name: &ast::ExprName, origin, initial| Signal {
+            name: name.id.to_string(),
+            setter: String::new(),
+            origin,
+            initial,
+            at,
+        };
+        Ok([
+            value(path, Origin::UrlPath, Expr::Str(String::new())),
+            value(query, Origin::UrlQuery, Expr::Dict(Vec::new())),
+        ])
     }
 
     /// `total = sum(...)` in a component body: a value worked out from the

@@ -19,6 +19,57 @@ pub struct Options<'a> {
     pub component: Option<&'a str>,
     /// Skip Tailwind, e.g. for an app with its own CSS.
     pub css: bool,
+    /// The folder the app is served from: `/`, or `/myapp/` for
+    /// `example.com/myapp/`. Starts and ends with `/`.
+    pub base: &'a str,
+    /// Where an app with pages is hosted, which decides how the host is told
+    /// to show the app at every path.
+    pub host: Host,
+}
+
+/// Static hosts, by how each is told to serve the app at a path it has no
+/// file for. A file in `public/` with the same name replaces the one written.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Host {
+    /// `404.html`, which GitHub Pages shows for a missing path.
+    GitHub,
+    /// `_redirects`, with a rule that shows `index.html` for every path.
+    Netlify,
+    /// `vercel.json`, with the same rule, read when this folder is what is
+    /// deployed (`vercel deploy dist`).
+    Vercel,
+    /// Nothing: Cloudflare Pages shows `index.html` for a missing path by
+    /// itself, as long as there is no `404.html`.
+    Cloudflare,
+    /// `200.html`, which Surge shows for a missing path.
+    Surge,
+}
+
+impl Host {
+    pub fn named(name: &str) -> Result<Host, String> {
+        match name.to_ascii_lowercase().as_str() {
+            "github" | "github-pages" => Ok(Host::GitHub),
+            "netlify" => Ok(Host::Netlify),
+            "vercel" => Ok(Host::Vercel),
+            "cloudflare" | "cloudflare-pages" => Ok(Host::Cloudflare),
+            "surge" => Ok(Host::Surge),
+            other => Err(format!(
+                "unknown host `{other}`: use github, netlify, vercel, cloudflare or surge"
+            )),
+        }
+    }
+}
+
+/// `myapp`, `/myapp` or `/myapp/` as `/myapp/`; `/` stays `/`.
+pub fn folder(given: &str) -> Result<String, String> {
+    let inner = given.trim().trim_matches('/');
+    if inner.split('/').any(|part| part == "." || part == "..")
+        || inner.contains(['?', '#', '"', '<', '>', '\\', ' '])
+        || inner.contains("//")
+    {
+        return Err(format!("--base must be a folder of the site, e.g. /myapp/, not `{given}`"));
+    }
+    Ok(if inner.is_empty() { "/".to_string() } else { format!("/{inner}/") })
 }
 
 /// Build, printing warnings as they are found. Returns what was written.
@@ -50,8 +101,44 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
         written.push(format!("styles.css ({} KB)", kb(size)));
     }
 
-    write("index.html", &index_html(&stem, &component, options.css))?;
+    // An app with pages is opened at any of its paths, `/users/42` say, so
+    // it loads its files from its folder rather than beside the path. So
+    // does an app given a folder. Other apps keep `./`, which works
+    // wherever they are put.
+    let router = project.has_router();
+    let base = options.base;
+    let from = if router || base != "/" { base } else { "./" };
+    let page = index_html(&stem, &component, options.css, from, base);
+    write("index.html", &page)?;
     written.push("index.html".to_string());
+    // The host must show the app for a path it has no file for, so that its
+    // `Router` can show the page.
+    if router {
+        match options.host {
+            Host::GitHub => {
+                write("404.html", &page)?;
+                written.push("404.html (the app again, for its other paths, as GitHub Pages wants)".to_string());
+            }
+            Host::Netlify => {
+                write("_redirects", &format!("{base}* {base}index.html 200\n"))?;
+                written.push("_redirects (every path shows the app, for Netlify)".to_string());
+            }
+            Host::Vercel => {
+                let rule = format!(
+                    "{{\n  \"rewrites\": [{{ \"source\": \"{base}(.*)\", \"destination\": \"{base}index.html\" }}]\n}}\n"
+                );
+                write("vercel.json", &rule)?;
+                written.push("vercel.json (every path shows the app, for Vercel)".to_string());
+            }
+            Host::Cloudflare => {
+                written.push("no 404.html, so Cloudflare Pages shows the app at every path".to_string());
+            }
+            Host::Surge => {
+                write("200.html", &page)?;
+                written.push("200.html (the app again, for its other paths, as Surge wants)".to_string());
+            }
+        }
+    }
 
     let public = options.entry.parent().unwrap_or(Path::new("")).join("public");
     if public.is_dir() {
@@ -72,20 +159,24 @@ pub fn print_warnings(project: &Project) {
     }
 }
 
-fn index_html(stem: &str, component: &str, css: bool) -> String {
-    let stylesheet = if css { "\n    <link rel=\"stylesheet\" href=\"./styles.css\" />" } else { "" };
+/// `from` is where the page loads its files: `./` beside the page, or the
+/// app's folder. `base` is that folder, which the runtime reads from the
+/// page when it is not the site's root.
+fn index_html(stem: &str, component: &str, css: bool, from: &str, base: &str) -> String {
+    let stylesheet = if css { format!("\n    <link rel=\"stylesheet\" href=\"{from}styles.css\" />") } else { String::new() };
+    let meta = if base == "/" { String::new() } else { format!("\n    <meta name=\"spidder-base\" content=\"{base}\" />") };
     format!(
         r#"<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{component}</title>{stylesheet}
+    <title>{component}</title>{meta}{stylesheet}
   </head>
   <body>
     <div id="app"></div>
     <script type="module">
-      import {{ mount, {component} }} from "./{stem}.js";
+      import {{ mount, {component} }} from "{from}{stem}.js";
       mount({component}, document.getElementById("app"));
     </script>
   </body>

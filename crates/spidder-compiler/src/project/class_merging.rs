@@ -40,6 +40,9 @@ pub(super) fn passes_class_name(node: &Node) -> bool {
             Arg::Children(nodes) => nodes.iter().any(passes_class_name),
             _ => name == "className",
         }),
+        // A page gets only its path's params, and a `<className>` param
+        // would be text from the URL.
+        Node::Router { routes, .. } => routes.iter().any(|route| route.params().any(|name| name == "className")),
         Node::Text(_) | Node::Slot(_) => false,
     }
 }
@@ -83,7 +86,7 @@ pub(super) fn plain_classes_in(node: &mut Node) {
                 }
             }
         }
-        Node::Slot(_) => {}
+        Node::Slot(_) | Node::Router { .. } => {}
     }
 }
 

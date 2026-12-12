@@ -384,4 +384,70 @@ pub enum ErrorKind {
          but `{name}` does not return a single element"
     )]
     ComponentRowRoot { name: String },
+
+    #[error(
+        "`Router()` takes a dict from paths to pages, e.g. \
+         `Router({{\"/\": Home, \"/users/<id>\": User}}, not_found=NotFound)`"
+    )]
+    RouterTable,
+
+    #[error("`Router()` takes the table of pages and `not_found=`, nothing else")]
+    RouterKeyword,
+
+    #[error("a path in `Router()` is a string starting with `/`, e.g. `\"/about\"` or `\"/users/<id>\"`")]
+    RoutePattern,
+
+    #[error("the path `{pattern}` has {problem}")]
+    RouteSegment { pattern: String, problem: &'static str },
+
+    #[error(
+        "a page in `Router()` is a component, named without calling it: \
+         `\"/\": Home`, not {found}"
+    )]
+    RoutePage { found: String },
+
+    #[error("`{name}` is not a component this file defines or imports, so it cannot be a page")]
+    RoutePageUnknown { name: String },
+
+    #[error(
+        "write `{name}`, not `{name}(...)`: `Router()` builds the page when its path \
+         is visited, and gives it the path's params as props"
+    )]
+    RoutePageCalled { name: String },
+
+    #[error("`{page}()` has no prop `{name}` for the path's `<{name}>` (its props: {props})")]
+    RouteParamNotProp { page: String, name: String, props: String },
+
+    #[error(
+        "`<{name}>` is part of the URL, so it is a string, but `{page}()` declares \
+         `{name}: {hint}`. Declare it `{name}: str` and convert it inside, e.g. `int({name})`"
+    )]
+    RouteParamKind { page: String, name: String, hint: String },
+
+    #[error(
+        "`{page}()` needs `{name}`, but the path `{pattern}` does not give it. \
+         Add `<{name}>` to the path, or give `{name}` a default"
+    )]
+    RouteMissingProp { page: String, name: String, pattern: String },
+
+    #[error("`{pattern}` and `{other}` match the same paths, so one of them could never show")]
+    RouteClash { pattern: String, other: String },
+
+    #[error("the `not_found` page is given no props, but `{page}()` needs `{name}`. Give it a default")]
+    NotFoundProps { page: String, name: String },
+
+    #[error("`navigate()` takes one path, e.g. `navigate(\"/users/\" + id)`, found {found} arguments")]
+    NavigateArity { found: usize },
+
+    #[error(
+        "`navigate()` takes only `replace=True` or `replace=False` besides the path, \
+         e.g. `navigate(\"?q=\" + text, replace=True)`"
+    )]
+    NavigateKeyword,
+
+    #[error(
+        "`location()` gives the URL's path and its query: unpack it into two names, \
+         e.g. `path, query = location()`, and pass it nothing"
+    )]
+    LocationBinding,
 }
