@@ -243,6 +243,57 @@ impl LogicalOp {
 }
 
 impl Expr {
+    /// The expressions directly inside this one, to change in place.
+    pub fn children_mut(&mut self) -> Vec<&mut Expr> {
+        match self {
+            Expr::Concat(parts)
+            | Expr::ListConcat(parts)
+            | Expr::List(parts)
+            | Expr::Logical { operands: parts, .. }
+            | Expr::Call { args: parts, .. } => parts.iter_mut().collect(),
+            Expr::Compare { left, right, .. } | Expr::Arith { left, right, .. } => vec![left, right],
+            Expr::Not(inner)
+            | Expr::Truthy(inner)
+            | Expr::Neg(inner)
+            | Expr::Format { value: inner, .. }
+            | Expr::Builtin { arg: inner, .. }
+            | Expr::Lambda { body: inner, .. } => vec![inner],
+            Expr::Index { base, index } => {
+                let mut found = vec![&mut **base];
+                if let Index::Dynamic(index) = index {
+                    found.push(index);
+                }
+                found
+            }
+            Expr::Slice { base, start, stop, step } => {
+                let mut found = vec![&mut **base];
+                found.extend([start, stop, step].into_iter().flatten().map(|part| &mut **part));
+                found
+            }
+            Expr::Helper { args, .. } => args.iter_mut().flatten().collect(),
+            Expr::Cond { test, then, otherwise } => vec![test, then, otherwise],
+            Expr::Dict(entries) => entries
+                .iter_mut()
+                .map(|entry| match entry {
+                    DictEntry::Pair(_, value) | DictEntry::Spread(value) => value,
+                })
+                .collect(),
+            Expr::Comprehension { elt, source, conditions, .. } => {
+                let mut found = vec![&mut **source, &mut **elt];
+                found.extend(conditions.iter_mut());
+                found
+            }
+            Expr::Contains { item, container, .. } => vec![item, container],
+            Expr::Str(_)
+            | Expr::Num(_)
+            | Expr::Bool(_)
+            | Expr::None
+            | Expr::VarRead(_)
+            | Expr::SignalRead(_)
+            | Expr::PropRead(_) => Vec::new(),
+        }
+    }
+
     /// Reactive values this expression reads, in order of first appearance.
     ///
     /// A non-empty set means the expression can change, so it gets an effect.
