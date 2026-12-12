@@ -6,7 +6,7 @@ def Counter():
     count, set_count = state(0)
 
     return div(
-        className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50",
+        className="mx-auto mt-16 flex max-w-md flex-col items-center gap-4",
         children=[
             h1(f"Clicks: {count}", className="text-4xl font-bold text-slate-800"),
             button(
