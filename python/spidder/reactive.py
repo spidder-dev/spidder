@@ -210,11 +210,31 @@ def Router(routes: dict, not_found: Optional[Callable[..., Any]] = None) -> Any:
     raise _declaration_only("Router")
 
 
-def navigate(to: str) -> None:
+def navigate(to: str, replace: bool = False) -> None:
     """Go to another page of the app, in an event handler::
 
         button("Open", on_click=lambda: navigate(f"/users/{id}"))
 
     The address bar changes and the back button returns, as with a link.
+    With ``replace=True`` the visit takes the place of the current one, as
+    for a search box that updates the query while typing::
+
+        input(value=query.get("q", ""), on_input=lambda text: navigate("?q=" + text, replace=True))
+
+    A path starting with ``/`` is within the app's folder (see ``--base``).
     """
     raise _declaration_only("navigate")
+
+
+def location() -> tuple[str, dict]:
+    """The URL, as two live values: the path within the app and the query
+    string, as a dict of its first values::
+
+        path, query = location()
+        a("Search", href="/search", className="font-bold" if path == "/search" else "")
+        p(f"Results for {query.get('q', '')}")
+
+    Both update when the URL changes, by a link, ``navigate()`` or the back
+    button, and only what reads them is written.
+    """
+    raise _declaration_only("location")

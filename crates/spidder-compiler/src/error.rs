@@ -438,4 +438,16 @@ pub enum ErrorKind {
 
     #[error("`navigate()` takes one path, e.g. `navigate(\"/users/\" + id)`, found {found} arguments")]
     NavigateArity { found: usize },
+
+    #[error(
+        "`navigate()` takes only `replace=True` or `replace=False` besides the path, \
+         e.g. `navigate(\"?q=\" + text, replace=True)`"
+    )]
+    NavigateKeyword,
+
+    #[error(
+        "`location()` gives the URL's path and its query: unpack it into two names, \
+         e.g. `path, query = location()`, and pass it nothing"
+    )]
+    LocationBinding,
 }

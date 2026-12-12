@@ -55,6 +55,10 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                         emit_attr(&var, name, value, out);
                         out.push_str(&format!("  __rt.focusSoon({var});\n"));
                     }
+                    // A link or an image at `/...` is within the app, which
+                    // may be served from a sub-folder (`--base`).
+                    ("href", _) if tag == "a" && within_app(value) => emit_url_attr(&var, name, value, out),
+                    ("src", _) if tag == "img" && within_app(value) => emit_url_attr(&var, name, value, out),
                     _ => emit_attr(&var, name, value, out),
                 }
             }
@@ -215,6 +219,33 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
     }
 }
 
+/// Whether a link's or an image's address may start with `/`: a string that
+/// does, or one worked out when the app runs.
+fn within_app(value: &Expr) -> bool {
+    match value {
+        Expr::Str(text) => text.starts_with('/') && !text.starts_with("//"),
+        Expr::Num(_) | Expr::Bool(_) | Expr::None => false,
+        _ => true,
+    }
+}
+
+/// Write an address through `__rt.appUrl`, which puts the app's folder in
+/// front of a path starting with `/`.
+fn emit_url_attr(var: &str, name: &str, value: &Expr, out: &mut String) {
+    let name_js = js_string(name);
+    match value {
+        Expr::Str(text) => out.push_str(&format!(
+            "  {var}.setAttribute({name_js}, __rt.appUrl({}));\n",
+            js_string(text),
+        )),
+        other if other.is_dynamic() => out.push_str(&format!(
+            "  __rt.effect(() => __rt.attr({var}, {name_js}, __rt.appUrl({})));\n",
+            js(other),
+        )),
+        other => out.push_str(&format!("  __rt.attr({var}, {name_js}, __rt.appUrl({}));\n", js(other))),
+    }
+}
+
 /// Write an attribute: once if it is constant, or from an effect if it reads
 /// state. `None` and `False` leave it off; `True` sets it empty.
 pub(super) fn emit_attr(var: &str, name: &str, value: &Expr, out: &mut String) {
@@ -254,7 +285,8 @@ pub(super) fn action_js(action: &Action) -> String {
             let otherwise = otherwise.as_deref().map_or("undefined".to_string(), action_js);
             format!("({} ? {} : {otherwise})", js(test), action_js(then))
         }
-        Action::Navigate(to) => format!("__rt.navigate({})", js(to)),
+        Action::Navigate { to, replace: false } => format!("__rt.navigate({})", js(to)),
+        Action::Navigate { to, replace: true } => format!("__rt.navigate({}, true)", js(to)),
     }
 }
 

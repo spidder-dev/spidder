@@ -128,7 +128,7 @@ pub(super) fn reserved(name: &str) -> Option<&'static str> {
         Some("an HTML element")
     } else if BUILTINS.contains(&name) || OTHER_PYTHON_BUILTINS.contains(&name) {
         Some("a Python builtin")
-    } else if matches!(name, "state" | "component" | "Router" | "navigate") {
+    } else if matches!(name, "state" | "component" | "Router" | "navigate" | "location") {
         Some("part of spidder")
     } else {
         None

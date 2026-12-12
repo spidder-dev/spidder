@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="spidder-base" content="/app/" />
+<title>spidder router tests, in a sub-folder</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // tests/fixtures/router.py again, served from the folder /app/, as
+  // `spidder build --base /app/` writes it: the page carries the folder in
+  // <meta name="spidder-base">. With `?release`, the release bundle.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "router.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { App } = module;
+  const testPage = location.pathname + location.search;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  // As in router.html: record whether the router took a click, then keep
+  // the browser from following the link.
+  let taken = null;
+  addEventListener("click", (event) => {
+    taken = event.defaultPrevented;
+    event.preventDefault();
+  });
+  const click = (el) => {
+    taken = null;
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    return taken;
+  };
+
+  try {
+    const app = document.getElementById("app");
+    const $ = (selector) => app.querySelector(selector);
+
+    history.replaceState(null, "", "/app/users/ada");
+    const unmount = mount(App, app);
+    check($(".user")?.textContent === "User ada", `/app/users/ada shows the page for /users/<id> (${app.textContent})`);
+
+    // Links written `/...` point inside the folder.
+    check($(".nav-home").getAttribute("href") === "/app/", `href="/" is written /app/ (${$(".nav-home").getAttribute("href")})`);
+    check($(".nav-users").getAttribute("href") === "/app/users/", "href=\"/users/\" is written /app/users/");
+    check($(".nav-out").getAttribute("href") === "https://example.com/", "a link to another site is unchanged");
+
+    check(click($(".nav-users")) === true, "the router takes a link inside the folder");
+    await settle();
+    check(location.pathname === "/app/users/" && $(".users") !== null, `and shows its page (${location.pathname})`);
+
+    $(".to-grace").click();
+    await settle();
+    check(location.pathname === "/app/users/grace" && $(".user")?.textContent === "User grace",
+      `navigate("/users/grace") goes to /app/users/grace (${location.pathname})`);
+
+    // location() gives the path within the app.
+    history.pushState(null, "", "/app/search?q=x");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    check($(".results")?.textContent === "results for x on /search", `location() leaves the folder off (${$(".results")?.textContent})`);
+    check($(".nav-link").classList.contains("active"), "so the active link is found as at the root");
+
+    // The folder itself is the app's /.
+    history.pushState(null, "", "/app");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    check($(".home") !== null, "/app (without its slash) is the app's /");
+
+    // Outside the folder is not one of the app's pages.
+    history.pushState(null, "", "/users/ada");
+    dispatchEvent(new PopStateEvent("popstate"));
+    await settle();
+    check($(".not-found") !== null && !$(".user"), `/users/ada, outside /app/, is not found (${app.textContent})`);
+    const outside = document.createElement("a");
+    outside.href = "/elsewhere";
+    outside.textContent = "elsewhere";
+    document.body.appendChild(outside);
+    check(click(outside) === false, "a link outside the folder is left to the browser");
+    outside.remove();
+
+    unmount();
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+
+  history.replaceState(null, "", testPage);
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

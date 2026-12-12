@@ -1,6 +1,6 @@
 # A Router in a real browser: tests/browser/router.html. The page changes
 # the URL with history.pushState and clicks, and checks which page shows.
-from spidder import component, state, Router, navigate, div, h1, p, a, nav, button
+from spidder import component, state, location, Router, navigate, div, h1, p, a, nav, button, input
 
 
 @component
@@ -14,6 +14,8 @@ def Users():
         h1("Users", className="users"),
         a("Ada", href="/users/ada", className="to-ada"),
         button("Open Grace", className="to-grace", on_click=lambda: navigate("/users/grace")),
+        # Tall, so the page can be scrolled and the position restored.
+        div(className="spacer", style="height: 4000px"),
     )
 
 
@@ -38,6 +40,23 @@ def Post(user: str, post: str):
 
 
 @component
+def Search():
+    # The query string, live; typing replaces the visit rather than adding one.
+    path, query = location()
+    return div(
+        input(value=query.get("q", ""), className="search", on_input=lambda text: navigate("?q=" + text, replace=True)),
+        p(f"results for {query.get('q', 'nothing')} on {path}", className="results"),
+    )
+
+
+@component
+def NavLink(label: str, to: str):
+    # The current path marks the link to the page shown.
+    path, _ = location()
+    return a(label, href=to, className="nav-link active" if path == to else "nav-link")
+
+
+@component
 def NotFound(title: str = "Not found"):
     return h1(title, className="not-found")
 
@@ -50,6 +69,7 @@ def App():
             a("Users", href="/users/", className="nav-users"),
             a("Elsewhere", href="https://example.com/", className="nav-out"),
             a("New tab", href="/users", target="_blank", className="nav-blank"),
+            NavLink("Search", "/search"),
         ),
         Router(
             {
@@ -58,6 +78,7 @@ def App():
                 "/users/<id>": User,
                 "/users/new": NewUser,
                 "/users/<user>/posts/<post>": Post,
+                "/search": Search,
             },
             not_found=NotFound,
         ),

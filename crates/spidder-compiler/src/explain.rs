@@ -134,6 +134,7 @@ impl<'a> Explainer<'a> {
                 crate::ir::Origin::Fetch => "fetched".to_string(),
                 crate::ir::Origin::Send => "sent".to_string(),
                 crate::ir::Origin::Computed => "computed".to_string(),
+                crate::ir::Origin::UrlPath | crate::ir::Origin::UrlQuery => "from the URL".to_string(),
             };
             live.push(Live::new(&signal.name, Kind::State, line_of(source, signal.at), detail));
         }
@@ -386,6 +387,7 @@ impl Report {
                 Kind::State if live.detail == "fetched" => "fetched".to_string(),
                 Kind::State if live.detail == "sent" => "set by a request".to_string(),
                 Kind::State if live.detail == "computed" => "computed".to_string(),
+                Kind::State if live.detail == "from the URL" => "from the URL".to_string(),
                 Kind::State => "state".to_string(),
                 Kind::Prop => "prop".to_string(),
                 Kind::Row => format!("row item of {}", live.detail),

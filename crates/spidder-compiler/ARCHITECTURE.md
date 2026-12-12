@@ -139,7 +139,7 @@ commented, which is easiest to read in DevTools.
 | Change how imports are found | `project/loader.rs` |
 | Change what a release build keeps or how it is minified | `bundle.rs`, `minify.rs` |
 | Change `spidder dev`, `build` or `new` | `cli/dev.rs`, `cli/build.rs`, `cli/new.rs` |
-| Change how pages are matched or links followed | `router`, `matchRoute` and `followLink` in `runtime.js`; the checks on the table are in `analyse/router.rs` |
+| Change how pages are matched, links followed or scroll kept | `router`, `matchRoute`, `followLink`, `goTo` and `restoreScroll` in `runtime.js`; the checks on the table are in `analyse/router.rs`; `--base` and `--host` in `cli/build.rs` |
 | Change a component in `spidder.ui` | Not here: [spidder-dev/components](https://github.com/spidder-dev/components), then `tools/sync-components.sh` |
 
 ## Checking a change

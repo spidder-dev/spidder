@@ -145,3 +145,38 @@ fn router_is_a_reserved_name() {
     let err = compile(source).expect_err("should reject");
     assert!(err.to_string().contains("part of spidder"), "{err}");
 }
+
+#[test]
+fn location_gives_two_live_values() {
+    let source = "@component\ndef Nav():\n    path, query = location()\n    \
+                  return p(path + query.get(\"q\", \"\"))\n";
+    let js = compile(source).unwrap_or_else(|err| panic!("{}", err.report(source, "app.py")));
+    assert!(js.contains("const path = __rt.urlPath();"), "{js}");
+    assert!(js.contains("const query = __rt.urlQuery();"), "{js}");
+}
+
+#[test]
+fn location_must_be_unpacked() {
+    for body in ["url = location()", "path, query = location(\"x\")", "a, b, c = location()"] {
+        let source = format!("@component\ndef Nav():\n    {body}\n    return p(\"x\")\n");
+        let err = compile(&source).expect_err("should reject");
+        assert!(err.to_string().contains("path, query = location()"), "{body}: {err}");
+    }
+}
+
+#[test]
+fn navigate_can_replace() {
+    let js = compiles(r#"button("Go", on_click=lambda: navigate("?q=x", replace=True))"#);
+    assert!(js.contains(r#"__rt.navigate("?q=x", true)"#), "{js}");
+    let report = error(r#"button("Go", on_click=lambda: navigate("/", push=True))"#);
+    assert!(report.contains("only `replace=True`"), "{report}");
+}
+
+#[test]
+fn links_and_images_within_the_app_go_through_its_folder() {
+    let js = compiles(r#"div(a("Home", href="/"), a("Out", href="https://example.com"), img(src="/logo.png"), img(src="logo.png"))"#);
+    assert!(js.contains(r#"setAttribute("href", __rt.appUrl("/"))"#), "{js}");
+    assert!(js.contains(r#"setAttribute("href", "https://example.com")"#), "{js}");
+    assert!(js.contains(r#"setAttribute("src", __rt.appUrl("/logo.png"))"#), "{js}");
+    assert!(js.contains(r#"setAttribute("src", "logo.png")"#), "{js}");
+}

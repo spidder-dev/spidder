@@ -36,15 +36,16 @@ pub enum Action {
     Sequence(Vec<Action>),
     /// `add() if key == "Enter" else None`: one or the other, or nothing.
     If { test: Expr, then: Box<Action>, otherwise: Option<Box<Action>> },
-    /// `navigate("/users/" + id)`: go to another page of the app.
-    Navigate(Expr),
+    /// `navigate("/users/" + id)`: go to another page of the app. With
+    /// `replace=True` the visit replaces the current one in the history.
+    Navigate { to: Expr, replace: bool },
 }
 
 impl Action {
     /// Every expression the action evaluates, in order.
     pub fn exprs(&self) -> Vec<&Expr> {
         match self {
-            Action::Set { arg, .. } | Action::Navigate(arg) => vec![arg],
+            Action::Set { arg, .. } | Action::Navigate { to: arg, .. } => vec![arg],
             Action::Call { args, .. } => args.iter().collect(),
             Action::Sequence(actions) => actions.iter().flat_map(Action::exprs).collect(),
             Action::If { test, then, otherwise } => {
@@ -219,4 +220,9 @@ pub enum Origin {
     /// `total = sum(...)` in a component body: worked out from other values,
     /// and recalculated when they change. Its `initial` is the expression.
     Computed,
+    /// The first name of `path, query = location()`: the URL's path, within
+    /// the app.
+    UrlPath,
+    /// The second: the query string, as a dict.
+    UrlQuery,
 }
