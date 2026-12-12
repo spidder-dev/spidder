@@ -1,8 +1,8 @@
-"""A widget in a subfolder. `ui` is found from the entry file's folder."""
+"""A widget in a subfolder. `parts` is found from the entry file's folder."""
 
 from spidder import component, div, p, span
 
-from ui import Badge
+from parts import Badge
 
 
 @component

@@ -1,8 +1,8 @@
-"""Components from two other files: ui.py and widgets/stat.py."""
+"""Components from two other files: parts.py and widgets/stat.py."""
 
 from spidder import component, state, div, h1
 
-from ui import Button, Card
+from parts import Button, Card
 from widgets.stat import Stat
 
 

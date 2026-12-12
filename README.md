@@ -407,8 +407,9 @@ Tailwind: one accent colour (near-black by default), soft layered shadows,
 tinted icon tiles and dark glass toasts, with short, purposeful motion that
 stops when the system asks for reduced motion. Every control has a focus
 ring for keyboard users and the ARIA roles screen readers need.
-`examples/showcase.py` shows every component on one page; see also
-`examples/gallery.py`, `examples/team.py` and `examples/projects.py`.
+`examples/gallery.py`, `examples/team.py` and `examples/projects.py` are
+apps built with them. To see every component on one page, run the playground
+in [spidder-dev/components](https://github.com/spidder-dev/components).
 
 The components are their own package on PyPI,
 [spidder-ui](https://pypi.org/project/spidder-ui/), which `pip install spidder`
