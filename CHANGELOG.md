@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.4.0
+
+A component library worth building on: a modal `Dialog`, a keyboard-driven
+`Menu` and a sortable `Table`, plus `Avatar`, `Icon`, `Progress` and
+`Skeleton`, and a new look you can make your own with one accent colour and
+`className=` on every component.
 
 ### Added
 
