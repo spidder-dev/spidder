@@ -1,0 +1,325 @@
+//! Stage 2 — component analysis.
+//!
+//! Walks the Python AST and produces a `ComponentIR`: which values are
+//! reactive, which DOM node each one feeds, and which handlers write back. The
+//! compile-time dependency discovery done here is what lets the runtime skip
+//! both a virtual tree and dependency arrays.
+//!
+//! The analyser also decides where Python and JavaScript semantics differ —
+//! truthiness, equality, the meaning of `+` — using a small kind inference:
+//! a signal's kind comes from its initial value, so `state([])` holds a list,
+//! and a prop's kind comes from its type hint, so `items: list` holds one too.
+//!
+//! A file may hold several components. Their signatures are collected first,
+//! so a component can use one defined further down, as Python allows, and
+//! every call is checked against the signature it calls.
+
+use ruff_python_ast::{self as ast, Expr as PyExpr, Stmt};
+use ruff_text_size::{Ranged, TextSize};
+
+use crate::error::{CompileError, ErrorKind};
+use crate::ir::{
+    Action, Arg, ArithOp, Definition, Builtin, Callback, CompareOp, ComponentIR, DictEntry, Expr, Fetch, Handler, Index,
+    Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Origin, Prop, PropRole,
+    RequestOptions, Send, Signal,
+};
+
+mod component;
+mod component_call;
+mod errors;
+mod events;
+mod expr;
+mod functions;
+mod imports;
+mod kinds;
+mod names;
+mod signature;
+mod view;
+
+pub use imports::{import_lines, ImportLine, ImportedName, Imported};
+pub use signature::Signature;
+
+use errors::*;
+use imports::*;
+use kinds::*;
+use names::*;
+use signature::*;
+
+/// Parse `source` and analyse every `@component` function it contains.
+///
+/// For a single file. A file that uses components from another file needs
+/// their signatures: see `analyse_module`, and `project` for loading files.
+pub fn analyse(source: &str) -> Result<ModuleIR, CompileError> {
+    let ir = analyse_module(source, &[])?.ir;
+    if ir.components.is_empty() {
+        return Err(CompileError::new(ErrorKind::NoComponent, TextSize::new(0)));
+    }
+    Ok(ir)
+}
+
+/// One analysed file: its IR, and the signatures other files need to call
+/// its components.
+pub struct Analysis {
+    pub ir: ModuleIR,
+    pub signatures: Vec<Signature>,
+}
+
+/// Analyse `source`, which may call the `imported` components.
+pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, CompileError> {
+    let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
+        CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
+    })?;
+
+    let suite = parsed.into_suite();
+    let mut functions = Vec::new();
+    let mut tops: Vec<Top> = Vec::new();
+    for stmt in &suite {
+        if let Some(func) = component_function(stmt)? {
+            functions.push(func);
+        } else if let Some(top) = top_definition(stmt)? {
+            tops.push(top);
+        }
+    }
+    if functions.is_empty() && tops.is_empty() {
+        return Err(CompileError::new(ErrorKind::NoComponent, TextSize::new(0)));
+    }
+
+    // Imported components come first, under the names this file uses.
+    let mut signatures: Vec<Signature> = Vec::new();
+    for import in imported {
+        if let Some(taken) = reserved(&import.local) {
+            let at = import_offset(source, &import.local);
+            return Err(CompileError::new(
+                ErrorKind::ReservedComponentName { name: import.local.clone(), taken },
+                at,
+            ));
+        }
+        let mut signature = import.signature.clone();
+        signature.name = import.local.clone();
+        signatures.push(signature);
+    }
+    let imported_count = signatures.len();
+
+    // Pass 1: every signature, so calls can be checked in any order.
+    for func in &functions {
+        let signature = signature(func, source)?;
+        if signatures.iter().any(|existing| existing.name == signature.name) {
+            return Err(CompileError::new(
+                ErrorKind::DuplicateComponent { name: signature.name },
+                func.range().start(),
+            ));
+        }
+        signatures.push(signature);
+    }
+    // Whether each local component renders one element. Imported ones were
+    // worked out in their own file, where their own calls make sense.
+    for index in imported_count..signatures.len() {
+        signatures[index].single = renders_one_element(&signatures, index, &mut Vec::new());
+    }
+
+    // Constants and helper signatures, top to bottom: as in Python, a
+    // constant or a default can only use what is defined above it.
+    let later: Vec<String> = tops.iter().map(|top| top.name().to_string()).collect();
+    let mut constants: Vec<Option<Expr>> = Vec::new();
+    for (index, top) in tops.iter().enumerate() {
+        let name = top.name().to_string();
+        if let Some(taken) = reserved(&name) {
+            return Err(CompileError::new(ErrorKind::ReservedName { name, taken }, top.at()));
+        }
+        if signatures.iter().any(|existing| existing.name == name) {
+            return Err(CompileError::new(ErrorKind::DuplicateComponent { name }, top.at()));
+        }
+        let above = |err: CompileError| match &err.kind {
+            ErrorKind::UnknownName { name } if later[index..].contains(name) => CompileError::new(
+                ErrorKind::UsedBeforeDefined { name: name.clone() },
+                err.offset,
+            ),
+            _ => err,
+        };
+        let analyser = Analyser::new(&signatures);
+        let signature = match top {
+            Top::Constant { value, .. } => {
+                let value = analyser.expr(value).map_err(above)?;
+                let kind = analyser.kind(&value);
+                constants.push(Some(value));
+                Signature {
+                    name,
+                    params: Vec::new(),
+                    returns: None,
+                    single: false,
+                    defines: Defines::Constant(kind),
+                }
+            }
+            Top::Function(func) => {
+                constants.push(None);
+                let params = helper_params(func, &analyser).map_err(above)?;
+                Signature { name, params, returns: None, single: false, defines: Defines::Function }
+            }
+        };
+        signatures.push(signature);
+    }
+
+    // Names imported from a file that was not given to us: calling one as a
+    // component is an error that says where it should come from.
+    let unresolved: Vec<(String, String)> = import_lines(source)?
+        .into_iter()
+        .filter(|line| line.module != "spidder")
+        .flat_map(|line| {
+            line.names.into_iter().map(move |name| (name.local, line.module.clone()))
+        })
+        .filter(|(local, _)| !imported.iter().any(|import| &import.local == local))
+        .collect();
+
+    // Pass 2: every body.
+    let local = &signatures[imported_count..imported_count + functions.len()];
+    let components = functions
+        .iter()
+        .zip(local)
+        .map(|(func, signature)| {
+            let mut analyser = Analyser::new(&signatures);
+            analyser.unresolved = &unresolved;
+            analyser.component(func, signature)
+        })
+        .collect::<Result<_, _>>()?;
+    let helpers = &signatures[imported_count + functions.len()..];
+    let mut definitions = Vec::new();
+    for ((top, constant), signature) in tops.iter().zip(constants).zip(helpers) {
+        definitions.push(match (top, constant) {
+            (Top::Constant { .. }, Some(value)) => {
+                Definition::Constant { name: signature.name.clone(), value }
+            }
+            (Top::Function(func), _) => {
+                let mut analyser = Analyser::new(&signatures);
+                analyser.unresolved = &unresolved;
+                analyser.helper(func, signature)?
+            }
+            _ => unreachable!("a constant always has its value"),
+        });
+    }
+
+    // One import per module, for the code generator.
+    let mut imports: Vec<ModuleImport> = Vec::new();
+    for import in imported {
+        let pair = (import.name.clone(), import.local.clone());
+        match imports.iter_mut().find(|existing| existing.module == import.module) {
+            Some(existing) => existing.names.push(pair),
+            None => imports.push(ModuleImport { module: import.module.clone(), names: vec![pair] }),
+        }
+    }
+
+    let own = signatures.split_off(imported_count);
+    Ok(Analysis { ir: ModuleIR { imports, definitions, components }, signatures: own })
+}
+
+/// Whether the component at `index` renders exactly one element, so it can be
+/// a list row. Follows components that return another component.
+fn renders_one_element(signatures: &[Signature], index: usize, visited: &mut Vec<usize>) -> bool {
+    if visited.contains(&index) {
+        return false;
+    }
+    visited.push(index);
+    let signature = &signatures[index];
+    match signature.returns.as_deref() {
+        // An imported component: already decided in its own file. A local
+        // component that does not return a call is not one element either.
+        None => signature.single,
+        Some(callee) if ELEMENTS.contains(&callee) => true,
+        Some(callee) => signatures
+            .iter()
+            .position(|other| other.name == callee)
+            .is_some_and(|next| renders_one_element(signatures, next, visited)),
+    }
+}
+
+/// What is in scope while walking one component: its props, signals and
+/// loop variables, and the signatures of every component it may call.
+#[derive(Clone)]
+struct Analyser<'a> {
+    components: &'a [Signature],
+    /// The component being analysed, whose parameters are its props.
+    current: Option<&'a Signature>,
+    signals: Vec<Signal>,
+    /// Innermost last, so inner loop variables shadow outer names.
+    locals: Vec<(String, LocalKind)>,
+    /// Names imported from modules that were not compiled with this file:
+    /// (local name, module).
+    unresolved: &'a [(String, String)],
+    /// Functions the body defines, callable from handlers, with the most
+    /// arguments each takes: `reload` from `fetch` takes none, `create`
+    /// from `post` an optional body.
+    functions: Vec<(String, usize)>,
+}
+
+impl<'a> Analyser<'a> {
+    fn new(components: &'a [Signature]) -> Self {
+        Self {
+            components,
+            current: None,
+            signals: Vec::new(),
+            locals: Vec::new(),
+            unresolved: &[],
+            functions: Vec::new(),
+        }
+    }
+
+    /// The current component's prop with this name, unless a loop variable
+    /// shadows it.
+    fn prop(&self, name: &str) -> Option<&'a Param> {
+        if self.local(name).is_some() {
+            return None;
+        }
+        self.current?.param(name)
+    }
+
+    /// Whether `name` is a function the body defined (`reload`), not
+    /// shadowed by a loop variable or lambda parameter.
+    fn is_function(&self, name: &str) -> bool {
+        self.function_arity(name).is_some()
+    }
+
+    /// Whether `name` is a state setter, not shadowed by a local name.
+    /// A setter is a function of one argument, so it can be passed where a
+    /// callback goes: `on_change=set_size` is `lambda v: set_size(v)`.
+    fn is_setter(&self, name: &str) -> bool {
+        self.local(name).is_none()
+            && !name.is_empty()
+            && self.signals.iter().any(|signal| signal.setter == name)
+    }
+
+    /// The most arguments a function the body defined takes.
+    fn function_arity(&self, name: &str) -> Option<usize> {
+        if self.local(name).is_some() {
+            return None;
+        }
+        self.functions.iter().find(|(function, _)| function == name).map(|(_, arity)| *arity)
+    }
+
+    /// The component with this name.
+    fn signature(&self, name: &str) -> Option<&'a Signature> {
+        self.components.iter().find(|signature| signature.name == name && signature.is_component())
+    }
+
+    /// The helper or constant with this name, defined at the top of this
+    /// file or imported.
+    fn definition(&self, name: &str) -> Option<&'a Signature> {
+        self.components.iter().find(|signature| signature.name == name && !signature.is_component())
+    }
+
+    /// Whether a component's view is exactly one element, so it can be a
+    /// list row. Worked out once per component, in its own file.
+    fn single_element(&self, name: &str) -> bool {
+        self.signature(name).is_some_and(|signature| signature.single)
+    }
+
+    /// A copy of this scope with one more loop variable.
+    fn with_local(&self, name: &str, kind: LocalKind) -> Self {
+        let mut inner = self.clone();
+        inner.locals.push((name.to_string(), kind));
+        inner
+    }
+
+    fn local(&self, name: &str) -> Option<LocalKind> {
+        self.locals.iter().rev().find(|(local, _)| local == name).map(|(_, kind)| kind.clone())
+    }
+
+}

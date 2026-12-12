@@ -1,0 +1,301 @@
+//! Views: DOM construction for elements, text, conditionals, keyed lists
+//! and component calls, plus one effect per value that can change.
+
+use super::*;
+
+/// Elements created in the SVG namespace.
+pub(super) const SVG_TAGS: &[&str] = &["svg", "path", "circle"];
+
+/// Elements whose keys do something of their own (typing, clicking), so a
+/// keydown handler on them leaves the browser's behaviour alone.
+pub(super) const NATIVE_KEYS: &[&str] = &["input", "textarea", "select", "button", "a"];
+
+/// Emit construction code for one node, returning the JS variable holding it.
+pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
+    match node {
+        Node::Element { tag, class_name, attrs, handlers, children, .. } => {
+            let var = next_var(counter, "el");
+            let svg = SVG_TAGS.contains(&tag.as_str());
+            if svg {
+                out.push_str(&format!(
+                    "  const {var} = document.createElementNS(\"http://www.w3.org/2000/svg\", {tag});\n",
+                    tag = js_string(tag),
+                ));
+            } else {
+                out.push_str(&format!(
+                    "  const {var} = document.createElement({tag});\n",
+                    tag = js_string(tag),
+                ));
+            }
+
+            match class_name {
+                // An SVG element's `className` is read-only.
+                Some(Expr::Str(classes)) if svg => out.push_str(&format!(
+                    "  {var}.setAttribute(\"class\", {classes});\n",
+                    classes = js_string(classes),
+                )),
+                Some(Expr::Str(classes)) => out.push_str(&format!(
+                    "  {var}.className = {classes};\n",
+                    classes = js_string(classes),
+                )),
+                Some(classes) => emit_attr(&var, "class", classes, out),
+                None => {}
+            }
+            // A select can only show a value once its options exist, so its
+            // `value` is written after the children are appended.
+            let after_children = |name: &str| tag == "select" && name == "value";
+            for (name, value) in attrs.iter().filter(|(name, _)| !after_children(name)) {
+                match (name.as_str(), value) {
+                    // Shown with `showModal()` once on the page: Escape,
+                    // focus kept inside, the rest of the page inert.
+                    ("modal", _) => out.push_str(&format!("  __rt.modal({var});\n")),
+                    // The attribute only works on page load; an element
+                    // that appears later is focused by the runtime.
+                    ("autofocus", Expr::Bool(true)) => {
+                        emit_attr(&var, name, value, out);
+                        out.push_str(&format!("  __rt.focusSoon({var});\n"));
+                    }
+                    _ => emit_attr(&var, name, value, out),
+                }
+            }
+            for handler in handlers {
+                // One listener per event. It runs the setter, which notifies
+                // only the effects subscribed to that signal. The event object
+                // itself is never passed on: a handler that takes a parameter
+                // receives the event's value instead (`__rt.value`).
+                let value = "__rt.value(__e)";
+                // A submitted form must not reload the page.
+                // Arrow keys and Space on a custom widget (a menu, say) must
+                // not scroll the page; form controls and buttons keep theirs.
+                let prevent = if handler.event == "submit" {
+                    "__e.preventDefault(); "
+                } else if handler.event == "keydown" && !NATIVE_KEYS.contains(&tag.as_str()) {
+                    "__rt.widgetKeys(__e); "
+                } else {
+                    ""
+                };
+                let body = match &handler.callback {
+                    Callback::Lambda { params, action } => match params.as_slice() {
+                        [param] => format!(
+                            "{{ {prevent}const {} = {value}; {}; }}",
+                            js_ident(param),
+                            action_js(action)
+                        ),
+                        _ if prevent.is_empty() => action_js(action),
+                        _ => format!("{{ {prevent}{}; }}", action_js(action)),
+                    },
+                    // A callback prop may be None (`on_close=None`), which
+                    // means "no handler", as it would for the element.
+                    Callback::Forward(name) => {
+                        let name = js_ident(name);
+                        let arg = if handler.gives_value { value } else { "" };
+                        format!("{{ {prevent}if ({name}) {name}({arg}); }}")
+                    }
+                };
+                let param = if body.contains("__e") { "__e" } else { "" };
+                out.push_str(&format!(
+                    "  {var}.addEventListener({event}, ({param}) => {body});\n",
+                    event = js_string(&handler.event),
+                ));
+            }
+
+            for child in children {
+                let child_var = emit_node(child, out, counter);
+                out.push_str(&format!("  {var}.appendChild({child_var});\n"));
+            }
+            for (name, value) in attrs.iter().filter(|(name, _)| after_children(name)) {
+                emit_attr(&var, name, value, out);
+            }
+            var
+        }
+
+        Node::Text(expr) => {
+            let var = next_var(counter, "txt");
+            if expr.is_dynamic() {
+                // A dynamic text child gets its own text node and its own
+                // effect, so a change rewrites exactly this node.
+                out.push_str(&format!("  const {var} = document.createTextNode(\"\");\n"));
+                out.push_str(&format!(
+                    "  __rt.effect(() => {{ {var}.data = {value}; }});\n",
+                    value = display(expr),
+                ));
+            } else {
+                out.push_str(&format!(
+                    "  const {var} = document.createTextNode({value});\n",
+                    value = static_text(expr),
+                ));
+            }
+            var
+        }
+
+        Node::Show { test, then, otherwise, .. } => {
+            let var = next_var(counter, "show");
+            let then_js = closure("", then.as_deref(), counter);
+            let else_js = closure("", otherwise.as_deref(), counter);
+            out.push_str(&format!(
+                "  const {var} = __rt.when(() => {test}, {then_js}, {else_js});\n",
+                test = js(test),
+            ));
+            var
+        }
+
+        Node::Each { source, var: item, unpack, key, row, .. } => {
+            let var = next_var(counter, "list");
+            let param = js_ident(item);
+            // The key sees the plain item, destructured like the loop.
+            let key_js = match key {
+                Some(key) => format!("({}) => {}", pattern(item, unpack), js(key)),
+                None => "null".into(),
+            };
+            let row_js = closure(&param, Some(row), counter);
+            out.push_str(&format!(
+                "  const {var} = __rt.each(() => {source}, {key_js}, {row_js});\n",
+                source = js(source),
+            ));
+            var
+        }
+
+        Node::Component { name, args, .. } => {
+            let var = next_var(counter, "c");
+            let fields: Vec<String> = args
+                .iter()
+                .map(|(prop, arg)| {
+                    let value = match arg {
+                        // A getter, so the child tracks what it reads.
+                        Arg::Value(expr) => format!("() => {}", js(expr)),
+                        Arg::Callback(callback) => callback_js(callback),
+                        // Built by the child, where and when it places them.
+                        Arg::Children(nodes) if nodes.is_empty() => "null".into(),
+                        Arg::Children(nodes) => children_closure(nodes, counter),
+                    };
+                    format!("{prop}: {value}")
+                })
+                .collect();
+            let props = if fields.is_empty() {
+                String::new()
+            } else {
+                format!("{{ {} }}", fields.join(", "))
+            };
+            out.push_str(&format!("  const {var} = {}({props});\n", js_ident(name)));
+            var
+        }
+
+        Node::Slot(name) => {
+            let var = next_var(counter, "slot");
+            out.push_str(&format!(
+                "  const {var} = {name} ? {name}() : document.createDocumentFragment();\n",
+                name = js_ident(name),
+            ));
+            var
+        }
+    }
+}
+
+/// Write an attribute: once if it is constant, or from an effect if it reads
+/// state. `None` and `False` leave it off; `True` sets it empty.
+pub(super) fn emit_attr(var: &str, name: &str, value: &Expr, out: &mut String) {
+    let name_js = js_string(name);
+    match value {
+        Expr::Str(text) | Expr::Num(text) => out.push_str(&format!(
+            "  {var}.setAttribute({name_js}, {value});\n",
+            value = js_string(text),
+        )),
+        Expr::Bool(true) => out.push_str(&format!("  {var}.setAttribute({name_js}, \"\");\n")),
+        Expr::Bool(false) | Expr::None => {}
+        other if other.is_dynamic() => out.push_str(&format!(
+            "  __rt.effect(() => __rt.attr({var}, {name_js}, {value}));\n",
+            value = js(other),
+        )),
+        other => out.push_str(&format!(
+            "  __rt.attr({var}, {name_js}, {value});\n",
+            value = js(other),
+        )),
+    }
+}
+
+/// A lambda's body as a JavaScript call.
+pub(super) fn action_js(action: &Action) -> String {
+    match action {
+        Action::Set { setter, arg } => format!("{}({})", js_ident(setter), js(arg)),
+        Action::Call { callback, args } => {
+            let args: Vec<String> = args.iter().map(js).collect();
+            format!("{}({})", js_ident(callback), args.join(", "))
+        }
+        // One expression, so it fits anywhere a single call did.
+        Action::Sequence(actions) => {
+            let actions: Vec<String> = actions.iter().map(action_js).collect();
+            format!("({})", actions.join(", "))
+        }
+        Action::If { test, then, otherwise } => {
+            let otherwise = otherwise.as_deref().map_or("undefined".to_string(), action_js);
+            format!("({} ? {} : {otherwise})", js(test), action_js(then))
+        }
+    }
+}
+
+/// `{ headers: () => ..., credentials: "include" }`, or `None` when no
+/// option was given. Headers are a getter, read when the request is made.
+pub(super) fn options_js(options: &crate::ir::RequestOptions) -> Option<String> {
+    let mut fields = Vec::new();
+    if let Some(headers) = &options.headers {
+        fields.push(format!("headers: () => {}", js(headers)));
+    }
+    if let Some(credentials) = &options.credentials {
+        fields.push(format!("credentials: {}", js_string(credentials)));
+    }
+    (!fields.is_empty()).then(|| format!("{{ {} }}", fields.join(", ")))
+}
+
+/// A callback passed to a component, as a JavaScript function.
+pub(super) fn callback_js(callback: &Callback) -> String {
+    match callback {
+        Callback::Lambda { params, action } => {
+            let params: Vec<String> = params.iter().map(|param| js_ident(param)).collect();
+            format!("({}) => {}", params.join(", "), action_js(action))
+        }
+        Callback::Forward(name) => js_ident(name),
+    }
+}
+
+/// A builder for the elements passed as `children`: one node, or a fragment
+/// holding several.
+pub(super) fn children_closure(nodes: &[Node], counter: &mut usize) -> String {
+    if let [node] = nodes {
+        return closure("", Some(node), counter);
+    }
+    let mut body = String::new();
+    let fragment = next_var(counter, "frag");
+    body.push_str(&format!("  const {fragment} = document.createDocumentFragment();\n"));
+    for node in nodes {
+        let child = emit_node(node, &mut body, counter);
+        body.push_str(&format!("  {fragment}.appendChild({child});\n"));
+    }
+    let mut out = "() => {\n".to_string();
+    for line in body.lines() {
+        out.push_str("  ");
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str(&format!("    return {fragment};\n  }}"));
+    out
+}
+
+/// Emit a builder closure for a branch or a list row, or `null` for `None`.
+///
+/// Builders run only when needed, so a hidden branch is never constructed.
+pub(super) fn closure(param: &str, node: Option<&Node>, counter: &mut usize) -> String {
+    let Some(node) = node else {
+        return "null".into();
+    };
+    let mut body = String::new();
+    let root = emit_node(node, &mut body, counter);
+
+    let mut out = format!("({param}) => {{\n");
+    for line in body.lines() {
+        out.push_str("  ");
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str(&format!("    return {root};\n  }}"));
+    out
+}

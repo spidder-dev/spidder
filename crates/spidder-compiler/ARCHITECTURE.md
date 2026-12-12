@@ -1,0 +1,156 @@
+# How the compiler is laid out
+
+A map of `crates/spidder-compiler/src` for someone about to change it. It
+assumes you know Python; the little Rust you need to find your way is
+explained where it comes up.
+
+## The pipeline
+
+A component file goes through four stages. Each one is a folder or a file,
+and each hands the next a plain data structure:
+
+```text
+app.py
+  │  ruff_python_parser          Python source -> syntax tree (off the shelf)
+  ▼
+analyse/                         syntax tree -> IR; every decision is made here
+  │
+  ▼
+ir/                              the IR: what each component does, as data
+  │
+  ▼
+codegen/                         IR -> JavaScript; spells out the decisions
+  │
+  ▼
+bundle.rs + minify.rs            release builds only: one minified file,
+                                 holding only the runtime the app uses
+```
+
+Two rules keep the stages apart, and most review comments come back to them:
+
+1. **The analyser decides; the code generator only spells it out.** Where
+   Python and JavaScript disagree (truthiness, `==`, `+`, sorting), the
+   analyser records which behaviour applies in the IR, for example
+   `CompareOp::DeepEq` or `Expr::Truthy`. If you find yourself checking a
+   Python rule in `codegen/`, it belongs in `analyse/`.
+2. **The IR is the contract.** `explain`, `lint` and the code generator all
+   read the same IR, so the report `spidder explain` prints cannot drift from
+   the code that runs. A WASM backend would replace `codegen/` and nothing
+   else.
+
+Every error carries a byte offset into the `.py` file (`error.rs`), so it is
+reported with the Python line and column. Keep it that way: an error the
+user cannot find in their own code is a bug.
+
+## The files
+
+A folder with a `mod.rs` is one Rust module split over several files.
+`mod.rs` holds the module's entry points and its main type; the other files
+add to it. Items marked `pub(super)` are shared within the folder only.
+
+### `analyse/`: Python to IR
+
+The analyser is one struct, `Analyser` (in `mod.rs`), that walks a
+component's syntax tree. Each file adds the methods for one part of Python:
+
+| File | What it handles |
+|---|---|
+| `mod.rs` | Entry points (`analyse`, `analyse_module`), the `Analyser` struct, local variables in scope |
+| `names.rs` | The names spidder knows: HTML elements, events, supported builtins and methods, `state`/`fetch`/`post` |
+| `imports.rs` | `from x import Y` lines, and which components a file can then call |
+| `signature.rs` | What each component and helper takes, read before any body, so calls can be checked |
+| `component.rs` | A component's body: state, computed values, requests, lifecycle hooks |
+| `view.rs` | The view it returns: elements, text, `a if c else b`, list comprehensions |
+| `component_call.rs` | Calling another component: arguments checked, `children=` passed as a slot |
+| `functions.rs` | Calling a helper function the file defines |
+| `events.rs` | `on_click=lambda: ...` and the actions a handler can take |
+| `expr.rs` | Expressions: operators, f-strings, builtins, methods, comprehensions |
+| `kinds.rs` | The small type inference that decides where Python and JavaScript disagree |
+| `errors.rs` | Error messages that look at what was written to suggest a fix |
+
+### `ir/`: the data between the stages
+
+| File | What it defines |
+|---|---|
+| `mod.rs` | `ModuleIR` (one file) and `ComponentIR` (one component): state, requests, lifecycle hooks |
+| `expr.rs` | `Expr`: every value a view or handler computes, with its Python meaning decided |
+| `view.rs` | `Node`, the element tree, plus props, handlers and actions |
+
+Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
+`crate::ir::Expr` whichever file it lives in.
+
+### `codegen/`: IR to JavaScript
+
+| File | What it writes |
+|---|---|
+| `mod.rs` | One exported function per component, the imports, and the bundled form |
+| `view.rs` | DOM construction for each `Node`, and one effect per value that can change |
+| `expr.rs` | The JavaScript for each `Expr`, and safe names and strings |
+
+### Projects, builds and the command
+
+| File | What it does |
+|---|---|
+| `project/mod.rs` | `Project`: an entry file and every file it imports, compiled together |
+| `project/loader.rs` | Finds imported files the way Python does, analyses each once, dependencies first |
+| `project/class_merging.rs` | Leaves out the runtime's class merging when no caller restyles a component |
+| `library.rs` | Where `spidder.ui` comes from: the installed `spidder-ui` package, else the built-in copy in `library/` |
+| `bundle.rs` | Release builds: keeps only the runtime the app calls, wraps each module in its own scope |
+| `minify.rs` | Removes comments and indentation, nothing else, so it cannot change behaviour |
+| `explain.rs` | `spidder explain`: prints which page writes each value causes, read off the IR |
+| `lint.rs` | Warnings for code that runs but probably not as meant (class names Tailwind cannot see) |
+| `error.rs` | Every compile error, its message and its hint |
+| `cli/` | The `spidder` command: `new`, `dev` (live-reload server), `build`, `explain`, and Tailwind |
+| `bin/` | The two programs, `spidder` and `spidderc`, both one line into `cli/` |
+| `runtime.js` | The JavaScript the compiled code calls: signals, effects, lists, Python's rules |
+
+`runtime.js` is deliberately one file. Release builds split it into its
+top-level declarations and keep only those the app uses (`bundle.rs`), so
+its size costs an app nothing. Development builds serve it whole and
+commented, which is easiest to read in DevTools.
+
+## Following one feature through
+
+`count + 1` in a click handler:
+
+1. `analyse/events.rs` reads `on_click=lambda: set_count(count + 1)` and
+   records `Action::Set`, which sets the `count` signal.
+2. `analyse/expr.rs` turns `count + 1` into an `Expr`. `analyse/kinds.rs`
+   knows `count` holds an `int` (from `state(0)`), so plain JavaScript `+`
+   gives Python's answer and no runtime helper is needed.
+3. `codegen/view.rs` writes the listener, and `codegen/expr.rs` writes the
+   addition:
+   `addEventListener("click", () => set_count((count.get() + 1)))`.
+   The text showing `count` gets its own effect, the only code that runs
+   when `count` changes.
+4. In a release build, `bundle.rs` keeps the runtime functions the app
+   calls (`signal`, `effect`, `str`) and drops the rest.
+
+## Where to make a change
+
+| You want to | Change |
+|---|---|
+| Support another Python builtin or `str` method | A row in `FUNCTIONS` or `METHODS` in `analyse/names.rs`, its function in `runtime.js`, the list in its error in `error.rs`, and cases in `tests/python-semantics.mjs` |
+| Support another HTML element | `ELEMENTS` in `analyse/names.rs` |
+| Pass a value to handlers of another event (`on_x=lambda v: ...`) | `VALUE_EVENTS` in `analyse/names.rs`, and `value` in `runtime.js`; any `on_<event>` without one already works |
+| Support a new kind of expression | A variant in `ir/expr.rs`, reading it in `analyse/expr.rs`, writing it in `codegen/expr.rs` |
+| Improve an error message | `error.rs`, and `analyse/errors.rs` if it should quote the code |
+| Change how imports are found | `project/loader.rs` |
+| Change what a release build keeps or how it is minified | `bundle.rs`, `minify.rs` |
+| Change `spidder dev`, `build` or `new` | `cli/dev.rs`, `cli/build.rs`, `cli/new.rs` |
+| Change a component in `spidder.ui` | Not here: [spidder-dev/components](https://github.com/spidder-dev/components), then `tools/sync-components.sh` |
+
+## Checking a change
+
+From the repository root:
+
+```sh
+cargo test                  # the Rust tests, in crates/spidder-compiler/tests
+./tests/run-browser.sh      # the compiled output in real Chrome, dev and release builds
+```
+
+`cargo test` covers the analyser, errors and CLI. The browser suite is what
+proves the generated code does the right thing: it runs every fixture in
+`tests/fixtures/` against Chrome's DOM, checks Python's answers against
+CPython, and counts DOM writes to show that only what changed is written.
+Any change to `analyse/`, `codegen/` or `runtime.js` should pass both.

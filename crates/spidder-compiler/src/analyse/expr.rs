@@ -1,0 +1,591 @@
+//! Expressions: Python values, operators, f-strings, comprehensions and
+//! builtin calls, turned into the IR's `Expr` with Python's meaning kept.
+
+use super::*;
+
+/// Convert a numeric literal, optionally negated.
+pub(super) fn number(value: &ast::Number, negate: bool, offset: TextSize) -> Result<Expr, CompileError> {
+    let text = match value {
+        ast::Number::Int(int) => int.to_string(),
+        ast::Number::Float(float) => float.to_string(),
+        ast::Number::Complex { .. } => {
+            return Err(CompileError::new(
+                ErrorKind::UnsupportedExpr { found: "complex number" },
+                offset,
+            ));
+        }
+    };
+    Ok(Expr::Num(if negate { format!("-{text}") } else { text }))
+}
+
+/// Convert a subscript index. Literals only, so mistakes surface at compile time.
+pub(super) fn index(slice: &PyExpr) -> Result<Index, CompileError> {
+    let offset = slice.range().start();
+    let position = |value: &ast::Number, negate: bool| match value {
+        ast::Number::Int(int) => int
+            .as_i64()
+            .map(|n| Index::Position(if negate { -n } else { n }))
+            .ok_or_else(|| {
+                CompileError::new(ErrorKind::UnsupportedIndex { found: "an oversized integer" }, offset)
+            }),
+        _ => Err(CompileError::new(
+            ErrorKind::UnsupportedIndex { found: "a non-integer number" },
+            offset,
+        )),
+    };
+    match slice {
+        PyExpr::StringLiteral(key) => Ok(Index::Key(key.value.to_str().to_string())),
+        PyExpr::NumberLiteral(lit) => position(&lit.value, false),
+        PyExpr::UnaryOp(unary) if matches!(unary.op, ast::UnaryOp::USub) => {
+            match unary.operand.as_ref() {
+                PyExpr::NumberLiteral(lit) => position(&lit.value, true),
+                _ => Err(CompileError::new(ErrorKind::UnsupportedIndex { found: "an expression" }, offset)),
+            }
+        }
+        PyExpr::Slice(_) => {
+            Err(CompileError::new(ErrorKind::UnsupportedIndex { found: "a slice" }, offset))
+        }
+        _ => Err(CompileError::new(ErrorKind::UnsupportedIndex { found: "an expression" }, offset)),
+    }
+}
+
+/// Whether an expression is a literal string, number, boolean or `None`.
+pub(super) fn is_scalar_literal(expr: &Expr) -> bool {
+    matches!(expr, Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None)
+}
+
+/// The arithmetic operator a Python operator is, other than `+`.
+pub(super) fn arith_op(op: ast::Operator) -> Option<ArithOp> {
+    Some(match op {
+        ast::Operator::Sub => ArithOp::Sub,
+        ast::Operator::Mult => ArithOp::Mul,
+        ast::Operator::Div => ArithOp::Div,
+        ast::Operator::FloorDiv => ArithOp::FloorDiv,
+        ast::Operator::Mod => ArithOp::Mod,
+        ast::Operator::Pow => ArithOp::Pow,
+        _ => return None,
+    })
+}
+
+/// Whether an f-string format spec is one the runtime understands:
+/// `[[fill]align][sign][0][width][,][.precision][type]`, with type one of
+/// `d f e % s` or none.
+pub(super) fn valid_format_spec(spec: &str) -> bool {
+    let chars: Vec<char> = spec.chars().collect();
+    let mut i = 0;
+    let align = |c: char| matches!(c, '<' | '>' | '^' | '=');
+    if chars.len() >= 2 && align(chars[1]) {
+        i = 2;
+    } else if !chars.is_empty() && align(chars[0]) {
+        i = 1;
+    }
+    if i < chars.len() && matches!(chars[i], '+' | '-' | ' ') {
+        i += 1;
+    }
+    while i < chars.len() && chars[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i < chars.len() && chars[i] == ',' {
+        i += 1;
+    }
+    if i < chars.len() && chars[i] == '.' {
+        i += 1;
+        let start = i;
+        while i < chars.len() && chars[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == start {
+            return false;
+        }
+    }
+    if i < chars.len() && matches!(chars[i], 'd' | 'f' | 'e' | '%' | 's') {
+        i += 1;
+    }
+    i == chars.len()
+}
+
+impl<'a> Analyser<'a> {
+    /// Analyse a value expression, resolving names to signal reads.
+    pub(super) fn expr(&self, expr: &PyExpr) -> Result<Expr, CompileError> {
+        let offset = expr.range().start();
+        match expr {
+            PyExpr::StringLiteral(lit) => Ok(Expr::Str(lit.value.to_str().to_string())),
+            PyExpr::NumberLiteral(lit) => number(&lit.value, false, offset),
+            PyExpr::BooleanLiteral(lit) => Ok(Expr::Bool(lit.value)),
+            PyExpr::NoneLiteral(_) => Ok(Expr::None),
+
+            // `-1` is a literal; `-x` negates at run time.
+            PyExpr::UnaryOp(unary) if matches!(unary.op, ast::UnaryOp::USub) => {
+                match unary.operand.as_ref() {
+                    PyExpr::NumberLiteral(lit) => number(&lit.value, true, offset),
+                    other => Ok(Expr::Neg(Box::new(self.expr(other)?))),
+                }
+            }
+            // `+x` is `x` for a number; `pos` checks it is one.
+            PyExpr::UnaryOp(unary) if matches!(unary.op, ast::UnaryOp::UAdd) => Ok(Expr::Call {
+                function: "pyPos".into(),
+                args: vec![self.expr(&unary.operand)?],
+            }),
+
+            // `a - b`, `a * b`, `a / b`, `a // b`, `a % b`, `a ** b`.
+            PyExpr::BinOp(binop) if arith_op(binop.op).is_some() => Ok(Expr::Arith {
+                op: arith_op(binop.op).expect("checked"),
+                left: Box::new(self.expr(&binop.left)?),
+                right: Box::new(self.expr(&binop.right)?),
+            }),
+
+            PyExpr::Name(name) => {
+                let id = name.id.to_string();
+                match self.local(&id) {
+                    // A row's item is reactive; a plain loop value is not.
+                    Some(LocalKind::Row) => Ok(Expr::SignalRead(id)),
+                    Some(LocalKind::Value) => Ok(Expr::VarRead(id)),
+                    Some(LocalKind::RowPart(item, position)) => Ok(Expr::Index {
+                        base: Box::new(Expr::SignalRead(item)),
+                        index: Index::Position(position as i64),
+                    }),
+                    None if self.current.and_then(|current| current.param(&id)).is_some() => {
+                        let prop = self.prop(&id).expect("not shadowed");
+                        match prop.role {
+                            PropRole::Value => Ok(Expr::PropRead(id)),
+                            PropRole::Callback => {
+                                Err(CompileError::new(ErrorKind::CallbackAsValue { name: id }, offset))
+                            }
+                            PropRole::Children => {
+                                Err(CompileError::new(ErrorKind::ChildrenAsValue { name: id }, offset))
+                            }
+                        }
+                    }
+                    None if self.signals.iter().any(|signal| signal.name == id) => {
+                        // A read inside a dynamic position is what creates
+                        // the subscription — this is the whole dependency graph.
+                        Ok(Expr::SignalRead(id))
+                    }
+                    None if self.signals.iter().any(|signal| signal.setter == id) => {
+                        Ok(Expr::VarRead(id))
+                    }
+                    None if self.is_function(&id) => {
+                        Err(CompileError::new(ErrorKind::CallbackAsValue { name: id }, offset))
+                    }
+                    // A constant from the top of this file, or imported.
+                    None if self.definition(&id).is_some() => {
+                        match self.definition(&id).expect("checked").defines {
+                            Defines::Constant(_) => Ok(Expr::VarRead(id)),
+                            _ => Err(CompileError::new(ErrorKind::HelperAsValue { name: id }, offset)),
+                        }
+                    }
+                    None => Err(CompileError::new(ErrorKind::UnknownName { name: id }, offset)),
+                }
+            }
+
+            // `"Hello " + name`, `count + 1`, `todos + [new]`.
+            PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::Add) => {
+                let mut parts = Vec::new();
+                self.flatten_add(binop, &mut parts)?;
+                self.addition(parts, offset)
+            }
+
+            PyExpr::FString(fstring) => {
+                let mut parts = Vec::new();
+                for element in fstring.value.elements() {
+                    match element {
+                        ast::InterpolatedStringElement::Literal(literal) => {
+                            parts.push(Expr::Str(literal.value.to_string()));
+                        }
+                        ast::InterpolatedStringElement::Interpolation(interpolation) => {
+                            let value = self.expr(&interpolation.expression)?;
+                            let repr = match interpolation.conversion {
+                                ast::ConversionFlag::None | ast::ConversionFlag::Str => false,
+                                ast::ConversionFlag::Repr => true,
+                                ast::ConversionFlag::Ascii => {
+                                    return Err(CompileError::new(
+                                        ErrorKind::UnsupportedExpr { found: "`!a` in an f-string (use `!r`)" },
+                                        interpolation.range().start(),
+                                    ));
+                                }
+                            };
+                            let spec = match &interpolation.format_spec {
+                                None => String::new(),
+                                Some(spec) => {
+                                    let mut text = String::new();
+                                    for part in spec.elements.iter() {
+                                        match part {
+                                            ast::InterpolatedStringElement::Literal(literal) => {
+                                                text.push_str(&literal.value);
+                                            }
+                                            ast::InterpolatedStringElement::Interpolation(_) => {
+                                                return Err(CompileError::new(
+                                                    ErrorKind::UnsupportedExpr {
+                                                        found: "a computed format spec (write it out, e.g. `{x:.2f}`)",
+                                                    },
+                                                    spec.range().start(),
+                                                ));
+                                            }
+                                        }
+                                    }
+                                    text
+                                }
+                            };
+                            if spec.is_empty() && !repr {
+                                parts.push(value);
+                            } else {
+                                if !spec.is_empty() && !valid_format_spec(&spec) {
+                                    return Err(CompileError::new(
+                                        ErrorKind::FormatSpec { spec },
+                                        interpolation.range().start(),
+                                    ));
+                                }
+                                parts.push(Expr::Format { value: Box::new(value), spec, repr });
+                            }
+                        }
+                    }
+                }
+                // Guarantees the result is a string even for `f"{count}"`.
+                if !parts.iter().any(|part| matches!(part, Expr::Str(_))) {
+                    parts.insert(0, Expr::Str(String::new()));
+                }
+                Ok(Expr::Concat(parts))
+            }
+
+            // `count > 0`, `a == b`, `x in items`, and chains like `0 < x < 10`.
+            PyExpr::Compare(compare) => {
+                let mut pairs = Vec::new();
+                // ruff stores every operand in one slice; `operands[0]` is the left side.
+                let mut left = self.expr(&compare.operands[0])?;
+                for (op, right) in compare.ops.iter().zip(compare.comparators()) {
+                    let right = self.expr(right)?;
+                    pairs.push(self.comparison(left, *op, right.clone()));
+                    left = right;
+                }
+                // Python's `a < b < c` means `a < b and b < c`.
+                Ok(if pairs.len() == 1 {
+                    pairs.pop().expect("one comparison")
+                } else {
+                    self.logical(LogicalOp::And, pairs)
+                })
+            }
+
+            PyExpr::UnaryOp(unary) if matches!(unary.op, ast::UnaryOp::Not) => {
+                let operand = self.expr(&unary.operand)?;
+                Ok(Expr::Not(Box::new(self.truthy(operand))))
+            }
+
+            PyExpr::BoolOp(boolop) => {
+                let operands = boolop
+                    .values
+                    .iter()
+                    .map(|value| self.expr(value))
+                    .collect::<Result<_, _>>()?;
+                let op = match boolop.op {
+                    ast::BoolOp::And => LogicalOp::And,
+                    ast::BoolOp::Or => LogicalOp::Or,
+                };
+                Ok(self.logical(op, operands))
+            }
+
+            PyExpr::If(cond) => {
+                Ok(Expr::Cond {
+                    test: Box::new(self.condition(&cond.test)?),
+                    then: Box::new(self.expr(&cond.body)?),
+                    otherwise: Box::new(self.expr(&cond.orelse)?),
+                })
+            }
+
+            PyExpr::List(list) => Ok(Expr::List(
+                list.elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?,
+            )),
+
+            PyExpr::Dict(dict) => {
+                let mut entries = Vec::new();
+                for item in &dict.items {
+                    let value = self.expr(&item.value)?;
+                    match &item.key {
+                        None => entries.push(DictEntry::Spread(value)),
+                        Some(PyExpr::StringLiteral(key)) => {
+                            entries.push(DictEntry::Pair(key.value.to_str().to_string(), value));
+                        }
+                        Some(other) => {
+                            return Err(CompileError::new(
+                                ErrorKind::UnsupportedExpr { found: "a non-string dict key" },
+                                other.range().start(),
+                            ));
+                        }
+                    }
+                }
+                Ok(Expr::Dict(entries))
+            }
+
+            // `items[1:3]`, `text[:20]`, `xs[::-1]`.
+            PyExpr::Subscript(subscript) if matches!(subscript.slice.as_ref(), PyExpr::Slice(_)) => {
+                let PyExpr::Slice(slice) = subscript.slice.as_ref() else { unreachable!("checked") };
+                let part = |part: &Option<Box<PyExpr>>| -> Result<Option<Box<Expr>>, CompileError> {
+                    part.as_deref().map(|part| self.expr(part).map(Box::new)).transpose()
+                };
+                Ok(Expr::Slice {
+                    base: Box::new(self.expr(&subscript.value)?),
+                    start: part(&slice.lower)?,
+                    stop: part(&slice.upper)?,
+                    step: part(&slice.step)?,
+                })
+            }
+            // `item["name"]` and `items[0]` as before; `items[i]` at run time.
+            PyExpr::Subscript(subscript) => Ok(Expr::Index {
+                base: Box::new(self.expr(&subscript.value)?),
+                index: match index(&subscript.slice) {
+                    Ok(index) => index,
+                    Err(_) => Index::Dynamic(Box::new(self.expr(&subscript.slice)?)),
+                },
+            }),
+
+            PyExpr::ListComp(comp) => {
+                let (var, unpack, source, conditions) = self.generator(comp)?;
+                let mut scope = self.with_local(&var, LocalKind::Value);
+                for name in &unpack {
+                    scope = scope.with_local(name, LocalKind::Value);
+                }
+                let elt = scope.expr(&comp.elt)?;
+                Ok(Expr::Comprehension {
+                    elt: Box::new(elt),
+                    var,
+                    unpack,
+                    source: Box::new(self.iterable(source)),
+                    conditions,
+                })
+            }
+
+            // `name.upper()`, `", ".join(tags)`, `user.get("name", "-")`.
+            PyExpr::Call(call) if is_method_call(call) => {
+                if let Some(err) = self.mutation_error(call) {
+                    return Err(err);
+                }
+                let PyExpr::Attribute(attribute) = call.func.as_ref() else { unreachable!("checked") };
+                let method = attribute.attr.as_str();
+                let Some((_, function, fewest, most)) = METHODS.iter().find(|(name, ..)| *name == method) else {
+                    let supported: Vec<&str> = METHODS.iter().map(|(name, ..)| *name).collect();
+                    return Err(CompileError::new(
+                        ErrorKind::UnsupportedMethod { name: method.to_string(), supported: supported.join(", ") },
+                        offset,
+                    ));
+                };
+                let given = call.arguments.args.len();
+                if !call.arguments.keywords.is_empty() || given < *fewest || given > *most {
+                    return Err(CompileError::new(
+                        ErrorKind::CallArguments { name: format!(".{method}()"), fewest: *fewest, most: *most, given },
+                        offset,
+                    ));
+                }
+                let mut args = vec![self.expr(&attribute.value)?];
+                for arg in call.arguments.args.iter() {
+                    args.push(self.expr(arg)?);
+                }
+                Ok(Expr::Call { function: function.to_string(), args })
+            }
+
+            // `round(x, 2)`, `range(10)`, `int(text)` and the rest.
+            PyExpr::Call(call)
+                if matches!(call.func.as_ref(), PyExpr::Name(name)
+                    if FUNCTIONS.iter().any(|(python, ..)| *python == name.id.as_str())) =>
+            {
+                let PyExpr::Name(name) = call.func.as_ref() else { unreachable!("checked") };
+                let python = name.id.as_str();
+                let (_, function, fewest, most) =
+                    FUNCTIONS.iter().find(|(candidate, ..)| *candidate == python).expect("checked");
+                let given = call.arguments.args.len();
+                if !call.arguments.keywords.is_empty() || given < *fewest || given > *most {
+                    return Err(CompileError::new(
+                        ErrorKind::CallArguments { name: format!("{python}()"), fewest: *fewest, most: *most, given },
+                        offset,
+                    ));
+                }
+                // `str()`, `int()`, `float()`, `bool()` with nothing are constants.
+                if given == 0 {
+                    return Ok(match python {
+                        "str" => Expr::Str(String::new()),
+                        "int" => Expr::Num("0".into()),
+                        "float" => Expr::Num("0.0".into()),
+                        _ => Expr::Bool(false),
+                    });
+                }
+                let args = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<_, _>>()?;
+                Ok(Expr::Call { function: function.to_string(), args })
+            }
+
+            // `money(total)`: a helper defined at the top of a file.
+            PyExpr::Call(call) if self.helper_of(call).is_some() => {
+                let helper = self.helper_of(call).expect("checked");
+                Ok(Expr::Helper { name: helper.name.clone(), args: self.helper_args(call, helper)? })
+            }
+
+            PyExpr::Call(call) => {
+                if let Some(err) = self.mutation_error(call) {
+                    return Err(err);
+                }
+                let Some(func) = builtin_name(call) else {
+                    if let PyExpr::Name(name) = call.func.as_ref()
+                        && self.signature(name.id.as_str()).is_some() {
+                            return Err(CompileError::new(
+                                ErrorKind::ComponentInValue { name: name.id.to_string() },
+                                offset,
+                            ));
+                        }
+                    if let PyExpr::Name(name) = call.func.as_ref()
+                        && ELEMENTS.contains(&name.id.as_str()) {
+                            return Err(CompileError::new(
+                                ErrorKind::ElementInValue { name: name.id.to_string() },
+                                offset,
+                            ));
+                        }
+                    return Err(self.call_error(call));
+                };
+                // `sorted(rows, key=lambda r: r["name"], reverse=True)`.
+                if func == Builtin::Sorted && !call.arguments.keywords.is_empty() {
+                    return self.sorted_by(call);
+                }
+                if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
+                    return Err(CompileError::new(
+                        ErrorKind::UnsupportedCall { name: format!("{} with these arguments", func.name()) },
+                        offset,
+                    ));
+                }
+                let arg = self.expr(&call.arguments.args[0])?;
+                Ok(Expr::Builtin { func, arg: Box::new(arg) })
+            }
+
+            other => Err(CompileError::new(
+                ErrorKind::UnsupportedExpr { found: expr_label(other) },
+                offset,
+            )),
+        }
+    }
+
+    /// `sorted(items, key=lambda x: ..., reverse=...)`, as Python sorts:
+    /// stable, and in Python's order (comparing a number with a string is
+    /// a `TypeError`).
+    pub(super) fn sorted_by(&self, call: &ast::ExprCall) -> Result<Expr, CompileError> {
+        let offset = call.range().start();
+        let bad = |problem: &'static str| CompileError::new(ErrorKind::SortedArgs { problem }, offset);
+        let [items] = call.arguments.args.as_ref() else {
+            return Err(bad("no list, or more than one"));
+        };
+        let items = self.expr(items)?;
+        let mut key = Expr::None;
+        let mut reverse = Expr::Bool(false);
+        for keyword in &call.arguments.keywords {
+            match keyword.arg.as_ref().map(|arg| arg.as_str()) {
+                Some("key") => {
+                    let PyExpr::Lambda(lambda) = &keyword.value else {
+                        return Err(bad("a `key=` that is not a lambda"));
+                    };
+                    let params = lambda.parameters.as_deref();
+                    let param = match params {
+                        Some(params)
+                            if params.args.len() == 1
+                                && params.args[0].default.is_none()
+                                && params.vararg.is_none()
+                                && params.kwarg.is_none()
+                                && params.posonlyargs.is_empty()
+                                && params.kwonlyargs.is_empty() =>
+                        {
+                            params.args[0].parameter.name.to_string()
+                        }
+                        _ => return Err(bad("a `key=` lambda that does not take one argument")),
+                    };
+                    let body = self.with_local(&param, LocalKind::Value).expr(&lambda.body)?;
+                    key = Expr::Lambda { param, body: Box::new(body) };
+                }
+                Some("reverse") => reverse = self.expr(&keyword.value)?,
+                _ => return Err(bad("an argument other than `key=` and `reverse=`")),
+            }
+        }
+        Ok(Expr::Call { function: "sorted".to_string(), args: vec![items, key, reverse] })
+    }
+
+    /// Flatten nested `+` so `a + b + c` yields one list of parts, not a tree.
+    pub(super) fn flatten_add(
+        &self,
+        binop: &ast::ExprBinOp,
+        parts: &mut Vec<Expr>,
+    ) -> Result<(), CompileError> {
+        for side in [binop.left.as_ref(), binop.right.as_ref()] {
+            match side {
+                PyExpr::BinOp(nested) if matches!(nested.op, ast::Operator::Add) => {
+                    self.flatten_add(nested, parts)?;
+                }
+                other => parts.push(self.expr(other)?),
+            }
+        }
+        Ok(())
+    }
+
+    /// Decide what `+` means from the operands' kinds, as Python would.
+    pub(super) fn addition(&self, parts: Vec<Expr>, offset: TextSize) -> Result<Expr, CompileError> {
+        let kinds: Vec<Kind> = parts.iter().map(|part| self.kind(part)).collect();
+        if kinds.contains(&Kind::List) {
+            // `todos + [new]`. Python rejects `[1] + "a"`, and so do we.
+            if kinds.iter().any(|kind| matches!(kind, Kind::Scalar | Kind::Dict)) {
+                return Err(CompileError::new(ErrorKind::MixedConcat, offset));
+            }
+            return Ok(Expr::ListConcat(parts));
+        }
+        Ok(Expr::Concat(parts))
+    }
+
+    /// Build one comparison, choosing value equality where Python uses it.
+    pub(super) fn comparison(&self, left: Expr, op: ast::CmpOp, right: Expr) -> Expr {
+        let op = match op {
+            ast::CmpOp::In | ast::CmpOp::NotIn => {
+                return Expr::Contains {
+                    item: Box::new(left),
+                    container: Box::new(right),
+                    negated: matches!(op, ast::CmpOp::NotIn),
+                };
+            }
+            ast::CmpOp::Eq | ast::CmpOp::NotEq => {
+                let negated = matches!(op, ast::CmpOp::NotEq);
+                // Strict equality is exact when either side is a scalar
+                // literal or both are known scalars. Otherwise compare by
+                // value, as Python does for lists and dicts.
+                let strict = is_scalar_literal(&left)
+                    || is_scalar_literal(&right)
+                    || (self.kind(&left) == Kind::Scalar && self.kind(&right) == Kind::Scalar);
+                match (strict, negated) {
+                    (true, false) => CompareOp::Eq,
+                    (true, true) => CompareOp::NotEq,
+                    (false, false) => CompareOp::DeepEq,
+                    (false, true) => CompareOp::DeepNotEq,
+                }
+            }
+            ast::CmpOp::Lt => CompareOp::Lt,
+            ast::CmpOp::LtE => CompareOp::LtE,
+            ast::CmpOp::Gt => CompareOp::Gt,
+            ast::CmpOp::GtE => CompareOp::GtE,
+            ast::CmpOp::Is => CompareOp::Is,
+            ast::CmpOp::IsNot => CompareOp::IsNot,
+        };
+        Expr::Compare { left: Box::new(left), op, right: Box::new(right) }
+    }
+
+    /// Build `and` / `or`, using JavaScript's operators only where they agree
+    /// with Python's truthiness.
+    pub(super) fn logical(&self, op: LogicalOp, operands: Vec<Expr>) -> Expr {
+        let native = operands.iter().all(|operand| self.kind(operand) == Kind::Scalar);
+        Expr::Logical { op, operands, native }
+    }
+
+    /// The test of `a if test else b`. Besides any value, it may be a
+    /// callback prop on its own, as in `Button("Retry", on_click=on_retry)
+    /// if on_retry else None`: true when the caller passed one.
+    pub(super) fn condition(&self, test: &PyExpr) -> Result<Expr, CompileError> {
+        if let PyExpr::Name(name) = test {
+            let id = name.id.as_str();
+            if self.local(id).is_none()
+                && self.current.and_then(|current| current.param(id)).is_some()
+                && self.prop(id).is_some_and(|prop| prop.role == PropRole::Callback)
+            {
+                return Ok(Expr::Truthy(Box::new(Expr::VarRead(id.to_string()))));
+            }
+        }
+        Ok(self.truthy(self.expr(test)?))
+    }
+
+}

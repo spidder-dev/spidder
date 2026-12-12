@@ -1,0 +1,383 @@
+//! Signatures: what each component and helper function in a file takes,
+//! read before any body is analysed, so a call can be checked against the
+//! function it calls wherever that is defined.
+
+use super::*;
+
+/// What a caller needs to know about a component, before its body is read.
+#[derive(Clone)]
+pub struct Signature {
+    pub(super) name: String,
+    pub(super) params: Vec<Param>,
+    /// The function the component's `return` calls, if it returns a call.
+    /// `None` for an imported component, whose calls belong to its own file.
+    pub(super) returns: Option<String>,
+    /// Whether it renders exactly one element, so it can be a list row.
+    pub(super) single: bool,
+    /// A component, a helper function, or a constant.
+    pub(super) defines: Defines,
+}
+
+/// What a top-level name in a file is.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Defines {
+    Component,
+    /// A plain `def`: its parameters are the signature's params.
+    Function,
+    /// `NAME = value`, of this kind.
+    Constant(Kind),
+}
+
+impl Signature {
+    /// The component's, helper's or constant's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Whether this is a component, rather than a helper or a constant.
+    pub fn is_component(&self) -> bool {
+        self.defines == Defines::Component
+    }
+
+    /// The same signature as seen from another file: its `return` is only
+    /// meaningful in its own file, so only the conclusion travels.
+    pub fn exported(&self) -> Signature {
+        Signature { returns: None, ..self.clone() }
+    }
+}
+
+impl Signature {
+    pub(super) fn param(&self, name: &str) -> Option<&Param> {
+        self.params.iter().find(|param| param.name == name)
+    }
+
+    pub(super) fn props(&self) -> Vec<Prop> {
+        self.params
+            .iter()
+            .map(|param| Prop {
+                name: param.name.clone(),
+                role: param.role,
+                default: param.default.clone(),
+            })
+            .collect()
+    }
+}
+
+/// One parameter of a component.
+#[derive(Clone)]
+pub(super) struct Param {
+    pub(super) name: String,
+    pub(super) role: PropRole,
+    /// From the type hint, else from the default.
+    pub(super) kind: Kind,
+    /// The number of arguments a callback takes, from `Callable[[A, B], R]`.
+    pub(super) arity: Option<usize>,
+    /// The type hint as written, for diagnostics.
+    pub(super) hint: Option<String>,
+    pub(super) default: Option<Expr>,
+    /// Declared after `*`, so it can only be passed by keyword.
+    pub(super) keyword_only: bool,
+}
+
+/// Read a component's name and parameters.
+pub(super) fn signature(func: &ast::StmtFunctionDef, source: &str) -> Result<Signature, CompileError> {
+    let name = func.name.to_string();
+    let offset = func.range().start();
+    if let Some(taken) = reserved(&name) {
+        return Err(CompileError::new(ErrorKind::ReservedComponentName { name, taken }, offset));
+    }
+
+    let parameters = &func.parameters;
+    let unsupported = |found, at: TextSize| {
+        Err(CompileError::new(ErrorKind::UnsupportedParam { found }, at))
+    };
+    if let Some(param) = parameters.posonlyargs.first() {
+        return unsupported("positional-only parameters (`/`)", param.range().start());
+    }
+    if let Some(param) = &parameters.vararg {
+        return unsupported("`*args`", param.range().start());
+    }
+    if let Some(param) = &parameters.kwarg {
+        return unsupported("`**kwargs`", param.range().start());
+    }
+
+    let mut params = Vec::new();
+    let declared = parameters.args.iter().map(|param| (param, false));
+    let keyword_only = parameters.kwonlyargs.iter().map(|param| (param, true));
+    for (param, keyword_only) in declared.chain(keyword_only) {
+        params.push(read_param(param, keyword_only, source)?);
+    }
+
+    let returns = func.body.iter().find_map(|stmt| match stmt {
+        Stmt::Return(ast::StmtReturn { value: Some(value), .. }) => match value.as_ref() {
+            PyExpr::Call(call) => match call.func.as_ref() {
+                PyExpr::Name(callee) => Some(callee.id.to_string()),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    });
+
+    Ok(Signature { name, params, returns, single: false, defines: Defines::Component })
+}
+
+/// What a component name would clash with, if anything.
+pub(super) fn reserved(name: &str) -> Option<&'static str> {
+    if ELEMENTS.contains(&name) {
+        Some("an HTML element")
+    } else if BUILTINS.contains(&name) || OTHER_PYTHON_BUILTINS.contains(&name) {
+        Some("a Python builtin")
+    } else if matches!(name, "state" | "component") {
+        Some("part of spidder")
+    } else {
+        None
+    }
+}
+
+/// Read one parameter: its role, kind, arity and default.
+pub(super) fn read_param(
+    param: &ast::ParameterWithDefault,
+    keyword_only: bool,
+    source: &str,
+) -> Result<Param, CompileError> {
+    let name = param.parameter.name.to_string();
+    let offset = param.range().start();
+    if name == "key" {
+        return Err(CompileError::new(
+            ErrorKind::UnsupportedParam {
+                found: "a parameter named `key` (it is reserved for list rows)",
+            },
+            offset,
+        ));
+    }
+    let annotation = param.parameter.annotation.as_deref();
+    let role = if name == "children" {
+        PropRole::Children
+    } else if name.starts_with("on_") || annotation.is_some_and(is_callable) {
+        PropRole::Callback
+    } else {
+        PropRole::Value
+    };
+
+    match (role, param.default.as_deref()) {
+        (PropRole::Children, Some(default))
+            if !matches!(default, PyExpr::NoneLiteral(_))
+                && !matches!(default, PyExpr::List(list) if list.elts.is_empty()) =>
+        {
+            return Err(CompileError::new(ErrorKind::ChildrenDefault, offset));
+        }
+        (PropRole::Callback, Some(default)) if !matches!(default, PyExpr::NoneLiteral(_)) => {
+            return Err(CompileError::new(ErrorKind::CallbackDefault { name }, offset));
+        }
+        _ => {}
+    }
+    // A default is a constant: nothing is in scope while it is analysed.
+    let default = match param.default.as_deref() {
+        None => None,
+        Some(value) => Some(Analyser::new(&[]).expr(value)?),
+    };
+
+    let kind = match (annotation, &default) {
+        (Some(annotation), _) => annotation_kind(annotation),
+        (None, Some(Expr::None)) | (None, None) => Kind::Unknown,
+        (None, Some(default)) => Analyser::new(&[]).kind(default),
+    };
+    let arity = annotation.and_then(callable_arity);
+    let hint = annotation.map(|annotation| source[annotation.range()].to_string());
+    Ok(Param { name, role, kind, arity, hint, default, keyword_only })
+}
+
+/// Whether a type hint names `Callable`, bare or subscripted, from `typing`
+/// or `collections.abc`.
+pub(super) fn is_callable(annotation: &PyExpr) -> bool {
+    match annotation {
+        PyExpr::Name(name) => name.id.as_str() == "Callable",
+        PyExpr::Attribute(attribute) => attribute.attr.as_str() == "Callable",
+        // `Optional[Callable[...]]`.
+        PyExpr::Subscript(subscript) if is_optional(&subscript.value) => {
+            is_callable(&subscript.slice)
+        }
+        PyExpr::Subscript(subscript) => is_callable(&subscript.value),
+        // `Callable[...] | None`.
+        PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::BitOr) => {
+            is_callable(&binop.left) || is_callable(&binop.right)
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn is_optional(value: &PyExpr) -> bool {
+    match value {
+        PyExpr::Name(name) => name.id.as_str() == "Optional",
+        PyExpr::Attribute(attribute) => attribute.attr.as_str() == "Optional",
+        _ => false,
+    }
+}
+
+/// The argument count of `Callable[[A, B], R]`; `None` for `Callable[..., R]`.
+pub(super) fn callable_arity(annotation: &PyExpr) -> Option<usize> {
+    match annotation {
+        PyExpr::Subscript(subscript) if is_optional(&subscript.value) => {
+            return callable_arity(&subscript.slice);
+        }
+        PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::BitOr) => {
+            return callable_arity(&binop.left).or_else(|| callable_arity(&binop.right));
+        }
+        _ => {}
+    }
+    let PyExpr::Subscript(subscript) = annotation else { return None };
+    if !is_callable(&subscript.value) {
+        return None;
+    }
+    let PyExpr::Tuple(parts) = subscript.slice.as_ref() else { return None };
+    match parts.elts.first() {
+        Some(PyExpr::List(args)) => Some(args.elts.len()),
+        _ => None,
+    }
+}
+
+/// The kind a type hint promises. Unrecognised hints promise nothing.
+pub(super) fn annotation_kind(annotation: &PyExpr) -> Kind {
+    let named = |name: &str| match name {
+        "str" | "int" | "float" | "bool" | "None" => Kind::Scalar,
+        "list" | "List" => Kind::List,
+        "dict" | "Dict" => Kind::Dict,
+        _ => Kind::Unknown,
+    };
+    match annotation {
+        PyExpr::Name(name) => named(name.id.as_str()),
+        PyExpr::NoneLiteral(_) => Kind::Scalar,
+        // `list[str]`, `Optional[str]`.
+        PyExpr::Subscript(subscript) => match subscript.value.as_ref() {
+            PyExpr::Name(name) if name.id.as_str() == "Optional" => {
+                join_kinds(annotation_kind(&subscript.slice), Kind::Scalar)
+            }
+            PyExpr::Name(name) => named(name.id.as_str()),
+            _ => Kind::Unknown,
+        },
+        // `str | None`. `None` is a scalar, so this stays a scalar.
+        PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::BitOr) => {
+            join_kinds(annotation_kind(&binop.left), annotation_kind(&binop.right))
+        }
+        _ => Kind::Unknown,
+    }
+}
+
+/// If `stmt` carries an `@component` decorator, return the function it decorates.
+pub(super) fn component_function(stmt: &Stmt) -> Result<Option<&ast::StmtFunctionDef>, CompileError> {
+    match stmt {
+        Stmt::FunctionDef(func) if has_component_decorator(&func.decorator_list) => Ok(Some(func)),
+        Stmt::ClassDef(class) if has_component_decorator(&class.decorator_list) => Err(
+            CompileError::new(
+                ErrorKind::ComponentNotFunction { found: "class" },
+                class.range().start(),
+            ),
+        ),
+        _ => Ok(None),
+    }
+}
+
+/// A constant or helper function at the top of a file.
+pub(super) enum Top<'s> {
+    Constant { name: String, value: &'s PyExpr, at: TextSize },
+    Function(&'s ast::StmtFunctionDef),
+}
+
+impl Top<'_> {
+    pub(super) fn name(&self) -> &str {
+        match self {
+            Top::Constant { name, .. } => name,
+            Top::Function(func) => func.name.as_str(),
+        }
+    }
+
+    pub(super) fn at(&self) -> TextSize {
+        match self {
+            Top::Constant { at, .. } => *at,
+            Top::Function(func) => func.name.range().start(),
+        }
+    }
+}
+
+/// A top-level statement that defines a constant or a helper, if it is one.
+/// Imports, docstrings and module dunders (`__all__ = [...]`) are not.
+pub(super) fn top_definition(stmt: &Stmt) -> Result<Option<Top<'_>>, CompileError> {
+    let named = |target: &PyExpr| match target {
+        PyExpr::Name(name) => Some(name.id.to_string()),
+        _ => None,
+    };
+    let dunder = |name: &str| name.starts_with("__") && name.ends_with("__");
+    match stmt {
+        Stmt::FunctionDef(func) if func.decorator_list.is_empty() => Ok(Some(Top::Function(func))),
+        Stmt::Assign(assign) => {
+            let [target] = assign.targets.as_slice() else {
+                return Err(CompileError::new(
+                    ErrorKind::TopLevelAssign { found: "a = b = value" },
+                    assign.range().start(),
+                ));
+            };
+            let Some(name) = named(target) else {
+                return Err(CompileError::new(
+                    ErrorKind::TopLevelAssign { found: "unpacking assignment" },
+                    assign.range().start(),
+                ));
+            };
+            if dunder(&name) {
+                return Ok(None);
+            }
+            Ok(Some(Top::Constant { name, value: &assign.value, at: target.range().start() }))
+        }
+        // `TAX: float = 0.2`.
+        Stmt::AnnAssign(assign) => match (named(&assign.target), assign.value.as_deref()) {
+            (Some(name), Some(value)) if !dunder(&name) => {
+                Ok(Some(Top::Constant { name, value, at: assign.target.range().start() }))
+            }
+            _ => Ok(None),
+        },
+        _ => Ok(None),
+    }
+}
+
+/// A helper's parameters. Defaults are worked out where the `def` is.
+pub(super) fn helper_params(func: &ast::StmtFunctionDef, analyser: &Analyser) -> Result<Vec<Param>, CompileError> {
+    let parameters = &func.parameters;
+    let unsupported = |found, at: TextSize| {
+        Err(CompileError::new(ErrorKind::UnsupportedParam { found }, at))
+    };
+    if let Some(param) = parameters.posonlyargs.first() {
+        return unsupported("positional-only parameters (`/`)", param.range().start());
+    }
+    if let Some(param) = &parameters.vararg {
+        return unsupported("`*args`", param.range().start());
+    }
+    if let Some(param) = &parameters.kwarg {
+        return unsupported("`**kwargs`", param.range().start());
+    }
+    let declared = parameters.args.iter().map(|param| (param, false));
+    let keyword_only = parameters.kwonlyargs.iter().map(|param| (param, true));
+    declared
+        .chain(keyword_only)
+        .map(|(param, keyword_only)| {
+            let default = param.default.as_deref().map(|value| analyser.expr(value)).transpose()?;
+            Ok(Param {
+                name: param.parameter.name.to_string(),
+                role: PropRole::Value,
+                kind: Kind::Unknown,
+                arity: None,
+                hint: None,
+                default,
+                keyword_only,
+            })
+        })
+        .collect()
+}
+
+pub(super) fn has_component_decorator(decorators: &[ast::Decorator]) -> bool {
+    decorators.iter().any(|decorator| {
+        matches!(
+            &decorator.expression,
+            PyExpr::Name(name) if name.id.as_str() == "component"
+        )
+    })
+}
