@@ -4,7 +4,10 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.8.1
+
+The file pickers from spidder-ui 0.3.1 in the built-in `spidder.ui`, and
+`pip install -U spidder` brings them. No change to the compiler itself.
 
 ### Changed
 
