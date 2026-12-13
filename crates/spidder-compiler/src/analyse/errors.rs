@@ -78,6 +78,10 @@ impl<'a> Analyser<'a> {
     pub(super) fn call_error(&self, call: &ast::ExprCall) -> CompileError {
         let offset = call.range().start();
         match call.func.as_ref() {
+            // `str(cell(row))`: what a builder builds goes in the view, not in a value.
+            PyExpr::Name(name) if self.builder_prop(name.id.as_str()).is_some() => {
+                CompileError::new(ErrorKind::BuilderAsValue { name: name.id.to_string() }, offset)
+            }
             PyExpr::Name(name) => {
                 CompileError::new(ErrorKind::UnsupportedCall { name: name.id.to_string() }, offset)
             }

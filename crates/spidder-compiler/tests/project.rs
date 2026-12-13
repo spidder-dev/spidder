@@ -247,3 +247,17 @@ fn focus_and_key_helpers_ship_only_when_used() {
     let dialog = load(&dir, "dialog.py").expect("loads").release();
     assert!(dialog.contains("function modal") && dialog.contains("function focusSoon"), "{dialog}");
 }
+
+#[test]
+fn a_component_used_only_in_a_builder_lambda_ships_in_the_release_bundle() {
+    // `Badge` from another file appears only inside `cell=lambda ...`, and
+    // `Grid` only falls back to `Note`: both must still be in the bundle.
+    let dir = folder("builder", &[
+        ("ui.py", UI),
+        ("grid.py", "from typing import Callable\nfrom spidder import Element\n\n@component\ndef Note(text: str):\n    return small(text)\n\n@component\ndef Grid(rows: list, cell: Callable[[dict], Element] = None):\n    return ul([li(cell(row) or Note(row[\"name\"]), key=row[\"name\"]) for row in rows])\n"),
+        ("app.py", "from ui import Badge\nfrom grid import Grid\n\n@component\ndef App():\n    return div(Grid([], cell=lambda row: Badge(row[\"name\"])))\n"),
+    ]);
+    let bundle = load(&dir, "app.py").expect("loads").release();
+    assert!(bundle.contains("const Badge=__m_ui.Badge;"), "{bundle}");
+    assert!(bundle.contains("function Note("), "{bundle}");
+}

@@ -26,6 +26,17 @@ What changed in each release of spidder on
   name. A mistake in the arguments, or a name `urllib.parse` has that spidder
   doesn't compile, is a compile error. A function of your own called `quote`
   is still yours unless the file imports Python's.
+- **Props that build elements.** A prop annotated `Callable[[...], Element]`
+  (`Element` from `spidder`) takes a lambda that builds elements from values
+  the component gives it: `cell=lambda row, key: button("Delete", ...) if key
+  == "id" else None`. The component calls it in its view, `cell(row, key) or
+  span(...)`, and `None` from the lambda shows the component's own. The
+  lambda can use its caller's state and setters; what it is given is live, so
+  what it built updates in place when a row changes, and is swapped only when
+  its choice does. The lambda's argument count, the default (`None`) and each
+  call are checked when you compile, and `spidder explain` shows the lambda's
+  values and what they write. Apps that don't use it compile exactly as
+  before.
 
 ### Changed
 

@@ -171,6 +171,8 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                         // Built by the child, where and when it places them.
                         Arg::Children(nodes) if nodes.is_empty() => "null".into(),
                         Arg::Children(nodes) => children_closure(nodes, counter),
+                        Arg::Builder(Builder::Forward(name)) => js_ident(name),
+                        Arg::Builder(Builder::Lambda { params, choice }) => builder_js(params, choice, counter),
                     };
                     format!("{prop}: {value}")
                 })
@@ -210,6 +212,20 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
             out.push_str(&format!(
                 "  const {var} = __rt.router([\n{}  ], {not_found}{error});\n",
                 table.concat(),
+            ));
+            var
+        }
+
+        // The arguments go as live values: the caller's lambda reads them
+        // with `.get()`, as a row reads its item.
+        Node::Pick { builder, args, fallback, .. } => {
+            let var = next_var(counter, "pick");
+            let args: Vec<String> = args.iter().map(|arg| format!("{{ get: () => {} }}", js(arg))).collect();
+            let fallback = closure("", fallback.as_deref(), counter);
+            out.push_str(&format!(
+                "  const {var} = __rt.pick({}, [{}], {fallback});\n",
+                js_ident(builder),
+                args.join(", "),
             ));
             var
         }
@@ -341,6 +357,41 @@ pub(super) fn children_closure(nodes: &[Node], counter: &mut usize) -> String {
     }
     out.push_str(&format!("    return {fragment};\n  }}"));
     out
+}
+
+/// A caller's `lambda row, key: ...` for a prop that builds elements: a
+/// function of the live values that returns a chooser, which gives the
+/// branch to build, or `null` for `None`. Each branch is one function, made
+/// once per call, so `__rt.pick` can tell when the choice changes.
+fn builder_js(params: &[String], choice: &Choice, counter: &mut usize) -> String {
+    let mut builds = Vec::new();
+    let chooser = choice_js(choice, &mut builds, counter);
+    let params: Vec<String> = params.iter().map(|param| js_ident(param)).collect();
+    let mut out = format!("({}) => {{\n", params.join(", "));
+    for (name, build) in &builds {
+        // One level deeper than a closure is written for.
+        let build = build.replace('\n', "\n  ");
+        out.push_str(&format!("    const {name} = {build};\n"));
+    }
+    out.push_str(&format!("    return () => {chooser};\n  }}"));
+    out
+}
+
+fn choice_js(choice: &Choice, builds: &mut Vec<(String, String)>, counter: &mut usize) -> String {
+    match choice {
+        Choice::Nothing => "null".into(),
+        Choice::Build(node) => {
+            let build = closure("", Some(node), counter);
+            let name = next_var(counter, "build");
+            builds.push((name.clone(), build));
+            name
+        }
+        Choice::When { test, then, otherwise } => {
+            let then = choice_js(then, builds, counter);
+            let otherwise = choice_js(otherwise, builds, counter);
+            format!("({} ? {then} : {otherwise})", js(test))
+        }
+    }
 }
 
 /// Emit a builder closure for a branch or a list row, or `null` for `None`.

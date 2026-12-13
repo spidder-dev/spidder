@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 __all__ = [
+    "Element",
     "div",
     "span",
     "p",
@@ -59,6 +60,19 @@ __all__ = [
     "path",
     "circle",
 ]
+
+
+Element = Any
+"""What an element or a component call gives: the hint for a prop that builds
+elements from arguments, such as a table's cells::
+
+    @component
+    def Table(rows: list, cell: Callable[[dict, str], Element] = None):
+        ...
+
+The caller passes a lambda that returns elements, or `None` for the
+component's own: `cell=lambda row, key: Button("Edit") if key == "edit" else None`.
+"""
 
 
 def _declaration(tag: str) -> Any:

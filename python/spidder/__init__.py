@@ -19,6 +19,7 @@ never called at run time.
 from __future__ import annotations
 
 from .elements import (
+    Element,
     a,
     button,
     div,
@@ -103,6 +104,7 @@ __all__ = [
     "Router",
     "navigate",
     "location",
+    "Element",
     "a",
     "button",
     "div",

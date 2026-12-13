@@ -1,0 +1,99 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder: props that build elements</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/cells.py: a component calls `cell(row, key)`, and
+  // the caller's lambda builds what goes there, or gives None for the
+  // component's own. With `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "cells.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { App, NoGuard } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const texts = (root, selector) => [...root.querySelectorAll(selector)].map((el) => el.textContent);
+
+  try {
+    const app = document.getElementById("app");
+    mount(App, app);
+    const custom = app.querySelector(".custom");
+    const cells = () => [...custom.querySelectorAll("tr")].map((tr) => [...tr.children].map((td) => td.textContent));
+
+    check(JSON.stringify(cells()) === JSON.stringify([["Ada", "3", "Delete Ada"], ["★ Grace", "5", "Delete Grace"]]),
+      `the lambda builds some cells; None leaves the component's own (${JSON.stringify(cells())})`);
+    check(custom.querySelectorAll(".own").length === 3 && custom.querySelectorAll(".delete").length === 2 && custom.querySelectorAll(".star").length === 1,
+      "its own cells, the buttons and a component, each where it belongs");
+    check(JSON.stringify(texts(app.querySelector(".plain-grid"), "td")) === JSON.stringify(["Ada", "3", "Grace", "5"]),
+      "without a lambda, every cell is the component's own");
+
+    // A row's data changes, same id: the cells update in place.
+    const button = custom.querySelector(".delete");
+    const own = custom.querySelector(".own");
+    const writes = [];
+    const observer = new MutationObserver((records) => writes.push(...records));
+    observer.observe(custom, { subtree: true, childList: true, characterData: true });
+    app.querySelector(".rename").click();
+    await settle();
+    writes.push(...observer.takeRecords());
+    observer.disconnect();
+    check(custom.querySelector(".delete") === button && button.textContent === "Delete Ada!",
+      `the lambda's row is live: the same button, its text rewritten (${button.textContent})`);
+    check(custom.querySelector(".own") === own && own.textContent === "Ada!", "and the component's own cell too");
+    // Only texts are written. The component's own cells write theirs as any
+    // list row's text does; the lambda's cell writes only its own.
+    check(writes.every((w) => w.type === "characterData"), `nothing rebuilt (${writes.map((w) => w.type).join(", ")})`);
+    const lambdaWrites = writes.filter((w) => w.target.parentNode?.classList.contains("delete"));
+    check(lambdaWrites.length === 1, `the lambda's cell writes its one text (${lambdaWrites.length})`);
+
+    // The lambda's choice depends on the row: it swaps only when it changes.
+    app.querySelector(".crown").click();
+    await settle();
+    check(cells()[0][0] === "★ Ada!" && custom.querySelector(".star"), `a choice that flips swaps the cell (${cells()[0][0]})`);
+    const star = custom.querySelector("tr .star");
+    app.querySelector(".rename").click();
+    await settle();
+    check(custom.querySelector("tr .star") === star && star.textContent === "★ Ada!!", "a change that keeps the choice keeps the cell");
+    app.querySelector(".crown").click();
+    await settle();
+    check(cells()[0][0] === "Ada!!" && custom.querySelectorAll(".star").length === 1, "and flipping back gives the component's own again");
+
+    // The lambda closes over the caller's state: Delete changes it.
+    custom.querySelector(".delete").click();
+    await settle();
+    check(JSON.stringify(cells()) === JSON.stringify([["★ Grace", "5", "Delete Grace"]]), `Delete removes the row through the caller's setter (${JSON.stringify(cells())})`);
+    check(app.querySelector(".deleted").textContent === "deleted 1", "and sets the caller's other state");
+    check(JSON.stringify(texts(app.querySelector(".plain-grid"), "td")) === JSON.stringify(["Grace", "5"]), "every view of the list follows");
+
+    // Passed on through another component's prop of the same kind.
+    check(JSON.stringify(texts(app.querySelector(".framed"), "td")) === JSON.stringify(["Grace", "5 pts"]),
+      `a lambda passed on works where it is called (${JSON.stringify(texts(app.querySelector(".framed"), "td"))})`);
+
+    // One argument, from a list row's own value.
+    check(JSON.stringify(texts(app, "li")) === JSON.stringify(["a", "B"]) && app.querySelector("li .upper") && app.querySelector("li .plain"),
+      `one argument: B is the lambda's, a the component's own (${JSON.stringify(texts(app, "li"))})`);
+
+    // Calling it when the caller gave none is Python's TypeError.
+    let error = null;
+    try {
+      mount(NoGuard, document.createElement("div"));
+    } catch (thrown) {
+      error = thrown;
+    }
+    check(error?.name === "TypeError" && error.message === "'NoneType' object is not callable",
+      `calling a prop the caller left out raises TypeError (${error?.name}: ${error?.message})`);
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

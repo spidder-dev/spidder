@@ -154,6 +154,8 @@ pub(super) fn read_param(
     let annotation = param.parameter.annotation.as_deref();
     let role = if name == "children" {
         PropRole::Children
+    } else if annotation.is_some_and(returns_element) {
+        PropRole::Builder
     } else if name.starts_with("on_") || annotation.is_some_and(is_callable) {
         PropRole::Callback
     } else {
@@ -169,6 +171,9 @@ pub(super) fn read_param(
         }
         (PropRole::Callback, Some(default)) if !matches!(default, PyExpr::NoneLiteral(_)) => {
             return Err(CompileError::new(ErrorKind::CallbackDefault { name }, offset));
+        }
+        (PropRole::Builder, Some(default)) if !matches!(default, PyExpr::NoneLiteral(_)) => {
+            return Err(CompileError::new(ErrorKind::BuilderDefault { name }, offset));
         }
         _ => {}
     }
@@ -202,6 +207,35 @@ pub(super) fn is_callable(annotation: &PyExpr) -> bool {
         // `Callable[...] | None`.
         PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::BitOr) => {
             is_callable(&binop.left) || is_callable(&binop.right)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a hint is `Callable[[A, B], Element]`: a function that builds
+/// elements. `Element` may be optional, and so may the whole hint.
+pub(super) fn returns_element(annotation: &PyExpr) -> bool {
+    match annotation {
+        PyExpr::Subscript(subscript) if is_optional(&subscript.value) => returns_element(&subscript.slice),
+        PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::BitOr) => {
+            returns_element(&binop.left) || returns_element(&binop.right)
+        }
+        PyExpr::Subscript(subscript) if is_callable(&subscript.value) => match subscript.slice.as_ref() {
+            PyExpr::Tuple(parts) => parts.elts.get(1).is_some_and(names_element),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// `Element`, `spidder.Element`, `Element | None` or `Optional[Element]`.
+fn names_element(hint: &PyExpr) -> bool {
+    match hint {
+        PyExpr::Name(name) => name.id.as_str() == "Element",
+        PyExpr::Attribute(attribute) => attribute.attr.as_str() == "Element",
+        PyExpr::Subscript(subscript) if is_optional(&subscript.value) => names_element(&subscript.slice),
+        PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::BitOr) => {
+            names_element(&binop.left) || names_element(&binop.right)
         }
         _ => false,
     }

@@ -171,6 +171,23 @@ impl<'a> Analyser<'a> {
                 )),
             },
 
+            PropRole::Builder => match value {
+                PyExpr::Lambda(lambda) => self.builder_lambda(param, lambda),
+                PyExpr::Name(name) if self.builder_prop(name.id.as_str()).is_some() => {
+                    let forwarded = self.builder_prop(name.id.as_str()).expect("checked");
+                    if let (Some(expected), Some(found)) = (param.arity, forwarded.arity)
+                        && expected != found
+                    {
+                        return Err(CompileError::new(
+                            ErrorKind::BuilderArity { name: param.name.clone(), expected, found },
+                            offset,
+                        ));
+                    }
+                    Ok(Arg::Builder(Builder::Forward(name.id.to_string())))
+                }
+                _ => Err(CompileError::new(ErrorKind::BuilderExpected { name: param.name.clone() }, offset)),
+            },
+
             PropRole::Value => {
                 match value {
                     PyExpr::Lambda(_) => {
@@ -216,6 +233,84 @@ impl<'a> Analyser<'a> {
             }
             _ => false,
         }
+    }
+
+    /// The current component's prop named `name`, if it builds elements.
+    pub(super) fn builder_prop(&self, name: &str) -> Option<&'a Param> {
+        self.prop(name).filter(|prop| prop.role == PropRole::Builder)
+    }
+
+    /// A caller's `lambda row, key: ...` for a prop that builds elements.
+    /// Its parameters are live, like a list row's item; its body may choose
+    /// between branches with `a if test else b`, and `None` is a branch.
+    fn builder_lambda(&self, param: &Param, lambda: &ast::ExprLambda) -> Result<Arg, CompileError> {
+        let offset = lambda.range().start();
+        let mut names = Vec::new();
+        if let Some(parameters) = &lambda.parameters {
+            if !parameters.posonlyargs.is_empty()
+                || parameters.vararg.is_some()
+                || parameters.kwarg.is_some()
+                || !parameters.kwonlyargs.is_empty()
+                || parameters.args.iter().any(|arg| arg.default.is_some())
+            {
+                return Err(CompileError::new(ErrorKind::BuilderExpected { name: param.name.clone() }, offset));
+            }
+            names.extend(parameters.args.iter().map(|arg| arg.parameter.name.to_string()));
+        }
+        if let Some(expected) = param.arity.filter(|expected| *expected != names.len()) {
+            return Err(CompileError::new(
+                ErrorKind::BuilderArity { name: param.name.clone(), expected, found: names.len() },
+                offset,
+            ));
+        }
+        let mut scope = self.clone();
+        for name in &names {
+            scope = scope.with_local(name, LocalKind::Row);
+        }
+        let choice = scope.choice(&lambda.body)?;
+        Ok(Arg::Builder(Builder::Lambda { params: names, choice }))
+    }
+
+    fn choice(&self, expr: &PyExpr) -> Result<Choice, CompileError> {
+        match expr {
+            PyExpr::NoneLiteral(_) => Ok(Choice::Nothing),
+            PyExpr::If(cond) => Ok(Choice::When {
+                test: self.condition(&cond.test)?,
+                then: Box::new(self.choice(&cond.body)?),
+                otherwise: Box::new(self.choice(&cond.orelse)?),
+            }),
+            other => Ok(Choice::Build(Box::new(self.node(other)?))),
+        }
+    }
+
+    /// Where a component calls its own prop that builds elements:
+    /// `cell(row, key)`, or `cell(row, key) or fallback`.
+    pub(super) fn pick(&self, call: &ast::ExprCall, fallback: Option<&PyExpr>) -> Result<Node, CompileError> {
+        let offset = call.range().start();
+        let PyExpr::Name(name) = call.func.as_ref() else { unreachable!("checked") };
+        let builder = self.builder_prop(name.id.as_str()).expect("checked");
+        let problem = |problem: String| {
+            CompileError::new(ErrorKind::BuilderCall { name: builder.name.clone(), problem }, offset)
+        };
+        if !call.arguments.keywords.is_empty() {
+            return Err(problem("takes its arguments by position".into()));
+        }
+        if let Some(arg) = call.arguments.args.iter().find(|arg| matches!(arg, PyExpr::Starred(_))) {
+            return Err(CompileError::new(
+                ErrorKind::BuilderCall { name: builder.name.clone(), problem: "takes its arguments one by one, not unpacked with `*`".into() },
+                arg.range().start(),
+            ));
+        }
+        let given = call.arguments.args.len();
+        if let Some(expected) = builder.arity.filter(|expected| *expected != given) {
+            return Err(problem(format!("takes {expected} argument(s), as its hint says, found {given}")));
+        }
+        let args = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<_, _>>()?;
+        let fallback = match fallback {
+            Some(other) => self.branch(other)?,
+            None => None,
+        };
+        Ok(Node::Pick { at: offset.to_u32(), builder: builder.name.clone(), args, fallback })
     }
 
     /// Whether `name` is the current component's `children`.

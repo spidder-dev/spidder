@@ -37,9 +37,10 @@ pub(super) fn passes_class_name(node: &Node) -> bool {
         Node::Component { args, .. } => args.iter().any(|(name, arg)| match arg {
             Arg::Value(Expr::PropRead(prop)) if prop == "className" => false,
             Arg::Value(Expr::Str(text)) if text.is_empty() => false,
-            Arg::Children(nodes) => nodes.iter().any(passes_class_name),
+            Arg::Children(_) | Arg::Builder(_) => arg.nodes().into_iter().any(passes_class_name),
             _ => name == "className",
         }),
+        Node::Pick { fallback, .. } => fallback.iter().any(|node| passes_class_name(node)),
         // A page gets only its path's params, and a `<className>` param
         // would be text from the URL.
         Node::Router { routes, .. } => routes.iter().any(|route| route.params().any(|name| name == "className")),
@@ -82,9 +83,17 @@ pub(super) fn plain_classes_in(node: &mut Node) {
                 match arg {
                     Arg::Value(value) => plain_classes(value),
                     Arg::Children(nodes) => nodes.iter_mut().for_each(plain_classes_in),
-                    Arg::Callback(_) => {}
+                    Arg::Builder(crate::ir::Builder::Lambda { choice, .. }) => {
+                        choice.tests_mut().into_iter().for_each(plain_classes);
+                        choice.nodes_mut().into_iter().for_each(plain_classes_in);
+                    }
+                    Arg::Callback(_) | Arg::Builder(crate::ir::Builder::Forward(_)) => {}
                 }
             }
+        }
+        Node::Pick { args, fallback, .. } => {
+            args.iter_mut().for_each(plain_classes);
+            fallback.iter_mut().for_each(|node| plain_classes_in(node));
         }
         Node::Slot(_) | Node::Router { .. } => {}
     }

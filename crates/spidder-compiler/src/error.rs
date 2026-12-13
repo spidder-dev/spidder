@@ -356,6 +356,27 @@ pub enum ErrorKind {
     #[error("callback prop `{name}` can only default to `None`")]
     CallbackDefault { name: String },
 
+    #[error("`{name}` builds elements, so it can only default to `None`")]
+    BuilderDefault { name: String },
+
+    #[error(
+        "`{name}` builds elements, so it takes a lambda that returns them (or `None`), \
+         e.g. `{name}=lambda row: span(row[\"name\"])`, or a prop like it passed on"
+    )]
+    BuilderExpected { name: String },
+
+    #[error("`{name}` is called with {expected} argument(s), so its lambda takes {expected}, found {found}")]
+    BuilderArity { name: String, expected: usize, found: usize },
+
+    #[error(
+        "`{name}` builds elements: call it where they go in the view, e.g. \
+         `{name}(row) or span(\"-\")`, or test it with `if {name}`"
+    )]
+    BuilderAsValue { name: String },
+
+    #[error("`{name}(...)` {problem}")]
+    BuilderCall { name: String, problem: String },
+
     #[error("`children` can only default to `None` or `[]`")]
     ChildrenDefault,
 
