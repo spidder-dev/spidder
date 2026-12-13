@@ -4,7 +4,7 @@
 //! myapp/
 //! ├── app.py              the app: a welcome page to replace with your own
 //! ├── components/
-//! │   └── greeting.py     a component of your own, imported by app.py
+//! │   └── counter.py      a component of your own, imported by app.py
 //! ├── public/             images, a favicon: copied into the build as they are
 //! │   └── spidder-logo.svg
 //! ├── pyproject.toml      the project's name, and which file is the app
@@ -28,7 +28,7 @@ pub fn create(dir: &Path) -> Result<(), String> {
 
     let files: [(&str, String); 5] = [
         ("app.py", APP.to_string()),
-        ("components/greeting.py", GREETING.to_string()),
+        ("components/counter.py", COUNTER.to_string()),
         ("pyproject.toml", PYPROJECT.replace("{name}", &package_name(&name))),
         (".gitignore", GITIGNORE.to_string()),
         ("public/spidder-logo.svg", LOGO.to_string()),
@@ -63,10 +63,21 @@ const LOGO: &str = include_str!("new/spidder-logo.svg");
 /// The first page someone sees after `spidder dev`: it says the app runs,
 /// shows state and a component of their own working, and points to what to
 /// read next. It is plain spidder, so it is also the first example.
-const APP: &str = r#"from spidder import a, code, component, div, h1, h2, img, main, p, span, state
-from spidder.ui import Button, Card, Stack, TextField
+const APP: &str = r#"from spidder import a, code, component, div, h1, h2, img, main, p, pre, span
 
-from components.greeting import Greeting
+from components.counter import Counter
+
+# What the window on the page shows: the counter's code, without its classes.
+COUNTER_CODE = """@component
+def Counter():
+    count, set_count = state(0)
+    return div(children=[
+        p(f"{count}"),
+        button(
+            "Click me",
+            on_click=lambda: set_count(count + 1),
+        ),
+    ])"""
 
 
 @component
@@ -92,9 +103,6 @@ def Link(title: str, text: str, href: str):
 
 @component
 def App():
-    name, set_name = state("")
-    count, set_count = state(0)
-
     return main(
         className="min-h-screen bg-[#0B0B0D] "
         "bg-[radial-gradient(ellipse_at_top,rgba(228,12,28,0.22),transparent_60%)] px-6 py-16 text-[#F4F4F5]",
@@ -123,43 +131,36 @@ def App():
                         ],
                     ),
                     div(
-                        className="w-full max-w-md",
+                        className="grid w-full grid-cols-1 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] "
+                        "shadow-2xl shadow-[#E40C1C]/10 sm:grid-cols-[3fr_2fr]",
                         children=[
                             div(
-                                className="rounded-2xl border border-white/10 bg-white/[0.04] p-2 "
-                                "shadow-2xl shadow-[#E40C1C]/10",
+                                className="min-w-0 border-b border-white/10 bg-black/40 sm:border-r sm:border-b-0",
                                 children=[
                                     div(
-                                        className="flex items-center gap-1.5 px-2.5 pt-1 pb-2.5",
+                                        className="flex items-center gap-1.5 border-b border-white/10 px-4 py-3",
                                         children=[
                                             span(className="size-2.5 rounded-full bg-white/15"),
                                             span(className="size-2.5 rounded-full bg-white/15"),
                                             span(className="size-2.5 rounded-full bg-white/15"),
-                                            span("Try it", className="ml-2 text-xs font-medium text-zinc-400"),
+                                            span(
+                                                "components/counter.py",
+                                                className="ml-2 font-mono text-xs text-zinc-400",
+                                            ),
                                         ],
                                     ),
-                                    Card(
-                                        className="rounded-xl",
-                                        children=Stack(
-                                            children=[
-                                                TextField(name, on_input=lambda v: set_name(v), label="Your name"),
-                                                Greeting(name),
-                                                Stack(
-                                                    horizontal=True,
-                                                    children=[
-                                                        Button("Click me", on_click=lambda: set_count(count + 1)),
-                                                        p(f"Clicked {count} times", className="text-sm text-zinc-600"),
-                                                    ],
-                                                ),
-                                            ],
-                                        ),
+                                    pre(
+                                        COUNTER_CODE,
+                                        className="overflow-x-auto p-5 font-mono text-[13px] leading-relaxed text-zinc-300",
                                     ),
                                 ],
                             ),
-                            p(
-                                "The field and the button are spidder.ui components. The greeting is your own, "
-                                "in components/greeting.py.",
-                                className="mt-3 text-center text-sm text-zinc-500",
+                            div(
+                                className="flex flex-col items-center justify-center gap-2 p-8",
+                                children=[
+                                    span("Running", className="text-xs font-medium tracking-widest text-zinc-500 uppercase"),
+                                    Counter(),
+                                ],
                             ),
                         ],
                     ),
@@ -186,12 +187,24 @@ def App():
     )
 "#;
 
-const GREETING: &str = r#"from spidder import component, p
+const COUNTER: &str = r#"from spidder import button, component, div, p, state
 
 
 @component
-def Greeting(name: str):
-    return p(f"Nice to meet you, {name}!" if name else "Type your name above.", className="text-zinc-700")
+def Counter():
+    count, set_count = state(0)
+    return div(
+        className="flex flex-col items-center gap-5",
+        children=[
+            p(f"{count}", className="text-6xl font-bold tabular-nums text-[#F4F4F5]"),
+            button(
+                "Click me",
+                on_click=lambda: set_count(count + 1),
+                className="rounded-lg bg-[#F4F4F5] px-5 py-2.5 text-sm font-semibold text-[#0B0B0D] "
+                "transition hover:bg-white active:scale-95",
+            ),
+        ],
+    )
 "#;
 
 const PYPROJECT: &str = r#"[project]

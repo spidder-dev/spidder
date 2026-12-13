@@ -38,9 +38,9 @@ spidder build                  # dist/: index.html, one bundle, Tailwind CSS
 
 `spidder new` makes a small project (`app.py`, `components/`, `public/`,
 `pyproject.toml`), with no `node_modules` and no config to learn. Its `app.py`
-is a welcome page in spidder's colours, written in spidder: a working form,
-a component of your own, and links to the docs. Change it, or replace it with
-your app. `spidder dev`
+is a welcome page in spidder's colours, written in spidder: a counter
+component of your own (`components/counter.py`) running beside its code, and
+links to the docs. Change it, or replace it with your app. `spidder dev`
 recompiles on save and shows compile errors in the page with their Python
 line. `spidder build` writes a folder ready for any static host. Its Tailwind
 CSS is made automatically: the first build downloads Tailwind's standalone
