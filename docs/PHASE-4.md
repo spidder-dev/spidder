@@ -95,7 +95,7 @@ taking a parameter is a compile error that lists the events that do:
 
 <!-- snippet compile=tests/fixtures/errors/click_value.py -->
 ```text
-error: `on_click` does not give a value, so its lambda takes no parameter: `on_click=lambda: ...`. A value comes with `on_input` and `on_change` (what was typed or picked) and `on_keydown` and `on_keyup` (the key)
+error: `on_click` does not give a value, so its lambda takes no parameter: `on_click=lambda: ...`. A value comes with `on_input` and `on_change` (what was typed or picked), `on_keydown` and `on_keyup` (the key) and `on_drop` (the files dropped)
   --> click_value.py:7:35
   |
 7 |     return button("Add", on_click=lambda e: set_count(count + 1))
