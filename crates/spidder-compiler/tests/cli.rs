@@ -51,23 +51,25 @@ fn new_makes_a_project_that_builds() {
     assert!(made.status.success(), "{}", text(&made.stderr));
     assert!(text(&made.stdout).contains("cd my app"), "{}", text(&made.stdout));
     let project = dir.join("my app");
-    for file in ["app.py", "components/greeting.py", "pyproject.toml", ".gitignore", "public/.gitkeep"] {
+    for file in ["app.py", "components/greeting.py", "pyproject.toml", ".gitignore", "public/spidder-logo.svg"] {
         assert!(project.join(file).is_file(), "{file} is created");
     }
     let pyproject = std::fs::read_to_string(project.join("pyproject.toml")).unwrap();
     assert!(pyproject.contains("name = \"my-app\""), "{pyproject}");
+    // The welcome page is in spidder's colours.
+    assert!(pyproject.contains("\naccent = \"#E40C1C\""), "{pyproject}");
     // The build, caches and a virtual environment in the project stay out of git.
     let gitignore = std::fs::read_to_string(project.join(".gitignore")).unwrap();
     assert_eq!(gitignore.lines().collect::<Vec<_>>(), ["dist/", "__pycache__/", ".venv/"], "{gitignore}");
 
     // Inside it, `spidder build` needs no arguments: the entry comes from
     // pyproject.toml.
-    std::fs::write(project.join("public/logo.svg"), "<svg/>").unwrap();
+    std::fs::write(project.join("public/.gitkeep"), "").unwrap();
     let tailwind = fake_tailwind(&dir);
     let built = spidder(&project, &["build"], Some(&tailwind));
     assert!(built.status.success(), "{}", text(&built.stderr));
     let dist = project.join("dist");
-    for file in ["index.html", "app.js", "styles.css", "logo.svg"] {
+    for file in ["index.html", "app.js", "styles.css", "spidder-logo.svg"] {
         assert!(dist.join(file).is_file(), "dist/{file} is written");
     }
     assert!(!dist.join(".gitkeep").exists(), "hidden files are not copied");
@@ -266,7 +268,15 @@ fn the_accent_is_set_in_pyproject() {
     let tailwind = fake_tailwind(&dir);
     let pyproject = std::fs::read_to_string(project.join("pyproject.toml")).unwrap();
 
-    // By default the accent is near-black, and its shades are mixed from it.
+    // A new project is in spidder red.
+    assert!(spidder(&project, &["build"], Some(&tailwind)).status.success());
+    let input = std::fs::read_to_string(project.join("dist/styles.css.input")).unwrap();
+    assert!(input.contains("--color-accent: #E40C1C;"), "{input}");
+
+    // Without the line, the accent is near-black, and its shades are mixed from it.
+    let pyproject = pyproject.replace("accent = \"#E40C1C\"\n", "");
+    assert!(!pyproject.contains("\naccent"), "{pyproject}");
+    std::fs::write(project.join("pyproject.toml"), &pyproject).unwrap();
     assert!(spidder(&project, &["build"], Some(&tailwind)).status.success());
     let input = std::fs::read_to_string(project.join("dist/styles.css.input")).unwrap();
     assert!(input.contains("--color-accent: oklch(21%"), "{input}");

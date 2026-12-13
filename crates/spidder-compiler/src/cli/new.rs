@@ -2,10 +2,11 @@
 //!
 //! ```text
 //! myapp/
-//! ├── app.py              the app
+//! ├── app.py              the app: a welcome page to replace with your own
 //! ├── components/
 //! │   └── greeting.py     a component of your own, imported by app.py
 //! ├── public/             images, a favicon: copied into the build as they are
+//! │   └── spidder-logo.svg
 //! ├── pyproject.toml      the project's name, and which file is the app
 //! └── .gitignore
 //! ```
@@ -30,7 +31,7 @@ pub fn create(dir: &Path) -> Result<(), String> {
         ("components/greeting.py", GREETING.to_string()),
         ("pyproject.toml", PYPROJECT.replace("{name}", &package_name(&name))),
         (".gitignore", GITIGNORE.to_string()),
-        ("public/.gitkeep", String::new()),
+        ("public/spidder-logo.svg", LOGO.to_string()),
     ];
     for (path, contents) in files {
         let path = dir.join(path);
@@ -56,10 +57,37 @@ fn package_name(name: &str) -> String {
 /// the project. (`uv.lock` is kept: it pins the versions.)
 const GITIGNORE: &str = "dist/\n__pycache__/\n.venv/\n";
 
-const APP: &str = r#"from spidder import component, state, div, h1, p
+/// The logo for a dark background, the one on spidder.in.
+const LOGO: &str = include_str!("new/spidder-logo.svg");
+
+/// The first page someone sees after `spidder dev`: it says the app runs,
+/// shows state and a component of their own working, and points to what to
+/// read next. It is plain spidder, so it is also the first example.
+const APP: &str = r#"from spidder import a, code, component, div, h1, h2, img, main, p, span, state
 from spidder.ui import Button, Card, Stack, TextField
 
 from components.greeting import Greeting
+
+
+@component
+def Link(title: str, text: str, href: str):
+    return a(
+        href=href,
+        target="_blank",
+        rel="noreferrer",
+        className="group rounded-xl border border-white/10 bg-white/[0.03] p-5 transition "
+        "hover:border-[#E40C1C]/70 hover:bg-white/[0.06]",
+        children=[
+            h2(
+                className="flex items-center gap-2 font-semibold text-[#F4F4F5]",
+                children=[
+                    title,
+                    span("→", className="text-lg leading-none text-[#E40C1C] transition group-hover:translate-x-1"),
+                ],
+            ),
+            p(text, className="mt-1 text-sm leading-relaxed text-zinc-400"),
+        ],
+    )
 
 
 @component
@@ -67,26 +95,75 @@ def App():
     name, set_name = state("")
     count, set_count = state(0)
 
-    return div(
-        className="mx-auto mt-16 flex max-w-md flex-col gap-6 px-4",
+    return main(
+        className="min-h-screen bg-[#0B0B0D] "
+        "bg-[radial-gradient(ellipse_at_top,rgba(228,12,28,0.22),transparent_60%)] px-6 py-16 text-[#F4F4F5]",
         children=[
-            h1("Hello from spidder", className="text-2xl font-bold"),
-            Card(
-                "Try it",
-                description="Edit app.py and save: the page updates.",
-                children=Stack(
-                    children=[
-                        TextField(name, on_input=lambda v: set_name(v), label="Your name"),
-                        Greeting(name),
-                        Stack(
-                            horizontal=True,
-                            children=[
-                                Button("Click me", on_click=lambda: set_count(count + 1)),
-                                p(f"Clicked {count} times", className="text-sm text-slate-600"),
-                            ],
-                        ),
-                    ],
-                ),
+            div(
+                className="mx-auto flex max-w-3xl flex-col items-center gap-12",
+                children=[
+                    img(src="/spidder-logo.svg", alt="spidder", className="h-14 w-auto"),
+                    div(
+                        className="flex flex-col items-center gap-4 text-center",
+                        children=[
+                            span(
+                                "Written in Python",
+                                className="rounded-full border border-[#E40C1C]/40 bg-[#E40C1C]/10 px-3 py-1 "
+                                "text-xs font-medium text-red-300",
+                            ),
+                            h1("Your spidder app is live", className="text-3xl font-bold tracking-tight sm:text-5xl"),
+                            p(
+                                className="max-w-xl text-lg text-zinc-400",
+                                children=[
+                                    "Edit ",
+                                    code("app.py", className="rounded bg-white/10 px-1.5 py-0.5 text-[#F4F4F5]"),
+                                    " and save. The page updates by itself.",
+                                ],
+                            ),
+                        ],
+                    ),
+                    div(
+                        className="w-full max-w-md",
+                        children=[
+                            Card(
+                                "Try it",
+                                description="This card is from spidder.ui. The line under the field is a "
+                                "component of your own, in components/greeting.py.",
+                                highlight=True,
+                                children=Stack(
+                                    children=[
+                                        TextField(name, on_input=lambda v: set_name(v), label="Your name"),
+                                        Greeting(name),
+                                        Stack(
+                                            horizontal=True,
+                                            children=[
+                                                Button("Click me", on_click=lambda: set_count(count + 1)),
+                                                p(f"Clicked {count} times", className="text-sm text-zinc-600"),
+                                            ],
+                                        ),
+                                    ],
+                                ),
+                            ),
+                        ],
+                    ),
+                    div(
+                        className="grid w-full gap-4 sm:grid-cols-2",
+                        children=[
+                            Link("Learn", "The course, one chapter at a time.", "https://spidder.in/docs/learn"),
+                            Link("Components", "Buttons, dialogs, tables and more.", "https://spidder.in/components"),
+                            Link("Examples", "Whole apps to read and copy from.", "https://spidder.in/examples"),
+                            Link("Discord", "Ask questions and show what you build.", "https://discord.gg/Gth6aVUfzR"),
+                        ],
+                    ),
+                    p(
+                        className="text-center text-sm text-zinc-500",
+                        children=[
+                            "Ready to ship? ",
+                            code("spidder build", className="text-zinc-300"),
+                            " writes a static site to dist/.",
+                        ],
+                    ),
+                ],
             ),
         ],
     )
@@ -97,10 +174,10 @@ const GREETING: &str = r#"from spidder import component, p
 
 @component
 def Greeting(name: str):
-    return p(f"Nice to meet you, {name}!" if name else "Type your name above.", className="text-slate-700")
+    return p(f"Nice to meet you, {name}!" if name else "Type your name above.", className="text-zinc-700")
 "#;
 
-const PYPROJECT: &str = r#"[project]
+const PYPROJECT: &str = r##"[project]
 name = "{name}"
 version = "0.1.0"
 requires-python = ">=3.10"
@@ -110,9 +187,9 @@ dependencies = ["spidder"]
 # The file `spidder dev` and `spidder build` start from.
 entry = "app.py"
 # spidder.ui's accent colour, near-black unless set: a Tailwind colour such
-# as "blue-600", or a CSS colour such as #2563eb in quotes.
-# accent = "blue-600"
-"#;
+# as "blue-600", or a CSS colour such as "#2563eb". This one is spidder red.
+accent = "#E40C1C"
+"##;
 
 #[cfg(test)]
 mod tests {
