@@ -14,6 +14,8 @@ def Uploads():
     slow, slow_sending, slow_error, slow_answer, progress = post("/api/upload?delay=300")
     raw, raw_sending, raw_error, raw_answer = put("/api/upload")
     fail, failing, fail_error, fail_answer, fail_progress = post("/api/status?code=500")
+    # No body, so the browser reports no progress: it still ends at 100.
+    ping, pinging, ping_error, ping_answer, ping_progress = post("/api/upload")
 
     return div(
         className="uploads",
@@ -42,5 +44,8 @@ def Uploads():
             button("fail", className="fail", on_click=lambda: fail({"photo": picked})),
             p(fail_error if fail_error else "-", className="fail-error"),
             p(str(fail_progress), className="fail-progress"),
+            button("ping", className="ping", on_click=lambda: ping()),
+            p(str(ping_answer) if ping_answer else "-", className="ping-answer"),
+            p(str(ping_progress), className="ping-progress"),
         ],
     )

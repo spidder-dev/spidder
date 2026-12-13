@@ -169,6 +169,10 @@
       `progress is a whole number from 0 to 100 (${[...seen].join(",")})`);
     check(text(".slow-sending") === "idle", "sending is False after the answer");
 
+    $(".ping").click();
+    check(await until(() => text(".ping-answer") !== "-"), "a request with progress and no body is answered");
+    check(text(".ping-progress") === "100", `with nothing to send, progress still ends at 100 (${text(".ping-progress")})`);
+
     // ---- failure, by XMLHttpRequest -------------------------------------
     $(".fail").click();
     check(await until(() => text(".fail-error") !== "-"), "a failed upload sets the error");
