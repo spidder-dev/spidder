@@ -71,10 +71,10 @@ impl Library {
 /// so the place the link points to is tried too.
 fn installed_beside(exe: &Path) -> Option<Library> {
     let mut programs = vec![exe.to_path_buf()];
-    if let Ok(real) = std::fs::canonicalize(exe) {
-        if real != exe {
-            programs.push(real);
-        }
+    if let Ok(real) = std::fs::canonicalize(exe)
+        && real != exe
+    {
+        programs.push(real);
     }
     programs.iter().find_map(|program| {
         let prefix = program.parent()?.parent()?;
