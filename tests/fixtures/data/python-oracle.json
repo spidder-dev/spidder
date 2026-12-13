@@ -1549,6 +1549,310 @@
    ]
   },
   {
+   "call": "pyQuote",
+   "args": [
+    "a b&c=d/e?f#g+h"
+   ],
+   "python": "quote('a b&c=d/e?f#g+h')",
+   "ok": "a%20b%26c%3Dd/e%3Ff%23g%2Bh"
+  },
+  {
+   "call": "pyQuote",
+   "args": [
+    "a b/c",
+    ""
+   ],
+   "python": "quote('a b/c','')",
+   "ok": "a%20b%2Fc"
+  },
+  {
+   "call": "pyQuote",
+   "args": [
+    "héllo ✓ 😀"
+   ],
+   "python": "quote('héllo ✓ 😀')",
+   "ok": "h%C3%A9llo%20%E2%9C%93%20%F0%9F%98%80"
+  },
+  {
+   "call": "pyQuote",
+   "args": [
+    "!'()*~._-"
+   ],
+   "python": "quote(\"!'()*~._-\")",
+   "ok": "%21%27%28%29%2A~._-"
+  },
+  {
+   "call": "pyQuote",
+   "args": [
+    "a:b@c",
+    ":@"
+   ],
+   "python": "quote('a:b@c',':@')",
+   "ok": "a:b@c"
+  },
+  {
+   "call": "pyQuote",
+   "args": [
+    "x y",
+    "é/"
+   ],
+   "python": "quote('x y','é/')",
+   "ok": "x%20y"
+  },
+  {
+   "call": "pyQuote",
+   "args": [
+    ""
+   ],
+   "python": "quote('')",
+   "ok": ""
+  },
+  {
+   "call": "pyQuote",
+   "args": [
+    5
+   ],
+   "python": "quote(5)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyQuote",
+   "args": [
+    null
+   ],
+   "python": "quote(None)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyQuote",
+   "args": [
+    "abc",
+    5
+   ],
+   "python": "quote('abc',5)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyQuote",
+   "args": [
+    "",
+    5
+   ],
+   "python": "quote('',5)",
+   "ok": ""
+  },
+  {
+   "call": "pyQuotePlus",
+   "args": [
+    "a b&c+d"
+   ],
+   "python": "quote_plus('a b&c+d')",
+   "ok": "a+b%26c%2Bd"
+  },
+  {
+   "call": "pyQuotePlus",
+   "args": [
+    "a/b"
+   ],
+   "python": "quote_plus('a/b')",
+   "ok": "a%2Fb"
+  },
+  {
+   "call": "pyQuotePlus",
+   "args": [
+    "a b/c",
+    "/"
+   ],
+   "python": "quote_plus('a b/c','/')",
+   "ok": "a+b/c"
+  },
+  {
+   "call": "pyQuotePlus",
+   "args": [
+    5
+   ],
+   "python": "quote_plus(5)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyQuotePlus",
+   "args": [
+    "a b",
+    5
+   ],
+   "python": "quote_plus('a b',5)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    {
+     "q": "a b&c",
+     "page": 2
+    }
+   ],
+   "python": "urlencode({'q':'a b&c','page':2})",
+   "ok": "q=a+b%26c&page=2"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    {
+     "q": "a/b"
+    },
+    false,
+    "/"
+   ],
+   "python": "urlencode({'q':'a/b'},False,'/')",
+   "ok": "q=a/b"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    {
+     "t": [
+      "a",
+      "b"
+     ]
+    }
+   ],
+   "python": "urlencode({'t':['a','b']})",
+   "ok": "t=%5B%27a%27%2C+%27b%27%5D"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    {
+     "t": [
+      "a",
+      "b"
+     ]
+    },
+    true
+   ],
+   "python": "urlencode({'t':['a','b']},True)",
+   "ok": "t=a&t=b"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    {
+     "t": "ab",
+     "n": null,
+     "b": true,
+     "x": 1.5,
+     "d": {
+      "k": 1
+     },
+     "e": []
+    },
+    true
+   ],
+   "python": "urlencode({'t':'ab','n':None,'b':True,'x':1.5,'d':{'k':1},'e':[]},True)",
+   "ok": "t=ab&n=None&b=True&x=1.5&d=k"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    [
+     [
+      "a",
+      1
+     ],
+     [
+      "a",
+      2
+     ]
+    ]
+   ],
+   "python": "urlencode([('a',1),('a',2)])",
+   "ok": "a=1&a=2"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    []
+   ],
+   "python": "urlencode([])",
+   "ok": ""
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    {
+     "é": "ü/"
+    }
+   ],
+   "python": "urlencode({'é':'ü/'})",
+   "ok": "%C3%A9=%C3%BC%2F"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    "ab"
+   ],
+   "python": "urlencode('ab')",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    5
+   ],
+   "python": "urlencode(5)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    null
+   ],
+   "python": "urlencode(None)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    [
+     [
+      "a",
+      1,
+      2
+     ]
+    ]
+   ],
+   "python": "urlencode([('a',1,2)])",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    [
+     [
+      "a",
+      1
+     ],
+     "bc"
+    ]
+   ],
+   "python": "urlencode([('a',1),'bc'])",
+   "ok": "a=1&b=c"
+  },
+  {
+   "call": "pyUrlencode",
+   "args": [
+    [
+     [
+      "a",
+      1
+     ],
+     "b"
+    ]
+   ],
+   "python": "urlencode([('a',1),'b'])",
+   "error": "ValueError"
+  },
+  {
    "call": "pySlice",
    "args": [
     "abc",

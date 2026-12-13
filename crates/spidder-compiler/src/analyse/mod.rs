@@ -38,6 +38,7 @@ mod signature;
 mod view;
 
 pub use imports::{import_lines, ImportLine, ImportedName, Imported};
+pub use names::is_library_module;
 pub use signature::Signature;
 
 use errors::*;
@@ -101,6 +102,36 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
     }
     let imported_count = signatures.len();
 
+    // `from urllib.parse import quote`: Python's own functions, by the names
+    // this file gives them.
+    let mut library: Vec<(String, usize)> = Vec::new();
+    for line in import_lines(source)? {
+        if !is_library_module(&line.module) {
+            continue;
+        }
+        for name in line.names {
+            let found = LIBRARY
+                .iter()
+                .position(|function| function.module == line.module && function.name == name.name);
+            let Some(index) = found else {
+                let supported: Vec<String> = LIBRARY
+                    .iter()
+                    .filter(|function| function.module == line.module)
+                    .map(|function| format!("`{}`", function.name))
+                    .collect();
+                return Err(CompileError::new(
+                    ErrorKind::UnsupportedLibraryName {
+                        module: line.module.clone(),
+                        name: name.name,
+                        supported: supported.join(", "),
+                    },
+                    TextSize::new(name.at),
+                ));
+            };
+            library.push((name.local, index));
+        }
+    }
+
     // Pass 1: every signature, so calls can be checked in any order.
     for func in &functions {
         let signature = signature(func, source)?;
@@ -137,7 +168,8 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
             ),
             _ => err,
         };
-        let analyser = Analyser::new(&signatures);
+        let mut analyser = Analyser::new(&signatures);
+        analyser.library = &library;
         let signature = match top {
             Top::Constant { value, .. } => {
                 let value = analyser.expr(value).map_err(above)?;
@@ -164,7 +196,7 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
     // component is an error that says where it should come from.
     let unresolved: Vec<(String, String)> = import_lines(source)?
         .into_iter()
-        .filter(|line| line.module != "spidder")
+        .filter(|line| line.module != "spidder" && !is_library_module(&line.module))
         .flat_map(|line| {
             line.names.into_iter().map(move |name| (name.local, line.module.clone()))
         })
@@ -179,6 +211,7 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
         .map(|(func, signature)| {
             let mut analyser = Analyser::new(&signatures);
             analyser.unresolved = &unresolved;
+            analyser.library = &library;
             analyser.component(func, signature)
         })
         .collect::<Result<_, _>>()?;
@@ -192,6 +225,7 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
             (Top::Function(func), _) => {
                 let mut analyser = Analyser::new(&signatures);
                 analyser.unresolved = &unresolved;
+                analyser.library = &library;
                 analyser.helper(func, signature)?
             }
             _ => unreachable!("a constant always has its value"),
@@ -245,6 +279,9 @@ struct Analyser<'a> {
     /// Names imported from modules that were not compiled with this file:
     /// (local name, module).
     unresolved: &'a [(String, String)],
+    /// Functions imported from Python's standard library: (local name,
+    /// index in `LIBRARY`).
+    library: &'a [(String, usize)],
     /// Functions the body defines, callable from handlers, with the most
     /// arguments each takes: `reload` from `fetch` takes none, `create`
     /// from `post` an optional body.
@@ -259,6 +296,7 @@ impl<'a> Analyser<'a> {
             signals: Vec::new(),
             locals: Vec::new(),
             unresolved: &[],
+            library: &[],
             functions: Vec::new(),
         }
     }

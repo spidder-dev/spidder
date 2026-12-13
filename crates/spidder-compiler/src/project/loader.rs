@@ -42,7 +42,8 @@ impl Loader {
         let mut imported = Vec::new();
         let mut deps: Vec<(String, usize)> = Vec::new();
         for line in &lines {
-            if line.module == "spidder" {
+            // spidder's own names, and Python's: nothing to load.
+            if line.module == "spidder" || analyse::is_library_module(&line.module) {
                 continue;
             }
             let loaded = if crate::library::MODULES.contains(&line.module.as_str()) {

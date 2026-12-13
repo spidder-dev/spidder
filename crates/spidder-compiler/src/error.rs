@@ -254,6 +254,15 @@ pub enum ErrorKind {
     )]
     UnresolvedImport { name: String, module: String },
 
+    #[error("`{name}` from `{module}` is not supported yet. From `{module}`, spidder compiles {supported}")]
+    UnsupportedLibraryName { module: String, name: String, supported: String },
+
+    #[error("call `{name}` by its own name: write `from {module} import {name}`, then `{name}(...)`")]
+    LibraryModuleCall { module: String, name: String },
+
+    #[error("`{function}()` {problem}")]
+    LibraryCall { function: String, problem: String },
+
     #[error("`{module}` defines no `{name}` (it defines: {found})")]
     NoSuchComponent { module: String, name: String, found: String },
 

@@ -15,6 +15,7 @@ import math
 import sys
 import warnings
 from pathlib import Path
+from urllib.parse import quote, quote_plus, urlencode  # noqa: F401 - the cases call them
 
 # Cases like `[1]['a']` are wrong on purpose; Python warns while compiling them.
 warnings.filterwarnings("ignore", category=SyntaxWarning)
@@ -63,6 +64,16 @@ CASES = [
  ("pySlice",[[0,1,2,3,4],None,None,2],"[0,1,2,3,4][::2]"),("pySlice",[[0,1,2,3,4],4,0,-2],"[0,1,2,3,4][4:0:-2]"),("pySlice",["abc",5,10,None],"'abc'[5:10]"),
  ("sorted",[[10,9,1.5]],"sorted([10,9,1.5])"),("sorted",[[3,1,2],None,True],"sorted([3,1,2],reverse=True)"),("sorted",["bca"],"sorted('bca')"),
  ("sorted",[[[1,"b"],[1,"a"],[0,"z"]]],"sorted([[1,'b'],[1,'a'],[0,'z']])"),("sorted",[[1,"a"]],"sorted([1,'a'])"),("sorted",[[True,0,0.5]],"sorted([True,0,0.5])"),
+ ("pyQuote",["a b&c=d/e?f#g+h"],"quote('a b&c=d/e?f#g+h')"),("pyQuote",["a b/c",""],"quote('a b/c','')"),("pyQuote",["héllo ✓ 😀"],"quote('héllo ✓ 😀')"),
+ ("pyQuote",["!'()*~._-"],"quote(\"!'()*~._-\")"),("pyQuote",["a:b@c",":@"],"quote('a:b@c',':@')"),("pyQuote",["x y","é/"],"quote('x y','é/')"),("pyQuote",[""],"quote('')"),
+ ("pyQuote",[5],"quote(5)"),("pyQuote",[None],"quote(None)"),("pyQuote",["abc",5],"quote('abc',5)"),("pyQuote",["",5],"quote('',5)"),
+ ("pyQuotePlus",["a b&c+d"],"quote_plus('a b&c+d')"),("pyQuotePlus",["a/b"],"quote_plus('a/b')"),("pyQuotePlus",["a b/c","/"],"quote_plus('a b/c','/')"),("pyQuotePlus",[5],"quote_plus(5)"),("pyQuotePlus",["a b",5],"quote_plus('a b',5)"),
+ ("pyUrlencode",[{"q":"a b&c","page":2}],"urlencode({'q':'a b&c','page':2})"),("pyUrlencode",[{"q":"a/b"},False,"/"],"urlencode({'q':'a/b'},False,'/')"),
+ ("pyUrlencode",[{"t":["a","b"]}],"urlencode({'t':['a','b']})"),("pyUrlencode",[{"t":["a","b"]},True],"urlencode({'t':['a','b']},True)"),
+ ("pyUrlencode",[{"t":"ab","n":None,"b":True,"x":1.5,"d":{"k":1},"e":[]},True],"urlencode({'t':'ab','n':None,'b':True,'x':1.5,'d':{'k':1},'e':[]},True)"),
+ ("pyUrlencode",[[["a",1],["a",2]]],"urlencode([('a',1),('a',2)])"),("pyUrlencode",[[]],"urlencode([])"),("pyUrlencode",[{"é":"ü/"}],"urlencode({'é':'ü/'})"),
+ ("pyUrlencode",["ab"],"urlencode('ab')"),("pyUrlencode",[5],"urlencode(5)"),("pyUrlencode",[None],"urlencode(None)"),
+ ("pyUrlencode",[[["a",1,2]]],"urlencode([('a',1,2)])"),("pyUrlencode",[[["a",1],"bc"]],"urlencode([('a',1),'bc'])"),("pyUrlencode",[[["a",1],"b"]],"urlencode([('a',1),'b'])"),
  ("pySlice",["abc",-10,2,None],"'abc'[-10:2]"),("pySlice",["abc",None,None,0],"'abc'[::0]"),("pySlice",[[0,1,2],3,1,None],"[0,1,2][3:1]"),("pySlice",[[0,1,2,3],-1,-10,-1],"[0,1,2,3][-1:-10:-1]"),
 ]
 FORMATS = [  # (value, spec, repr)

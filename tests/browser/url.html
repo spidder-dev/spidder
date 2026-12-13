@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder: text in a URL</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/url.py: text goes into the address with
+  // urllib.parse's urlencode() and quote(), and comes back unchanged. With
+  // `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "url.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { App } = module;
+  const testPage = location.pathname + location.search;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  // The router takes a click on its own links; this stops the browser
+  // following any it doesn't, so the test stays on this page.
+  addEventListener("click", (event) => event.preventDefault());
+  const click = (el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+
+  try {
+    const app = document.getElementById("app");
+    const $ = (selector) => app.querySelector(selector);
+
+    history.replaceState(null, "", "/search");
+    const unmount = mount(App, app);
+    check($(".tags")?.textContent === "tag=red&tag=dark+blue", `urlencode(doseq=True), as Python gives it (${$(".tags")?.textContent})`);
+
+    // Typed text with every character that means something in a URL.
+    const typed = "a&b c#d+é=1%";
+    const before = history.length;
+    const box = $(".box");
+    box.value = typed;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    check(location.search === "?q=a%26b+c%23d%2B%C3%A9%3D1%25", `the address holds Python's urlencode() of it (${location.search})`);
+    check($(".said")?.textContent === typed, `location() gives back exactly what was typed (${$(".said")?.textContent})`);
+    check(history.length === before, "replace=True added no visit");
+
+    // A name in a path, encoded with quote(name, safe="").
+    const hrefs = [".ada", ".slash", ".slash-default", ".percent", ".zoe"].map((s) => $(s).getAttribute("href"));
+    check(JSON.stringify(hrefs) === JSON.stringify(["/people/Ada%20L", "/people/a%2Fb", "/people/a/b", "/people/50%25", "/people/Zo%C3%AB"]),
+      `each link is quote()'s answer (${hrefs.join(" ")})`);
+    for (const [selector, name] of [[".ada", "Ada L"], [".slash", "a/b"], [".percent", "50%"], [".zoe", "Zoë"]]) {
+      click($(selector));
+      await settle();
+      check($(".name")?.textContent === name, `${selector.slice(1)}: the page gets the name back, ${JSON.stringify(name)} (${app.textContent.slice(-20)})`);
+    }
+    // quote()'s default keeps "/", as in Python: two parts, so no page has that path.
+    click($(".slash-default"));
+    await settle();
+    check($(".missing") && !$(".name"), `quote("a/b") keeps the slash, so /people/a/b is not found (${location.pathname})`);
+
+    unmount();
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+  history.replaceState(null, "", testPage);
+
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

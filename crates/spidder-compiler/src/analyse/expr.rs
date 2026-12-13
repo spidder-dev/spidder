@@ -360,6 +360,13 @@ impl<'a> Analyser<'a> {
                 }
                 let PyExpr::Attribute(attribute) = call.func.as_ref() else { unreachable!("checked") };
                 let method = attribute.attr.as_str();
+                // `urllib.parse.quote(text)`, after `import urllib.parse`.
+                if let Some(module) = dotted(&attribute.value).filter(|module| is_library_module(module)) {
+                    return Err(CompileError::new(
+                        ErrorKind::LibraryModuleCall { module, name: method.to_string() },
+                        offset,
+                    ));
+                }
                 let Some((_, function, fewest, most)) = METHODS.iter().find(|(name, ..)| *name == method) else {
                     let supported: Vec<&str> = METHODS.iter().map(|(name, ..)| *name).collect();
                     return Err(CompileError::new(
@@ -379,6 +386,12 @@ impl<'a> Analyser<'a> {
                     args.push(self.expr(arg)?);
                 }
                 Ok(Expr::Call { function: function.to_string(), args })
+            }
+
+            // `quote(text, safe="")`, imported from Python's standard library.
+            PyExpr::Call(call) if self.library_of(call).is_some() => {
+                let index = self.library_of(call).expect("checked");
+                self.library_call(call, &LIBRARY[index])
             }
 
             // `round(x, 2)`, `range(10)`, `int(text)` and the rest.
@@ -456,6 +469,72 @@ impl<'a> Analyser<'a> {
                 offset,
             )),
         }
+    }
+
+    /// The function from Python's standard library a call is to, if the file
+    /// imported it under that name: an index in `LIBRARY`.
+    pub(super) fn library_of(&self, call: &ast::ExprCall) -> Option<usize> {
+        let PyExpr::Name(name) = call.func.as_ref() else { return None };
+        let id = name.id.as_str();
+        // A loop variable, prop or state of the same name hides it, as it hides a helper.
+        if self.local(id).is_some()
+            || self.current.is_some_and(|current| current.param(id).is_some())
+            || self.signals.iter().any(|signal| signal.name == id || signal.setter == id)
+        {
+            return None;
+        }
+        self.library.iter().find(|(local, _)| local == id).map(|(_, index)| *index)
+    }
+
+    /// A call to a standard-library function, its arguments bound as Python
+    /// binds them: by position, then by keyword, then the defaults.
+    fn library_call(&self, call: &ast::ExprCall, function: &LibraryFunction) -> Result<Expr, CompileError> {
+        let offset = call.range().start();
+        let params = function.params;
+        let problem = |problem: String| {
+            CompileError::new(ErrorKind::LibraryCall { function: function.name.to_string(), problem }, offset)
+        };
+        let required = params.iter().filter(|(_, default)| default.is_none()).count();
+        let given = call.arguments.args.len();
+        if given > params.len() {
+            return Err(CompileError::new(
+                ErrorKind::CallArguments { name: format!("{}()", function.name), fewest: required, most: params.len(), given },
+                offset,
+            ));
+        }
+        let mut args: Vec<Option<Expr>> = params.iter().map(|_| None).collect();
+        for (slot, arg) in args.iter_mut().zip(call.arguments.args.iter()) {
+            if matches!(arg, PyExpr::Starred(_)) {
+                return Err(problem("takes its arguments one by one here, not unpacked with `*`".into()));
+            }
+            *slot = Some(self.expr(arg)?);
+        }
+        for keyword in call.arguments.keywords.iter() {
+            let Some(name) = &keyword.arg else {
+                return Err(problem("takes its arguments by name here, not unpacked with `**`".into()));
+            };
+            let Some(position) = params.iter().position(|(param, _)| *param == name.as_str()) else {
+                let known: Vec<String> = params.iter().map(|(param, _)| format!("`{param}`")).collect();
+                return Err(problem(format!(
+                    "has no argument `{name}` that spidder compiles. It takes {}",
+                    known.join(", ")
+                )));
+            };
+            if args[position].is_some() {
+                return Err(problem(format!("got two values for `{name}`")));
+            }
+            args[position] = Some(self.expr(&keyword.value)?);
+        }
+        let mut bound = Vec::with_capacity(params.len());
+        for ((param, default), arg) in params.iter().zip(args) {
+            bound.push(match (arg, default) {
+                (Some(arg), _) => arg,
+                (None, Some(ParamDefault::Str(text))) => Expr::Str((*text).to_string()),
+                (None, Some(ParamDefault::False)) => Expr::Bool(false),
+                (None, None) => return Err(problem(format!("needs `{param}`"))),
+            });
+        }
+        Ok(Expr::Call { function: function.runtime.to_string(), args: bound })
     }
 
     /// `sorted(items, key=lambda x: ..., reverse=...)`, as Python sorts:
@@ -588,4 +667,13 @@ impl<'a> Analyser<'a> {
         Ok(self.truthy(self.expr(test)?))
     }
 
+}
+
+/// `urllib.parse` for the expression `urllib.parse`: a dotted name.
+fn dotted(expr: &PyExpr) -> Option<String> {
+    match expr {
+        PyExpr::Name(name) => Some(name.id.to_string()),
+        PyExpr::Attribute(attribute) => Some(format!("{}.{}", dotted(&attribute.value)?, attribute.attr)),
+        _ => None,
+    }
 }

@@ -1744,6 +1744,98 @@ export function pyItems(dict) {
   return Object.entries(receiver(dict, "dict", "items"));
 }
 
+// --- urllib.parse ------------------------------------------------------------
+//
+// `from urllib.parse import quote, quote_plus, urlencode`, as CPython's
+// urllib/parse.py does them. JavaScript's encodeURIComponent is not used: it
+// leaves ! ' ( ) * as they are, and Python encodes them.
+
+/** The characters `quote()` never encodes. */
+const URL_SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~";
+
+/** `urllib.parse.quote()`: the text's UTF-8 bytes, each one percent-encoded unless it is safe. */
+export function pyQuote(text, safe = "/") {
+  if (typeof text !== "string") throw pyError("TypeError", "quote_from_bytes() expected bytes");
+  if (text === "") return text;
+  // A lone surrogate has no UTF-8 bytes: Python refuses it, where TextEncoder would write U+FFFD.
+  const lone = text.match(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  if (lone) {
+    throw pyError(
+      "UnicodeEncodeError",
+      `'utf-8' codec can't encode character '\\u${lone[0].charCodeAt(0).toString(16)}' in position ${lone.index}: surrogates not allowed`,
+    );
+  }
+  if (typeof safe !== "string") throw pyError("TypeError", `'${typeOf(safe)}' object is not iterable`);
+  // Python drops the characters of `safe` that aren't ASCII.
+  const keep = URL_SAFE + [...safe].filter((c) => c < "\x80").join("");
+  let out = "";
+  for (const byte of new TextEncoder().encode(text)) {
+    const c = String.fromCharCode(byte);
+    out += byte < 0x80 && keep.includes(c) ? c : "%" + byte.toString(16).toUpperCase().padStart(2, "0");
+  }
+  return out;
+}
+
+/** `urllib.parse.quote_plus()`: `quote()`, with spaces as `+`, for a query string. */
+export function pyQuotePlus(text, safe = "") {
+  if (typeof text === "string" && !text.includes(" ")) return pyQuote(text, safe);
+  if (typeof safe !== "string") {
+    throw pyError("TypeError", `unsupported operand type(s) for +: '${typeOf(safe)}' and 'bytes'`);
+  }
+  return pyQuote(text, safe + " ").replaceAll(" ", "+");
+}
+
+/**
+ * `urllib.parse.urlencode()`: a dict, or a list of pairs, as `key=value&...`, each side
+ * `str()`-ed and encoded with `quote_plus()`. With `doseq`, a list value gives one pair per item.
+ */
+export function pyUrlencode(query, doseq = false, safe = "") {
+  let pairs;
+  if (isDict(query)) {
+    pairs = Object.entries(query);
+  } else {
+    // Python takes any sequence whose first item is a tuple; a tuple arrives here as a list.
+    let valid;
+    try {
+      valid = len(query) === 0 || Array.isArray(pyAt(query, 0));
+    } catch {
+      valid = false;
+    }
+    if (!valid) throw pyError("TypeError", "not a valid non-string sequence or mapping object");
+    pairs = toList(query).map((pair) => {
+      const items = toList(pair);
+      if (items.length !== 2) {
+        throw pyError(
+          "ValueError",
+          items.length < 2
+            ? `not enough values to unpack (expected 2, got ${items.length})`
+            : `too many values to unpack (expected 2, got ${items.length})`,
+        );
+      }
+      return items;
+    });
+  }
+  const encode = (value) => pyQuotePlus(str(value), safe);
+  const out = [];
+  for (const [key, value] of pairs) {
+    const k = encode(key);
+    if (!truthy(doseq) || typeof value === "string") {
+      out.push(k + "=" + encode(value));
+      continue;
+    }
+    // With doseq, anything with a len() is a sequence of values; anything else is one.
+    let items;
+    try {
+      len(value);
+      items = toList(value);
+    } catch {
+      items = [value];
+    }
+    for (const item of items) out.push(k + "=" + encode(item));
+  }
+  return out.join("&");
+}
+
 function sequence(value, what) {
   if (typeof value === "string" || Array.isArray(value)) return value;
   throw pyError("TypeError", `'${typeOf(value)}' object is not ${what}`);

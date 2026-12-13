@@ -18,9 +18,12 @@ impl<'a> Analyser<'a> {
     }
 
     /// Whether a call produces a value rather than a view: a builtin, a
-    /// method, or a helper function.
+    /// method, a function imported from Python's library, or a helper.
     pub(super) fn is_value_call(&self, call: &ast::ExprCall) -> bool {
-        is_python_function(call) || is_method_call(call) || self.helper_of(call).is_some()
+        is_python_function(call)
+            || is_method_call(call)
+            || self.library_of(call).is_some()
+            || self.helper_of(call).is_some()
     }
 
     /// A helper call's arguments, in parameter order. A trailing argument
