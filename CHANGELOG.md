@@ -4,7 +4,11 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.7.0
+
+Error pages for apps with pages, Python's `urllib.parse` for text in a URL,
+and props that take a lambda which builds elements, as `spidder.ui`'s
+`Table` now does for cells of your own.
 
 ### Added
 
@@ -37,6 +41,13 @@ What changed in each release of spidder on
   call are checked when you compile, and `spidder explain` shows the lambda's
   values and what they write. Apps that don't use it compile exactly as
   before.
+- `spidder.ui`, as built into the compiler: `Table(..., cell=lambda row,
+  key: ...)` puts elements of your own in a table's cells, such as a Remove
+  button in an actions column, and `TableCell` is what the table shows in a
+  cell when the lambda returns `None`. `Checkbox(..., disabled=True)` locks
+  a checkbox as it is. An installed `spidder-ui` package is still used in
+  place of the built-in copy, and `spidder-ui` 0.1.0 on PyPI has neither
+  yet.
 
 ### Changed
 

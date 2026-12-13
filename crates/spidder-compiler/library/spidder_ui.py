@@ -1,6 +1,6 @@
-# Generated from https://github.com/spidder-dev/components (f5055de)
-# by its tools/bundle.py. Change the components there: this file is
-# replaced whenever spidder takes a new copy.
+# Generated from https://github.com/spidder-dev/components (464cc97)
+# by its tools/bundle.py. Change the components there, not here: this
+# file is made from them.
 """spidder.ui — components that look good with no styling of your own.
 
     from spidder.ui import Button, Card, Dialog, Menu, Table
@@ -15,7 +15,7 @@ each, and contributions are welcome there.
 
 Components: Button, Badge, Avatar, Card, Stack, Icon, TextField, Checkbox,
 Switch, Select, Tabs, Alert, Spinner, Skeleton, Progress, Toast, AsyncView,
-Dialog, Menu and Table.
+Dialog, Menu, Table and TableCell.
 
 The look: zinc greys with one accent colour (near-black unless you set
 `accent` under `[tool.spidder]`), surfaces lifted by a
@@ -50,6 +50,7 @@ from typing import Callable, Optional
 from spidder import (
     after,
     merge_classes,
+    Element,
     button,
     circle,
     component,
@@ -548,33 +549,38 @@ def TextField(
 
 
 @component
-def Checkbox(checked: bool, on_change: Callable[[bool], None], label: str, description: str = "", className: str = ""):
+def Checkbox(checked: bool, on_change: Callable[[bool], None], label: str, description: str = "", disabled: bool = False, className: str = ""):
     """A checkbox with its label, and an optional description under it.
     Clicking anywhere on it toggles it; it is a real checkbox underneath, so
-    keyboards and forms treat it as one."""
+    keyboards and forms treat it as one.
+    `disabled` locks it as it is: it is dimmed, and neither mouse nor keyboard can toggle it."""
     return label(
         className=merge_classes(
-            "group flex w-fit cursor-pointer items-start gap-3 select-none", className
+            "group flex w-fit items-start gap-3 select-none "
+            + ("cursor-not-allowed opacity-50" if disabled else "cursor-pointer"),
+            className,
         ),
         children=[
             input(
                 type="checkbox",
                 checked=checked,
                 aria_label=label,
+                disabled=disabled,
                 on_change=on_change,
                 className="peer sr-only",
             ),
             span(
                 className="mt-px flex size-[18px] shrink-0 items-center justify-center rounded-[6px] "
-                "transition duration-150 group-active:scale-90 peer-focus-visible:outline-3 "
+                "transition duration-150 peer-focus-visible:outline-3 "
                 "peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent/50 "
                 "motion-reduce:transition-none "
+                + ("" if disabled else "group-active:scale-90 ")
                 + (
                     "bg-accent bg-linear-to-b from-white/15 to-transparent text-accent-contrast ring-1 ring-accent-strong "
                     "inset-shadow-[0_1px_0_rgb(255_255_255/0.18)] shadow-sm shadow-accent/30"
                     if checked
                     else "bg-white text-transparent ring-1 ring-zinc-950/15 shadow-[0_1px_2px_rgb(24_24_27/0.05)] "
-                    "group-hover:ring-accent/40"
+                    + ("" if disabled else "group-hover:ring-accent/40")
                 ),
                 children=[
                     span(
@@ -1085,6 +1091,7 @@ def Table(
     rows: list,
     empty: str = "Nothing here yet",
     striped: bool = False,
+    cell: Callable[[dict, str], Element] = None,
     className: str = "",
 ):
     """A table. `columns` is a list of dicts: `{"key": "name", "label":
@@ -1098,7 +1105,19 @@ def Table(
 
     `rows` is a list of dicts, one per row. Clicking a column's header sorts
     by it; clicking again reverses the order, and a third time restores the
-    original. With no rows it shows `empty`."""
+    original. With no rows it shows `empty`.
+
+    `cell` puts your own elements in cells: a lambda given the row and the
+    column's key, which returns elements for that cell, or `None` for the
+    table's own (`TableCell`)::
+
+        Table(columns, people, cell=lambda row, key: Button(
+            "Remove", size="sm", on_click=lambda: remove(row["id"])
+        ) if key == "actions" else None)
+
+    The lambda can use your component's state. A column only your lambda
+    fills needs no value in the rows, if it is not sortable:
+    `{"key": "actions", "label": "", "sortable": False}`."""
     sort_by, set_sort_by = state("")
     descending, set_descending = state(False)
     shown = sorted(rows, key=lambda row: row[sort_by], reverse=descending) if sort_by else rows
@@ -1182,18 +1201,9 @@ def Table(
                                             else "text-zinc-600"
                                         ),
                                         children=[
-                                            div(
-                                                className="flex items-center gap-3",
-                                                children=[Avatar(str(row[column["key"]]), size="sm"), span(str(row[column["key"]]))],
-                                            )
-                                            if column.get("avatar", False)
-                                            else Badge(
-                                                str(row[column["key"]]),
-                                                tone=column["badge"].get(str(row[column["key"]]), "slate"),
-                                                dot=True,
-                                            )
-                                            if column.get("badge", None)
-                                            else span(str(row[column["key"]])),
+                                            cell(row, column["key"]) or TableCell(column, row)
+                                            if cell
+                                            else TableCell(column, row)
                                         ],
                                     )
                                     for column in columns
@@ -1218,4 +1228,26 @@ def Table(
             if not shown
             else None,
         ],
+    )
+
+
+@component
+def TableCell(column: dict, row: dict, className: str = ""):
+    """What `Table` shows in a cell: the row's value for the column, as text,
+    with its `Avatar`, or as a `Badge`, as the column says. A `cell` lambda
+    can show it beside elements of its own."""
+    return (
+        div(
+            className=merge_classes("flex items-center gap-3", className),
+            children=[Avatar(str(row[column["key"]]), size="sm"), span(str(row[column["key"]]))],
+        )
+        if column.get("avatar", False)
+        else Badge(
+            str(row[column["key"]]),
+            tone=column["badge"].get(str(row[column["key"]]), "slate"),
+            dot=True,
+            className=className,
+        )
+        if column.get("badge", None)
+        else span(str(row[column["key"]]), className=className)
     )

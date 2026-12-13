@@ -830,8 +830,8 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
 cargo test                                        # 249 Rust tests
-./tests/run-browser.sh                            # 869 checks in Chrome, both builds
-node tests/python-semantics.mjs                   # 374 answers checked against CPython
+./tests/run-browser.sh                            # 1085 checks in Chrome, both builds
+node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/class-merge.mjs                        # 26 className merges, source and release
 python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
