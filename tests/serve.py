@@ -12,12 +12,17 @@ would, and a few endpoints the `fetch` tests need:
                                  /api/todos/ID (204), POST /api/todos/reset
     /api/inspect                 echoes what it received: method, body, headers
                                  (any method)
+    /api/upload?delay=MS         the parts of a multipart body: each field's
+                                 text, each file's name, type and size; or a
+                                 raw body's type and size (any method)
 
 Listens on 127.0.0.1 only, on a free port, which it prints first.
 """
 
 import json
 import sys
+from email.parser import BytesParser
+from email.policy import HTTP
 import threading
 import time
 from functools import partial
@@ -75,12 +80,36 @@ class Handler(SimpleHTTPRequestHandler):
             "x_test": self.headers.get("X-Test"),
         }))
 
+    def upload(self, delay):
+        """Answer with what a file upload sent, for the tests to check."""
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        kind = self.headers.get("Content-Type") or ""
+        if kind.startswith("multipart/form-data"):
+            message = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + kind.encode() + b"\r\n\r\n" + raw)
+            parts = []
+            for part in message.iter_parts():
+                name = part.get_param("name", header="content-disposition")
+                data = part.get_payload(decode=True) or b""
+                if part.get_filename() is not None:
+                    parts.append({"name": name, "file": part.get_filename(), "type": part.get_content_type(),
+                                  "size": len(data), "text": data[:32].decode(errors="replace")})
+                else:
+                    parts.append({"name": name, "value": data.decode()})
+            answer = {"kind": "multipart", "parts": parts}
+        else:
+            answer = {"kind": kind, "size": len(raw), "text": raw[:32].decode(errors="replace")}
+        time.sleep(delay / 1000)
+        return self.send(200, "application/json", json.dumps(answer))
+
     def sending(self):
         global next_id, todos
         url = urlparse(self.path)
         query = {key: values[0] for key, values in parse_qs(url.query).items()}
         if url.path == "/api/inspect":
             return self.inspect()
+        if url.path == "/api/upload":
+            return self.upload(int(query.get("delay", "0")))
         if url.path == "/api/status":
             self.body()
             code = int(query.get("code", "500"))

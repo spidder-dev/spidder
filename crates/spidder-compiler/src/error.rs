@@ -148,11 +148,17 @@ pub enum ErrorKind {
     FetchArguments,
 
     #[error(
-        "`{name}()` gives three or four values to unpack: the function that sends, \
-         whether it is sending, the error, and optionally the answer: \
-         `create, creating, error = {name}(url)`"
+        "`{name}()` gives three to five values to unpack: the function that sends, \
+         whether it is sending, the error, and optionally the answer and the \
+         progress: `create, creating, error = {name}(url)`"
     )]
     SendBinding { name: String },
+
+    #[error(
+        "a file input takes no `value=`: browsers let only the person choose its files. \
+         Keep what they pick in state: `on_change=lambda files: set_files(files)`"
+    )]
+    FileInputValue,
 
     #[error(
         "`{name}()` takes one URL, e.g. `{name}(\"/api/todos\")`; the body goes to the \

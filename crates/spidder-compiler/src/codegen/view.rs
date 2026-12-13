@@ -66,8 +66,12 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 // One listener per event. It runs the setter, which notifies
                 // only the effects subscribed to that signal. The event object
                 // itself is never passed on: a handler that takes a parameter
-                // receives the event's value instead (`__rt.value`).
-                let value = "__rt.value(__e)";
+                // receives the event's value instead (`__rt.value`). A file
+                // input's is the files picked, from a helper of its own, so
+                // only an app with one ships what files need.
+                let file_input = tag == "input"
+                    && attrs.iter().any(|(name, value)| name == "type" && matches!(value, Expr::Str(s) if s == "file"));
+                let value = if file_input { "__rt.files(__e)" } else { "__rt.value(__e)" };
                 // A submitted form must not reload the page.
                 // Arrow keys and Space on a custom widget (a menu, say) must
                 // not scroll the page; form controls and buttons keep theirs.

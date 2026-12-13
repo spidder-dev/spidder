@@ -76,6 +76,8 @@ pub struct Send {
     pub error: String,
     /// The server's answer, if a fourth name asks for it.
     pub result: Option<String>,
+    /// How much of the body has gone, 0 to 100, if a fifth name asks for it.
+    pub progress: Option<String>,
     /// Runs after a successful request, with the answer.
     pub then: Option<Callback>,
     pub options: RequestOptions,

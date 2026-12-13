@@ -1393,7 +1393,7 @@ def Me(token: str):
 #[test]
 fn sending_misuse_is_reported() {
     let source = "@component\ndef App():\n    save, saving = post(\"/x\")\n    return p(\"x\")\n";
-    rejects(source, "`post()` gives three or four values to unpack", 3);
+    rejects(source, "`post()` gives three to five values to unpack", 3);
 
     let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", {\"a\": 1})\n    return p(\"x\")\n";
     rejects(source, "`post()` takes one URL", 3);

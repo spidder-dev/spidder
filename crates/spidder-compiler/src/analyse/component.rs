@@ -179,7 +179,7 @@ impl<'a> Analyser<'a> {
 
     /// Analyse `create, creating, error = post(url, then=..., headers=...)`,
     /// and `put`, `patch` and `delete`, with an optional fourth name for the
-    /// server's answer.
+    /// server's answer and a fifth for how much of the body has gone.
     pub(super) fn send(&mut self, assign: &ast::StmtAssign, signature: &Signature) -> Result<Send, CompileError> {
         let offset = assign.range().start();
         let (python, method) = SENDERS
@@ -196,7 +196,7 @@ impl<'a> Analyser<'a> {
                 _ => Err(binding()),
             })
             .collect::<Result<_, _>>()?;
-        if !(3..=4).contains(&names.len()) {
+        if !(3..=5).contains(&names.len()) {
             return Err(binding());
         }
         for name in &names {
@@ -232,6 +232,9 @@ impl<'a> Analyser<'a> {
         if let Some(result) = names.get(3) {
             self.signals.push(value(result, Expr::None));
         }
+        if let Some(progress) = names.get(4) {
+            self.signals.push(value(progress, Expr::Num("0".to_string())));
+        }
         self.functions.push((names[0].clone(), 1));
         Ok(Send {
             method: method.to_string(),
@@ -240,6 +243,7 @@ impl<'a> Analyser<'a> {
             pending: names[1].clone(),
             error: names[2].clone(),
             result: names.get(3).cloned(),
+            progress: names.get(4).cloned(),
             then,
             options,
             at,
