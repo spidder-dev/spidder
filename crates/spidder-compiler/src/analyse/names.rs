@@ -23,6 +23,8 @@ pub(super) const PASSTHROUGH_ATTRS: &[&str] = &[
     "rows", "cols", "target", "rel", "for_", "aria_label", "min", "max", "step", "required",
     "selected", "title", "role", "maxlength", "autocomplete", "autofocus", "tabindex", "colspan",
     "rowspan", "scope", "style", "width", "height",
+    // File inputs: `input(type="file", accept="image/*", multiple=True)`.
+    "accept", "multiple", "capture",
     // SVG, for icons: `svg(view_box="0 0 24 24", children=[path(d="M5 12h14")])`.
     "view_box", "d", "fill", "stroke", "stroke_width", "stroke_linecap", "stroke_linejoin", "cx",
     "cy", "r",
@@ -54,8 +56,10 @@ pub(super) const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
     ("bool", "truthy", 0, 1),
     ("any", "pyAny", 1, 1),
     ("all", "pyAll", 1, 1),
-    // Not a Python builtin: imported from spidder, for `className=` props.
+    // Not Python builtins: imported from spidder. `merge_classes` is for
+    // `className=` props, `preview` shows a picked file in an `img`.
     ("merge_classes", "mergeClasses", 1, 2),
+    ("preview", "preview", 1, 1),
 ];
 
 /// A parameter's default, when the call leaves it out.

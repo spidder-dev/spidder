@@ -4,6 +4,35 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **File uploads.** A file input's `on_change` receives the picked files, a
+  list of dicts with `name`, `size` and `type`. `post`, `put`, `patch` and
+  `delete` send them: a file on its own as its bytes with its type, and a
+  dict holding files as `multipart/form-data` (other values as their
+  `str()`, a list once per item). `{**file, ...}` keeps the file; `str()`,
+  `keys()` and JSON show only the three fields.
+- **Upload progress.** A fifth name, `upload, uploading, error, answer,
+  progress = post(...)`, is 0 to 100 while the body goes up. Such a request
+  is sent with `XMLHttpRequest`, as `fetch` cannot report upload progress;
+  requests without it still use `fetch`. Leaving the page cancels it.
+- **`preview(file)`**, an address to show a picked file from (`img(src=...)`)
+  before it is sent. It is freed when the file shown changes and when the
+  component leaves the page.
+- `accept=`, `multiple=` and `capture=` on `input`.
+- `value=` on a file input is a compile error, since only the person can
+  choose its files.
+
+### Changed
+
+- Release bundles that compare dicts with `==` grow by about 30 bytes
+  gzipped, so that two different files with the same name, size and type are
+  not equal. Apps that send data grow by up to about 90 bytes. The multipart,
+  progress and preview code ships only in apps with a file input or a fifth
+  name.
+
 ## 0.7.0
 
 Error pages for apps with pages, Python's `urllib.parse` for text in a URL,

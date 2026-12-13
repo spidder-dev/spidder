@@ -1,0 +1,206 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder file uploads</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/uploads.py against tests/serve.py's /api/upload,
+  // which answers with the parts it received. Files are picked with
+  // DataTransfer, as a person would with the browser's picker. With
+  // `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "uploads.js");
+  const runtime = release ? module : await import("../../dist/runtime.js");
+  const { Uploads } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const applied = () => new Promise((resolve) => queueMicrotask(resolve));
+  const until = async (test, ms = 5000) => {
+    for (let waited = 0; waited < ms; waited += 10) {
+      if (test()) return true;
+      await wait(10);
+    }
+    return test();
+  };
+  // Whether a blob: address still gives its file: a freed one doesn't.
+  const alive = (url) => fetch(url).then(() => true, () => false);
+
+  // Record what fetch and XMLHttpRequest send.
+  const realFetch = window.fetch.bind(window);
+  const fetches = [];
+  window.fetch = (url, options = {}) => {
+    if (String(url).startsWith("/api/")) fetches.push({ url: String(url), options });
+    return realFetch(url, options);
+  };
+  const xhrs = [];
+  const realSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (body) {
+    xhrs.push(body);
+    return realSend.call(this, body);
+  };
+  let errors = 0;
+  window.addEventListener("error", () => errors++);
+  window.addEventListener("unhandledrejection", () => errors++);
+
+  try {
+    const app = document.getElementById("app");
+    let unmount = runtime.mount(Uploads, app);
+    const $ = (selector) => app.querySelector(selector);
+    const text = (selector) => $(selector)?.textContent;
+    const pick = (...files) => {
+      const transfer = new DataTransfer();
+      for (const file of files) transfer.items.add(file);
+      const input = $(".pick");
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const note = new File(["hello, file"], "note.txt", { type: "text/plain" });
+    // A real 1x1 PNG, so the preview loads as an image.
+    const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+    const dot = new File([png], "dot.png", { type: "image/png" });
+    const big = new File([new Uint8Array(8_000_000)], "big.bin", { type: "application/octet-stream" });
+
+    // ---- picking --------------------------------------------------------
+    check($(".pick").multiple && $(".pick").accept === "image/*,text/plain", "accept= and multiple= reach the input");
+    check(text(".count") === "0 files" && !$(".thumb") && !$(".always").hasAttribute("src"),
+      "before a pick: no files, and preview(None) gives no src");
+    pick(note, dot);
+    await applied();
+    check(text(".count") === "2 files", `on_change gives a list of the files picked (${text(".count")})`);
+    check(text(".list") === `note.txt 11 text/plaindot.png ${dot.size} image/png`,
+      `each file is a dict of name, size and type (${text(".list")})`);
+    check(text(".repr") === "{'name': 'note.txt', 'size': 11, 'type': 'text/plain'}",
+      `str() shows name, size and type only (${text(".repr")})`);
+    check(text(".keys") === "name, size, type", `keys() are name, size and type (${text(".keys")})`);
+
+    // ---- preview ----------------------------------------------------------
+    const first = $(".thumb").src;
+    check(first.startsWith("blob:") && $(".always").src.startsWith("blob:"), "preview() gives a blob: address");
+    check(await alive(first) && (await (await realFetch(first)).text()) === "hello, file",
+      "the address gives the picked file's contents");
+    pick(dot);
+    await applied();
+    const second = $(".thumb").src;
+    check(second !== first && second.startsWith("blob:"), "a new file gets a new address");
+    check(!(await alive(first)), "the old file's address is freed when the file changes");
+    check(await until(() => $(".thumb").complete && $(".thumb").naturalWidth === 1), "an img shows the preview");
+    pick(dot);
+    await applied();
+    check($(".thumb").src === second, "the same file again keeps its address");
+
+    // ---- sending a dict that holds files: multipart -------------------------
+    pick(note, dot);
+    await applied();
+    $(".send").click();
+    await applied();
+    check(text(".sending") === "sending", "sending is True while the upload is out");
+    check(await until(() => text(".answer") !== "-"), "the server answers");
+    const sent = fetches.at(-1);
+    check(sent.options.body instanceof FormData, "a dict holding a file is sent as FormData");
+    check(!Object.keys(sent.options.headers).some((k) => k.toLowerCase() === "content-type"),
+      "no Content-Type is set, so the browser writes multipart's with its boundary");
+    const answer = text(".answer");
+    for (const [want, what] of [
+      ["'kind': 'multipart'", "the body is multipart"],
+      ["{'name': 'title', 'value': 'Hi'}", "a str field goes as its text"],
+      ["{'name': 'public', 'value': 'True'}", "a bool goes as Python's str(): True"],
+      ["{'name': 'count', 'value': '3'}", "a number goes as its text"],
+      ["{'name': 'nothing', 'value': 'None'}", "None goes as None"],
+      ["{'name': 'photo', 'file': 'note.txt', 'type': 'text/plain', 'size': 11, 'text': 'hello, file'}", "a file goes with its name, type and contents"],
+      ["{'name': 'all', 'file': 'note.txt'", "a list of files sends the key once per file (1)"],
+      [`{'name': 'all', 'file': 'dot.png', 'type': 'image/png', 'size': ${dot.size}`, "a list of files sends the key once per file (2)"],
+    ]) check(answer.includes(want), `${what}`);
+    check(text(".sending") === "idle", "sending is False after the answer");
+
+    $(".copy").click();
+    await until(() => text(".answer") !== answer);
+    check(text(".answer") === "{'kind': 'multipart', 'parts': [{'name': 'photo', 'file': 'note.txt', 'type': 'text/plain', 'size': 11, 'text': 'hello, file'}]}",
+      `{**file} keeps the file's contents (${text(".answer")})`);
+
+    $(".json").click();
+    await until(() => text(".answer").includes("Hi") && !text(".answer").includes("multipart"));
+    check(fetches.at(-1).options.body === '{"title":"Hi"}' &&
+      fetches.at(-1).options.headers["Content-Type"] === "application/json",
+      "a dict with no file still goes as JSON");
+
+    // ---- a file on its own: its bytes ------------------------------------
+    $(".raw").click();
+    check(await until(() => text(".raw-answer") !== "-"), "a raw upload is answered");
+    check(text(".raw-answer") === "{'kind': 'text/plain', 'size': 11, 'text': 'hello, file'}",
+      `a file on its own goes as its bytes, with its type (${text(".raw-answer")})`);
+
+    // ---- another file with the same name, size and type ----------------------
+    // Equal as dicts, but a different file: what reads it must follow.
+    const shout = new File(["HELLO, FILE"], "note.txt", { type: "text/plain" });
+    const before = $(".thumb").src;
+    pick(shout);
+    await applied();
+    check($(".thumb").src !== before, "a different file with the same name, size and type gets a new preview");
+    const rawBefore = text(".raw-answer");
+    $(".raw").click();
+    await until(() => text(".raw-answer") !== rawBefore);
+    check(text(".raw-answer") === "{'kind': 'text/plain', 'size': 11, 'text': 'HELLO, FILE'}",
+      `and it is the one sent (${text(".raw-answer")})`);
+
+    // ---- progress -------------------------------------------------------
+    pick(note, big);
+    await applied();
+    check(text(".size") === "big", "a file's size can be checked, as a number");
+    const seen = new Set();
+    const watch = new MutationObserver(() => seen.add(text(".progress")));
+    watch.observe($(".progress"), { characterData: true, childList: true, subtree: true });
+    const xhrsBefore = xhrs.length;
+    $(".slow").click();
+    await applied();
+    check(xhrs.length === xhrsBefore + 1 && xhrs.at(-1) instanceof FormData, "with progress, the body goes by XMLHttpRequest");
+    check(text(".slow-sending") === "sending" && text(".progress") === "0", "progress starts at 0");
+    check(await until(() => text(".slow-answer") !== "-", 15000), "the big upload is answered");
+    watch.disconnect();
+    check(text(".slow-answer") === "8000000", `all of the file arrives (${text(".slow-answer")})`);
+    check(text(".progress") === "100" && seen.has("100"), "progress ends at 100");
+    check([...seen].every((v) => Number(v) >= 0 && Number(v) <= 100 && Number.isInteger(Number(v))),
+      `progress is a whole number from 0 to 100 (${[...seen].join(",")})`);
+    check(text(".slow-sending") === "idle", "sending is False after the answer");
+
+    $(".ping").click();
+    check(await until(() => text(".ping-answer") !== "-"), "a request with progress and no body is answered");
+    check(text(".ping-progress") === "100", `with nothing to send, progress still ends at 100 (${text(".ping-progress")})`);
+
+    // ---- failure, by XMLHttpRequest -------------------------------------
+    $(".fail").click();
+    check(await until(() => text(".fail-error") !== "-"), "a failed upload sets the error");
+    check(text(".fail-error") === "500 Internal Server Error", `the error is the status (${text(".fail-error")})`);
+
+    // ---- leaving --------------------------------------------------------
+    const last = $(".thumb").src;
+    check(await alive(last), "the preview is alive while shown");
+    $(".slow").click();
+    await applied();
+    unmount();
+    check(!(await alive(last)), "unmounting frees the preview's address");
+    await wait(600);
+    check(errors === 0, `nothing fails after unmounting mid-upload (${errors} errors)`);
+
+    // ---- preview of something that isn't a picked file ---------------------
+    let raised = null;
+    const whole = await import(release ? "../../dist/release/runtime.js" : "../../dist/runtime.js");
+    try {
+      whole.preview({ name: "x", size: 1, type: "text/plain" });
+    } catch (error) {
+      raised = error;
+    }
+    check(raised instanceof TypeError, "preview() of a dict that isn't a picked file raises TypeError");
+  } catch (error) {
+    check(false, `threw: ${error.stack || error}`);
+  }
+
+  document.getElementById("results").textContent =
+    lines.join("\n") + `\n\nRESULT: ${failed === 0 ? "ALL PASSED" : `${failed} FAILED`}`;
+</script>

@@ -1059,14 +1059,19 @@ export function fetchJson(url, data, loading, error, options) {
  * `create, creating, error = post(url)` (and put, patch, delete). Returns
  * the function that sends: calling it with an optional body sends `method`
  * to `url()`, read at that moment. A dict or list body is sent as JSON, a
- * string as text.
+ * string as text; a dict holding a picked file as multipart form data, and
+ * a picked file on its own as its bytes (see `requestInit`).
  *
  * While a request is out, `pending` is True and further calls are ignored,
  * so a double-clicked Submit sends once. On success, `result` (if asked for)
  * holds the answer and `then(answer)` runs; on failure, `error` holds the
  * message and `then` does not run. Leaving the page cancels the request.
+ *
+ * With a fifth name, `progress` goes from 0 to 100 as the body is sent, and
+ * the compiler passes `xhrFetch` as `transport`: `fetch()` can't report
+ * upload progress. Only apps that ask for progress ship it.
  */
-export function send(method, url, pending, error, result, then, options) {
+export function send(method, url, pending, error, result, then, options, progress, transport) {
   let controller = null;
   const alive = lifetime(() => {
     if (controller) controller.abort();
@@ -1076,11 +1081,14 @@ export function send(method, url, pending, error, result, then, options) {
     controller = new AbortController();
     pending.set(true);
     error.set(null);
-    fetch(untrack(url), requestInit({ method, body }, options, controller.signal))
+    if (progress) progress.set(0);
+    const init = requestInit({ method, body }, options, controller.signal);
+    (transport ? transport(untrack(url), init, progress) : fetch(untrack(url), init))
       .then(readResponse)
       .then((value) => {
         if (!alive()) return;
         if (result) result.set(value);
+        if (progress) progress.set(100);
         pending.set(false);
         if (then) untrack(() => then(value));
       })
@@ -1104,13 +1112,95 @@ function requestInit(sending, options, signal) {
     init.method = sending.method;
     const body = sending.body;
     if (body !== undefined && body !== null) {
-      const text = typeof body === "string";
-      init.body = text ? body : JSON.stringify(body);
       const named = Object.keys(init.headers).some((key) => key.toLowerCase() === "content-type");
-      if (!named) init.headers["Content-Type"] = text ? "text/plain; charset=utf-8" : "application/json";
+      if (!(FILE_BODY && FILE_BODY(body, init, named))) {
+        const text = typeof body === "string";
+        init.body = text ? body : JSON.stringify(body);
+        if (!named) init.headers["Content-Type"] = text ? "text/plain; charset=utf-8" : "application/json";
+      }
     }
   }
   return init;
+}
+
+/**
+ * How a body holding picked files is sent, once one has been picked: set by
+ * `files()`. A body can hold a file only after a pick, so an app with no
+ * file input never ships this.
+ */
+let FILE_BODY = null;
+
+/**
+ * Put a body that holds files in `init`, if it does: a picked file on its
+ * own as its bytes, as a storage service's upload URL expects; a dict
+ * holding one as multipart form data, whose Content-Type the browser
+ * writes, with its boundary. False for any other body.
+ */
+function fileBody(body, init, named) {
+  if (body[FILE]) {
+    init.body = body[FILE];
+    if (!named) init.headers["Content-Type"] = body[FILE].type || "application/octet-stream";
+    return true;
+  }
+  if (!isDict(body) || !Object.values(body).some(holdsFile)) return false;
+  init.body = formData(body);
+  return true;
+}
+
+/** Whether a dict's value is a picked file, or a list holding one. */
+function holdsFile(value) {
+  return Array.isArray(value) ? value.some(holdsFile) : Boolean(value && value[FILE]);
+}
+
+/**
+ * A dict holding files, as multipart form data: what FastAPI's `UploadFile`,
+ * Django's `request.FILES` and Flask's `request.files` read. A file goes as
+ * itself, with its name; a list, as its key once per item; any other value
+ * as text, written as Python's `str()` writes it (`True`, `3.5`, `None`).
+ */
+function formData(body) {
+  const data = new FormData();
+  const add = (key, value) => {
+    if (value && value[FILE]) data.append(key, value[FILE], value.name);
+    else data.append(key, str(value));
+  };
+  for (const [key, value] of Object.entries(body)) {
+    if (Array.isArray(value)) value.forEach((item) => add(key, item));
+    else add(key, value);
+  }
+  return data;
+}
+
+/**
+ * `fetch(url, init)` over XMLHttpRequest, which, unlike `fetch`, reports how
+ * much of the body has gone: `progress` goes from 0 to 100 as it is sent.
+ * Gives a Response, so the answer is read as `fetch`'s is, and stops when
+ * `init.signal` aborts, as `fetch` does.
+ */
+export function xhrFetch(url, init, progress) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open(init.method || "GET", url);
+    for (const [key, value] of Object.entries(init.headers)) request.setRequestHeader(key, value);
+    if (init.credentials === "include") request.withCredentials = true;
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) progress.set(Math.floor((event.loaded / event.total) * 100));
+    };
+    request.onload = () => {
+      const headers = new Headers();
+      const type = request.getResponseHeader("content-type");
+      if (type) headers.set("content-type", type);
+      // A Response can't carry a 1xx, 204 or 304 status with a body.
+      const empty = [204, 205, 304].includes(request.status);
+      resolve(new Response(empty ? null : request.responseText, { status: request.status, statusText: request.statusText, headers }));
+    };
+    request.onerror = () => reject(new TypeError("Failed to send"));
+    init.signal.addEventListener("abort", () => {
+      request.abort();
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+    request.send(init.body ?? null);
+  });
 }
 
 /**
@@ -1132,8 +1222,9 @@ function readResponse(response) {
 /**
  * The value an event gives a handler that takes a parameter: the key for a
  * key event; `checked` for a checkbox or radio; a number (or `None` when
- * empty) for a number or range input; otherwise the text typed or picked.
- * The event object itself never reaches Python code.
+ * empty) for a number or range input; otherwise the text typed or picked
+ * (a file input's is `files()`). The event object itself never reaches
+ * Python code.
  */
 export function value(event) {
   if (event.type === "keydown" || event.type === "keyup") return event.key;
@@ -1141,6 +1232,49 @@ export function value(event) {
   if (el.type === "checkbox" || el.type === "radio") return el.checked;
   if (el.type === "number" || el.type === "range") return el.value === "" ? null : Number(el.value);
   return el.value;
+}
+
+/**
+ * Where a picked file's contents are kept in its dict: under a symbol, so
+ * Python code sees only `name`, `size` and `type`, and `str()`, `len()`,
+ * `keys()` and JSON leave it out, while `{**file}` keeps it.
+ */
+const FILE = Symbol("file");
+
+/**
+ * What a file input's `on_change` gives: the files picked, each as Python
+ * code sees it, `{"name", "size", "type"}`. From now on, a body holding one
+ * can be sent (`fileBody`).
+ */
+export function files(event) {
+  FILE_BODY = fileBody;
+  return [...event.target.files].map((file) => ({ name: file.name, size: file.size, type: file.type, [FILE]: file }));
+}
+
+/**
+ * `preview(file)`: an address an `img` can show the picked file from, or
+ * None for None. Each place that shows one keeps one address: it is kept
+ * while the file stays the same, and freed when the file changes or the
+ * place leaves the page, so a long session doesn't hold every image ever
+ * picked.
+ */
+export function preview(file) {
+  const node = CURRENT;
+  const blob = file ? file[FILE] : null;
+  if (file && !blob) throw new TypeError("preview() takes a picked file, from a file input's on_change");
+  if (!node) return blob ? URL.createObjectURL(blob) : null;
+  if (!node.preview) {
+    node.preview = { blob: null, url: null };
+    const slot = node.preview;
+    if (OWNER) OWNER.push(() => slot.url && URL.revokeObjectURL(slot.url));
+  }
+  const slot = node.preview;
+  if (slot.blob !== blob) {
+    if (slot.url) URL.revokeObjectURL(slot.url);
+    slot.blob = blob;
+    slot.url = blob ? URL.createObjectURL(blob) : null;
+  }
+  return slot.url;
 }
 
 /**
@@ -1208,7 +1342,7 @@ export function eq(a, b) {
     return Array.isArray(b) && a.length === b.length && a.every((x, i) => eq(x, b[i]));
   }
   if (isDict(a)) {
-    if (!isDict(b)) return false;
+    if (!isDict(b) || a[FILE] !== b[FILE]) return false;
     const keys = Object.keys(a);
     return keys.length === Object.keys(b).length &&
       keys.every((key) => Object.hasOwn(b, key) && eq(a[key], b[key]));

@@ -197,8 +197,14 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
     }
     for send in &ir.sends {
         // A function: calling it sends the request. The URL is read then.
+        // Progress needs XMLHttpRequest, so only an app that asks ships it.
+        let progress = send
+            .progress
+            .as_deref()
+            .map(|progress| format!(", {}, __rt.xhrFetch", js_ident(progress)))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "  const {function} = __rt.send({method}, () => {url}, {pending}, {error}, {result}, {then}, {options});\n",
+            "  const {function} = __rt.send({method}, () => {url}, {pending}, {error}, {result}, {then}, {options}{progress});\n",
             function = js_ident(&send.function),
             method = js_string(&send.method),
             url = js(&send.url),

@@ -143,6 +143,16 @@ _SEND_DOC = """Declare a request that sends data, and unpack what follows it::
     ignored, so a double-clicked Submit sends once. ``error`` holds a message
     when it fails. An optional fourth name holds the server's answer.
 
+    A file picked in ``input(type="file")`` is sent as itself: on its own, as
+    its bytes with its type; in a dict, the dict goes as a form
+    (``multipart/form-data``), each file a part and each other value its
+    ``str()``, a list once per item. An optional fifth name is the upload's
+    progress, 0 to 100::
+
+        upload, uploading, error, answer, progress = {name}("/api/photos")
+        button("Upload", on_click=lambda: upload({{"photo": files[0], "album": "trip"}}))
+        p(f"{{progress}}%")
+
     ``then`` runs after it succeeds: ``reload`` to refresh a list, a callback
     prop, or a lambda that receives the answer. The URL is read when the
     function is called, so a list row can declare
@@ -170,6 +180,21 @@ post = _sender("post")
 put = _sender("put")
 patch = _sender("patch")
 delete = _sender("delete")
+
+
+def preview(file: Optional[dict]) -> Optional[str]:
+    """An address the page can show a picked file from, before it is sent::
+
+        files, set_files = state([])
+        input(type="file", accept="image/*", on_change=lambda picked: set_files(picked))
+        img(src=preview(files[0]) if files else "")
+
+    A file input's ``on_change`` receives a list of the picked files, each a
+    dict of ``name``, ``size`` (bytes) and ``type``. ``preview`` gives an
+    address for one; the address is freed when the file shown changes and
+    when the component leaves the page. ``preview(None)`` is ``None``.
+    """
+    raise _declaration_only("preview")
 
 
 def merge_classes(ours: str, yours: str = "") -> str:
@@ -244,7 +269,11 @@ def navigate(to: str, replace: bool = False) -> None:
     With ``replace=True`` the visit takes the place of the current one, as
     for a search box that updates the query while typing::
 
-        input(value=query.get("q", ""), on_input=lambda text: navigate("?q=" + text, replace=True))
+        input(value=query.get("q", ""),
+              on_input=lambda text: navigate("?" + urlencode({"q": text}), replace=True))
+
+    (``urlencode`` from ``urllib.parse`` keeps an ``&`` or ``#`` that was
+    typed as part of the text.)
 
     A path starting with ``/`` is within the app's folder (see ``--base``).
     """

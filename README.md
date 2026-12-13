@@ -408,9 +408,50 @@ four take `headers=` (a dict; a header that reads state, such as a sign-in
 token, refetches when it changes) and `credentials=` (`"include"` sends
 cookies to another origin).
 
+### Uploading files
+
+A file input's `on_change` receives the picked files, as a list of dicts
+with `name`, `size` (bytes) and `type`. Send one the way you send anything
+else:
+
+```python
+files, set_files = state([])
+upload, uploading, upload_error, answer, progress = post("/api/photos")
+
+div(
+    input(type="file", accept="image/*", on_change=lambda picked: set_files(picked)),
+    img(src=preview(files[0])) if files else p("No photo yet"),
+    button("Upload", disabled=not files or uploading,
+           on_click=lambda: upload({"photo": files[0], "album": "trip"})),
+    p(f"{progress}%"),
+)
+```
+
+- **A dict holding a file goes as a form** (`multipart/form-data`): each file
+  a part, each other value its `str()` (`True`, not `true`), and a list once
+  per item, as `request.files` and `request.form` in Flask or `UploadFile`
+  in FastAPI expect. `upload(files[0])` on its own sends the file's bytes
+  with its type, for a `put` to storage.
+- **The fifth name is progress**, 0 to 100 while the body goes up. Asking for
+  it sends that request with `XMLHttpRequest`, since `fetch` cannot report
+  upload progress; without it, requests use `fetch` as before.
+- **`preview(file)`** gives an address an `img` can show the file from
+  before it is sent. It is freed when the file shown changes and when the
+  component leaves the page.
+- `multiple=True` picks several; `accept=` and `capture=` work as in HTML. A
+  file input takes no `value=`: only the person can choose its files, so it
+  is a compile error.
+
+The file itself stays out of what your Python sees: `str(file)`,
+`file.keys()` and JSON give the three fields only, and `{**file, "tag": x}`
+still sends the file. The multipart and progress code is in a release bundle
+only when the app has a file input or asks for progress.
+
 **With your own backend:** `spidder dev --api http://127.0.0.1:5000` forwards
 every `/api/...` request to it, so a FastAPI, Django or Flask server on
-another port works without cross-origin setup. Put `api = "..."` under
+another port works without cross-origin setup. It holds each request body in
+memory, which is fine for development; uploads in production go straight
+to your server. Put `api = "..."` under
 `[tool.spidder]` in `pyproject.toml` to make it the default.
 
 ## The component library
@@ -712,7 +753,7 @@ conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
 event values and forms, the `spidder.ui` component library, lifetime
 functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, `post`,
-`put`, `patch` and `delete`, pages with `Router` and `navigate`, and `on_*`
+`put`, `patch` and `delete`, file uploads with progress, pages with `Router` and `navigate`, and `on_*`
 handlers that call setters or callback props.
 
 Anything outside that subset is **rejected with a Python line number**, never
@@ -828,9 +869,9 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 249 Rust tests
+cargo test                                        # 255 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1085 checks in Chrome, both builds
+./tests/run-browser.sh                            # 1179 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/class-merge.mjs                        # 26 className merges, source and release
 python3 tools/python-oracle.py                    # refresh CPython's answers

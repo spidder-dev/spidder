@@ -269,6 +269,12 @@ impl<'a> Analyser<'a> {
         let mut handlers = Vec::new();
         let mut children = Vec::new();
         let mut key = None;
+        // `input(type="file")`: what it holds is picked by a person, never set.
+        let file_input = tag == "input"
+            && call.arguments.keywords.iter().any(|keyword| {
+                keyword.arg.as_ref().is_some_and(|arg| arg.as_str() == "type")
+                    && matches!(&keyword.value, PyExpr::StringLiteral(s) if s.value.to_str() == "file")
+            });
 
         // Positional arguments are children: `button("Click me")`. A list
         // literal is several children, as with `children=[...]`:
@@ -293,6 +299,9 @@ impl<'a> Analyser<'a> {
             };
 
             match name {
+                "value" if file_input => {
+                    return Err(CompileError::new(ErrorKind::FileInputValue, keyword.range().start()));
+                }
                 "key" => key = Some(keyword),
                 "className" | "class_name" => {
                     // Constant classes are written once; classes that read
