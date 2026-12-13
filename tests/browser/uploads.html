@@ -182,6 +182,15 @@
     $(".long").click();
     await applied();
     check(xhrs.length === longXhrs + 1 && state().startsWith("True"), `an upload with progress is out (${state()})`);
+    // Wait for the first progress with an observer, not a timer: headless
+    // Chrome's virtual time would let the whole upload finish in between.
+    const moved = await new Promise((resolve) => {
+      const seen = new MutationObserver(() => {
+        if (Number(state().split(" ")[2]) > 0 || state().startsWith("False")) { seen.disconnect(); resolve(state()); }
+      });
+      seen.observe($(".long-state"), { characterData: true, childList: true, subtree: true });
+    });
+    check(moved.startsWith("True") && Number(moved.split(" ")[2]) > 0, `progress is reported (${moved})`);
     $(".cancel").click(); // on_click=long.cancel
     await applied();
     check(state() === "False None 0 None 0", `upload.cancel stops it: not sending, no error, progress 0 (${state()})`);
@@ -208,6 +217,17 @@
       target.dispatchEvent(event);
       return event;
     };
+    // A script can't set dropEffect on a drag it made, so record what the
+    // runtime sets in its place.
+    Object.defineProperty(DataTransfer.prototype, "dropEffect", {
+      configurable: true,
+      get() { return this.effect ?? "unset"; },
+      set(value) { this.effect = value; },
+    });
+    // Whether the zone itself cancelled a drop: seen before the event
+    // reaches the window, where files dropped beside a zone are refused.
+    let cancelledByZone = null;
+    document.body.addEventListener("drop", (event) => { cancelledByZone = event.defaultPrevented; });
     const zone = $(".zone");
     const inner = $(".inner");
     drag("dragenter", zone, note);
@@ -221,17 +241,17 @@
     await applied();
     check(text(".over") === "out", "leaving the zone itself does");
     const over = drag("dragover", zone, note);
-    // (A script can't set dropEffect on a drag it made, so what the cursor
-    // shows is checked with a real drag, not here.)
-    check(over.defaultPrevented, "the zone accepts a drop");
-    check(drag("dragover", document.body, note).defaultPrevented,
-      "a file dragged beside the zone is refused, not opened");
+    check(over.defaultPrevented && over.dataTransfer.dropEffect === "copy",
+      `the zone accepts a drop, and the cursor says copy (${over.dataTransfer.dropEffect})`);
+    const beside = drag("dragover", document.body, note);
+    check(beside.defaultPrevented && beside.dataTransfer.dropEffect === "none",
+      `a file dragged beside the zone is refused, not opened (${beside.dataTransfer.dropEffect})`);
     check(!drag("dragover", document.body).defaultPrevented, "a drag that holds no files is left alone");
     drag("dragenter", zone, note);
     await applied();
     const dropped = drag("drop", inner, dot, note);
     await applied();
-    check(dropped.defaultPrevented, "a drop is cancelled, so the browser doesn't open the file");
+    check(dropped.defaultPrevented && cancelledByZone, "the zone cancels a drop, so the browser doesn't open the file");
     check(text(".count") === "2 files" && text(".list") === "dot.png 70 image/pngnote.txt 11 text/plain",
       `on_drop gives the dropped files, as a pick does (${text(".list")})`);
     check(text(".over") === "out", "the drop's own handler turned the highlight off");
@@ -244,7 +264,7 @@
     const dropsBefore = Number(text(".drops"));
     const counted = drag("drop", $(".counter"), note);
     await applied();
-    check(counted.defaultPrevented && Number(text(".drops")) === dropsBefore + 1,
+    check(counted.defaultPrevented && cancelledByZone && Number(text(".drops")) === dropsBefore + 1,
       "on_drop with no parameter still cancels the drop, and runs");
 
     // ---- failure, by XMLHttpRequest -------------------------------------
