@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (b717f3b)
+# Generated from https://github.com/spidder-dev/components (94d2039)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
