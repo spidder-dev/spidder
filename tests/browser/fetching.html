@@ -45,7 +45,7 @@
   window.fetch = (url, options) => {
     const promise = realFetch(url, deaf ? { ...options, signal: undefined } : options);
     const entry = { url: String(url), signal: options?.signal, done: false };
-    entry.settled = promise.then((r) => r.clone().text(), () => null).then(() => {
+    entry.settled = promise.then((r) => r.clone().text()).catch(() => null).then(() => {
       entry.done = true;
       return wait(20);
     });

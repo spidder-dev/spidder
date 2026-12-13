@@ -40,7 +40,7 @@
   window.fetch = (url, options = {}) => {
     const promise = realFetch(url, options);
     const entry = { url: String(url), method: options.method || "GET", options, done: false };
-    entry.settled = promise.then((r) => r.clone().text(), () => null).then(() => {
+    entry.settled = promise.then((r) => r.clone().text()).catch(() => null).then(() => {
       entry.done = true;
       return wait(20);
     });
