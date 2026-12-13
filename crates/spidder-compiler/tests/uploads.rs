@@ -1,6 +1,8 @@
 //! File uploads: a file input's `on_change` gives the files picked,
 //! `preview(file)` shows one in an `img`, and `post` sends a dict holding
 //! files as multipart form data, with an optional fifth name for progress.
+//! `on_drop` gives the files dropped on an element, and `upload.cancel()`
+//! stops a request still out.
 //! What they do in a browser is checked by tests/browser/uploads.html.
 
 use std::path::PathBuf;
@@ -139,4 +141,82 @@ fn progress_and_preview_ship_only_when_used() {
     for helper in ["xhrFetch", "XMLHttpRequest", "function preview", "createObjectURL", "function fileBody", "function formData", "function files"] {
         assert!(!plain.contains(helper), "{helper} is not shipped:\n{plain}");
     }
+}
+
+const DROP: &str = r#"from spidder import component, state, post, div, p, button
+
+@component
+def App():
+    files, set_files = state([])
+    over, set_over = state(False)
+    upload, uploading, error = post("/api/upload")
+    return div(
+        p(f"{len(files)} files"),
+        button("Cancel", on_click=upload.cancel),
+        button("Stop", on_click=lambda: (upload.cancel(), set_files([]))),
+        className="zone",
+        on_drop=lambda dropped: (set_files(dropped), set_over(False)),
+        on_dragenter=lambda: set_over(True),
+        on_dragleave=lambda: set_over(False),
+    )
+"#;
+
+#[test]
+fn on_drop_gives_the_files_and_makes_a_drop_zone() {
+    let js = compiles(DROP);
+    assert!(js.contains("__rt.dropZone(__el1);"), "{js}");
+    // Cancelled even when the lambda takes no files, so the browser never
+    // opens the file in place of the app.
+    assert!(js.contains("__e.preventDefault(); const dropped = __rt.dropped(__e);"), "{js}");
+    // Entering and leaving count at the element's edge only.
+    assert!(js.contains(r#"addEventListener("dragenter", (__e) => { if (!__rt.dragEdge(__e)) return; "#), "{js}");
+    assert!(js.contains(r#"addEventListener("dragleave", (__e) => { if (!__rt.dragEdge(__e)) return; "#), "{js}");
+    // Any element can be a drop zone, and `on_drop=set_files` hands them on.
+    compiles(
+        r#"from spidder import component, state, section
+
+@component
+def App():
+    files, set_files = state([])
+    return section("Drop here", on_drop=set_files)
+"#,
+    );
+}
+
+#[test]
+fn a_sending_function_can_be_cancelled() {
+    let js = compiles(DROP);
+    assert!(js.contains(r#"addEventListener("click", () => upload.cancel());"#), "{js}");
+    assert!(js.contains("(upload.cancel(), set_files([]))"), "{js}");
+    // Only a function from post, put, patch or delete, with no arguments.
+    for (bad, line) in [
+        ("upload.cancel(1)", "upload.cancel(1)"),
+        ("reload.cancel()", "reload.cancel()"),
+        ("set_files.cancel()", "set_files.cancel()"),
+        ("upload.stop()", "upload.stop()"),
+    ] {
+        let source = format!(
+            r#"from spidder import component, state, post, fetch, button
+
+@component
+def App():
+    files, set_files = state([])
+    data, loading, failure, reload = fetch("/api/x")
+    upload, uploading, error = post("/api/upload")
+    return button("x", on_click=lambda: {bad})
+"#
+        );
+        let report = error(&source);
+        assert!(report.contains("`on_click` must be a lambda"), "{line}: {report}");
+    }
+}
+
+#[test]
+fn drop_zones_ship_only_when_used() {
+    let plain = release("plain-drop", PLAIN);
+    for helper in ["dropZone", "dragEdge", "function dropped", "refuseDrop"] {
+        assert!(!plain.contains(helper), "{helper} is not shipped:\n{plain}");
+    }
+    let drop = release("drop", DROP);
+    assert!(drop.contains("function dropZone") && drop.contains("function dragEdge"), "{drop}");
 }

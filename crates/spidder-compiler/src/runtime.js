@@ -1065,7 +1065,9 @@ export function fetchJson(url, data, loading, error, options) {
  * While a request is out, `pending` is True and further calls are ignored,
  * so a double-clicked Submit sends once. On success, `result` (if asked for)
  * holds the answer and `then(answer)` runs; on failure, `error` holds the
- * message and `then` does not run. Leaving the page cancels the request.
+ * message and `then` does not run. Leaving the page cancels the request,
+ * and so does `fn.cancel()` (`upload.cancel()` in Python): `pending` goes
+ * back to False and `progress` to 0, with no error, and `then` does not run.
  *
  * With a fifth name, `progress` goes from 0 to 100 as the body is sent, and
  * the compiler passes `xhrFetch` as `transport`: `fetch()` can't report
@@ -1073,11 +1075,15 @@ export function fetchJson(url, data, loading, error, options) {
  */
 export function send(method, url, pending, error, result, then, options, progress, transport) {
   let controller = null;
+  // Which request is the current one: an answer that arrives after its
+  // request was cancelled is ignored.
+  let latest = 0;
   const alive = lifetime(() => {
     if (controller) controller.abort();
   });
-  return (body) => {
+  const fn = (body) => {
     if (!alive() || untrack(() => pending.get())) return;
+    const request = ++latest;
     controller = new AbortController();
     pending.set(true);
     error.set(null);
@@ -1086,18 +1092,29 @@ export function send(method, url, pending, error, result, then, options, progres
     (transport ? transport(untrack(url), init, progress) : fetch(untrack(url), init))
       .then(readResponse)
       .then((value) => {
-        if (!alive()) return;
+        if (!alive() || request !== latest) return;
+        controller = null;
         if (result) result.set(value);
         if (progress) progress.set(100);
         pending.set(false);
         if (then) untrack(() => then(value));
       })
       .catch((failure) => {
-        if (!alive() || failure.name === "AbortError") return;
+        if (!alive() || request !== latest || failure.name === "AbortError") return;
+        controller = null;
         error.set(String(failure.message || failure));
         pending.set(false);
       });
   };
+  fn.cancel = () => {
+    if (!controller) return;
+    latest++;
+    controller.abort();
+    controller = null;
+    if (progress) progress.set(0);
+    pending.set(false);
+  };
+  return fn;
 }
 
 /**
@@ -1247,8 +1264,67 @@ const FILE = Symbol("file");
  * can be sent (`fileBody`).
  */
 export function files(event) {
+  return picked(event.target.files);
+}
+
+/** What `on_drop` gives: the files dropped, as `files()` gives them. */
+export function dropped(event) {
+  return picked(event.dataTransfer ? event.dataTransfer.files : []);
+}
+
+function picked(list) {
   FILE_BODY = fileBody;
-  return [...event.target.files].map((file) => ({ name: file.name, size: file.size, type: file.type, [FILE]: file }));
+  return [...list].map((file) => ({ name: file.name, size: file.size, type: file.type, [FILE]: file }));
+}
+
+/** How many drop zones are on the page (see `dropZone`). */
+let DROP_ZONES = 0;
+
+/**
+ * Make an element with `on_drop` a place files can be dropped: a browser
+ * only lets a drop happen where `dragenter` and `dragover` are cancelled,
+ * and would otherwise open the file in place of the app. While any zone is
+ * on the page, files dropped beside it are refused rather than opened, so a
+ * near miss doesn't throw the app away.
+ */
+export function dropZone(element) {
+  const allow = (event) => {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  };
+  element.addEventListener("dragenter", allow);
+  element.addEventListener("dragover", allow);
+  element.addEventListener("drop", () => { element.dragDepth = 0; });
+  if (DROP_ZONES++ === 0) {
+    window.addEventListener("dragover", refuseDrop);
+    window.addEventListener("drop", refuseDrop);
+  }
+  if (OWNER) OWNER.push(() => {
+    if (--DROP_ZONES === 0) {
+      window.removeEventListener("dragover", refuseDrop);
+      window.removeEventListener("drop", refuseDrop);
+    }
+  });
+}
+
+/** Files dragged anywhere but a drop zone (which cancels first) do nothing. */
+function refuseDrop(event) {
+  if (event.defaultPrevented || !event.dataTransfer || ![...event.dataTransfer.types].includes("Files")) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "none";
+}
+
+/**
+ * Whether a `dragenter` or `dragleave` crosses the element's edge. Both
+ * also fire as a drag moves between the element's own children, which
+ * would switch a highlight off while the drag is still inside; counting
+ * them leaves only the first enter and the last leave.
+ */
+export function dragEdge(event) {
+  const element = event.currentTarget;
+  const depth = Math.max(0, (element.dragDepth || 0) + (event.type === "dragenter" ? 1 : -1));
+  element.dragDepth = depth;
+  return event.type === "dragenter" ? depth === 1 : depth === 0;
 }
 
 /**

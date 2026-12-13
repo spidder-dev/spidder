@@ -153,6 +153,11 @@ _SEND_DOC = """Declare a request that sends data, and unpack what follows it::
         button("Upload", on_click=lambda: upload({{"photo": files[0], "album": "trip"}}))
         p(f"{{progress}}%")
 
+    ``upload.cancel()`` stops the request still out: ``uploading`` goes back
+    to False and progress to 0, with no error, and ``then`` does not run::
+
+        button("Cancel", on_click=upload.cancel, disabled=not uploading)
+
     ``then`` runs after it succeeds: ``reload`` to refresh a list, a callback
     prop, or a lambda that receives the answer. The URL is read when the
     function is called, so a list row can declare
@@ -161,13 +166,27 @@ _SEND_DOC = """Declare a request that sends data, and unpack what follows it::
     """
 
 
+class Sending:
+    """What ``post``, ``put``, ``patch`` and ``delete`` give first: call it
+    to send, and ``cancel()`` it to stop."""
+
+    def __call__(self, body: Any = None) -> None:
+        """Send the request, with an optional body."""
+        raise _declaration_only("a sending function")
+
+    def cancel(self) -> None:
+        """Stop the request still out, if there is one: not an error, and
+        ``then`` does not run."""
+        raise _declaration_only("cancel")
+
+
 def _sender(name: str):
     def send(
         url: str,
         then: Optional[Callable[..., Any]] = None,
         headers: Optional[dict] = None,
         credentials: Optional[str] = None,
-    ) -> tuple[Callable[..., None], bool, Optional[str]]:
+    ) -> tuple[Sending, bool, Optional[str]]:
         raise _declaration_only(name)
 
     send.__name__ = name
@@ -190,7 +209,11 @@ def preview(file: Optional[dict]) -> Optional[str]:
         img(src=preview(files[0]) if files else "")
 
     A file input's ``on_change`` receives a list of the picked files, each a
-    dict of ``name``, ``size`` (bytes) and ``type``. ``preview`` gives an
+    dict of ``name``, ``size`` (bytes) and ``type``; so does any element's
+    ``on_drop``, with the files dropped on it::
+
+        div("Drop photos here", on_drop=lambda dropped: set_files(dropped))
+ ``preview`` gives an
     address for one; the address is freed when the file shown changes and
     when the component leaves the page. ``preview(None)`` is ``None``.
     """

@@ -12,7 +12,8 @@ pub struct Handler {
     /// which receives the event's value (see `Handler::gives_value`).
     pub callback: Callback,
     /// Whether the callback receives the event's value: what was typed or
-    /// picked for `input`/`change`, the key for `keydown`/`keyup`.
+    /// picked for `input`/`change`, the key for `keydown`/`keyup`, the files
+    /// for `drop`.
     pub gives_value: bool,
 }
 
@@ -39,6 +40,8 @@ pub enum Action {
     /// `navigate("/users/" + id)`: go to another page of the app. With
     /// `replace=True` the visit replaces the current one in the history.
     Navigate { to: Expr, replace: bool },
+    /// `upload.cancel()`: stop the request a sending function has out.
+    Cancel { function: String },
 }
 
 impl Action {
@@ -47,6 +50,7 @@ impl Action {
         match self {
             Action::Set { arg, .. } | Action::Navigate { to: arg, .. } => vec![arg],
             Action::Call { args, .. } => args.iter().collect(),
+            Action::Cancel { .. } => Vec::new(),
             Action::Sequence(actions) => actions.iter().flat_map(Action::exprs).collect(),
             Action::If { test, then, otherwise } => {
                 let mut exprs = vec![test];

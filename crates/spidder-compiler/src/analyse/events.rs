@@ -72,6 +72,16 @@ impl<'a> Analyser<'a> {
                 }
                 (Callback::Forward(callee.id.to_string()), true)
             }
+            // `on_click=upload.cancel`.
+            PyExpr::Attribute(attr) => match self.cancel(attr, true) {
+                Some(action) => (Callback::Lambda { params: Vec::new(), action }, false),
+                None => {
+                    return Err(CompileError::new(
+                        ErrorKind::UnsupportedHandler { name: name.to_string() },
+                        offset,
+                    ));
+                }
+            },
             // `on_click=reload`: takes nothing, so gets nothing.
             PyExpr::Name(callee) if self.is_function(callee.id.as_str()) => {
                 (Callback::Forward(callee.id.to_string()), false)
@@ -154,6 +164,10 @@ impl<'a> Analyser<'a> {
         if let Some(err) = scope.mutation_error(call) {
             return Err(err);
         }
+        // `upload.cancel()`.
+        if let PyExpr::Attribute(attr) = call.func.as_ref() {
+            return scope.cancel(attr, call.arguments.is_empty()).ok_or_else(unsupported);
+        }
         let PyExpr::Name(callee) = call.func.as_ref() else {
             return Err(unsupported());
         };
@@ -199,6 +213,18 @@ impl<'a> Analyser<'a> {
             return Ok(Action::Set { setter: callee, arg });
         }
         Err(CompileError::new(ErrorKind::UnknownSetter { setter: callee }, offset))
+    }
+
+    /// `upload.cancel()`, with no arguments, on a function from `post`,
+    /// `put`, `patch` or `delete`.
+    fn cancel(&self, attr: &ast::ExprAttribute, no_arguments: bool) -> Option<Action> {
+        let PyExpr::Name(function) = attr.value.as_ref() else { return None };
+        let function = function.id.as_str();
+        (attr.attr.as_str() == "cancel"
+            && no_arguments
+            && self.local(function).is_none()
+            && self.senders.iter().any(|sender| sender == function))
+        .then(|| Action::Cancel { function: function.to_string() })
     }
 
     /// `navigate(path)` or `navigate(path, replace=True)` in a handler.
