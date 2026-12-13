@@ -4,7 +4,11 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.8.0
+
+File uploads: pick files or drop them on the page, see them before they
+go, and send them with progress and a Cancel button. `examples/uploads.py`
+shows all of it. No change to `spidder.ui`: `spidder-ui` 0.2.0 is current.
 
 ### Added
 
