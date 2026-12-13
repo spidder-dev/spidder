@@ -116,7 +116,8 @@ pub enum ErrorKind {
     #[error(
         "`{name}` does not give a value, so its lambda takes no parameter: \
          `{name}=lambda: ...`. A value comes with `on_input` and `on_change` (what \
-         was typed or picked) and `on_keydown` and `on_keyup` (the key)"
+         was typed or picked), `on_keydown` and `on_keyup` (the key) and \
+         `on_drop` (the files dropped)"
     )]
     HandlerParams { name: String },
 

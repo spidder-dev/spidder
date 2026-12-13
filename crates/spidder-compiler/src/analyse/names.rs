@@ -12,7 +12,7 @@ pub(super) const ELEMENTS: &[&str] = &[
 ];
 
 /// Events whose handler can take a parameter, and what it receives.
-pub(super) const VALUE_EVENTS: &[&str] = &["input", "change", "keydown", "keyup"];
+pub(super) const VALUE_EVENTS: &[&str] = &["input", "change", "keydown", "keyup", "drop"];
 
 /// Elements that have a value someone types or picks.
 pub(super) const FORM_CONTROLS: &[&str] = &["input", "textarea", "select"];

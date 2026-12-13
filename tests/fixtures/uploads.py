@@ -1,6 +1,6 @@
 # File uploads in a real browser, against tests/serve.py: tests/browser/uploads.html.
 # The page picks files with DataTransfer, as a person would with the picker.
-from spidder import component, state, post, put, preview, div, input, img, p, button, ul, li
+from spidder import component, state, post, put, preview, div, input, img, p, button, ul, li, span
 
 
 @component
@@ -16,6 +16,13 @@ def Uploads():
     fail, failing, fail_error, fail_answer, fail_progress = post("/api/status?code=500")
     # No body, so the browser reports no progress: it still ends at 100.
     ping, pinging, ping_error, ping_answer, ping_progress = post("/api/upload")
+    # Cancelled before the answer: by XMLHttpRequest (progress) and by fetch.
+    done, set_done = state(0)
+    long, longing, long_error, long_answer, long_progress = post(
+        "/api/upload?delay=1500", then=lambda answer: set_done(done + 1))
+    quick, quicking, quick_error = post("/api/upload?delay=1500")
+    over, set_over = state(False)
+    drops, set_drops = state(0)
 
     return div(
         className="uploads",
@@ -47,5 +54,22 @@ def Uploads():
             button("ping", className="ping", on_click=lambda: ping()),
             p(str(ping_answer) if ping_answer else "-", className="ping-answer"),
             p(str(ping_progress), className="ping-progress"),
+            button("long", className="long", on_click=lambda: long({"big": big})),
+            button("cancel", className="cancel", on_click=long.cancel),
+            p(f"{longing} {long_error} {long_progress} {long_answer['parts'][0]['size'] if long_answer else None} {done}",
+              className="long-state"),
+            button("quick", className="quick", on_click=lambda: quick({"title": "Hi"})),
+            button("stop", className="stop", on_click=lambda: (quick.cancel(), set_drops(drops + 100))),
+            p(f"{quicking} {quick_error}", className="quick-state"),
+            div(
+                span("drop", className="inner"),
+                className="zone",
+                on_drop=lambda dropped: (set_files(dropped), set_over(False)),
+                on_dragenter=lambda: set_over(True),
+                on_dragleave=lambda: set_over(False),
+            ),
+            p("over" if over else "out", className="over"),
+            div("count", className="counter", on_drop=lambda: set_drops(drops + 1)),
+            p(str(drops), className="drops"),
         ],
     )

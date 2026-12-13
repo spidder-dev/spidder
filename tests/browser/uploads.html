@@ -173,6 +173,100 @@
     check(await until(() => text(".ping-answer") !== "-"), "a request with progress and no body is answered");
     check(text(".ping-progress") === "100", `with nothing to send, progress still ends at 100 (${text(".ping-progress")})`);
 
+    // ---- cancelling -----------------------------------------------------
+    const state = () => text(".long-state");
+    $(".cancel").click();
+    await applied();
+    check(state() === "False None 0 None 0", `cancel with nothing out does nothing (${state()})`);
+    const longXhrs = xhrs.length;
+    $(".long").click();
+    await applied();
+    check(xhrs.length === longXhrs + 1 && state().startsWith("True"), `an upload with progress is out (${state()})`);
+    // Wait for the first progress with an observer, not a timer: headless
+    // Chrome's virtual time would let the whole upload finish in between.
+    const moved = await new Promise((resolve) => {
+      const seen = new MutationObserver(() => {
+        if (Number(state().split(" ")[2]) > 0 || state().startsWith("False")) { seen.disconnect(); resolve(state()); }
+      });
+      seen.observe($(".long-state"), { characterData: true, childList: true, subtree: true });
+    });
+    check(moved.startsWith("True") && Number(moved.split(" ")[2]) > 0, `progress is reported (${moved})`);
+    $(".cancel").click(); // on_click=long.cancel
+    await applied();
+    check(state() === "False None 0 None 0", `upload.cancel stops it: not sending, no error, progress 0 (${state()})`);
+    await wait(2000);
+    check(state() === "False None 0 None 0", `and its answer never arrives, nor does then= run (${state()})`);
+    $(".long").click();
+    check(await until(() => state().endsWith(" 1"), 15000), `sending again after a cancel works (${state()})`);
+    check(state() === "False None 100 8000000 1", `with its answer and progress at 100 (${state().slice(0, 40)})`);
+
+    $(".quick").click();
+    await applied();
+    const quickFetch = fetches.at(-1);
+    check(text(".quick-state") === "True None" && quickFetch.url.includes("delay=1500"), "a request by fetch is out");
+    $(".stop").click(); // lambda: (quick.cancel(), ...)
+    await applied();
+    check(quickFetch.options.signal.aborted, "quick.cancel() in a lambda aborts the fetch");
+    check(text(".quick-state") === "False None", `and leaves no error (${text(".quick-state")})`);
+
+    // ---- dropping -------------------------------------------------------
+    const drag = (type, target, ...files) => {
+      const transfer = new DataTransfer();
+      for (const file of files) transfer.items.add(file);
+      const event = new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event;
+    };
+    // A script can't set dropEffect on a drag it made, so record what the
+    // runtime sets in its place.
+    Object.defineProperty(DataTransfer.prototype, "dropEffect", {
+      configurable: true,
+      get() { return this.effect ?? "unset"; },
+      set(value) { this.effect = value; },
+    });
+    // Whether the zone itself cancelled a drop: seen before the event
+    // reaches the window, where files dropped beside a zone are refused.
+    let cancelledByZone = null;
+    document.body.addEventListener("drop", (event) => { cancelledByZone = event.defaultPrevented; });
+    const zone = $(".zone");
+    const inner = $(".inner");
+    drag("dragenter", zone, note);
+    await applied();
+    check(text(".over") === "over", "on_dragenter fires as files come over the zone");
+    drag("dragenter", inner, note);
+    drag("dragleave", zone, note);
+    await applied();
+    check(text(".over") === "over", "moving onto the zone's own child does not count as leaving");
+    drag("dragleave", inner, note);
+    await applied();
+    check(text(".over") === "out", "leaving the zone itself does");
+    const over = drag("dragover", zone, note);
+    check(over.defaultPrevented && over.dataTransfer.dropEffect === "copy",
+      `the zone accepts a drop, and the cursor says copy (${over.dataTransfer.dropEffect})`);
+    const beside = drag("dragover", document.body, note);
+    check(beside.defaultPrevented && beside.dataTransfer.dropEffect === "none",
+      `a file dragged beside the zone is refused, not opened (${beside.dataTransfer.dropEffect})`);
+    check(!drag("dragover", document.body).defaultPrevented, "a drag that holds no files is left alone");
+    drag("dragenter", zone, note);
+    await applied();
+    const dropped = drag("drop", inner, dot, note);
+    await applied();
+    check(dropped.defaultPrevented && cancelledByZone, "the zone cancels a drop, so the browser doesn't open the file");
+    check(text(".count") === "2 files" && text(".list") === "dot.png 70 image/pngnote.txt 11 text/plain",
+      `on_drop gives the dropped files, as a pick does (${text(".list")})`);
+    check(text(".over") === "out", "the drop's own handler turned the highlight off");
+    drag("dragenter", zone, note);
+    await applied();
+    check(text(".over") === "over", "and the next drag counts afresh");
+    drag("dragleave", zone, note);
+    $(".send").click();
+    check(await until(() => text(".answer").includes("dot.png")), "a dropped file is sent as a picked one is");
+    const dropsBefore = Number(text(".drops"));
+    const counted = drag("drop", $(".counter"), note);
+    await applied();
+    check(counted.defaultPrevented && cancelledByZone && Number(text(".drops")) === dropsBefore + 1,
+      "on_drop with no parameter still cancels the drop, and runs");
+
     // ---- failure, by XMLHttpRequest -------------------------------------
     $(".fail").click();
     check(await until(() => text(".fail-error") !== "-"), "a failed upload sets the error");
@@ -187,6 +281,8 @@
     check(!(await alive(last)), "unmounting frees the preview's address");
     await wait(600);
     check(errors === 0, `nothing fails after unmounting mid-upload (${errors} errors)`);
+    check(!drag("dragover", document.body, note).defaultPrevented,
+      "with no drop zone on the page, the browser's own handling of a drop is back");
 
     // ---- preview of something that isn't a picked file ---------------------
     let raised = null;

@@ -236,6 +236,7 @@ impl<'a> Analyser<'a> {
             self.signals.push(value(progress, Expr::Num("0".to_string())));
         }
         self.functions.push((names[0].clone(), 1));
+        self.senders.push(names[0].clone());
         Ok(Send {
             method: method.to_string(),
             url,

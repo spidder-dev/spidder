@@ -286,6 +286,9 @@ struct Analyser<'a> {
     /// arguments each takes: `reload` from `fetch` takes none, `create`
     /// from `post` an optional body.
     functions: Vec<(String, usize)>,
+    /// The functions `post`, `put`, `patch` and `delete` gave, which can be
+    /// cancelled: `upload.cancel()`.
+    senders: Vec<String>,
 }
 
 impl<'a> Analyser<'a> {
@@ -298,6 +301,7 @@ impl<'a> Analyser<'a> {
             unresolved: &[],
             library: &[],
             functions: Vec::new(),
+            senders: Vec::new(),
         }
     }
 

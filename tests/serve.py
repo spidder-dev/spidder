@@ -67,7 +67,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def body(self):
         length = int(self.headers.get("Content-Length") or 0)
-        return self.rfile.read(length).decode() if length else ""
+        return self.rfile.read(length).decode(errors="replace") if length else ""
 
     def inspect(self):
         """Answer with what was received, for the tests to check."""

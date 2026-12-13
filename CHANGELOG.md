@@ -21,17 +21,30 @@ What changed in each release of spidder on
 - **`preview(file)`**, an address to show a picked file from (`img(src=...)`)
   before it is sent. It is freed when the file shown changes and when the
   component leaves the page.
+- **Cancelling.** `upload.cancel()`, or `on_click=upload.cancel`, stops a
+  request from `post`, `put`, `patch` or `delete` that is still out:
+  `uploading` goes back to False and progress to 0, with no error, and
+  `then=` does not run.
+- **Dropping files.** `on_drop=lambda dropped: ...` on any element receives
+  the files dropped on it, as `on_change` does for a file input. The drop is
+  cancelled so the browser doesn't open the file in place of the app, and
+  while a drop zone is on the page, a file dropped beside it is refused.
+  `on_dragenter` and `on_dragleave` fire at the element's edge only, not as
+  the drag crosses its children, so a highlight doesn't flicker off.
+- `examples/uploads.py`: pick or drop photos, preview them, and upload them
+  with progress and Cancel, to `examples/api/photo_server.py`.
 - `accept=`, `multiple=` and `capture=` on `input`.
 - `value=` on a file input is a compile error, since only the person can
   choose its files.
 
 ### Changed
 
-- Release bundles that compare dicts with `==` grow by about 30 bytes
+- Release bundles that compare dicts with `==` grow by 26 to 35 bytes
   gzipped, so that two different files with the same name, size and type are
-  not equal. Apps that send data grow by up to about 90 bytes. The multipart,
-  progress and preview code ships only in apps with a file input or a fifth
-  name.
+  not equal. Apps that send data grow by about 130 bytes, for progress and
+  cancelling (measured on the test app that sends). The multipart, progress,
+  preview and drop code ships only in apps that use them; of the 27 example
+  and test apps that existed in 0.7.0, 8 are byte-identical.
 
 ## 0.7.0
 

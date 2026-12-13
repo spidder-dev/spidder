@@ -62,6 +62,10 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                     _ => emit_attr(&var, name, value, out),
                 }
             }
+            // A place files can be dropped (see `__rt.dropZone`).
+            if handlers.iter().any(|handler| handler.event == "drop") {
+                out.push_str(&format!("  __rt.dropZone({var});\n"));
+            }
             for handler in handlers {
                 // One listener per event. It runs the setter, which notifies
                 // only the effects subscribed to that signal. The event object
@@ -71,12 +75,23 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 // only an app with one ships what files need.
                 let file_input = tag == "input"
                     && attrs.iter().any(|(name, value)| name == "type" && matches!(value, Expr::Str(s) if s == "file"));
-                let value = if file_input { "__rt.files(__e)" } else { "__rt.value(__e)" };
+                let value = if handler.event == "drop" {
+                    "__rt.dropped(__e)"
+                } else if file_input {
+                    "__rt.files(__e)"
+                } else {
+                    "__rt.value(__e)"
+                };
                 // A submitted form must not reload the page.
                 // Arrow keys and Space on a custom widget (a menu, say) must
                 // not scroll the page; form controls and buttons keep theirs.
-                let prevent = if handler.event == "submit" {
+                // A dropped file must not be opened in place of the app.
+                // Entering and leaving count only at the element's edge,
+                // not between its children.
+                let prevent = if handler.event == "submit" || handler.event == "drop" {
                     "__e.preventDefault(); "
+                } else if handler.event == "dragenter" || handler.event == "dragleave" {
+                    "if (!__rt.dragEdge(__e)) return; "
                 } else if handler.event == "keydown" && !NATIVE_KEYS.contains(&tag.as_str()) {
                     "__rt.widgetKeys(__e); "
                 } else {
@@ -311,6 +326,7 @@ pub(super) fn action_js(action: &Action) -> String {
             let otherwise = otherwise.as_deref().map_or("undefined".to_string(), action_js);
             format!("({} ? {} : {otherwise})", js(test), action_js(then))
         }
+        Action::Cancel { function } => format!("{}.cancel()", js_ident(function)),
         Action::Navigate { to, replace: false } => format!("__rt.navigate({})", js(to)),
         Action::Navigate { to, replace: true } => format!("__rt.navigate({}, true)", js(to)),
     }
