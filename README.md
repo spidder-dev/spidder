@@ -438,14 +438,27 @@ div(
 - **`preview(file)`** gives an address an `img` can show the file from
   before it is sent. It is freed when the file shown changes and when the
   component leaves the page.
+- **`upload.cancel()`** stops the request still out (`on_click=upload.cancel`
+  works too): `uploading` goes back to False and progress to 0, with no
+  error, and `then=` doesn't run. Any of the four can be cancelled.
+- **Any element can take dropped files:** `on_drop=lambda dropped: ...`
+  receives them as `on_change` does. The browser would otherwise open a
+  dropped file in place of the app, so the drop is cancelled, and while a
+  drop zone is on the page a file dropped beside it is refused too.
+  `on_dragenter` and `on_dragleave` fire as the drag crosses the element's
+  edge, not its children's, so they can switch a highlight on and off.
 - `multiple=True` picks several; `accept=` and `capture=` work as in HTML. A
   file input takes no `value=`: only the person can choose its files, so it
   is a compile error.
 
+`examples/uploads.py` puts it together: pick or drop photos, preview them,
+upload them with a progress bar and Cancel, to a small server in
+`examples/api/photo_server.py`.
+
 The file itself stays out of what your Python sees: `str(file)`,
 `file.keys()` and JSON give the three fields only, and `{**file, "tag": x}`
-still sends the file. The multipart and progress code is in a release bundle
-only when the app has a file input or asks for progress.
+still sends the file. The multipart, progress and drop code is in a release
+bundle only when the app has a file input, a drop zone or asks for progress.
 
 **With your own backend:** `spidder dev --api http://127.0.0.1:5000` forwards
 every `/api/...` request to it, so a FastAPI, Django or Flask server on
@@ -869,9 +882,9 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 255 Rust tests
+cargo test                                        # 258 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1179 checks in Chrome, both builds
+./tests/run-browser.sh                            # 1225 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/class-merge.mjs                        # 26 className merges, source and release
 python3 tools/python-oracle.py                    # refresh CPython's answers
