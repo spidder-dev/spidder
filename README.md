@@ -451,7 +451,9 @@ div(
   file input takes no `value=`: only the person can choose its files, so it
   is a compile error.
 
-`examples/uploads.py` puts it together: pick or drop photos, preview them,
+`FilePicker` and `MultiFilePicker` in `spidder.ui` do all of this in one
+call, with type, size and count limits that apply to dropped files too.
+`examples/uploads.py` puts it together by hand: pick or drop photos, preview them,
 upload them with a progress bar and Cancel, to a small server in
 `examples/api/photo_server.py`.
 
@@ -488,6 +490,7 @@ Card("Profile", children=[
 | Feedback | `Alert`, `Toast` (closes itself), `Spinner` (a ring, or bouncing dots), `Progress`, `Skeleton` |
 | Overlays | `Dialog` (modal), `Menu` (a button that opens a list of actions) |
 | Data | `Table` (click a header to sort; avatar and status-badge columns), `AsyncView`: a Spinner while loading, an Alert on error, then your content |
+| Files | `FilePicker` (one file, chosen or dropped, shown with its picture), `MultiFilePicker` (several, as rows or a photo grid, with limits and upload progress), `FileThumbnail` |
 
 ```python
 users, loading, error, reload = fetch("/api/users")

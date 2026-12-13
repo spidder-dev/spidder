@@ -4,6 +4,18 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- The built-in `spidder.ui` is taken from components b717f3b, spidder-ui
+  0.3.1: `FilePicker` for one file and `MultiFilePicker` for several,
+  chosen or dropped, with previews, limits and upload progress, and
+  `FileThumbnail`.
+- `pip install spidder` now needs spidder-ui 0.3.1 or newer, the
+  components this compiler ships a copy of, so upgrading spidder brings
+  them too.
+
 ## 0.8.0
 
 File uploads: pick files or drop them on the page, see them before they
