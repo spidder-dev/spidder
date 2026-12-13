@@ -924,6 +924,11 @@ tests them, checks the tag matches the version, and publishes to PyPI with
 trusted publishing (no stored token). See
 [docs/PHASE-5.md §7](docs/PHASE-5.md).
 
+## Community
+
+Questions, help, or something you built: come and say hello on
+[Discord](https://discord.gg/Gth6aVUfzR).
+
 ## License
 
 MIT
