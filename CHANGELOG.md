@@ -7,8 +7,8 @@ What changed in each release of spidder on
 ## 0.7.0
 
 Error pages for apps with pages, Python's `urllib.parse` for text in a URL,
-and props that take a lambda which builds elements, as `spidder.ui`'s
-`Table` now does for cells of your own.
+and props that take a lambda which builds elements: what `spidder.ui`'s
+`Table` uses for cells of your own, from `spidder-ui` 0.2.0.
 
 ### Added
 
@@ -41,13 +41,14 @@ and props that take a lambda which builds elements, as `spidder.ui`'s
   call are checked when you compile, and `spidder explain` shows the lambda's
   values and what they write. Apps that don't use it compile exactly as
   before.
-- `spidder.ui`, as built into the compiler: `Table(..., cell=lambda row,
-  key: ...)` puts elements of your own in a table's cells, such as a Remove
-  button in an actions column, and `TableCell` is what the table shows in a
-  cell when the lambda returns `None`. `Checkbox(..., disabled=True)` locks
-  a checkbox as it is. An installed `spidder-ui` package is still used in
-  place of the built-in copy, and `spidder-ui` 0.1.0 on PyPI has neither
-  yet.
+- `spidder.ui`: `Table(..., cell=lambda row, key: ...)` puts elements of
+  your own in a table's cells, such as a Remove button in an actions column,
+  and `TableCell` is what the table shows in a cell when the lambda returns
+  `None`. `Checkbox(..., disabled=True)` locks a checkbox as it is. These
+  are in the copy built into the compiler, which is used only when the
+  `spidder-ui` package is not installed. `pip install spidder` installs
+  `spidder-ui` 0.1.0, which has neither: they reach pip installs with
+  `spidder-ui` 0.2.0.
 
 ### Changed
 
