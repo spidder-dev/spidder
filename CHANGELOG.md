@@ -4,6 +4,49 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.8.2
+
+Two fixes. A release build leaves out the helpers nothing in it uses, so an
+app with one `spidder.ui` button is about 4 KB gzipped smaller than in
+0.8.1. And effects and computed values now run in a fixed order, so a branch
+that is closing no longer runs one last time with the values that close it.
+No change to `spidder.ui`: spidder-ui 0.3.1 is current.
+
+### Fixed
+
+- **A release build shipped every helper of a file it used.** Importing one
+  component from a file brought all of that file's helpers and constants,
+  even ones nothing called. For `spidder.ui` that was the file pickers'
+  size, type and limit code, in every app that used any component. Now a
+  release keeps only the helpers and constants that what it ships reaches,
+  following calls from helper to helper and across files. The file you
+  compile keeps all of its own, since the bundle exports them. Gzipped
+  release builds of the site's Learn demos, against 0.8.1:
+
+  | App | 0.8.1 | 0.8.2 |
+  |---|---|---|
+  | `one_button` (one `Button`) | 10,063 B | 5,854 B |
+  | `settings` | 13,688 B | 9,649 B |
+  | `counter` (no `spidder.ui`) | 1,748 B | 1,879 B |
+  | `tasks` (no `spidder.ui`) | 3,377 B | 3,502 B |
+
+  The 125 to 131 B more in every app is the scheduler below.
+- **A closing branch could run once more with the values that close it.**
+  In `Card(file) if file else p("none")`, a computed value or effect inside
+  `Card` could run after `file` became None and before the branch was
+  removed, and throw reading `file["size"]`. It happened when the branch
+  and something inside it both depended on what changed: a computed value
+  in the branch, or one handler setting two states, such as a `then=` that
+  clears a `FilePicker`'s file. This has been possible since computed
+  values came in 0.3.0. Effects and computed values now run oldest first,
+  in the order they were made: a branch is made before what is inside it,
+  so it closes first and what was inside does not run. The compiler makes a
+  computed value before anything that reads it (a name must be defined above
+  its use, and the page's own effects come after the component's body), so
+  what reads one still sees it up to date. The queue is a heap, which
+  is also faster with many effects on one value: 100,000 effects on one
+  value take about 90 ms to update in Node, where they took about 1.5 s.
+
 ## 0.8.1
 
 The file pickers from spidder-ui 0.3.1 in the built-in `spidder.ui`, and

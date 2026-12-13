@@ -80,8 +80,7 @@ let CURRENT=null;
 let OWNER=null;
 let CATCHER=null;
 const REPORTED=new WeakSet();
-const PENDING=new Set();
-const PENDING_COMPUTED=new Set();
+const QUEUE=[];
 let flushing=false;
 ```
 <!-- /snippet -->

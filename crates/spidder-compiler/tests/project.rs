@@ -201,6 +201,58 @@ fn helpers_and_constants_import_across_files() {
     assert!(bundle.contains("const SIGN=__m_lib_money.CURRENCY;"), "{bundle}");
 }
 
+const SHARED: &str = r#"
+UNUSED = "never read"
+PREFIX = "@"
+
+def tag(name):
+    return PREFIX + name
+
+def shout(name):
+    return tag(name).upper()
+
+def unused(name):
+    return "unused: " + name
+
+@component
+def Label(name: str):
+    return span(shout(name))
+
+@component
+def Other(name: str):
+    return span(unused(name))
+"#;
+
+#[test]
+fn a_release_leaves_out_helpers_and_constants_nothing_shipped_uses() {
+    let dir = folder("unused-helpers", &[
+        ("shared.py", SHARED),
+        // The entry's own helper ships even unused: the bundle exports it.
+        ("app.py", "from shared import Label\n\ndef own(x):\n    return x\n\n@component\ndef App():\n    return div(Label(\"a\"), p(\"shout unused tag\"))\n"),
+    ]);
+    let bundle = load(&dir, "app.py").expect("loads").release();
+    // Reached from Label, then from shout, then from tag.
+    for kept in ["function shout(", "function tag(", "const PREFIX="] {
+        assert!(bundle.contains(kept), "`{kept}` is used:\n{bundle}");
+    }
+    // Other isn't used, so neither is the helper only it calls; a string
+    // that names a helper keeps nothing.
+    for dropped in ["function unused(", "UNUSED", "function Other("] {
+        assert!(!bundle.contains(dropped), "`{dropped}` is unused:\n{bundle}");
+    }
+    assert!(bundle.contains("function own("), "{bundle}");
+
+    // Used from another file, by a component that ships, it is kept.
+    let dir = folder("used-helper", &[
+        ("shared.py", SHARED),
+        ("app.py", "from shared import Label, unused\n\n@component\ndef App():\n    return div(Label(\"a\"), p(unused(\"b\")))\n"),
+    ]);
+    let bundle = load(&dir, "app.py").expect("loads").release();
+    assert!(bundle.contains("function unused("), "{bundle}");
+    assert!(bundle.contains("const unused=__m_shared.unused;"), "{bundle}");
+    assert!(!bundle.contains("UNUSED"), "{bundle}");
+}
+
 #[test]
 fn imported_helpers_are_checked_and_the_entry_needs_a_component() {
     let dir = folder("helper-calls", &[

@@ -128,17 +128,16 @@ impl Project {
     }
 
     /// A release build: every file in one minified bundle, holding only the
-    /// components the entry file's components use, directly or not. Using
-    /// one component from a library does not ship the rest of it.
+    /// components the entry file's components use, directly or not, and the
+    /// helpers and constants that what ships uses. Using one component from
+    /// a library does not ship the rest of it.
     pub fn release(&self) -> String {
         let used = self.used_components();
         let is_used = |index: usize, name: &str| used.contains(&(index, name.to_string()));
         let defines = |index: usize, name: &str| {
             self.modules[index].analysis.ir.definitions.iter().any(|d| d.name() == name)
         };
-        // Files whose helpers and constants a shipped file imports. A file
-        // ships all its helpers and constants: they are small, and helpers
-        // call one another.
+        // Files whose helpers and constants a shipped file imports.
         let mut needed: std::collections::HashSet<usize> = (0..self.modules.len())
             .filter(|index| self.modules[*index].analysis.ir.components.iter().any(|c| is_used(*index, &c.name)))
             .collect();
@@ -161,15 +160,12 @@ impl Project {
             needed.extend(more);
         }
         let id = |module: &Module| module.out.with_extension("").to_string_lossy().replace('\\', "/");
-        let mut shipped: Vec<(&Module, ModuleIR)> = self
-            .modules
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| needed.contains(index))
-            .map(|(index, module)| {
-                let mut ir = module.analysis.ir.clone();
+        let mut shipped: Vec<(usize, ModuleIR)> = (0..self.modules.len())
+            .filter(|index| needed.contains(index))
+            .map(|index| {
+                let mut ir = self.modules[index].analysis.ir.clone();
                 ir.components.retain(|component| is_used(index, &component.name));
-                (module, ir)
+                (index, ir)
             })
             .collect();
         let entry = shipped.len() - 1;
@@ -178,39 +174,112 @@ impl Project {
                 drop_class_merging(ir);
             }
         }
+        self.drop_unused_definitions(&mut shipped);
+        let kept = |index: usize, name: &str| {
+            shipped.iter().any(|(at, ir)| *at == index && ir.definitions.iter().any(|d| d.name() == name))
+        };
         let modules: Vec<bundle::Module> = shipped
-            .into_iter()
-            .map(|(module, ir)| bundle::Module {
-                id: id(module),
-                code: codegen::emit_bundled(&ir),
-                exports: ir
-                    .definitions
-                    .iter()
-                    .map(|definition| definition.name())
-                    .chain(ir.components.iter().map(|component| component.name.as_str()))
-                    .map(codegen::js_name)
-                    .collect(),
-                imports: module
-                    .imported
-                    .iter()
-                    .filter(|import| {
-                        let (_, dep) =
-                            module.deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
-                        is_used(*dep, &import.name) || defines(*dep, &import.name)
-                    })
-                    .map(|import| {
-                        let (_, index) =
-                            module.deps.iter().find(|(dep, _)| *dep == import.module).expect("resolved");
-                        (
-                            id(&self.modules[*index]),
-                            codegen::js_name(&import.name),
-                            codegen::js_name(&import.local),
-                        )
-                    })
-                    .collect(),
+            .iter()
+            .map(|(index, ir)| {
+                let module = &self.modules[*index];
+                bundle::Module {
+                    id: id(module),
+                    code: codegen::emit_bundled(ir),
+                    exports: ir
+                        .definitions
+                        .iter()
+                        .map(|definition| definition.name())
+                        .chain(ir.components.iter().map(|component| component.name.as_str()))
+                        .map(codegen::js_name)
+                        .collect(),
+                    imports: module
+                        .imported
+                        .iter()
+                        .filter_map(|import| {
+                            let (_, dep) =
+                                module.deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
+                            (is_used(*dep, &import.name) || kept(*dep, &import.name)).then(|| {
+                                (
+                                    id(&self.modules[*dep]),
+                                    codegen::js_name(&import.name),
+                                    codegen::js_name(&import.local),
+                                )
+                            })
+                        })
+                        .collect(),
+                }
             })
             .collect();
         bundle::release(crate::RUNTIME_JS, &modules)
+    }
+
+    /// Leave out the helpers and constants that nothing shipped uses, so a
+    /// library's helpers ship only with the components that call them. The
+    /// entry file keeps all of its own: the bundle exports them.
+    ///
+    /// What ships starts as the kept components and the entry's definitions;
+    /// a definition, here or in a file imported from, is kept once a name in
+    /// what ships refers to it, until nothing more is reached. Names are read
+    /// from the generated code, not comments or strings, so a word that only
+    /// looks like a helper keeps nothing; a local variable with a helper's
+    /// name can only keep too much.
+    fn drop_unused_definitions(&self, shipped: &mut Vec<(usize, ModuleIR)>) {
+        use std::collections::BTreeSet;
+        let entry = shipped.len() - 1;
+        let mut keep: Vec<BTreeSet<String>> = shipped
+            .iter()
+            .enumerate()
+            .map(|(at, (_, ir))| {
+                if at == entry {
+                    ir.definitions.iter().map(|d| d.name().to_string()).collect()
+                } else {
+                    BTreeSet::new()
+                }
+            })
+            .collect();
+        loop {
+            let mut reached: Vec<(usize, String)> = Vec::new();
+            for (at, (index, ir)) in shipped.iter().enumerate() {
+                let mut ships = ir.clone();
+                ships.definitions.retain(|d| keep[at].contains(d.name()));
+                let code = codegen::emit_bundled(&ships);
+                let words = crate::minify::identifiers(&code);
+                for definition in &ir.definitions {
+                    if words.contains(codegen::js_name(definition.name()).as_str()) {
+                        reached.push((at, definition.name().to_string()));
+                    }
+                }
+                let module = &self.modules[*index];
+                for import in &module.imported {
+                    if !words.contains(codegen::js_name(&import.local).as_str()) {
+                        continue;
+                    }
+                    let (_, dep) = module.deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
+                    if let Some(from) = shipped.iter().position(|(other, _)| other == dep) {
+                        reached.push((from, import.name.clone()));
+                    }
+                }
+            }
+            let mut grew = false;
+            for (at, name) in reached {
+                let defined = shipped[at].1.definitions.iter().any(|d| d.name() == name);
+                if defined && keep[at].insert(name) {
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        for (at, (_, ir)) in shipped.iter_mut().enumerate() {
+            ir.definitions.retain(|d| keep[at].contains(d.name()));
+        }
+        // A file left with nothing to ship isn't written at all.
+        let mut at = 0;
+        shipped.retain(|(_, ir)| {
+            at += 1;
+            at == entry + 1 || !ir.definitions.is_empty() || !ir.components.is_empty()
+        });
     }
 }
 
