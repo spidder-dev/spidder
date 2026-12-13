@@ -177,7 +177,7 @@ def Greeting(name: str):
     return p(f"Nice to meet you, {name}!" if name else "Type your name above.", className="text-zinc-700")
 "#;
 
-const PYPROJECT: &str = r##"[project]
+const PYPROJECT: &str = r#"[project]
 name = "{name}"
 version = "0.1.0"
 requires-python = ">=3.10"
@@ -187,9 +187,9 @@ dependencies = ["spidder"]
 # The file `spidder dev` and `spidder build` start from.
 entry = "app.py"
 # spidder.ui's accent colour, near-black unless set: a Tailwind colour such
-# as "blue-600", or a CSS colour such as "#2563eb". This one is spidder red.
-accent = "#E40C1C"
-"##;
+# as "blue-600", or a CSS colour such as #2563eb in quotes.
+# accent = "blue-600"
+"#;
 
 #[cfg(test)]
 mod tests {
