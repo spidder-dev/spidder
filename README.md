@@ -726,8 +726,7 @@ error: `mising` is not defined in this component
   |                    ^
 ```
 
-Not yet supported — the next milestones, roughly in order: custom table
-cells, and the WASM backend.
+Not yet supported, and the next milestone: the WASM backend.
 
 Known gaps worth knowing about:
 
