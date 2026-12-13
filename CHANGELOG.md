@@ -17,6 +17,15 @@ What changed in each release of spidder on
 - `spidder dev` shows an error the app raises while it runs in a panel on
   the page, with the component and the file it came from, as it shows
   compile errors.
+- **Text in a URL.** `from urllib.parse import quote, quote_plus, urlencode`,
+  Python's own functions, compiled. `navigate("?" + urlencode({"q": text}))`
+  keeps an `&`, `#` or `+` that someone typed as part of the value, and
+  `"/people/" + quote(name, safe="")` keeps a name with a `/` in it as one
+  param. Each gives CPython's answer, checked against CPython for 30 cases,
+  and takes CPython's arguments: `safe=` and `doseq=` by position or by
+  name. A mistake in the arguments, or a name `urllib.parse` has that spidder
+  doesn't compile, is a compile error. A function of your own called `quote`
+  is still yours unless the file imports Python's.
 
 ### Changed
 

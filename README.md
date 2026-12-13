@@ -283,6 +283,7 @@ def Invoice():
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
+| Standard library | `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
@@ -531,12 +532,15 @@ def NavLink(label: str, to: str):
     return a(label, href=to, className="font-semibold" if path == to else "")
 
 
+from urllib.parse import quote, urlencode
+
+
 @component
 def Search():
     _, query = location()
     return div(
         input(value=query.get("q", ""),
-              on_input=lambda text: navigate("?q=" + text, replace=True)),
+              on_input=lambda text: navigate("?" + urlencode({"q": text}), replace=True)),
         p(f"Results for {query.get('q', '')}"),
     )
 ```
@@ -544,6 +548,19 @@ def Search():
 `replace=True` changes the URL without adding a visit to the history, so
 typing doesn't fill the back button. Going back or forward returns to where
 the page was scrolled; a new page starts at the top, or at its `#section`.
+
+Text goes into a URL encoded, with Python's own functions from
+`urllib.parse`. `urlencode({"q": text})` gives `q=a%26b+c` for `a&b c`, so
+an `&`, `#` or `+` that someone types stays part of the value, and
+`location()` gives the text back as it was typed. For a name in a path,
+`"/people/" + quote(name, safe="")` encodes a `/` too, so the name stays one
+param; `quote()`'s default keeps `/`, as in Python. Each gives CPython's
+answer, and takes its arguments as CPython does: `quote(text, safe="")`,
+`quote_plus(text, safe="")`, `urlencode(query, doseq=False, safe="")`. Not
+supported: `encoding=`, `errors=` and `quote_via=`, and the module's other
+functions. One difference: `urlencode` takes a list of pairs written as
+lists as well as tuples, since a tuple is a list in the browser; Python takes
+only tuples.
 
 ### When a page raises an error
 
@@ -672,9 +689,9 @@ Known gaps worth knowing about:
   do not rename variables, by choice: that keeps the minifier unable to
   change meaning.
 - **Imports stay within the entry file's folder.**
-- **Query values are text you encode yourself.** `navigate("?q=" + text)`
-  is fine for plain words, but a value holding `&`, `#` or `+` needs
-  encoding, and spidder has no `quote()` yet.
+- **Python's standard library:** only `quote`, `quote_plus` and
+  `urlencode` from `urllib.parse`. `import math` and other modules aren't
+  compiled.
 - **Tailwind:** `spidder build` makes the CSS, downloading Tailwind (about
   100 MB) on the first build. The dev server still loads Tailwind from its
   CDN, so development needs a connection.
@@ -766,7 +783,7 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 233 Rust tests
+cargo test                                        # 241 Rust tests
 ./tests/run-browser.sh                            # 869 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 374 answers checked against CPython
 node tests/class-merge.mjs                        # 26 className merges, source and release

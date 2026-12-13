@@ -58,6 +58,51 @@ pub(super) const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
     ("merge_classes", "mergeClasses", 1, 2),
 ];
 
+/// A parameter's default, when the call leaves it out.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ParamDefault {
+    Str(&'static str),
+    False,
+}
+
+/// A function from Python's standard library that a file can import.
+pub(super) struct LibraryFunction {
+    pub module: &'static str,
+    pub name: &'static str,
+    /// The runtime function that does what Python's does.
+    pub runtime: &'static str,
+    /// Its parameters, in order: a name, and a default unless it is required.
+    pub params: &'static [(&'static str, Option<ParamDefault>)],
+}
+
+/// Python's own functions that spidder compiles, from the modules that
+/// define them: `from urllib.parse import quote`. Each gives CPython's answer.
+pub(super) const LIBRARY: &[LibraryFunction] = &[
+    LibraryFunction {
+        module: "urllib.parse",
+        name: "quote",
+        runtime: "pyQuote",
+        params: &[("string", None), ("safe", Some(ParamDefault::Str("/")))],
+    },
+    LibraryFunction {
+        module: "urllib.parse",
+        name: "quote_plus",
+        runtime: "pyQuotePlus",
+        params: &[("string", None), ("safe", Some(ParamDefault::Str("")))],
+    },
+    LibraryFunction {
+        module: "urllib.parse",
+        name: "urlencode",
+        runtime: "pyUrlencode",
+        params: &[("query", None), ("doseq", Some(ParamDefault::False)), ("safe", Some(ParamDefault::Str("")))],
+    },
+];
+
+/// Whether `module` is one of Python's that spidder compiles functions from.
+pub fn is_library_module(module: &str) -> bool {
+    LIBRARY.iter().any(|function| function.module == module)
+}
+
 /// String and dict methods: (Python name, runtime function, fewest and most
 /// arguments besides the value itself). The runtime function checks the
 /// value's type, as Python would.
