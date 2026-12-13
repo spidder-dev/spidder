@@ -506,7 +506,8 @@ them and back out, Escape closes them, the page behind a dialog is inert,
 and the arrow keys move through a menu without scrolling the page.
 
 It is written in the same Python you write, so every call is checked, and a
-release build includes only the components you use. It is styled with
+release build includes only the components you use, and only the helpers
+and constants they need. It is styled with
 Tailwind: one accent colour (near-black by default), soft layered shadows,
 tinted icon tiles and dark glass toasts, with short, purposeful motion that
 stops when the system asks for reduced motion. Every control has a focus

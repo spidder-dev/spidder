@@ -3,6 +3,7 @@
 <title>spidder conditional rendering tests</title>
 <div id="app"></div>
 <div id="nested"></div>
+<div id="closing"></div>
 <pre id="results">RUNNING</pre>
 <script type="module">
   // Runs the real compiled output against Chrome's real DOM.
@@ -14,8 +15,10 @@
   const runtime = release ? null : await import("../../dist/runtime.js");
   const toggleModule = await import(dir + "toggle.js");
   const nestedModule = await import(dir + "nested.js");
+  const closingModule = await import(dir + "closing.js");
   const { Toggle } = toggleModule;
   const { Nested } = nestedModule;
+  const { Closing } = closingModule;
   // A release bundle mounts its own components with its own runtime.
   const mountFrom = (module) => (release ? module.mount : runtime.mount);
 
@@ -125,6 +128,39 @@
       "nested: reopening outer shows the current inner state (A)");
     check(nested.querySelectorAll(".ia, .ib").length === 1,
       "nested: exactly one inner branch is mounted");
+
+    // ---- Closing: what is inside a branch never runs once it is closing ---
+    // A branch's own effects and computed values are newer than the
+    // conditional that built it, so they run after it and are gone by then.
+    const reported = [];
+    const onError = (event) => reported.push(String(event.error?.message ?? event.message));
+    window.addEventListener("error", onError);
+    const closing = document.getElementById("closing");
+    mountFrom(closingModule)(Closing, closing);
+    await settle();
+    const [clearBtn, againBtn, doneBtn] = buttons(closing);
+    check(closing.querySelector(".card")?.textContent === "a.png 6" && !!closing.querySelector(".busy"),
+      "closing: starts with the card and the upload busy");
+
+    clearBtn.click();
+    await settle();
+    check(!!closing.querySelector(".none") && !closing.querySelector(".card"),
+      "closing: clearing the file closes the card");
+    check(reported.length === 0,
+      `closing: a computed value in the closed card did not run with no file (${reported.join("; ") || "no errors"})`);
+
+    againBtn.click();
+    await settle();
+    check(closing.querySelector(".card")?.textContent === "b.png 10" && !!closing.querySelector(".busy"),
+      "closing: a new file opens the card again, busy");
+
+    doneBtn.click();
+    await settle();
+    check(!!closing.querySelector(".empty") && !closing.querySelector(".size") && !closing.querySelector(".busy"),
+      "closing: ending the upload and clearing the file together shows no file");
+    check(reported.length === 0,
+      `closing: the inner branch was not rebuilt for a file that is gone (${reported.join("; ") || "no errors"})`);
+    window.removeEventListener("error", onError);
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error && error.stack || error}`);

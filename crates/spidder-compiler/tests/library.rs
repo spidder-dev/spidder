@@ -71,6 +71,24 @@ fn a_release_build_ships_only_the_components_used() {
 }
 
 #[test]
+fn a_release_build_ships_only_the_library_helpers_its_components_use() {
+    // The file pickers' helpers are plain functions in spidder.ui. An app
+    // with a Button doesn't call them, so they stay out; one with a
+    // MultiFilePicker does.
+    let helpers = ["function file_size_label(", "function files_added(", "function file_problem("];
+    let button = "from spidder.ui import Button\n\n@component\ndef App():\n    return Button(\"Save\")\n";
+    let bundle = Project::load(&app("button-only", button)).expect("loads").release();
+    for helper in helpers {
+        assert!(!bundle.contains(helper), "`{helper}` is not used:\n{bundle}");
+    }
+    let picker = "from spidder.ui import MultiFilePicker\n\n@component\ndef App():\n    files, set_files = state([])\n    return MultiFilePicker(files, set_files)\n";
+    let bundle = Project::load(&app("picker", picker)).expect("loads").release();
+    for helper in helpers {
+        assert!(bundle.contains(helper), "`{helper}` is used:\n{bundle}");
+    }
+}
+
+#[test]
 fn components_used_only_inside_children_are_kept() {
     let source = r#"from spidder import component, p
 from spidder.ui import Card, Badge

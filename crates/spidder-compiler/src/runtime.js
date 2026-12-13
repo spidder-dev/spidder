@@ -29,11 +29,13 @@ let CATCHER = null;
  * reported once. */
 const REPORTED = new WeakSet();
 
-/** Effects queued for the next microtask, deduplicated. Computed values
- * have their own queue, which always runs first (see `flush`). */
-const PENDING = new Set();
-const PENDING_COMPUTED = new Set();
+/** Effects and computed values queued for the next microtask: a binary heap
+ * on `order`, oldest first (see `flush`). A queued node has `queued` set, so
+ * it is queued once; a disposed one stays in until its turn, and is skipped. */
+const QUEUE = [];
 let flushing = false;
+/** How many effects and computed values have been made: each node's `order`. */
+let CREATED = 0;
 
 /** Create a reactive value. */
 export function signal(initial) {
@@ -60,7 +62,7 @@ export function signal(initial) {
 
 /** Run `fn` now, and again whenever a signal it read changes. */
 export function effect(fn) {
-  const node = { fn, sources: new Set(), disposed: false, catcher: CATCHER };
+  const node = { fn, sources: new Set(), disposed: false, catcher: CATCHER, order: ++CREATED };
   if (OWNER) OWNER.push(() => dispose(node));
   run(node);
   return () => dispose(node);
@@ -102,8 +104,8 @@ export function computed(fn) {
     },
     sources: new Set(),
     disposed: false,
-    derived: true, // Not `computed`: the release build would then ship `computed()`.
     catcher: CATCHER,
+    order: ++CREATED,
   };
   if (OWNER) OWNER.push(() => dispose(node));
   run(node);
@@ -2311,29 +2313,54 @@ function unsubscribe(node) {
 function dispose(node) {
   node.disposed = true;
   unsubscribe(node);
-  PENDING.delete(node);
-  PENDING_COMPUTED.delete(node);
 }
 
 /** Coalesce updates so a burst of sets costs one flush. */
 function schedule(node) {
-  (node.derived ? PENDING_COMPUTED : PENDING).add(node);
+  if (node.queued) return;
+  node.queued = true;
+  heapPush(node);
   if (flushing) return;
   flushing = true;
   queueMicrotask(flush);
 }
 
 /**
- * Run everything queued, computed values first. A computed value that
- * changes queues what reads it, which runs in this same flush, so a text
- * that shows both `items` and `total` is written once, with both new.
+ * Run everything queued, oldest first: in the order the nodes were made.
+ *
+ * A conditional's effect is older than everything in the branch it built,
+ * so it runs first and removes a branch that no longer shows before
+ * anything inside can run with values that no longer fit, such as
+ * `file["size"]` once `file` is None. A computed value is older than what
+ * reads it, so `total` is worked out before the text that shows both
+ * `items` and `total`, which is written once, with both new.
  */
 function flush() {
-  while (PENDING_COMPUTED.size || PENDING.size) {
-    const queue = PENDING_COMPUTED.size ? PENDING_COMPUTED : PENDING;
-    const node = queue.values().next().value;
-    queue.delete(node);
-    run(node);
+  while (QUEUE.length) {
+    const node = heapPop();
+    node.queued = false;
+    run(node); // which skips a disposed node
   }
   flushing = false;
+}
+
+/** Add `node` to `QUEUE`: move it up past every older parent. */
+function heapPush(node) {
+  let at = QUEUE.push(node) - 1;
+  for (let up; at && QUEUE[(up = (at - 1) >> 1)].order > node.order; at = up) QUEUE[at] = QUEUE[up];
+  QUEUE[at] = node;
+}
+
+/** Take the oldest node from `QUEUE`: move the last one down from the top. */
+function heapPop() {
+  const top = QUEUE[0];
+  const last = QUEUE.pop();
+  let at = 0;
+  for (let child = 1; child < QUEUE.length; at = child, child = 2 * at + 1) {
+    if (QUEUE[child + 1]?.order < QUEUE[child].order) child++;
+    if (QUEUE[child].order >= last.order) break;
+    QUEUE[at] = QUEUE[child];
+  }
+  if (QUEUE.length) QUEUE[at] = last;
+  return top;
 }
