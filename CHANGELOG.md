@@ -4,6 +4,30 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.8.3
+
+A new first page. The project `spidder new` makes now opens on a welcome
+page in spidder's colours, with a component of your own running next to its
+code. No change to the compiler, the runtime or `spidder.ui`: spidder-ui
+0.3.1 is current.
+
+### Changed
+
+- **`spidder new` makes a welcome page.** Its `app.py` shows the spidder
+  logo, a counter running beside its Python, and links to the Learn course,
+  the components, the examples and the Discord server. It is plain spidder,
+  about 140 lines, and yours to change or replace. In the new project:
+  - `components/counter.py` is the component of your own, in place of
+    `components/greeting.py`;
+  - `public/` holds `spidder-logo.svg`, which the page loads from
+    `/spidder-logo.svg`, in place of an empty `.gitkeep`;
+  - the starter no longer imports `spidder.ui`, so its release build is
+    3.7 KB gzipped, where 0.8.2's was 7.1 KB.
+
+  Projects you already have are not touched: `spidder new` only writes a
+  new folder.
+- The README, which is also the PyPI page, links the Discord server.
+
 ## 0.8.2
 
 Two fixes. A release build leaves out the helpers nothing in it uses, so an
