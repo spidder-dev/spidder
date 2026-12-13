@@ -125,24 +125,41 @@ def App():
                     div(
                         className="w-full max-w-md",
                         children=[
-                            Card(
-                                "Try it",
-                                description="This card is from spidder.ui. The line under the field is a "
-                                "component of your own, in components/greeting.py.",
-                                highlight=True,
-                                children=Stack(
-                                    children=[
-                                        TextField(name, on_input=lambda v: set_name(v), label="Your name"),
-                                        Greeting(name),
-                                        Stack(
-                                            horizontal=True,
+                            div(
+                                className="rounded-2xl border border-white/10 bg-white/[0.04] p-2 "
+                                "shadow-2xl shadow-[#E40C1C]/10",
+                                children=[
+                                    div(
+                                        className="flex items-center gap-1.5 px-2.5 pt-1 pb-2.5",
+                                        children=[
+                                            span(className="size-2.5 rounded-full bg-white/15"),
+                                            span(className="size-2.5 rounded-full bg-white/15"),
+                                            span(className="size-2.5 rounded-full bg-white/15"),
+                                            span("Try it", className="ml-2 text-xs font-medium text-zinc-400"),
+                                        ],
+                                    ),
+                                    Card(
+                                        className="rounded-xl",
+                                        children=Stack(
                                             children=[
-                                                Button("Click me", on_click=lambda: set_count(count + 1)),
-                                                p(f"Clicked {count} times", className="text-sm text-zinc-600"),
+                                                TextField(name, on_input=lambda v: set_name(v), label="Your name"),
+                                                Greeting(name),
+                                                Stack(
+                                                    horizontal=True,
+                                                    children=[
+                                                        Button("Click me", on_click=lambda: set_count(count + 1)),
+                                                        p(f"Clicked {count} times", className="text-sm text-zinc-600"),
+                                                    ],
+                                                ),
                                             ],
                                         ),
-                                    ],
-                                ),
+                                    ),
+                                ],
+                            ),
+                            p(
+                                "The field and the button are spidder.ui components. The greeting is your own, "
+                                "in components/greeting.py.",
+                                className="mt-3 text-center text-sm text-zinc-500",
                             ),
                         ],
                     ),
