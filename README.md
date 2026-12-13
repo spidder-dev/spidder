@@ -829,6 +829,7 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
 cargo test                                        # 249 Rust tests
+cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 ./tests/run-browser.sh                            # 1085 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/class-merge.mjs                        # 26 className merges, source and release
@@ -841,6 +842,7 @@ cargo run --bin spidder -- examples/dashboard.py --release   # three files, one 
 cargo run --bin spidder -- dev examples/gallery.py    # the component library
 python3 -m http.server -d dist                    # then open localhost:8000
 tools/sync-components.sh                          # a new copy of spidder.ui from spidder-dev/components
+python3 tools/sync-doc-snippets.py docs/PHASE-1.md --check   # docs quote the real output
 ```
 
 The browser suite runs the real compiled output against Chrome's real DOM,

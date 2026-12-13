@@ -59,7 +59,7 @@ attributes `tabindex`, `colspan`, `rowspan`, `scope`, `style`, `width`,
 The Table's sort is one computed value (see [PHASE-9.md](PHASE-9.md)), and
 compiles to one line:
 
-<!-- snippet file=dist/spidder/ui.js start="const shown = __rt.computed" end="const shown = __rt.computed" -->
+<!-- snippet file=dist/spidder/ui.js start="const shown = __rt.computed(() => (sort_by" end="const shown = __rt.computed" -->
 ```javascript
 const shown = __rt.computed(() => (sort_by.get() ? __rt.sorted(rows(), ((row) => __rt.pyAt(row, sort_by.get())), descending.get()) : rows()));
 ```

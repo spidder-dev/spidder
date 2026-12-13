@@ -1,0 +1,81 @@
+# What a pull request must pass before it merges. Each job is one line in the
+# pull request's checks, and each runs the same commands as README.md's
+# Development section, so a failure here can be reproduced locally.
+
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run for the commit before it.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The compiler: clippy with warnings as errors, then the Rust tests.
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  # What the compiler writes, run in Chrome: every page in tests/browser
+  # against the development build and the release bundles, the runtime's
+  # Python semantics and className merges, and one DOM write per update.
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: ./tests/run-browser.sh
+      - run: node tests/surgical-dom.mjs
+      # Code quoted in docs/ is the real output; a change to the output
+      # without a resync fails here. Fix: python3 tools/sync-doc-snippets.py <doc>
+      - name: Docs quote the code as it is
+        run: |
+          for doc in $(grep -l '<!-- snippet' docs/*.md); do
+            python3 tools/sync-doc-snippets.py "$doc" --check
+          done
+
+  # Python: undefined names, unused imports and syntax errors.
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
+
+  # The package builds, installs, and makes and builds a new app, as the
+  # release workflow checks for each platform.
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install maturin && maturin build --out wheels
+      # The wheel by its path: --find-links could take the same version from
+      # PyPI instead. spidder-ui, the components, comes from PyPI.
+      - run: |
+          pip install wheels/*.whl
+          spidder --version | grep "spidder-ui [0-9]"
+          python -c "from spidder.ui import Button"
+          spidder new smoke
+          cd smoke && spidder build --no-css && test -f dist/index.html
