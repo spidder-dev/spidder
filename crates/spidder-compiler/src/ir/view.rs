@@ -69,6 +69,9 @@ pub enum PropRole {
     Callback,
     /// Elements to place in the component's view: the `children` parameter.
     Children,
+    /// A function that builds elements from arguments, called in the view:
+    /// annotated `Callable[[A, B], Element]`, as in a Table's `cell`.
+    Builder,
 }
 
 /// One of a component's parameters.
@@ -90,6 +93,90 @@ pub enum Arg {
     /// Built by the child, wherever it places `children`, inside the child's
     /// scope: a hidden slot is never built, and a removed one is disposed.
     Children(Vec<Node>),
+    /// `cell=lambda row, key: ...`: built by the child wherever it calls the
+    /// prop, with the child's values; `None` there means "the child's own".
+    Builder(Builder),
+}
+
+/// What a caller passes for a prop that builds elements.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Builder {
+    /// A lambda. Its parameters are read like a list row's item: reactive,
+    /// so what it builds updates when the values it was given change.
+    Lambda { params: Vec<String>, choice: Choice },
+    /// The caller's own prop of the same kind, passed on.
+    Forward(String),
+}
+
+impl Arg {
+    /// The nodes an argument may build: `children`, or a builder lambda's
+    /// branches. Walks of the view tree go through these too.
+    pub fn nodes(&self) -> Vec<&Node> {
+        match self {
+            Arg::Children(nodes) => nodes.iter().collect(),
+            Arg::Builder(Builder::Lambda { choice, .. }) => choice.nodes(),
+            Arg::Value(_) | Arg::Callback(_) | Arg::Builder(Builder::Forward(_)) => Vec::new(),
+        }
+    }
+
+    pub fn nodes_mut(&mut self) -> Vec<&mut Node> {
+        match self {
+            Arg::Children(nodes) => nodes.iter_mut().collect(),
+            Arg::Builder(Builder::Lambda { choice, .. }) => choice.nodes_mut(),
+            Arg::Value(_) | Arg::Callback(_) | Arg::Builder(Builder::Forward(_)) => Vec::new(),
+        }
+    }
+}
+
+impl Choice {
+    /// Every node it may build, in any branch.
+    pub fn nodes(&self) -> Vec<&Node> {
+        match self {
+            Choice::Nothing => Vec::new(),
+            Choice::Build(node) => vec![node],
+            Choice::When { then, otherwise, .. } => {
+                let mut nodes = then.nodes();
+                nodes.extend(otherwise.nodes());
+                nodes
+            }
+        }
+    }
+
+    pub fn nodes_mut(&mut self) -> Vec<&mut Node> {
+        match self {
+            Choice::Nothing => Vec::new(),
+            Choice::Build(node) => vec![node],
+            Choice::When { then, otherwise, .. } => {
+                let mut nodes = then.nodes_mut();
+                nodes.extend(otherwise.nodes_mut());
+                nodes
+            }
+        }
+    }
+
+    /// The tests that choose between its branches.
+    pub fn tests_mut(&mut self) -> Vec<&mut Expr> {
+        match self {
+            Choice::Nothing | Choice::Build(_) => Vec::new(),
+            Choice::When { test, then, otherwise } => {
+                let mut tests = vec![test];
+                tests.extend(then.tests_mut());
+                tests.extend(otherwise.tests_mut());
+                tests
+            }
+        }
+    }
+}
+
+/// What a builder builds: the branches of its lambda's `a if test else b`,
+/// down to elements or `None`. The child builds the one chosen and swaps it
+/// only when the choice changes, as a conditional does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Choice {
+    /// `None`: nothing of the caller's, so the child shows its own.
+    Nothing,
+    Build(Box<Node>),
+    When { test: Expr, then: Box<Choice>, otherwise: Box<Choice> },
 }
 
 /// A node in the component's view tree.
@@ -163,6 +250,17 @@ pub enum Node {
     },
     /// Where a component places the `children` it was given.
     Slot(String),
+    /// `cell(row, key) or fallback`: where a component calls a prop that
+    /// builds elements. The arguments are passed as live values; when the
+    /// caller's lambda gives `None`, `fallback` is built (or nothing).
+    Pick {
+        /// Byte offset of this node in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
+        builder: String,
+        args: Vec<Expr>,
+        fallback: Option<Box<Node>>,
+    },
     /// `Router({"/": Home, "/users/<id>": User}, not_found=NotFound)`: the
     /// page whose pattern matches the URL's path.
     ///

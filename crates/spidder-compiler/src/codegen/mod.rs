@@ -24,7 +24,7 @@
 //! are untouched by that change, which is the point of the split.
 
 use crate::ir::{
-    Action, Arg, Builtin, Callback, CompareOp, ComponentIR, Definition, DictEntry, Expr, Index, LifecycleKind,
+    Action, Arg, Builder, Builtin, Choice, Callback, CompareOp, ComponentIR, Definition, DictEntry, Expr, Index, LifecycleKind,
     LogicalOp, ModuleIR, Node, Origin, PropRole,
 };
 
@@ -134,7 +134,7 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
             // A default is used only when the caller passed nothing.
             let default = match (&prop.default, prop.role) {
                 (None, _) => String::new(),
-                (Some(_), PropRole::Callback | PropRole::Children) => " ?? null".into(),
+                (Some(_), PropRole::Callback | PropRole::Children | PropRole::Builder) => " ?? null".into(),
                 (Some(value), PropRole::Value) => format!(" ?? (() => {})", js(value)),
             };
             out.push_str(&format!(

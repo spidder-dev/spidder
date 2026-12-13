@@ -211,6 +211,52 @@ Card("Tasks", children=[
 - **Components can be list rows**, keyed like elements, as long as they
   render exactly one element.
 
+### Props that build elements
+
+A prop annotated `Callable[[...], Element]` builds elements from values the
+component gives it, wherever the component calls it. The caller passes a
+lambda that returns elements, or `None` for the component's own:
+
+```python
+from typing import Callable
+from spidder import Element
+
+
+@component
+def Grid(rows: list, cell: Callable[[dict, str], Element] = None):
+    return table(children=[
+        tr(children=[
+            td(cell(row, key) or span(str(row[key])) if cell else span(str(row[key])), key=key)
+            for key in ["name", "id"]
+        ], key=row["id"])
+        for row in rows
+    ])
+
+
+@component
+def People():
+    people, set_people = state(PEOPLE)
+    return Grid(
+        people,
+        cell=lambda row, key: button("Delete", on_click=lambda: set_people(
+            [p for p in people if p["id"] != row["id"]]))
+        if key == "id" else None,
+    )
+```
+
+- **The lambda belongs to the caller**, so it can use the caller's state and
+  setters, as the Delete button does.
+- **What it is given is live.** When a row's data changes, what the lambda
+  built updates in place, like any list row; nothing is built again.
+- **`None` gives the component's own.** `cell(row, key) or span(...)` shows
+  the span wherever the lambda gives `None`. When the lambda's choice
+  changes (`Badge(...) if row["vip"] else None`), the cell is swapped, and
+  only then.
+- **Checked when you compile:** the lambda takes as many arguments as the
+  hint says, the default is `None`, and the component calls it with that
+  many. Calling it when the caller passed none raises `TypeError`, as Python
+  would, so a component tests it first: `... if cell else ...`.
+
 Calls are checked against the signature, at compile time:
 
 ```
@@ -783,7 +829,7 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 241 Rust tests
+cargo test                                        # 249 Rust tests
 ./tests/run-browser.sh                            # 869 checks in Chrome, both builds
 node tests/python-semantics.mjs                   # 374 answers checked against CPython
 node tests/class-merge.mjs                        # 26 className merges, source and release

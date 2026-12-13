@@ -25,6 +25,14 @@ def component(func: F) -> F:
         @component
         def Card(title: str, children=None):
             return div(h2(title), children)
+
+    A parameter annotated ``Callable[[...], Element]`` builds elements from
+    arguments the component gives it, wherever it calls it; ``None`` from the
+    caller's lambda means the component's own::
+
+        @component
+        def List(items: list, item: Callable[[str], Element] = None):
+            return ul([li(item(name) or span(name), key=name) for name in items])
     """
     func.__spidder_component__ = True  # type: ignore[attr-defined]
     return func

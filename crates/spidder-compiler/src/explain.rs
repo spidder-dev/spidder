@@ -18,7 +18,7 @@
 use std::fmt::Write as _;
 
 use crate::error::CompileError;
-use crate::ir::{Arg, Callback, ComponentIR, Expr, ModuleIR, Node, PropRole};
+use crate::ir::{Arg, Builder, Callback, Choice, ComponentIR, Expr, ModuleIR, Node, PropRole};
 
 /// Explain every component in `source`: its live values and their wires.
 pub fn explain(source: &str, filename: &str) -> Result<String, CompileError> {
@@ -64,6 +64,9 @@ enum Kind {
     Row,
     /// The URL's path, which a `Router` reads.
     Url,
+    /// A parameter of a caller's lambda for a prop that builds elements:
+    /// live, given by the component that calls it.
+    Given,
 }
 
 /// One live value and where it goes.
@@ -318,7 +321,31 @@ impl<'a> Explainer<'a> {
                                 self.node(node, &inner);
                             }
                         }
+                        // The lambda's parameters are live inside it, like a
+                        // row's item: what it builds updates when they change.
+                        Arg::Builder(Builder::Lambda { params, choice }) => {
+                            let place = format!("{name}'s `{prop}`");
+                            let mut inner = context.with_note(format!("inside {place}"));
+                            for param in params {
+                                inner.rows.push((param.clone(), self.live.len()));
+                                self.live.push(Live::new(param, Kind::Given, line, place.clone()));
+                            }
+                            self.choice(choice, &place, line, &inner);
+                        }
+                        Arg::Builder(Builder::Forward(_)) => {}
                     }
+                }
+            }
+
+            // What the caller's lambda builds is explained in the caller;
+            // here, the values given to it, and the component's own cell.
+            Node::Pick { at, builder, args, fallback } => {
+                let line = self.line(*at);
+                for (index, arg) in args.iter().enumerate() {
+                    self.wire(arg, format!("argument {} of `{builder}`", index + 1), line, context);
+                }
+                if let Some(node) = fallback {
+                    self.node(node, &context.with_note(format!("while `{builder}` gives None")));
                 }
             }
 
@@ -350,6 +377,21 @@ impl<'a> Explainer<'a> {
     }
 }
 
+impl Explainer<'_> {
+    /// A builder lambda's branches: the tests that choose, and what each builds.
+    fn choice(&mut self, choice: &Choice, place: &str, line: usize, context: &Context) {
+        match choice {
+            Choice::Nothing => {}
+            Choice::Build(node) => self.node(node, context),
+            Choice::When { test, then, otherwise } => {
+                self.wire(test, format!("which branch of {place} builds"), line, context);
+                self.choice(then, place, line, context);
+                self.choice(otherwise, place, line, context);
+            }
+        }
+    }
+}
+
 /// A short name for what a branch shows.
 fn describe(node: &Node) -> String {
     match node {
@@ -360,6 +402,7 @@ fn describe(node: &Node) -> String {
         Node::Each { .. } => "a list".to_string(),
         Node::Slot(name) => format!("`{name}`"),
         Node::Router { .. } => "the Router's page".to_string(),
+        Node::Pick { builder, .. } => format!("what `{builder}` builds"),
     }
 }
 
@@ -392,6 +435,7 @@ impl Report {
                 Kind::Prop => "prop".to_string(),
                 Kind::Row => format!("row item of {}", live.detail),
                 Kind::Url => "changes on navigation".to_string(),
+                Kind::Given => format!("given by {}", live.detail),
             };
             let _ = writeln!(out, "  {}  {kind}, line {}", live.name, live.line);
             for wire in &live.wires {

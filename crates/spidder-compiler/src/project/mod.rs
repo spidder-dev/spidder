@@ -258,10 +258,8 @@ fn has_router(node: &Node) -> bool {
         Node::Element { children, .. } => children.iter().any(has_router),
         Node::Show { then, otherwise, .. } => then.iter().chain(otherwise.iter()).any(|branch| has_router(branch)),
         Node::Each { row, .. } => has_router(row),
-        Node::Component { args, .. } => args.iter().any(|(_, arg)| match arg {
-            Arg::Children(nodes) => nodes.iter().any(has_router),
-            _ => false,
-        }),
+        Node::Component { args, .. } => args.iter().any(|(_, arg)| arg.nodes().into_iter().any(has_router)),
+        Node::Pick { fallback, .. } => fallback.iter().any(|node| has_router(node)),
         Node::Text(_) | Node::Slot(_) => false,
     }
 }
@@ -277,11 +275,10 @@ fn calls(node: &Node, found: &mut Vec<String>) {
         Node::Component { name, args, .. } => {
             found.push(name.clone());
             for (_, arg) in args {
-                if let Arg::Children(nodes) = arg {
-                    nodes.iter().for_each(|child| calls(child, found));
-                }
+                arg.nodes().into_iter().for_each(|child| calls(child, found));
             }
         }
+        Node::Pick { fallback, .. } => fallback.iter().for_each(|node| calls(node, found)),
         Node::Router { routes, not_found, error, .. } => {
             found.extend(routes.iter().map(|route| route.page.clone()));
             found.extend(not_found.iter().cloned());

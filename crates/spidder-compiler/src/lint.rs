@@ -64,11 +64,14 @@ fn node(component: &ComponentIR, node: &Node, found: &mut Vec<Warning>) {
         Node::Each { row, .. } => self::node(component, row, found),
         Node::Component { args, .. } => {
             for (_, arg) in args {
-                if let crate::ir::Arg::Children(nodes) = arg {
-                    for child in nodes {
-                        self::node(component, child, found);
-                    }
+                for child in arg.nodes() {
+                    self::node(component, child, found);
                 }
+            }
+        }
+        Node::Pick { fallback, .. } => {
+            for child in fallback.iter() {
+                self::node(component, child, found);
             }
         }
         Node::Text(_) | Node::Slot(_) | Node::Router { .. } => {}

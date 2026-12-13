@@ -186,6 +186,59 @@ export function when(test, buildThen, buildElse) {
 }
 
 /**
+ * Where a component calls a prop that builds elements: `cell(row, key) or
+ * fallback` in its view.
+ *
+ * `builder(...args)` is the caller's lambda, given live values (objects with
+ * `get()`). It returns a chooser, which gives the build function of the
+ * branch to show, or null for `None`. Like `when`, the branch is built in its
+ * own scope and swapped only when the choice changes; while the chooser gives
+ * null, `fallback` is built instead (or nothing, if there is none).
+ */
+export function pick(builder, args, fallback) {
+  if (typeof builder !== "function") {
+    throw pyError("TypeError", `'${typeName(builder)}' object is not callable`);
+  }
+  const choose = builder(...args);
+  const anchor = document.createComment("");
+  const fragment = document.createDocumentFragment();
+  fragment.appendChild(anchor);
+
+  let shown; // the build function shown, null for nothing
+  let nodes = [];
+  let disposeBranch = null;
+
+  const clear = () => {
+    if (disposeBranch) disposeBranch();
+    for (const node of nodes) node.remove();
+    nodes = [];
+    disposeBranch = null;
+  };
+  if (OWNER) {
+    OWNER.push(() => {
+      clear();
+      anchor.remove();
+    });
+  }
+
+  effect(() => {
+    const next = choose() ?? fallback ?? null;
+    if (next === shown) return;
+    shown = next;
+    untrack(() => {
+      clear();
+      if (!next) return;
+      const [node, dispose] = scope(next);
+      nodes = node.nodeType === 11 ? [...node.childNodes] : [node];
+      disposeBranch = dispose;
+      anchor.parentNode.insertBefore(node, anchor);
+    });
+  });
+
+  return fragment;
+}
+
+/**
  * Keyed list rendering.
  *
  * `source()` yields the list. `keyOf(item)` gives each item's identity (or

@@ -7,6 +7,18 @@ impl<'a> Analyser<'a> {
     /// Analyse a view expression into a `Node`.
     pub(super) fn node(&self, expr: &PyExpr) -> Result<Node, CompileError> {
         match expr {
+            // `cell(row, key)`: a prop of this component that builds elements.
+            PyExpr::Call(call) if self.is_builder_call(call) => self.pick(call, None),
+            // `cell(row, key) or span(row[key])`: this component's own, when
+            // the caller's lambda gives `None`.
+            PyExpr::BoolOp(bool_op)
+                if bool_op.op == ast::BoolOp::Or
+                    && bool_op.values.len() == 2
+                    && matches!(&bool_op.values[0], PyExpr::Call(call) if self.is_builder_call(call)) =>
+            {
+                let PyExpr::Call(call) = &bool_op.values[0] else { unreachable!("checked") };
+                self.pick(call, Some(&bool_op.values[1]))
+            }
             // `len(items)` and friends in child position are text.
             PyExpr::Call(call) if self.is_value_call(call) => {
                 Ok(Node::Text(self.expr(expr)?))
@@ -41,6 +53,11 @@ impl<'a> Analyser<'a> {
             // A bare literal or name in child position is text.
             _ => Ok(Node::Text(self.expr(expr)?)),
         }
+    }
+
+    /// Whether a call is to this component's own prop that builds elements.
+    pub(super) fn is_builder_call(&self, call: &ast::ExprCall) -> bool {
+        matches!(call.func.as_ref(), PyExpr::Name(name) if self.builder_prop(name.id.as_str()).is_some())
     }
 
     /// Analyse one branch of a conditional. `None` means "render nothing".

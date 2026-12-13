@@ -154,6 +154,9 @@ impl<'a> Analyser<'a> {
                             PropRole::Children => {
                                 Err(CompileError::new(ErrorKind::ChildrenAsValue { name: id }, offset))
                             }
+                            PropRole::Builder => {
+                                Err(CompileError::new(ErrorKind::BuilderAsValue { name: id }, offset))
+                            }
                         }
                     }
                     None if self.signals.iter().any(|signal| signal.name == id) => {
@@ -653,13 +656,14 @@ impl<'a> Analyser<'a> {
 
     /// The test of `a if test else b`. Besides any value, it may be a
     /// callback prop on its own, as in `Button("Retry", on_click=on_retry)
-    /// if on_retry else None`: true when the caller passed one.
+    /// if on_retry else None`, or a prop that builds elements: true when the
+    /// caller passed one.
     pub(super) fn condition(&self, test: &PyExpr) -> Result<Expr, CompileError> {
         if let PyExpr::Name(name) = test {
             let id = name.id.as_str();
             if self.local(id).is_none()
                 && self.current.and_then(|current| current.param(id)).is_some()
-                && self.prop(id).is_some_and(|prop| prop.role == PropRole::Callback)
+                && self.prop(id).is_some_and(|prop| matches!(prop.role, PropRole::Callback | PropRole::Builder))
             {
                 return Ok(Expr::Truthy(Box::new(Expr::VarRead(id.to_string()))));
             }
