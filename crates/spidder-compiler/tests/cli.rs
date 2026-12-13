@@ -51,7 +51,7 @@ fn new_makes_a_project_that_builds() {
     assert!(made.status.success(), "{}", text(&made.stderr));
     assert!(text(&made.stdout).contains("cd my app"), "{}", text(&made.stdout));
     let project = dir.join("my app");
-    for file in ["app.py", "components/greeting.py", "pyproject.toml", ".gitignore", "public/.gitkeep"] {
+    for file in ["app.py", "components/counter.py", "pyproject.toml", ".gitignore", "public/spidder-logo.svg"] {
         assert!(project.join(file).is_file(), "{file} is created");
     }
     let pyproject = std::fs::read_to_string(project.join("pyproject.toml")).unwrap();
@@ -62,12 +62,12 @@ fn new_makes_a_project_that_builds() {
 
     // Inside it, `spidder build` needs no arguments: the entry comes from
     // pyproject.toml.
-    std::fs::write(project.join("public/logo.svg"), "<svg/>").unwrap();
+    std::fs::write(project.join("public/.gitkeep"), "").unwrap();
     let tailwind = fake_tailwind(&dir);
     let built = spidder(&project, &["build"], Some(&tailwind));
     assert!(built.status.success(), "{}", text(&built.stderr));
     let dist = project.join("dist");
-    for file in ["index.html", "app.js", "styles.css", "logo.svg"] {
+    for file in ["index.html", "app.js", "styles.css", "spidder-logo.svg"] {
         assert!(dist.join(file).is_file(), "dist/{file} is written");
     }
     assert!(!dist.join(".gitkeep").exists(), "hidden files are not copied");
@@ -84,7 +84,15 @@ fn new_makes_a_project_that_builds() {
     // spidder.ui's animations, the same theme the dev page has.
     assert!(input.contains("@keyframes spidder-beam") && input.contains("@property --spidder-angle"), "{input}");
 
-    // The bundle holds the library's classes, for Tailwind to find.
+    // The bundle holds the welcome page's classes, for Tailwind to find.
+    let bundle = std::fs::read_to_string(dist.join("app.js")).unwrap();
+    assert!(bundle.contains("bg-[#0B0B0D]"), "the page's classes are in the bundle");
+
+    // And spidder.ui's, once the app uses it.
+    let app = "from spidder import component\nfrom spidder.ui import Button\n\n\n@component\ndef App():\n    return Button(\"Save\")\n";
+    std::fs::write(project.join("app.py"), app).unwrap();
+    let built = spidder(&project, &["build"], Some(&tailwind));
+    assert!(built.status.success(), "{}", text(&built.stderr));
     let bundle = std::fs::read_to_string(dist.join("app.js")).unwrap();
     assert!(bundle.contains("bg-accent bg-linear-to-b"), "Button's classes are in the bundle");
 }
