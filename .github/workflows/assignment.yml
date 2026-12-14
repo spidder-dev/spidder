@@ -1,0 +1,76 @@
+# A pull request must close an issue assigned to its author: rule 3 in
+# CONTRIBUTING.md. Maintainers' own pull requests pass, and so does one a
+# maintainer labels `trivial` (a typo or a broken link in the docs).
+#
+# It runs on pull_request with a read-only token: it only reads the pull
+# request's description and the issues it names. A failure explains itself
+# in the check's message and on its summary page. Editing the description,
+# pushing a commit or changing the labels runs it again.
+
+name: assignment
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  issues: read
+  pull-requests: read
+
+jobs:
+  assigned:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+            const rules = "https://github.com/spidder-dev/spidder/blob/main/CONTRIBUTING.md#the-rules";
+
+            const maintainer = ["OWNER", "MEMBER", "COLLABORATOR"].includes(pr.author_association);
+            const trivial = pr.labels.some((label) => label.name === "trivial");
+            if (maintainer || pr.user.type === "Bot" || trivial) {
+              core.info(`No assigned issue needed: ${maintainer ? "a maintainer's" : trivial ? "a trivial" : "a bot's"} pull request.`);
+              return;
+            }
+
+            let problem = null;
+            const body = pr.body || "";
+            const named = [...body.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi)].map((m) => Number(m[1]));
+            if (named.length === 0) {
+              problem = "doesn't say which issue it closes. Add `Closes #123` to its description, naming the issue a maintainer assigned to you.";
+            } else {
+              let assigned = false;
+              for (const number of named) {
+                try {
+                  const { data: issue } = await github.rest.issues.get({ ...context.repo, issue_number: number });
+                  if (!issue.pull_request && issue.assignees.some((a) => a.login === author)) assigned = true;
+                } catch (error) {
+                  core.info(`#${number}: ${error.message}`);
+                }
+              }
+              if (!assigned) {
+                const list = named.map((n) => `#${n}`).join(", ");
+                problem = named.length === 1
+                  ? `closes ${list}, which isn't assigned to @${author}.`
+                  : `closes ${list}, none of which is assigned to @${author}.`;
+              }
+            }
+
+            if (!problem) {
+              core.info("The pull request closes an issue assigned to its author.");
+              return;
+            }
+            await core.summary
+              .addHeading("This pull request needs an assigned issue", 3)
+              .addRaw(`This pull request ${problem}`, true)
+              .addBreak()
+              .addBreak()
+              .addRaw(
+                `In this repository, work starts once a maintainer has assigned you an issue, and a pull request without one is closed without review. See <a href="${rules}">the rules</a>. ` +
+                  "If you haven't been assigned yet, ask on the issue and wait for a maintainer. Once you are, edit this pull request's description or push a commit, and this check runs again.",
+                true,
+              )
+              .write();
+            core.setFailed(`This pull request ${problem} See ${rules}`);
