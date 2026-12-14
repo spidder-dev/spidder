@@ -1,0 +1,222 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1180" width="1280" height="1180" role="img" aria-label="How spidder works: at build time, the spidder command compiles app.py through parse, analyse, IR and codegen into JavaScript; in the browser, the component body runs once and each change writes exactly one DOM node.">
+  <title>How spidder works</title>
+  <defs>
+    <style>
+      .sans { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+      .h1 { font-size: 34px; font-weight: 700; fill: #F4F4F5; letter-spacing: -0.5px; }
+      .sub { font-size: 17px; fill: #A1A1AA; }
+      .eyebrow { font-size: 13px; font-weight: 700; fill: #E40C1C; letter-spacing: 2.5px; }
+      .title { font-size: 17px; font-weight: 700; fill: #F4F4F5; }
+      .label { font-size: 12px; font-weight: 700; fill: #71717A; letter-spacing: 1.5px; }
+      .body { font-size: 14px; fill: #A1A1AA; }
+      .small { font-size: 12.5px; fill: #A1A1AA; }
+      .code { font-size: 13.5px; fill: #D4D4D8; }
+      .kw { fill: #E40C1C; }
+      .fn { fill: #F4F4F5; font-weight: 700; }
+      .str { fill: #A1A1AA; }
+      .card { fill: #141417; stroke: #2A2A30; stroke-width: 1.2; }
+      .panel { fill: #0F0F12; stroke: #222227; stroke-width: 1.2; }
+      .hot { fill: #1A0A0C; stroke: #E40C1C; stroke-width: 1.6; }
+      .line { stroke: #52525B; stroke-width: 1.8; fill: none; }
+      .wire { stroke: #E40C1C; stroke-width: 2.2; fill: none; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#52525B"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#E40C1C"/>
+    </marker>
+    <radialGradient id="glow" cx="50%" cy="0%" r="70%">
+      <stop offset="0%" stop-color="#E40C1C" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#E40C1C" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#1C1C21"/>
+    </pattern>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="1180" rx="28" fill="#0B0B0D"/>
+  <rect width="1280" height="1180" rx="28" fill="url(#dots)"/>
+  <rect width="1280" height="420" rx="28" fill="url(#glow)"/>
+
+  <!-- Heading -->
+  <text x="64" y="78" class="sans h1">How spidder works</text>
+  <text x="64" y="110" class="sans sub">Python in, surgical JavaScript out. The compiler decides everything at build time; the browser only runs the result.</text>
+
+  <!-- ============ BUILD TIME ============ -->
+  <rect x="40" y="140" width="1200" height="560" rx="22" class="panel"/>
+  <text x="72" y="180" class="sans eyebrow">BUILD TIME · ON YOUR MACHINE</text>
+
+  <!-- app.py -->
+  <rect x="72" y="204" width="312" height="196" rx="14" class="card"/>
+  <path d="M72 218a14 14 0 0 1 14-14h284a14 14 0 0 1 14 14v22H72z" fill="#1B1B20"/>
+  <circle cx="92" cy="222" r="4.5" fill="#3F3F46"/>
+  <circle cx="108" cy="222" r="4.5" fill="#3F3F46"/>
+  <circle cx="124" cy="222" r="4.5" fill="#3F3F46"/>
+  <text x="228" y="227" class="mono small" text-anchor="middle">app.py</text>
+  <text x="90" y="266" class="mono code"><tspan class="kw">@component</tspan></text>
+  <text x="90" y="287" class="mono code"><tspan class="kw">def</tspan> <tspan class="fn">Counter</tspan>():</text>
+  <text x="122" y="308" class="mono code">count, set_count = state(0)</text>
+  <text x="122" y="329" class="mono code"><tspan class="kw">return</tspan> div(children=[</text>
+  <text x="155" y="350" class="mono code">h1(f<tspan class="str">"Clicks: {count}"</tspan>),</text>
+  <text x="155" y="371" class="mono code">button(<tspan class="str">"+1"</tspan>, on_click=…),</text>
+  <text x="122" y="392" class="mono code">])</text>
+
+  <!-- arrow app.py -> CLI -->
+  <path d="M384 302H418" class="line" marker-end="url(#arrow)"/>
+
+  <!-- spidder command -->
+  <rect x="424" y="236" width="164" height="132" rx="14" class="card"/>
+  <text x="506" y="266" class="sans label" text-anchor="middle">THE COMMAND</text>
+  <text x="506" y="296" class="mono title" text-anchor="middle">spidder dev</text>
+  <text x="506" y="320" class="mono title" text-anchor="middle">spidder build</text>
+  <text x="506" y="347" class="sans small" text-anchor="middle">Rust, inside the</text>
+  <text x="506" y="362" class="sans small" text-anchor="middle">pip wheel</text>
+
+  <!-- arrow CLI -> compiler -->
+  <path d="M588 302H622" class="line" marker-end="url(#arrow)"/>
+
+  <!-- the compiler -->
+  <rect x="628" y="204" width="584" height="196" rx="16" fill="none" stroke="#2A2A30" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <text x="648" y="228" class="sans label">THE COMPILER</text>
+
+  <rect x="648" y="244" width="122" height="138" rx="12" class="card"/>
+  <text x="709" y="272" class="sans label" text-anchor="middle">1 · PARSE</text>
+  <text x="709" y="300" class="sans title" text-anchor="middle">Syntax tree</text>
+  <text x="709" y="328" class="sans small" text-anchor="middle">ruff's Python</text>
+  <text x="709" y="345" class="sans small" text-anchor="middle">parser, off the</text>
+  <text x="709" y="362" class="sans small" text-anchor="middle">shelf</text>
+
+  <path d="M770 313H784" class="line" marker-end="url(#arrow)"/>
+
+  <rect x="788" y="244" width="130" height="138" rx="12" class="hot"/>
+  <text x="853" y="272" class="sans eyebrow" text-anchor="middle" style="font-size:12px;letter-spacing:1.5px">2 · ANALYSE</text>
+  <text x="853" y="300" class="sans title" text-anchor="middle">Decides all</text>
+  <text x="853" y="328" class="sans small" text-anchor="middle">types, Python's</text>
+  <text x="853" y="345" class="sans small" text-anchor="middle">rules, and every</text>
+  <text x="853" y="362" class="sans small" text-anchor="middle">wire to the DOM</text>
+
+  <path d="M918 313H932" class="line" marker-end="url(#arrow)"/>
+
+  <rect x="936" y="244" width="122" height="138" rx="12" class="card"/>
+  <text x="997" y="272" class="sans label" text-anchor="middle">3 · IR</text>
+  <text x="997" y="300" class="sans title" text-anchor="middle">The contract</text>
+  <text x="997" y="328" class="sans small" text-anchor="middle">each component,</text>
+  <text x="997" y="345" class="sans small" text-anchor="middle">as plain data</text>
+
+  <path d="M1058 313H1072" class="line" marker-end="url(#arrow)"/>
+
+  <rect x="1076" y="244" width="122" height="138" rx="12" class="card"/>
+  <text x="1137" y="272" class="sans label" text-anchor="middle">4 · CODEGEN</text>
+  <text x="1137" y="300" class="sans title" text-anchor="middle">JavaScript</text>
+  <text x="1137" y="328" class="sans small" text-anchor="middle">spells the</text>
+  <text x="1137" y="345" class="sans small" text-anchor="middle">decisions out,</text>
+  <text x="1137" y="362" class="sans small" text-anchor="middle">readable</text>
+
+  <!-- inputs into analyse -->
+  <rect x="72" y="430" width="516" height="112" rx="14" class="card"/>
+  <text x="92" y="458" class="sans label">ALSO READ</text>
+  <text x="92" y="486" class="sans body"><tspan class="mono" style="fill:#F4F4F5">from parts import Card</tspan>  imported files, each once,</text>
+  <text x="92" y="506" class="sans body">dependencies first, every call checked</text>
+  <text x="92" y="530" class="sans body"><tspan class="mono" style="fill:#F4F4F5">spidder.ui</tspan>  the component library, compiled with your app</text>
+  <path d="M330 430V414H853V388" class="line" marker-end="url(#arrow)"/>
+
+  <!-- explain + lint read the IR -->
+  <rect x="628" y="430" width="276" height="112" rx="14" class="card"/>
+  <text x="648" y="458" class="sans label">READ OFF THE SAME IR</text>
+  <text x="648" y="486" class="mono title" style="font-size:15px">spidder explain</text>
+  <text x="648" y="506" class="sans body">prints every wire</text>
+  <text x="648" y="530" class="sans body">lint flags classes Tailwind can't see</text>
+  <path d="M997 382V486H910" class="line" marker-end="url(#arrow)"/>
+
+  <!-- outputs -->
+  <path d="M1137 382V560" class="line"/>
+  <path d="M770 560H1137" class="line"/>
+  <path d="M770 560V578" class="line" marker-end="url(#arrow)"/>
+  <path d="M1076 560V578" class="line" marker-end="url(#arrow)"/>
+
+  <rect x="628" y="584" width="284" height="96" rx="14" class="card"/>
+  <text x="648" y="612" class="mono title" style="font-size:15px">spidder dev</text>
+  <text x="648" y="638" class="sans body">modules + runtime.js on 127.0.0.1,</text>
+  <text x="648" y="660" class="sans body">recompiled and reloaded on save</text>
+
+  <rect x="928" y="584" width="284" height="96" rx="14" class="card"/>
+  <text x="948" y="612" class="mono title" style="font-size:15px">spidder build → dist/</text>
+  <text x="948" y="638" class="sans body">one minified app.js with only the</text>
+  <text x="948" y="660" class="sans body">runtime it uses, Tailwind CSS, html</text>
+
+  <!-- statement -->
+  <rect x="72" y="566" width="516" height="118" rx="14" fill="#160B0D" stroke="#3A1418" stroke-width="1.2"/>
+  <rect x="72" y="566" width="5" height="118" rx="2.5" fill="#E40C1C"/>
+  <text x="98" y="598" class="sans title">No Python runs in the browser.</text>
+  <text x="98" y="624" class="sans body">The compiler works out, ahead of time, which DOM node</text>
+  <text x="98" y="646" class="sans body">each value writes. Code it can't compile is an error with</text>
+  <text x="98" y="668" class="sans body">its file, line and a suggested fix, before anything ships.</text>
+
+  <!-- connector between the panels -->
+  <path d="M640 700V732" class="line" marker-end="url(#arrow)"/>
+
+  <!-- ============ RUN TIME ============ -->
+  <rect x="40" y="738" width="1200" height="350" rx="22" class="panel"/>
+  <text x="72" y="778" class="sans eyebrow">RUN TIME · IN THE BROWSER</text>
+
+  <!-- step 1: built once -->
+  <rect x="72" y="802" width="300" height="250" rx="14" class="card"/>
+  <text x="92" y="832" class="sans label">ONCE, ON MOUNT</text>
+  <text x="92" y="862" class="sans title">The body runs once</text>
+  <text x="92" y="890" class="sans body">It builds the real DOM nodes and</text>
+  <text x="92" y="911" class="sans body">wires each live value to the nodes</text>
+  <text x="92" y="932" class="sans body">that show it. It never runs again.</text>
+  <text x="92" y="972" class="mono small" style="fill:#71717A">mount(Counter, el)</text>
+  <text x="92" y="994" class="sans small">No virtual DOM is built,</text>
+  <text x="92" y="1012" class="sans small">so there's nothing to compare.</text>
+
+  <path d="M372 927H404" class="line" marker-end="url(#arrow)"/>
+
+  <!-- the DOM -->
+  <rect x="410" y="802" width="420" height="250" rx="14" class="card"/>
+  <text x="430" y="832" class="sans label">THE PAGE</text>
+  <text x="440" y="876" class="mono code" style="fill:#71717A">&lt;div&gt;</text>
+  <path d="M452 886V990" stroke="#2A2A30" stroke-width="1.5"/>
+  <text x="472" y="914" class="mono code" style="fill:#71717A">&lt;h1&gt;</text>
+  <text x="520" y="914" class="mono code">Clicks: </text>
+  <rect x="592" y="895" width="34" height="27" rx="7" fill="#2A0D11" stroke="#E40C1C" stroke-width="1.6"/>
+  <text x="609" y="914" class="mono code" text-anchor="middle" style="fill:#F4F4F5;font-weight:700">4</text>
+  <text x="472" y="978" class="mono code" style="fill:#71717A">&lt;button&gt;</text>
+  <rect x="552" y="958" width="44" height="28" rx="8" fill="#F4F4F5"/>
+  <text x="574" y="977" class="mono code" text-anchor="middle" style="fill:#0B0B0D;font-weight:700">+1</text>
+  <text x="440" y="1032" class="sans small">Static parts are built once and never touched again.</text>
+
+  <!-- signal chip -->
+  <rect x="680" y="890" width="126" height="40" rx="20" fill="#1A0A0C" stroke="#E40C1C" stroke-width="1.6"/>
+  <text x="743" y="915" class="mono code" text-anchor="middle" style="fill:#F4F4F5">count = 4</text>
+  <!-- wire from signal to the text node -->
+  <path d="M680 910H632" class="wire" marker-end="url(#arrow-red)"/>
+  <text x="656" y="896" class="sans small" text-anchor="middle" style="fill:#E40C1C">one wire</text>
+  <!-- click goes to the setter -->
+  <path d="M596 972C680 972 743 966 743 938" class="line" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+  <text x="620" y="1000" class="mono small">set_count(count + 1)</text>
+
+  <path d="M830 927H862" class="line" marker-end="url(#arrow)"/>
+
+  <!-- step 3: on a change -->
+  <rect x="868" y="802" width="344" height="250" rx="14" class="hot"/>
+  <text x="888" y="832" class="sans eyebrow" style="font-size:12px;letter-spacing:1.5px">ON EVERY CLICK</text>
+  <text x="888" y="862" class="sans title">One write. Nothing re-runs.</text>
+  <circle cx="900" cy="896" r="11" fill="#E40C1C"/>
+  <text x="900" y="900.5" class="sans" font-size="12" font-weight="700" text-anchor="middle" style="fill:#0B0B0D">1</text>
+  <text x="920" y="901" class="sans body"><tspan class="mono" style="fill:#F4F4F5">set_count</tspan> updates the signal</text>
+  <circle cx="900" cy="934" r="11" fill="#E40C1C"/>
+  <text x="900" y="938.5" class="sans" font-size="12" font-weight="700" text-anchor="middle" style="fill:#0B0B0D">2</text>
+  <text x="920" y="939" class="sans body">its one effect re-runs</text>
+  <circle cx="900" cy="972" r="11" fill="#E40C1C"/>
+  <text x="900" y="976.5" class="sans" font-size="12" font-weight="700" text-anchor="middle" style="fill:#0B0B0D">3</text>
+  <text x="920" y="977" class="sans body">it writes exactly one text node</text>
+  <text x="888" y="1020" class="sans small">No diffing, no re-render, no Python</text>
+  <text x="888" y="1038" class="sans small">interpreter: the work was done at build time.</text>
+
+  <!-- footer -->
+  <text x="640" y="1136" class="sans small" text-anchor="middle" style="fill:#71717A">The model Solid.js and Leptos use, reached from Python.  ·  spidder.in</text>
+</svg>
