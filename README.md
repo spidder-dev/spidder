@@ -918,13 +918,17 @@ order, row identity, row content and disposal after every step.
    chosen commit), run the tests, and commit
    `crates/spidder-compiler/library/spidder_ui.py`. If the release needs a
    newer spidder-ui, raise `spidder-ui>=` in `pyproject.toml`.
-2. Set the new version in `pyproject.toml`, `Cargo.toml` and
-   `python/spidder/__init__.py`.
-3. Merge to `main`, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+2. Set the new version in `pyproject.toml`, `Cargo.toml` (and so
+   `Cargo.lock`) and `python/spidder/__init__.py`.
+3. Add the version's section to `CHANGELOG.md`, and merge to `main`. That
+   publishes it.
 
-`.github/workflows/release.yml` builds wheels for Linux, macOS and Windows,
-tests them, checks the tag matches the version, and publishes to PyPI with
-trusted publishing (no stored token). See
+Once `check` passes on `main`, `.github/workflows/release.yml` sees a version
+with no `vX.Y.Z` tag. It checks every file states the same version, builds
+wheels for Linux, macOS and Windows, tests them, and publishes to PyPI with
+trusted publishing (no stored token). Then it creates the tag and the GitHub
+release, with the CHANGELOG section as the notes. A merge that leaves the
+version alone publishes nothing. See
 [docs/PHASE-5.md §7](docs/PHASE-5.md).
 
 ## Community

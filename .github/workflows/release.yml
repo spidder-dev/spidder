@@ -1,16 +1,28 @@
-# Build spidder's wheels for every platform, and publish them to PyPI when a
-# version tag is pushed (git tag v0.1.1 && git push origin v0.1.1).
+# Build spidder's wheels for every platform and publish them to PyPI, when a
+# version that hasn't been released reaches main.
 #
-# Publishing uses PyPI's trusted publishing: no token is stored here. Before
-# the first tag, add this repository as a trusted publisher on PyPI (the
-# project's Publishing settings): owner spidder-dev, repository
-# spidder, workflow release.yml, environment pypi.
+# A release is a pull request that sets the new version (pyproject.toml,
+# Cargo.toml, Cargo.lock, python/spidder/__init__.py) and adds its section to
+# CHANGELOG.md. Once it merges and `check` passes on main, this workflow sees
+# there is no tag v<version> yet. It builds and tests the wheels, publishes
+# them, then creates the tag and the GitHub release, with that CHANGELOG
+# section as the notes. A merge that doesn't change the version builds and
+# publishes nothing.
 #
-# Running it by hand (Actions > release > Run workflow) builds and tests the
-# wheels without publishing anything.
+# Pushing a tag by hand (git tag v0.8.4 && git push origin v0.8.4) still
+# publishes that version. Running it from the Actions tab (Actions > release >
+# Run workflow) builds and tests the wheels without publishing anything.
+#
+# Publishing uses PyPI's trusted publishing: no token is stored here. On PyPI,
+# this repository is the trusted publisher for spidder: owner spidder-dev,
+# repository spidder, workflow release.yml, environment pypi.
 name: release
 
 on:
+  workflow_run:
+    workflows: [check]
+    types: [completed]
+    branches: [main]
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -18,9 +30,78 @@ on:
 permissions:
   contents: read
 
+# One release at a time; a second waits rather than cancelling the first.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  # Which commit and version, and whether to build and publish them.
+  version:
+    # After `check`: only a passing run for a push to main.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.decide.outputs.sha }}
+      version: ${{ steps.decide.outputs.version }}
+      build: ${{ steps.decide.outputs.build }}
+      publish: ${{ steps.decide.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - id: decide
+        shell: bash
+        run: |
+          version="$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$GITHUB_EVENT_NAME" in
+            workflow_run)
+              if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+                echo "spidder $version is already released: nothing to publish."
+                publish=false
+              else
+                echo "spidder $version has no tag yet: publishing it."
+                publish=true
+              fi ;;
+            push)
+              if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+                echo "::error::the tag is $GITHUB_REF_NAME, but pyproject.toml says $version"
+                exit 1
+              fi
+              publish=true ;;
+            *) publish=false ;;
+          esac
+          if [ "$publish" = true ]; then
+            # Every place that states the version agrees, and the release has notes.
+            cargo="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+            lock="$(grep -A1 '^name = "spidder-compiler"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')"
+            init="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' python/spidder/__init__.py)"
+            for found in "Cargo.toml:$cargo" "Cargo.lock:$lock" "python/spidder/__init__.py:$init"; do
+              if [ "${found#*:}" != "$version" ]; then
+                echo "::error::pyproject.toml says $version, but ${found%%:*} says ${found#*:}"
+                exit 1
+              fi
+            done
+            if ! grep -qx "## $version" CHANGELOG.md; then
+              echo "::error::CHANGELOG.md has no '## $version' section, which the GitHub release needs."
+              exit 1
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          if [ "$publish" = true ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
   wheels:
     name: wheel (${{ matrix.target }})
+    needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -38,6 +119,8 @@ jobs:
           - { os: windows-latest, target: x64, test: true }
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.target }}
@@ -67,9 +150,13 @@ jobs:
           path: dist
 
   sdist:
+    needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - uses: PyO3/maturin-action@v1
         with:
           command: sdist
@@ -80,8 +167,8 @@ jobs:
           path: dist
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [wheels, sdist]
+    needs: [version, wheels, sdist]
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -92,15 +179,41 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      # Refuse to publish if the tag and the version inside the files
-      # disagree (tag v0.1.0 must publish spidder-0.1.0...).
-      - name: Check the tag matches the version
+      # Refuse to publish files of another version (v0.1.0 must publish
+      # spidder-0.1.0...).
+      - name: Check the files are the version being released
         shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${{ needs.version.outputs.version }}"
           ls dist
           test -f "dist/spidder-$version.tar.gz" || {
-            echo "::error::tag $GITHUB_REF_NAME does not match the package version (no dist/spidder-$version.tar.gz)"
+            echo "::error::no dist/spidder-$version.tar.gz: the files aren't version $version"
             exit 1
           }
+      # skip-existing: re-running after a later step failed doesn't fail here.
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+
+  # The tag (unless it was pushed by hand) and the GitHub release.
+  github-release:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          SHA: ${{ needs.version.outputs.sha }}
+        run: |
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "The GitHub release v$VERSION already exists."
+            exit 0
+          fi
+          awk -v heading="## $VERSION" '$0 == heading {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          gh release create "v$VERSION" --target "$SHA" --title "spidder $VERSION" --notes-file notes.md
