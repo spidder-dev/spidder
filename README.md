@@ -931,10 +931,28 @@ release, with the CHANGELOG section as the notes. A merge that leaves the
 version alone publishes nothing. See
 [docs/PHASE-5.md §7](docs/PHASE-5.md).
 
+## Contributing
+
+Fixes and improvements are welcome. **Start from an issue, and start work
+once a maintainer has assigned it to you:** a pull request without an assigned
+issue is closed without review. The [contributing guide](CONTRIBUTING.md) has
+the rules, then how to build, test and change the compiler.
+
+Components are developed in
+[spidder-dev/components](https://github.com/spidder-dev/components), not here.
+
 ## Community
 
-Questions, help, or something you built: come and say hello on
-[Discord](https://discord.gg/Gth6aVUfzR).
+- **Chat:** [Discord](https://discord.gg/Gth6aVUfzR), for questions, help and
+  what you're building.
+- **Bugs and feature requests:**
+  [issues](https://github.com/spidder-dev/spidder/issues/new/choose), through
+  the forms there.
+- **Questions about spidder:**
+  [Discussions](https://github.com/spidder-dev/components/discussions).
+- **Security problems:** report them privately, as [SECURITY.md](SECURITY.md)
+  explains.
+- Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

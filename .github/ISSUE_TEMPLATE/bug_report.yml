@@ -1,0 +1,55 @@
+name: Bug report
+description: The compiler rejects code it should accept, writes code that behaves wrongly, or a command fails.
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please search the [existing issues](https://github.com/spidder-dev/spidder/issues?q=is%3Aissue) first.
+        If a component from `spidder.ui` is wrong, report it in [spidder-dev/components](https://github.com/spidder-dev/components/issues/new/choose) instead.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of bug
+      options:
+        - A compile error I think is wrong
+        - The app behaves differently from the same Python in CPython
+        - The page doesn't update, or updates wrongly
+        - spidder dev, build, new or explain fails
+        - An error message is unclear or points at the wrong line
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      placeholder: "`sorted(scores, reverse=True)` compiles, but the list shows in ascending order."
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code that shows it
+      description: The smallest app that shows the bug, with the compiler's output or the error if there is one.
+      render: python
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Output of `spidder --version`
+      placeholder: spidder 0.8.3 (Tailwind 4.3.5, spidder-ui 0.3.1)
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system, and browser if it's about the page
+      placeholder: Windows 11, Chrome 143
+  - type: checkboxes
+    id: work
+    attributes:
+      label: Working on it
+      options:
+        - label: I'd like to fix this myself, if a maintainer assigns it to me.

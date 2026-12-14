@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/spidder-dev/components/discussions
+    about: How do I...? Is this a good idea? Ask in Discussions, shared by all of spidder.
+  - name: Chat
+    url: https://discord.gg/Gth6aVUfzR
+    about: Questions, help and what you're building, on Discord.
+  - name: A component looks or behaves wrong
+    url: https://github.com/spidder-dev/components/issues/new/choose
+    about: spidder.ui's components are developed in spidder-dev/components. Report it there.
+  - name: Security problem
+    url: https://github.com/spidder-dev/spidder/security/advisories/new
+    about: Report it privately, not in a public issue. See SECURITY.md.

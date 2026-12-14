@@ -1,0 +1,38 @@
+name: Feature request
+description: Python the compiler should accept, a new function or command, or a change to one.
+labels: ["enhancement", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Features are agreed here before anyone writes code. Please wait for a maintainer to accept it and assign it before you start: see [the rules](https://github.com/spidder-dev/spidder/blob/main/CONTRIBUTING.md#the-rules).
+        spidder compiles a deliberately small part of Python. The docs' [Supported Python](https://spidder.in/docs/expressions) and [Limitations](https://spidder.in/docs/limitations) pages say what's in and what isn't yet.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you're trying to do
+      description: The app or the situation, not only the feature. It helps find the best way to support it.
+      placeholder: I want to round each score down to a whole number, in a component.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The code you'd like to write
+      render: python
+      placeholder: |
+        import math
+        p(f"{math.floor(score)} points")
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What happens today
+      description: The compiler's error, or what you write instead.
+  - type: checkboxes
+    id: work
+    attributes:
+      label: Working on it
+      options:
+        - label: I'd like to build this myself, if a maintainer accepts it and assigns it to me.
