@@ -198,10 +198,12 @@ from this repository's workflow, so no password or token is stored anywhere.
 
 To release a new version:
 
-1. Change the version in three places: `pyproject.toml` and `Cargo.toml`
-   (e.g. `0.1.1`), and `__version__` in `python/spidder/__init__.py`.
-2. Merge that to `main`.
-3. Tag and push: `git tag v0.1.1 && git push origin v0.1.1`.
+1. Change the version in `pyproject.toml`, `Cargo.toml` (and so
+   `Cargo.lock`), and `__version__` in `python/spidder/__init__.py`, and add
+   its section to `CHANGELOG.md`.
+2. Merge that to `main`. Once `check` passes there, the release workflow sees
+   a version with no tag, publishes it, and creates the tag and the GitHub
+   release. (Pushing a tag by hand still works too.)
 
 A version on PyPI can never be replaced, only followed by a newer one. Running
 the workflow by hand (Actions → release → Run workflow) builds and tests
