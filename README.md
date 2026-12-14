@@ -1,6 +1,34 @@
-# spidder
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
+    <img alt="spidder" src=".github/assets/logo-light.svg" width="400">
+  </picture>
+</p>
 
-Build web UIs in pure Python. Compiled ahead of time to surgical DOM updates — no virtual DOM, no Python interpreter in the browser.
+<h3 align="center">Web UIs in Python. Updated surgically.</h3>
+
+<p align="center">
+  Write components in plain Python. spidder compiles them ahead of time into small, readable JavaScript
+  that updates exactly the DOM node that changed: no virtual DOM, no Python interpreter in the browser.
+</p>
+
+<p align="center">
+  <a href="https://pypi.org/project/spidder/"><img alt="spidder on PyPI" src="https://img.shields.io/pypi/v/spidder?color=E40C1C&label=pypi"></a>
+  <a href="https://pypi.org/project/spidder/"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10+-0B0B0D?logo=python&logoColor=white"></a>
+  <img alt="Linux, macOS and Windows" src="https://img.shields.io/badge/wheels-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-0B0B0D">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-0B0B0D"></a>
+  <a href="https://discord.gg/Gth6aVUfzR"><img alt="Discord" src="https://img.shields.io/badge/chat-Discord-5865F2?logo=discord&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="https://spidder.in"><b>Website</b></a> ·
+  <a href="https://spidder.in/docs/learn">Learn</a> ·
+  <a href="https://spidder.in/docs">Docs</a> ·
+  <a href="https://spidder.in/components">Components</a> ·
+  <a href="https://spidder.in/examples">Examples</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
 
 ```python
 from spidder import component, state, div, h1, button
@@ -67,13 +95,9 @@ const unmount = mount(Counter, document.getElementById("app"));
 
 ## How it works
 
-```
-your.py
-  → ruff_python_parser      parse Python          (off the shelf)
-  → analyse                 ComponentIR           ← the hard part
-  → codegen                 JavaScript (V1)
-                            WebAssembly (V2)
-```
+<p align="center">
+  <img alt="How spidder works. At build time, the spidder command compiles app.py in four stages: parse, analyse (where every decision is made), the IR, and codegen to JavaScript; spidder explain reads the same IR, spidder dev serves the result with live reload, and spidder build writes one minified bundle with Tailwind CSS. In the browser, the component body runs once and wires each live value to the node that shows it, so a click updates the signal, re-runs its one effect, and writes exactly one text node." src=".github/assets/how-it-works.svg" width="900">
+</p>
 
 The compiler works out at build time which DOM node each value feeds. When a
 value changes, exactly that node is written. The component body runs **once**,
