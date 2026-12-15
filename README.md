@@ -1157,7 +1157,7 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 293 Rust tests
+cargo test                                        # 305 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 ./tests/run-browser.sh                            # 1337 checks in Chrome, both builds, and the lines below
 ./tests/run-browser.sh firefox                    # the same 1337 in Firefox (and `webkit`: Safari's engine)
