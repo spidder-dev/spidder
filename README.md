@@ -354,8 +354,9 @@ def Invoice():
 | Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
 | Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted`; `sorted(xs, key=lambda x: x["age"], reverse=True)` |
 | Functions as arguments | `map(str, xs)`, `map(str.upper, words)`, `filter(lambda x: x > 0, xs)`, `filter(None, xs)`, with a lambda, a builtin, a `str` method, a helper or a `@js` function; they give lists |
-| Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list tuple dict` |
+| Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list tuple set dict` |
 | Tuples | `(x, y)`, `(item,)`, `return low, high`, `tuple(xs)`; they print, compare and join as Python's do, `enumerate`, `zip` and `.items()` give them, and they cannot change |
+| Sets | `{1, 2}`, `set()`, `set(xs)`, `{t for t in tags}`, `in`, `len`, `| & - ^`, `<=` and `<` as subset, `union intersection difference symmetric_difference issubset issuperset isdisjoint`; a helper's own set can `add discard remove update clear`. `1` and `True`, or two equal tuples, are one item, and a list cannot be one. A set keeps the order items were added in, where Python's order is its own |
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |

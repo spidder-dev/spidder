@@ -57,6 +57,7 @@ pub(super) const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
     ("any", "pyAny", 1, 1),
     ("all", "pyAll", 1, 1),
     ("tuple", "pyTuple", 0, 1),
+    ("set", "pySetOf", 0, 1),
     // Not Python builtins: imported from spidder. `merge_classes` is for
     // `className=` props, `preview` shows a picked file in an `img`.
     ("merge_classes", "mergeClasses", 1, 2),
@@ -131,6 +132,14 @@ pub(super) const METHODS: &[(&str, &str, usize, usize)] = &[
     ("keys", "pyKeys", 0, 0),
     ("values", "pyValues", 0, 0),
     ("items", "pyItems", 0, 0),
+    // Sets.
+    ("union", "pyUnion", 1, 1),
+    ("intersection", "pyIntersection", 1, 1),
+    ("difference", "pyDifference", 1, 1),
+    ("symmetric_difference", "pySymmetricDifference", 1, 1),
+    ("issubset", "pyIssubset", 1, 1),
+    ("issuperset", "pyIssuperset", 1, 1),
+    ("isdisjoint", "pyIsdisjoint", 1, 1),
 ];
 
 /// What a runtime function returns, for kind inference.
@@ -143,6 +152,7 @@ pub(super) fn call_kind(function: &str) -> Kind {
         "sorted" => Kind::List,
         // `(a, b)` and `tuple(...)`.
         "tuple" | "pyTuple" => Kind::Tuple,
+        "set" | "pySetOf" | "pyUnion" | "pyIntersection" | "pyDifference" | "pySymmetricDifference" => Kind::Set,
         // `isinstance(...)` is True or False.
         "pyIsinstance" => Kind::Scalar,
         "pyLt" | "pyLe" | "pyGt" | "pyGe" => Kind::Scalar,

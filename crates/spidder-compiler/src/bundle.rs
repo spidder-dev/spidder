@@ -145,7 +145,7 @@ fn declarations(runtime: &str) -> Vec<Declaration> {
     let mut offset = 0;
     for line in runtime.split_inclusive('\n') {
         let declaration = line.strip_prefix("export ").unwrap_or(line);
-        let rest = ["function ", "const ", "let "]
+        let rest = ["function ", "const ", "let ", "class "]
             .iter()
             .find_map(|keyword| declaration.strip_prefix(keyword));
         if let Some(rest) = rest {

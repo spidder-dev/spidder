@@ -13,6 +13,18 @@ app can call JavaScript.
 
 ### Added
 
+- **Sets.** `{1, 2}`, `set()`, `set(items)` and `{t for t in tags}`, with
+  `in`, `len`, `|`, `&`, `-`, `^`, `<=` and `<` as subset, and `union`,
+  `intersection`, `difference`, `symmetric_difference`, `issubset`,
+  `issuperset` and `isdisjoint`. A helper's own set can `add`, `discard`,
+  `remove`, `update` and `clear`. Items are compared as Python compares
+  them: `1` and `True` are one item, two equal tuples are one, and a list
+  cannot be one (`TypeError: unhashable type`). A set prints as `{1, 2}`,
+  and as `set()` when empty. `|`, `&` and `^` on integers work on their
+  bits. Sending a set in a request raises `TypeError`, as Python's `json`
+  does. One difference: a set keeps the order items were added in, where
+  Python's order comes from hashing (and for strings changes from run to
+  run), so `str()` of a set can list them differently.
 - **Tuples.** `(x, y)`, `(item,)`, `()`, `return low, high` and
   `tuple(items)`. They print as Python's (`(1, 2)`, `(1,)`), a tuple never
   equals a list, `+` joins a tuple only to a tuple, `*` and slices keep

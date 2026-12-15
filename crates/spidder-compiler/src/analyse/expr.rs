@@ -314,6 +314,41 @@ impl<'a> Analyser<'a> {
                 list.elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?,
             )),
 
+            // `{"a", "b"}`: a set. (`{}` is a dict, as in Python.)
+            PyExpr::Set(set) => {
+                if let Some(starred) = set.elts.iter().find(|elt| matches!(elt, PyExpr::Starred(_))) {
+                    return Err(CompileError::new(
+                        ErrorKind::UnsupportedExpr { found: "`*` in a set: build it with `|`" },
+                        starred.range().start(),
+                    ));
+                }
+                let items = set.elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?;
+                Ok(Expr::Call { function: "set".into(), args: vec![Expr::List(items)] })
+            }
+
+            // `{tag for tag in tags}`: a set, made like a list comprehension.
+            PyExpr::SetComp(comp) => {
+                let as_list = PyExpr::ListComp(ast::ExprListComp {
+                    node_index: comp.node_index.clone(),
+                    range: comp.range,
+                    elt: comp.elt.clone(),
+                    generators: comp.generators.clone(),
+                });
+                Ok(Expr::Call { function: "set".into(), args: vec![self.expr(&as_list)?] })
+            }
+
+            // `a | b`, `a & b`, `a ^ b`: sets, or integers' bits.
+            PyExpr::BinOp(binop)
+                if matches!(binop.op, ast::Operator::BitOr | ast::Operator::BitAnd | ast::Operator::BitXor) =>
+            {
+                let function = match binop.op {
+                    ast::Operator::BitOr => "pyBitOr",
+                    ast::Operator::BitAnd => "pyBitAnd",
+                    _ => "pyBitXor",
+                };
+                Ok(Expr::Call { function: function.into(), args: vec![self.expr(&binop.left)?, self.expr(&binop.right)?] })
+            }
+
             // `(x, y)`, `(item,)`, `()`, and `return a, b`: a tuple.
             PyExpr::Tuple(tuple) => {
                 if let Some(starred) = tuple.elts.iter().find(|elt| matches!(elt, PyExpr::Starred(_))) {
@@ -448,6 +483,8 @@ impl<'a> Analyser<'a> {
                         "int" => Expr::Num("0".into()),
                         "float" => Expr::Num("0.0".into()),
                         "tuple" => Expr::Call { function: "tuple".into(), args: vec![Expr::List(Vec::new())] },
+                        // A new, empty set each time: it can change.
+                        "set" => Expr::Call { function: "set".into(), args: vec![Expr::List(Vec::new())] },
                         _ => Expr::Bool(false),
                     });
                 }
@@ -654,6 +691,10 @@ impl<'a> Analyser<'a> {
     /// Decide what `+` means from the operands' kinds, as Python would.
     pub(super) fn addition(&self, parts: Vec<Expr>, offset: TextSize) -> Result<Expr, CompileError> {
         let kinds: Vec<Kind> = parts.iter().map(|part| self.kind(part)).collect();
+        // Sets join with `|`; Python has no `+` for them.
+        if kinds.contains(&Kind::Set) {
+            return Err(CompileError::new(ErrorKind::SetPlus, offset));
+        }
         // `point + (z,)`: a tuple joins only tuples, as in Python, and stays one.
         if kinds.contains(&Kind::Tuple) {
             if kinds.iter().any(|kind| matches!(kind, Kind::Scalar | Kind::Dict | Kind::List)) {

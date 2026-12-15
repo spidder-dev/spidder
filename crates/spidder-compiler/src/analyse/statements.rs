@@ -39,6 +39,7 @@ pub(super) const ERRORS: &[&str] = &[
 enum Made {
     List,
     Dict,
+    Set,
 }
 
 impl Made {
@@ -46,6 +47,7 @@ impl Made {
         match self {
             Made::List => "list",
             Made::Dict => "dict",
+            Made::Set => "set",
         }
     }
 }
@@ -54,6 +56,8 @@ impl Made {
 const LIST_CHANGES: &[(&str, usize, usize)] =
     &[("append", 1, 1), ("extend", 1, 1), ("insert", 2, 2), ("pop", 0, 1), ("remove", 1, 1), ("clear", 0, 0)];
 const DICT_CHANGES: &[(&str, usize, usize)] = &[("update", 1, 1), ("pop", 1, 1), ("clear", 0, 0)];
+const SET_CHANGES: &[(&str, usize, usize)] =
+    &[("add", 1, 1), ("discard", 1, 1), ("remove", 1, 1), ("update", 1, 1), ("clear", 0, 0)];
 
 /// What is known about the body being read.
 struct Body {
@@ -334,17 +338,23 @@ impl<'a> Analyser<'a> {
             return drops();
         }
         let what = format!("{}.{method}()", name_of(&attribute.value));
-        let hint = if method == "update" { Made::Dict } else { Made::List };
+        let hint = match method {
+            "add" | "discard" => Made::Set,
+            "update" => Made::Dict,
+            _ => Made::List,
+        };
         let (target, made) = self.made_target(&attribute.value, what, Some(hint), body, flow)?;
 
         let table = match made {
             Made::List => LIST_CHANGES,
             Made::Dict => DICT_CHANGES,
+            Made::Set => SET_CHANGES,
         };
         let Some(&(_, fewest, most)) = table.iter().find(|(name, ..)| *name == method) else {
             let supported = match made {
                 Made::List => "append, extend, insert, pop, remove, clear",
                 Made::Dict => "update, pop, clear",
+                Made::Set => "add, discard, remove, update, clear",
             };
             return Err(CompileError::new(
                 ErrorKind::UnsupportedChange { method: method.to_string(), kind: made.describe(), supported },
@@ -385,6 +395,10 @@ impl<'a> Analyser<'a> {
             (Made::List, "remove") => Change::Remove(next()),
             (Made::Dict, "update") => Change::Update(next()),
             (Made::Dict, "pop") => Change::Pop { dict: true, at: Some(next()) },
+            (Made::Set, "add") => Change::Add(next()),
+            (Made::Set, "discard") => Change::Discard(next()),
+            (Made::Set, "remove") => Change::SetRemove(next()),
+            (Made::Set, "update") => Change::SetUpdate(next()),
             (_, "clear") => Change::Clear,
             _ => unreachable!("in the table"),
         };
@@ -415,6 +429,7 @@ impl<'a> Analyser<'a> {
                 let copy = match hint {
                     Some(Made::List) => format!("mine = list({id})"),
                     Some(Made::Dict) => format!("mine = {{**{id}}}"),
+                    Some(Made::Set) => format!("mine = set({id})"),
                     None => format!("mine = list({id})` or `mine = {{**{id}}}"),
                 };
                 Err(CompileError::new(ErrorKind::ChangeOutside { what, target: id.to_string(), copy }, target.range().start()))
@@ -757,6 +772,7 @@ fn fresh(value: &PyExpr) -> Option<Made> {
     match value {
         PyExpr::List(_) | PyExpr::ListComp(_) => Some(Made::List),
         PyExpr::Dict(_) => Some(Made::Dict),
+        PyExpr::Set(_) | PyExpr::SetComp(_) => Some(Made::Set),
         // These copy, or build a new list.
         PyExpr::Call(call) => match call.func.as_ref() {
             PyExpr::Name(name)
@@ -764,6 +780,7 @@ fn fresh(value: &PyExpr) -> Option<Made> {
             {
                 Some(Made::List)
             }
+            PyExpr::Name(name) if name.id.as_str() == "set" => Some(Made::Set),
             _ => None,
         },
         // `[] + items` is a new list.
