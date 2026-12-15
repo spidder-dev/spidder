@@ -468,10 +468,15 @@ function readLocation() {
  * key in `history.state`, and the position is kept here when the app leaves
  * it, so going back returns to where the page was, once it is rebuilt.
  * They are kept in sessionStorage over a reload.
+ *
+ * Only the latest MAX_SCROLLS are kept: browsers keep 50 entries of
+ * history, so one further back can't be returned to, and an app that moves
+ * between pages all day would otherwise keep a position for every visit.
  */
 let ENTRY = null;
 let SCROLLS = new Map();
 let ENTRIES_MADE = 0;
+const MAX_SCROLLS = 50;
 
 function newEntry() {
   return `${Date.now().toString(36)}.${ENTRIES_MADE++}`;
@@ -498,7 +503,7 @@ function startHistory() {
   addEventListener("pagehide", () => {
     leaveEntry();
     try {
-      sessionStorage.setItem("spidder-scroll", JSON.stringify([...SCROLLS].slice(-50)));
+      sessionStorage.setItem("spidder-scroll", JSON.stringify([...SCROLLS]));
     } catch {
       // Storage full or blocked: positions are lost on reload, nothing else.
     }
@@ -507,7 +512,10 @@ function startHistory() {
 
 /** Remember where the current entry is scrolled to, before leaving it. */
 function leaveEntry() {
+  // Set anew, so the order is the order entries were last left in.
+  SCROLLS.delete(ENTRY);
   SCROLLS.set(ENTRY, [scrollX, scrollY]);
+  if (SCROLLS.size > MAX_SCROLLS) SCROLLS.delete(SCROLLS.keys().next().value);
 }
 
 /**

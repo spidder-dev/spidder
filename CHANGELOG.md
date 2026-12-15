@@ -11,6 +11,19 @@ What changed in each release of spidder on
   benchmark's own apps for the others and its steps, warm-ups and CPU
   slowdowns. `bench/README.md` has the results, how they were measured and
   how to run them.
+- **Leak tests.** `tests/leaks.mjs` mounts and removes components hundreds
+  of times in Chrome, in both builds, and fails if anything is left behind:
+  elements, text, effects, timers from `every()`, window and document
+  listeners, or clean-ups from `use=`. It counts the objects on the heap
+  rather than its size, which is too noisy to catch a small leak.
+  `--plant` keeps what each step removes, and the test must catch that.
+
+### Fixes
+
+- The router's scroll memory no longer grows without end. It kept the
+  scroll position of every history entry an app had visited, so a
+  long-lived app that navigated thousands of times held thousands of them.
+  It now keeps the latest 50, as browsers keep 50 entries of history.
 
 ## 0.9.1
 

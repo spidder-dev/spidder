@@ -40,7 +40,7 @@ You need:
 
 - **Rust 1.98 or newer**, from [rustup](https://rustup.rs);
 - **Python 3.10 or newer**;
-- **Node.js** (CI uses 24) and **Google Chrome or Chromium**, for the browser tests. To run them in Firefox and WebKit too, `npm ci --prefix tests` and `npx --prefix tests playwright install firefox webkit` (WebKit may ask for system libraries: `sudo npx --prefix tests playwright install-deps webkit`).
+- **Node.js** (CI uses 24) and **Google Chrome or Chromium**, for the browser tests. The leak tests drive your Chrome through Playwright, so they need `npm ci --prefix tests` first. To run the browser tests in Firefox and WebKit too, `npm ci --prefix tests` and `npx --prefix tests playwright install firefox webkit` (WebKit may ask for system libraries: `sudo npx --prefix tests playwright install-deps webkit`).
 
 ```sh
 git clone https://github.com/spidder-dev/spidder
@@ -102,6 +102,8 @@ cargo test                                     # the Rust tests
 ./tests/run-browser.sh                         # every page in tests/browser, in Chrome, dev and release builds
 ./tests/run-browser.sh firefox                 # the same pages in Firefox; `webkit` for Safari's engine
 node tests/surgical-dom.mjs                    # one DOM write per update (after run-browser.sh)
+node tests/leaks.mjs                           # nothing stays in memory after components go (after run-browser.sh)
+node tests/leaks.mjs --plant                   # a planted leak is caught, so the check above can fail
 pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
 ```
 

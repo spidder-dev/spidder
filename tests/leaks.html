@@ -1,0 +1,126 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder: leaks</title>
+<div id="app"></div>
+<script>
+  // Driven by tests/leaks.mjs. Before anything else loads, count the timers
+  // and the window and document listeners that are live, so the test can
+  // check they come back down once what made them is gone.
+  (() => {
+    const intervals = new Set();
+    const setI = setInterval;
+    const clearI = clearInterval;
+    window.setInterval = (...args) => {
+      const id = setI(...args);
+      intervals.add(id);
+      return id;
+    };
+    window.clearInterval = (id) => {
+      intervals.delete(id);
+      clearI(id);
+    };
+    const listeners = [];
+    for (const target of [window, document]) {
+      const add = target.addEventListener.bind(target);
+      const remove = target.removeEventListener.bind(target);
+      const capture = (options) => (typeof options === "boolean" ? options : !!options?.capture);
+      target.addEventListener = (type, fn, options) => {
+        const same = (l) => l.target === target && l.type === type && l.fn === fn && l.capture === capture(options);
+        if (!listeners.some(same)) listeners.push({ target, type, fn, capture: capture(options) });
+        add(type, fn, options);
+      };
+      target.removeEventListener = (type, fn, options) => {
+        const i = listeners.findIndex((l) => l.target === target && l.type === type && l.fn === fn && l.capture === capture(options));
+        if (i >= 0) listeners.splice(i, 1);
+        remove(type, fn, options);
+      };
+    }
+    window.__live = () => ({
+      intervals: intervals.size,
+      listeners: listeners.length,
+      tracked: globalThis.__tracked?.live ?? 0,
+      elements: document.getElementsByTagName("*").length,
+    });
+  })();
+</script>
+<script type="module">
+  const params = new URLSearchParams(location.search);
+  const release = params.has("release");
+  const module = await import(release ? "../dist/release/leaks.js" : "../dist/leaks.js");
+  const { mount } = release ? module : await import("../dist/runtime.js");
+  const app = document.getElementById("app");
+  // `?plant`: a deliberate leak, to show the test catches one. Every removed
+  // panel's element is kept, with everything it references.
+  const planted = [];
+  const plant = params.has("plant");
+
+  // Let effects, the batch and the list's work finish.
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const click = (selector) => app.querySelector(selector).click();
+
+  window.leaks = {
+    // Mount the whole app and remove it.
+    async mountApp(times) {
+      for (let i = 0; i < times; i++) {
+        const unmount = mount(module.Leaks, app);
+        click(".toggle");
+        click(".fill");
+        await settle();
+        if (plant) planted.push(app.querySelector(".panel"));
+        unmount();
+      }
+    },
+    // Show the panel and hide it again, with the app mounted.
+    async togglePanel(times) {
+      const unmount = mount(module.Leaks, app);
+      for (let i = 0; i < times; i++) {
+        click(".toggle");
+        await settle();
+        if (plant) planted.push(app.querySelector(".panel"));
+        click(".toggle");
+        await settle();
+      }
+      unmount();
+    },
+    // Add to the shared cart while panels come and go: the cart outlives them all.
+    async sharedState(times) {
+      const unmount = mount(module.Leaks, app);
+      for (let i = 0; i < times; i++) {
+        click(".toggle");
+        await settle();
+        click(".add");
+        if (plant) planted.push(app.querySelector(".panel"));
+        click(".toggle");
+        await settle();
+      }
+      unmount();
+    },
+    // Fill a keyed list with 200 rows and clear it.
+    async fillAndClear(times) {
+      const unmount = mount(module.Leaks, app);
+      for (let i = 0; i < times; i++) {
+        click(".fill");
+        await settle();
+        if (plant) planted.push(app.querySelector("ul").firstChild);
+        click(".clear");
+        await settle();
+      }
+      unmount();
+    },
+    // Move between two pages of a Router, each with its own panel.
+    async pages(times) {
+      history.replaceState(null, "", "/leaks/first" + location.search);
+      const unmount = mount(module.Pages, app);
+      await settle();
+      for (let i = 0; i < times; i++) {
+        if (plant) planted.push(app.querySelector(".panel"));
+        click(".next");
+        await settle();
+        click(".back");
+        await settle();
+      }
+      unmount();
+    },
+  };
+  window.leaksReady = true;
+</script>

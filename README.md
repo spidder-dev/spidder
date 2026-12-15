@@ -1118,6 +1118,8 @@ node --enable-source-maps tests/source-maps.mjs   # errors point at the Python l
 node tests/class-merge.mjs                        # 26 className merges, source and release
 python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
+node tests/leaks.mjs                              # nothing stays in memory (after run-browser.sh)
+node tests/leaks.mjs --plant                      # and a leak planted on purpose is caught
 cargo run --bin spidder -- examples/tasks.py      # compile an example
 cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload
 cargo run --bin spidder -- explain examples/tasks.py   # print its wires
