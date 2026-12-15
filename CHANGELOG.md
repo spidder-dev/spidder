@@ -13,6 +13,17 @@ app can call JavaScript.
 
 ### Added
 
+- **Dataclasses.** `@dataclass class Todo:` with typed fields, defaults and
+  `field(default_factory=list)`. `Todo(1, "milk")` is checked against the
+  fields when it compiles and `Todo(**row)` when it runs; `todo.text` reads
+  a field; `replace(todo, done=True)` makes a changed copy and `asdict(todo)`
+  a dict to send. Records print as `Todo(id=1, text='milk', done=False)`,
+  are equal when their class and fields are, are always true, cannot go in
+  a set, and raise `AttributeError` for a field they lack; sending one
+  raises `TypeError`, as Python's `json` does. `isinstance(x, Todo)` checks
+  for one. `@dataclass(frozen=True)` is accepted. Not yet: changing a field
+  in place (an error that suggests `replace`), methods, and inheritance.
+  A class without `@dataclass` is now an error, where it was ignored.
 - **Sets.** `{1, 2}`, `set()`, `set(items)` and `{t for t in tags}`, with
   `in`, `len`, `|`, `&`, `-`, `^`, `<=` and `<` as subset, and `union`,
   `intersection`, `difference`, `symmetric_difference`, `issubset`,

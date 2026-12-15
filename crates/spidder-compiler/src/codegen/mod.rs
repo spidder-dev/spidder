@@ -101,6 +101,24 @@ fn emit_definition(definition: &Definition, export: &str, out: &mut String) {
                 ));
             }
         }
+        // `@dataclass`: a class from the runtime, which knows its fields and
+        // makes each instance's defaults anew (see `__rt.record`).
+        Definition::Record { name, fields, defaults } => {
+            let fields: Vec<String> = fields.iter().map(|field| js_string(field)).collect();
+            let defaults = if defaults.is_empty() {
+                "null".to_string()
+            } else {
+                let pairs: Vec<String> =
+                    defaults.iter().map(|(field, value)| format!("{}: {}", js_string(field), js(value))).collect();
+                format!("() => ({{{}}})", pairs.join(", "))
+            };
+            out.push_str(&format!(
+                "{export}const {} = __rt.record({}, [{}], {defaults});\n",
+                js_ident(name),
+                js_string(name),
+                fields.join(", "),
+            ));
+        }
         Definition::SharedSetter { name, value } => {
             out.push_str(&format!("{export}const {} = (v) => {}.set(v);\n", js_ident(name), js_ident(value)));
         }

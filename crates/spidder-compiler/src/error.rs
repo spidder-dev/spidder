@@ -109,6 +109,9 @@ pub enum ErrorKind {
     #[error("`{function}()` {problem}")]
     FunctionArgument { function: &'static str, problem: &'static str },
 
+    #[error("a class {problem}")]
+    RecordClass { problem: String },
+
     #[error("`@js` {problem}")]
     JsDecorator { problem: &'static str },
 

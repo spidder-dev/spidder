@@ -146,7 +146,14 @@ impl<'a> Analyser<'a> {
             .into_iter()
             .map(|name| match name {
                 PyExpr::Name(name) if TYPES.contains(&name.id.as_str()) => Ok(Expr::Str(name.id.to_string())),
-                _ => Err(bad("checks str, int, float, bool, list, tuple, set and dict, or a tuple of them: `(int, float)`")),
+                // A `@dataclass`: the class itself.
+                PyExpr::Name(name)
+                    if self.local(name.id.as_str()).is_none()
+                        && self.definition(name.id.as_str()).is_some_and(|signature| signature.defines == Defines::Record) =>
+                {
+                    Ok(Expr::VarRead(name.id.to_string()))
+                }
+                _ => Err(bad("checks str, int, float, bool, list, tuple, set, dict and a `@dataclass`, or a tuple of them: `(int, float)`")),
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Expr::Call { function: "pyIsinstance".into(), args: vec![self.expr(value)?, Expr::List(names)] })

@@ -354,7 +354,7 @@ def Invoice():
 | Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
 | Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted`; `sorted(xs, key=lambda x: x["age"], reverse=True)` |
 | Functions as arguments | `map(str, xs)`, `map(str.upper, words)`, `filter(lambda x: x > 0, xs)`, `filter(None, xs)`, with a lambda, a builtin, a `str` method, a helper or a `@js` function; they give lists |
-| Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list tuple set dict` |
+| Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list tuple set dict` and `@dataclass`es |
 | Tuples | `(x, y)`, `(item,)`, `return low, high`, `tuple(xs)`; they print, compare and join as Python's do, `enumerate`, `zip` and `.items()` give them, and they cannot change |
 | Sets | `{1, 2}`, `set()`, `set(xs)`, `{t for t in tags}`, `in`, `len`, `| & - ^`, `<=` and `<` as subset, `union intersection difference symmetric_difference issubset issuperset isdisjoint`; a helper's own set can `add discard remove update clear`. `1` and `True`, or two equal tuples, are one item, and a list cannot be one. A set keeps the order items were added in, where Python's order is its own |
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
@@ -376,6 +376,32 @@ def Cart():
 
 The places that show it are written only when the result is different, and
 `spidder explain` shows the chain: `items → total → text in <p>`.
+
+Records are `@dataclass`es:
+
+```python
+from dataclasses import dataclass, field, replace, asdict
+
+@dataclass
+class Todo:
+    id: int
+    text: str
+    done: bool = False
+    tags: list = field(default_factory=list)
+
+todos, set_todos = state([Todo(1, "milk")])           # in a component
+set_todos([replace(t, done=True) if t.id == id else t for t in todos])
+[Todo(**row) for row in rows]                           # from a server's JSON
+post_todo(asdict(todo))                                 # back to a dict, to send
+```
+
+A call is checked against the fields when it compiles (`Todo(1)` is missing
+`text`), and `Todo(**row)` when it runs. Records print, compare and refuse
+to go in a set as Python's do, and reading a field they do not have raises
+`AttributeError`. A record is not changed in place: `todo.done = True` is an
+error that says to write `replace(todo, done=True)`, which is how a live
+value is updated anyway. Methods and inheritance are not supported yet; a
+helper that takes the record does what a method would.
 
 A helper is plain Python, run each time it is called: `if`/`elif`/`else`,
 `for` and `while` with `break` and `continue`, `try`/`except`/`finally`,

@@ -273,7 +273,9 @@ impl<'a> Analyser<'a> {
                 let at = self.value(&subscript.slice, body, flow)?;
                 Ok(Statement::Change { target, change: Change::SetItem { at, value } })
             }
-            PyExpr::Attribute(_) => bad("an assignment to an attribute"),
+            PyExpr::Attribute(_) => bad(
+                "an assignment to a field: a record is not changed in place here; make a new one, `todo = replace(todo, done=True)`",
+            ),
             _ => bad("an assignment to this target: assign to a name"),
         }
     }

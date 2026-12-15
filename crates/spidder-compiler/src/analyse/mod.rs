@@ -34,6 +34,7 @@ mod functions;
 mod imports;
 mod kinds;
 mod names;
+mod records;
 mod router;
 mod signature;
 mod statements;
@@ -107,8 +108,27 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
     // `from urllib.parse import quote`: Python's own functions, by the names
     // this file gives them.
     let mut library: Vec<(String, usize)> = Vec::new();
+    let mut dataclasses: Vec<(String, String)> = Vec::new();
     for line in import_lines(source)? {
         if !is_library_module(&line.module) {
+            continue;
+        }
+        // `from dataclasses import dataclass, replace`: by the names this file gives them.
+        if line.module == "dataclasses" {
+            for name in line.names {
+                if !DATACLASSES.contains(&name.name.as_str()) {
+                    let supported: Vec<String> = DATACLASSES.iter().map(|name| format!("`{name}`")).collect();
+                    return Err(CompileError::new(
+                        ErrorKind::UnsupportedLibraryName {
+                            module: line.module.clone(),
+                            name: name.name,
+                            supported: supported.join(", "),
+                        },
+                        TextSize::new(name.at),
+                    ));
+                }
+                dataclasses.push((name.local, name.name));
+            }
             continue;
         }
         for name in line.names {
@@ -186,6 +206,7 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
         };
         let mut analyser = Analyser::new(&signatures);
         analyser.library = &library;
+        analyser.dataclasses = &dataclasses;
         let (value, made) = match top {
             Top::Constant { name, value, .. } => {
                 let value = analyser.expr(value).map_err(above)?;
@@ -196,6 +217,38 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
                 let params = helper_params(func, &analyser).map_err(above)?;
                 let name = func.name.to_string();
                 (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Function }])
+            }
+            Top::Record { class, fields } => {
+                // Each field is a parameter of the constructor, so calls are
+                // checked as a helper's are; a default makes it optional.
+                let mut params = Vec::new();
+                let mut defaults = Vec::new();
+                for field in fields {
+                    let default = match &field.default {
+                        FieldDefault::None => None,
+                        FieldDefault::Value(value) => Some(analyser.expr(value).map_err(above)?),
+                        FieldDefault::Factory(kind) => Some(match *kind {
+                            "list" => Expr::List(Vec::new()),
+                            "dict" => Expr::Dict(Vec::new()),
+                            other => Expr::Call { function: other.to_string(), args: vec![Expr::List(Vec::new())] },
+                        }),
+                    };
+                    if let Some(default) = &default {
+                        defaults.push((field.name.clone(), default.clone()));
+                    }
+                    params.push(Param {
+                        name: field.name.clone(),
+                        role: PropRole::Value,
+                        kind: annotation_kind(field.annotation),
+                        arity: None,
+                        hint: None,
+                        default,
+                        keyword_only: false,
+                    });
+                }
+                let name = class.name.to_string();
+                (Some(Expr::Dict(defaults.into_iter().map(|(name, value)| DictEntry::Pair(name, value)).collect())),
+                 vec![Signature { name, params, returns: None, single: false, defines: Defines::Record }])
             }
             Top::Js { func, .. } => {
                 let params = helper_params(func, &analyser).map_err(above)?;
@@ -269,6 +322,7 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
             let mut analyser = Analyser::new(&signatures);
             analyser.unresolved = &unresolved;
             analyser.library = &library;
+            analyser.dataclasses = &dataclasses;
             analyser.signals = shared.clone();
             analyser.component(func, signature)
         })
@@ -283,7 +337,22 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
                 let mut analyser = Analyser::new(&signatures);
                 analyser.unresolved = &unresolved;
                 analyser.library = &library;
+            analyser.dataclasses = &dataclasses;
                 definitions.push(analyser.helper(func, &signatures[at])?);
+            }
+            (Top::Record { class, fields }, Some(Expr::Dict(defaults))) => {
+                let defaults = defaults
+                    .into_iter()
+                    .map(|entry| match entry {
+                        DictEntry::Pair(name, value) => (name, value),
+                        DictEntry::Spread(_) => unreachable!("defaults are named"),
+                    })
+                    .collect();
+                definitions.push(Definition::Record {
+                    name: class.name.to_string(),
+                    fields: fields.iter().map(|field| field.name.clone()).collect(),
+                    defaults,
+                });
             }
             (Top::Js { func, module, export }, _) => {
                 definitions.push(Definition::Js {
@@ -365,6 +434,8 @@ struct Analyser<'a> {
     /// Functions imported from Python's standard library: (local name,
     /// index in `LIBRARY`).
     library: &'a [(String, usize)],
+    /// Names imported from `dataclasses`: (local name, name there).
+    dataclasses: &'a [(String, String)],
     /// Functions the body defines, callable from handlers, with the most
     /// arguments each takes: `reload` from `fetch` takes none, `create`
     /// from `post` an optional body.
@@ -383,6 +454,7 @@ impl<'a> Analyser<'a> {
             locals: Vec::new(),
             unresolved: &[],
             library: &[],
+            dataclasses: &[],
             functions: Vec::new(),
             senders: Vec::new(),
         }

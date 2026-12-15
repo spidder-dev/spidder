@@ -1755,7 +1755,7 @@ fn map_filter_and_isinstance_errors() {
     rejects(&with("list(map(print, xs))"), "`map()` takes a lambda, a builtin such as `str`", 2);
     rejects(&with("list(map(lambda a, b: a, xs))"), "`map()` takes a lambda of one argument", 2);
     rejects(&with("list(map(str, xs, xs))"), "`map()` takes a function and one list here", 2);
-    rejects(&with("isinstance(xs, frozenset)"), "`isinstance()` checks str, int, float, bool, list, tuple, set and dict", 2);
+    rejects(&with("isinstance(xs, frozenset)"), "`isinstance()` checks str, int, float, bool, list, tuple, set, dict and a `@dataclass`", 2);
     rejects("def two(a, b):\n    return a\n\ndef f(xs):\n    return list(map(two, xs))\n\n@component\ndef E():\n    return p(str(f([1])))\n", "must take one argument", 5);
     // The names are Python's, so a helper cannot take them.
     rejects("def map(f, xs):\n    return xs\n\n@component\ndef E():\n    return p(\"x\")\n", "cannot be named `map`: that name is a Python builtin", 1);
@@ -1811,6 +1811,38 @@ fn set_errors() {
     rejects(&with("return {*tags}"), "`*` in a set", 2);
     rejects(&with("tags.add(1)"), "Change a copy: `mine = set(tags)`", 2);
     rejects("def f():\n    s = set()\n    s.append(1)\n    return s\n\n@component\ndef E():\n    return p(str(f()))\n", "a set this function made can do here (it can: add, discard, remove, update, clear)", 3);
+}
+
+// --- Dataclasses -------------------------------------------------------------
+
+const TODO: &str = "from dataclasses import dataclass, field, replace, asdict\n\n@dataclass\nclass Todo:\n    id: int\n    text: str\n    done: bool = False\n    tags: list = field(default_factory=list)\n\n";
+
+#[test]
+fn dataclasses_are_records() {
+    let source = format!("{TODO}@component\ndef E():\n    todos, set_todos = state([Todo(1, \"milk\")])\n    return ul([li(t.text, on_click=lambda: set_todos([replace(t, done=True)])) for t in todos], data_info=str(asdict(Todo(**{{\"id\": 2, \"text\": \"x\"}}))))\n");
+    let js = compile(&source).expect("compiles");
+    // The class knows its fields, and makes each instance its own `tags` list.
+    assert!(js.contains("export const Todo = __rt.record(\"Todo\", [\"id\", \"text\", \"done\", \"tags\"], () => ({\"done\": false, \"tags\": []}));"), "{js}");
+    // Positional arguments become named fields, checked when it compiles.
+    assert!(js.contains("__rt.make(Todo, ({\"id\": 1, \"text\": \"milk\"}))"), "{js}");
+    assert!(js.contains("__rt.pyAttr(t.get(), \"text\")"), "{js}");
+    assert!(js.contains("__rt.pyDataclassReplace(t.get(), ({\"done\": true}))"), "{js}");
+    // `**row` is checked when it runs.
+    assert!(js.contains("__rt.pyAsdict(__rt.make(Todo, ({...({\"id\": 2, \"text\": \"x\"})})))"), "{js}");
+}
+
+#[test]
+fn dataclass_errors() {
+    let call = |args: &str| format!("{TODO}@component\ndef E():\n    return p(str(Todo({args})))\n");
+    rejects(&call("1"), "`Todo()` is missing its argument `text`", 12);
+    rejects(&call("1, \"x\", colour=\"red\""), "`Todo()` has no parameter `colour`", 12);
+    let class = |body: &str| format!("from dataclasses import dataclass\n\n@dataclass\nclass T:\n{body}\n\n@component\ndef E():\n    return p(\"x\")\n");
+    rejects(&class("    tags: list = []"), "has a mutable default: use `field(default_factory=list)`", 5);
+    rejects(&class("    a: int = 1\n    b: int"), "field `b` without a default follows one with a default", 6);
+    rejects(&class("    a: int\n    def show(self):\n        return 1"), "cannot have methods yet", 6);
+    rejects("class Plain:\n    a: int\n\n@component\ndef E():\n    return p(\"x\")\n", "a class is not supported: spidder compiles a class only as a `@dataclass`", 1);
+    rejects("from dataclasses import dataclass\n\n@dataclass(order=True)\nclass T:\n    a: int\n\n@component\ndef E():\n    return p(\"x\")\n", "takes `frozen=True` or nothing", 3);
+    rejects(&format!("{TODO}def f(t):\n    t.done = True\n    return t\n\n@component\ndef E():\n    return p(str(f(1)))\n"), "make a new one, `todo = replace(todo, done=True)`", 11);
 }
 
 // --- Computed values (Phase 9) ----------------------------------------------

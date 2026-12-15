@@ -106,8 +106,11 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
 
 /// Whether `module` is one of Python's that spidder compiles functions from.
 pub fn is_library_module(module: &str) -> bool {
-    LIBRARY.iter().any(|function| function.module == module)
+    module == "dataclasses" || LIBRARY.iter().any(|function| function.module == module)
 }
+
+/// What spidder compiles from Python's `dataclasses`.
+pub(super) const DATACLASSES: &[&str] = &["dataclass", "field", "replace", "asdict"];
 
 /// String and dict methods: (Python name, runtime function, fewest and most
 /// arguments besides the value itself). The runtime function checks the
@@ -156,6 +159,9 @@ pub(super) fn call_kind(function: &str) -> Kind {
         // `isinstance(...)` is True or False.
         "pyIsinstance" => Kind::Scalar,
         "pyLt" | "pyLe" | "pyGt" | "pyGe" => Kind::Scalar,
+        // A dataclass, a field of one, or a changed copy: any kind.
+        "make" | "pyAttr" | "pyDataclassReplace" => Kind::Unknown,
+        "pyAsdict" => Kind::Dict,
         _ => Kind::Scalar,
     }
 }

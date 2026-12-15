@@ -52,6 +52,8 @@ impl<'a> Analyser<'a> {
             || self.library_of(call).is_some()
             || self.helper_of(call).is_some()
             || self.js_of(call).is_some()
+            || self.record_of(call).is_some()
+            || self.dataclass_function(call).is_some()
     }
 
     /// A helper call's arguments, in parameter order. A trailing argument
