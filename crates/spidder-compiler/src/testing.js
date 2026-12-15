@@ -47,9 +47,22 @@ function failure(name, message) {
   return error;
 }
 
-/** Let effects and answers run, then raise what the app reported meanwhile. */
+// One task later: every microtask, so every effect, has run by then. A
+// message, not `setTimeout(0)`, which browsers hold back 4 ms once timers
+// nest, and a test settles after every step.
+const CHANNEL = new MessageChannel();
+const WAITING = [];
+CHANNEL.port1.onmessage = () => WAITING.shift()();
+function nextTask() {
+  return new Promise((resolve) => {
+    WAITING.push(resolve);
+    CHANNEL.port2.postMessage(null);
+  });
+}
+
+/** Let effects run, then raise what the app reported meanwhile. */
 async function settle() {
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTask();
   if (REPORTED.length > 0) {
     const error = REPORTED.shift();
     REPORTED.length = 0;
