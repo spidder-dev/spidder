@@ -1755,7 +1755,7 @@ fn map_filter_and_isinstance_errors() {
     rejects(&with("list(map(print, xs))"), "`map()` takes a lambda, a builtin such as `str`", 2);
     rejects(&with("list(map(lambda a, b: a, xs))"), "`map()` takes a lambda of one argument", 2);
     rejects(&with("list(map(str, xs, xs))"), "`map()` takes a function and one list here", 2);
-    rejects(&with("isinstance(xs, set)"), "`isinstance()` checks str, int, float, bool, list, tuple and dict", 2);
+    rejects(&with("isinstance(xs, frozenset)"), "`isinstance()` checks str, int, float, bool, list, tuple, set and dict", 2);
     rejects("def two(a, b):\n    return a\n\ndef f(xs):\n    return list(map(two, xs))\n\n@component\ndef E():\n    return p(str(f([1])))\n", "must take one argument", 5);
     // The names are Python's, so a helper cannot take them.
     rejects("def map(f, xs):\n    return xs\n\n@component\ndef E():\n    return p(\"x\")\n", "cannot be named `map`: that name is a Python builtin", 1);
@@ -1784,6 +1784,33 @@ fn tuple_errors() {
     rejects(&with("(*xs, 1)"), "`*` in a tuple", 2);
     // A tuple is not a list this function made: it cannot change.
     rejects("def f():\n    t = (1, 2)\n    t[0] = 5\n    return t\n\n@component\ndef E():\n    return p(str(f()))\n", "which this function did not make", 3);
+}
+
+// --- Sets --------------------------------------------------------------------
+
+#[test]
+fn sets_compile_to_the_runtimes_set() {
+    let source = "def f(xs):\n    seen = set()\n    seen.add(1)\n    tags = {x for x in xs}\n    return [seen | tags, seen - tags, {1, 2}, {}, tags < seen]\n\n@component\ndef E():\n    return p(str(f([1])))\n";
+    let js = compile(source).expect("compiles");
+    // `set()` is a new set each call, which a helper may change.
+    assert!(js.contains("seen = __rt.set([]);"), "{js}");
+    assert!(js.contains("__rt.pySetAdd(seen, 1);"), "{js}");
+    assert!(js.contains("tags = __rt.set(__rt.list(xs));"), "{js}");
+    assert!(js.contains("__rt.pyBitOr(seen, tags)"), "{js}");
+    assert!(js.contains("__rt.pySub(seen, tags)"), "{js}");
+    assert!(js.contains("__rt.set([1, 2])"), "{js}");
+    // `{}` is still a dict.
+    assert!(js.contains("({})"), "{js}");
+    assert!(js.contains("__rt.pyLt(tags, seen)"), "{js}");
+}
+
+#[test]
+fn set_errors() {
+    let with = |body: &str| format!("def f(tags):\n    {body}\n\n@component\ndef E():\n    return p(str(f([1])))\n");
+    rejects(&with("return {1} + {2}"), "sets join with `|`", 2);
+    rejects(&with("return {*tags}"), "`*` in a set", 2);
+    rejects(&with("tags.add(1)"), "Change a copy: `mine = set(tags)`", 2);
+    rejects("def f():\n    s = set()\n    s.append(1)\n    return s\n\n@component\ndef E():\n    return p(str(f()))\n", "a set this function made can do here (it can: add, discard, remove, update, clear)", 3);
 }
 
 // --- Computed values (Phase 9) ----------------------------------------------

@@ -75,6 +75,14 @@ pub enum Change {
     Clear,
     /// `d.update(other)`.
     Update(Expr),
+    /// `tags.add(x)`, on a set.
+    Add(Expr),
+    /// `tags.discard(x)`, on a set: gone if it was there.
+    Discard(Expr),
+    /// `tags.remove(x)`, on a set: a KeyError if it was not there.
+    SetRemove(Expr),
+    /// `tags.update(more)`, on a set.
+    SetUpdate(Expr),
     /// `items[i] = x` or `d[key] = x`.
     SetItem { at: Expr, value: Expr },
     /// `del items[i]` or `del d[key]`.

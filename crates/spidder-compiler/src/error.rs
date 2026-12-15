@@ -282,6 +282,9 @@ pub enum ErrorKind {
     #[error("unsupported comprehension: {found}")]
     ComprehensionShape { found: &'static str },
 
+    #[error("sets join with `|` (`a | b`), not `+`: Python raises TypeError for `+` on sets too")]
+    SetPlus,
+
     #[error("can only concatenate a list to a list, and a tuple to a tuple (Python raises TypeError here too)")]
     MixedConcat,
 

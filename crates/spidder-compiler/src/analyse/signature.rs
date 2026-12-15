@@ -285,6 +285,7 @@ pub(super) fn annotation_kind(annotation: &PyExpr) -> Kind {
         "str" | "int" | "float" | "bool" | "None" => Kind::Scalar,
         "list" | "List" => Kind::List,
         "tuple" | "Tuple" => Kind::Tuple,
+        "set" | "Set" => Kind::Set,
         "dict" | "Dict" => Kind::Dict,
         _ => Kind::Unknown,
     };

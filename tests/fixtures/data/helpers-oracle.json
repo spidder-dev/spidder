@@ -1367,6 +1367,371 @@
    "error": "TypeError"
   },
   {
+   "call": "set_basics",
+   "args": [
+    [
+     3,
+     1,
+     2,
+     3
+    ]
+   ],
+   "ok": [
+    3,
+    [
+     1,
+     2,
+     3
+    ],
+    true,
+    false,
+    true,
+    true,
+    false,
+    "set()",
+    "{1}",
+    "{'a'}",
+    true,
+    false
+   ]
+  },
+  {
+   "call": "set_basics",
+   "args": [
+    []
+   ],
+   "ok": [
+    0,
+    [],
+    false,
+    false,
+    true,
+    false,
+    false,
+    "set()",
+    "{1}",
+    "{'a'}",
+    true,
+    false
+   ]
+  },
+  {
+   "call": "set_ops",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     2,
+     3,
+     4
+    ]
+   ],
+   "ok": [
+    [
+     1,
+     2,
+     3,
+     4
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     1
+    ],
+    [
+     1,
+     4
+    ],
+    false,
+    false,
+    false,
+    false,
+    false,
+    [
+     1,
+     2,
+     3,
+     4
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     1
+    ],
+    [
+     1,
+     4
+    ],
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "call": "set_ops",
+   "args": [
+    [
+     1,
+     2
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "ok": [
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2
+    ],
+    [],
+    [
+     3
+    ],
+    true,
+    true,
+    false,
+    false,
+    false,
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2
+    ],
+    [],
+    [
+     3
+    ],
+    true,
+    false,
+    false
+   ]
+  },
+  {
+   "call": "set_ops",
+   "args": [
+    [
+     1
+    ],
+    [
+     1
+    ]
+   ],
+   "ok": [
+    [
+     1
+    ],
+    [
+     1
+    ],
+    [],
+    [],
+    true,
+    false,
+    true,
+    false,
+    true,
+    [
+     1
+    ],
+    [
+     1
+    ],
+    [],
+    [],
+    true,
+    true,
+    false
+   ]
+  },
+  {
+   "call": "tag_set",
+   "args": [
+    [
+     {
+      "tag": "b"
+     },
+     {
+      "tag": "a"
+     },
+     {
+      "tag": ""
+     },
+     {
+      "tag": "b"
+     }
+    ]
+   ],
+   "ok": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "call": "seen_twice",
+   "args": [
+    [
+     "a",
+     "b",
+     "a",
+     "c",
+     "b",
+     "a"
+    ]
+   ],
+   "ok": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "call": "set_changes",
+   "args": [],
+   "ok": [
+    [
+     3,
+     4,
+     5,
+     6
+    ],
+    0
+   ]
+  },
+  {
+   "call": "remove_from_set",
+   "args": [
+    1
+   ],
+   "ok": [
+    2
+   ]
+  },
+  {
+   "call": "remove_from_set",
+   "args": [
+    7
+   ],
+   "error": "KeyError"
+  },
+  {
+   "call": "hash_rules",
+   "args": [],
+   "ok": [
+    1,
+    1,
+    true,
+    3
+   ]
+  },
+  {
+   "call": "unhashable",
+   "args": [],
+   "error": "TypeError"
+  },
+  {
+   "call": "unhashable_lookup",
+   "args": [
+    [
+     1
+    ]
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "unhashable_lookup",
+   "args": [
+    2
+   ],
+   "ok": true
+  },
+  {
+   "call": "set_of_pairs",
+   "args": [
+    [
+     [
+      1,
+      "a"
+     ],
+     [
+      1,
+      "a"
+     ],
+     [
+      0,
+      "b"
+     ]
+    ]
+   ],
+   "ok": [
+    [
+     0,
+     "b"
+    ],
+    [
+     1,
+     "a"
+    ]
+   ]
+  },
+  {
+   "call": "set_against_list",
+   "args": [
+    [
+     1
+    ]
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "bits",
+   "args": [
+    6,
+    3
+   ],
+   "ok": [
+    7,
+    2,
+    5
+   ]
+  },
+  {
+   "call": "bits",
+   "args": [
+    1099511627776,
+    5
+   ],
+   "ok": [
+    1099511627781,
+    0,
+    1099511627781
+   ]
+  },
+  {
+   "call": "bits",
+   "args": [
+    1.5,
+    1
+   ],
+   "error": "TypeError"
+  },
+  {
    "call": "maybe",
    "args": [
     true

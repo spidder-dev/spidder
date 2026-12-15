@@ -512,6 +512,82 @@ def tuple_kinds(values):
             str(sorted(tuple(values)))]
 
 
+# --- Sets -------------------------------------------------------------------
+
+
+def set_basics(items):
+    s = set(items)
+    return [len(s), sorted(s), 2 in s, 9 in s, s == set(reversed(items)), bool(s), bool(set()),
+            str(set()), str({1}), str({"a"}), isinstance(s, set), isinstance(s, list)]
+
+
+def set_ops(a, b):
+    x = set(a)
+    y = set(b)
+    return [sorted(x | y), sorted(x & y), sorted(x - y), sorted(x ^ y), x <= y, x < y, x >= y, x > y, x == y,
+            sorted(x.union(b)), sorted(x.intersection(b)), sorted(x.difference(b)),
+            sorted(x.symmetric_difference(b)), x.issubset(b), x.issuperset(b), x.isdisjoint(b)]
+
+
+def tag_set(posts):
+    return sorted({post["tag"] for post in posts if post["tag"]})
+
+
+def seen_twice(words):
+    seen = set()
+    twice = set()
+    for word in words:
+        if word in seen:
+            twice.add(word)
+        seen.add(word)
+    return sorted(twice)
+
+
+def set_changes():
+    s = {1, 2, 3}
+    s.add(4)
+    s.discard(1)
+    s.discard(99)
+    s.remove(2)
+    s.update([5, 6])
+    out = sorted(s)
+    s.clear()
+    return [out, len(s)]
+
+
+def remove_from_set(item):
+    s = {1, 2}
+    s.remove(item)
+    return sorted(s)
+
+
+def hash_rules():
+    return [len({1, True, 1.0}), len({(1, 2), (1, 2)}), (1, 2) in {(1, 2)}, len({None, None, "", 0})]
+
+
+def unhashable():
+    return len({(1, 2), [3]})
+
+
+def unhashable_lookup(item):
+    return item in {1, 2}
+
+
+def set_of_pairs(pairs):
+    s = set()
+    for a, b in pairs:
+        s.add((a, b))
+    return sorted(s)
+
+
+def set_against_list(items):
+    return set(items) < list(items)
+
+
+def bits(a, b):
+    return [a | b, a & b, a ^ b]
+
+
 # --- Scope ------------------------------------------------------------------
 
 

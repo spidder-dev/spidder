@@ -19,6 +19,7 @@ pub(super) enum Kind {
     Scalar,
     List,
     Tuple,
+    Set,
     Dict,
     Unknown,
 }
@@ -30,6 +31,7 @@ impl Kind {
             Kind::Scalar => "a str, number, bool or None",
             Kind::List => "a list",
             Kind::Tuple => "a tuple",
+            Kind::Set => "a set",
             Kind::Dict => "a dict",
             Kind::Unknown => "a value",
         }
@@ -91,6 +93,16 @@ impl<'a> Analyser<'a> {
                 } else {
                     Kind::Scalar
                 }
+            }
+            // `a - b` of two sets is a set.
+            Expr::Arith { op: ArithOp::Sub, left, right }
+                if self.kind(left) == Kind::Set || self.kind(right) == Kind::Set =>
+            {
+                Kind::Set
+            }
+            // `a | b`, `a & b`, `a ^ b`: a set of sets, else an integer.
+            Expr::Call { function, args } if matches!(function.as_str(), "pyBitOr" | "pyBitAnd" | "pyBitXor") => {
+                if args.iter().any(|arg| self.kind(arg) == Kind::Set) { Kind::Set } else { Kind::Scalar }
             }
             Expr::Arith { .. } | Expr::Neg(_) | Expr::Format { .. } => Kind::Scalar,
             Expr::Call { function, .. } => call_kind(function),
