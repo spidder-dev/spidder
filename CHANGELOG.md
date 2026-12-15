@@ -4,7 +4,14 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.10.0
+
+`spidder check` finds every error and warning in an app without building
+it, and prints them as JSON for editors. spidder.ui comes as spidder-ui
+0.4.0, whose `Switch` can be disabled. No app code needs to change:
+`pip install -U spidder` brings both.
+
+### Added
 
 - **`spidder check`** reports every error and warning in an app and the
   files it imports, without building. Where a build stops at the first
@@ -27,6 +34,9 @@ What changed in each release of spidder on
   listeners, or clean-ups from `use=`. It counts the objects on the heap
   rather than its size, which is too noisy to catch a small leak.
   `--plant` keeps what each step removes, and the test must catch that.
+- **spidder-ui 0.4.0**: `Switch(..., disabled=True)` locks a switch as it
+  is. spidder now needs spidder-ui 0.4.0 or newer, and its built-in copy of
+  the components is 0.4.0's.
 
 ### Fixes
 
