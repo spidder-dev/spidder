@@ -13,11 +13,20 @@ pub struct CompileError {
     pub kind: ErrorKind,
     /// Byte offset into the source where the problem starts.
     pub offset: TextSize,
+    /// What to write in place of the name at `offset`, when it looks like
+    /// a misspelling of one that would work: `count` for `coutn`.
+    pub suggestion: Option<String>,
 }
 
 impl CompileError {
     pub fn new(kind: ErrorKind, offset: TextSize) -> Self {
-        Self { kind, offset }
+        Self { kind, offset, suggestion: None }
+    }
+
+    /// This error, suggesting `suggestion` in place of the name it is at.
+    pub fn suggest(mut self, suggestion: Option<String>) -> Self {
+        self.suggestion = suggestion;
+        self
     }
 
     /// Resolve this error to a 1-based line and column in `source`. The
@@ -47,12 +56,66 @@ impl CompileError {
         let text = source.lines().nth(line - 1).unwrap_or("");
         let gutter = format!("{line}");
         let pad = " ".repeat(gutter.len());
-        format!(
+        let mut report = format!(
             "error: {kind}\n  --> {filename}:{line}:{column}\n{pad} |\n{gutter} | {text}\n{pad} | {caret}^",
             kind = self.kind,
             caret = " ".repeat(column.saturating_sub(1)),
-        )
+        );
+        if let Some(suggestion) = &self.suggestion {
+            report.push_str(&format!("\n{pad} = help: did you mean `{suggestion}`?"));
+        }
+        report
     }
+}
+
+/// The candidate `name` is most likely a misspelling of, if one is close
+/// enough: `count` for `coutn`, `button` for `buton`, `Counter` for
+/// `Countr`. Close is a few letters left out, added, changed or swapped
+/// (one for a name of up to 5 letters, two up to 8, then three), or only a
+/// difference of case. Of equally close candidates, the first is taken.
+pub fn closest<'c>(name: &str, candidates: impl IntoIterator<Item = &'c str>) -> Option<String> {
+    let length = name.chars().count();
+    let limit = if length < 3 { 0 } else { (length / 3).max(1) };
+    let wanted: Vec<char> = name.to_lowercase().chars().collect();
+    let mut best: Option<(usize, &str)> = None;
+    for candidate in candidates {
+        if candidate == name || candidate.is_empty() {
+            continue;
+        }
+        let other: Vec<char> = candidate.to_lowercase().chars().collect();
+        // Cheap first: lengths too far apart cannot be close.
+        if wanted.len().abs_diff(other.len()) > limit {
+            continue;
+        }
+        let distance = edits(&wanted, &other);
+        if distance <= limit && best.is_none_or(|(least, _)| distance < least) {
+            best = Some((distance, candidate));
+        }
+    }
+    best.map(|(_, candidate)| candidate.to_string())
+}
+
+/// How many letters to leave out, add, change or swap with the next to
+/// turn `a` into `b` (the optimal string alignment distance).
+fn edits(a: &[char], b: &[char]) -> usize {
+    let mut rows = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in rows.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in rows[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let change = usize::from(a[i - 1] != b[j - 1]);
+            let mut best = (rows[i - 1][j] + 1).min(rows[i][j - 1] + 1).min(rows[i - 1][j - 1] + change);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                best = best.min(rows[i - 2][j - 2] + 1);
+            }
+            rows[i][j] = best;
+        }
+    }
+    rows[a.len()][b.len()]
 }
 
 /// The 1-based line and character column of byte `offset` in `source`.
@@ -612,4 +675,45 @@ pub enum ErrorKind {
 
     #[error("a test {problem}")]
     TestFunction { problem: &'static str },
+}
+
+#[cfg(test)]
+mod suggestion_tests {
+    use super::closest;
+
+    #[test]
+    fn a_misspelling_finds_the_name_it_is_closest_to() {
+        let names = ["count", "set_count", "items", "label"];
+        // Swapped, missing, added and changed letters.
+        assert_eq!(closest("coutn", names), Some("count".into()));
+        assert_eq!(closest("cont", names), Some("count".into()));
+        assert_eq!(closest("itemss", names), Some("items".into()));
+        assert_eq!(closest("lable", names), Some("label".into()));
+        assert_eq!(closest("set_cuont", names), Some("set_count".into()));
+        // Case alone.
+        assert_eq!(closest("Count", names), Some("count".into()));
+    }
+
+    #[test]
+    fn nothing_is_suggested_when_nothing_is_close() {
+        let names = ["count", "items"];
+        assert_eq!(closest("total", names), None);
+        // Too short to guess at: `x` is not taken for `y`.
+        assert_eq!(closest("x", ["y", "xy"]), None);
+        assert_eq!(closest("ab", ["ac"]), None);
+        // The name itself is not a suggestion.
+        assert_eq!(closest("count", names), None);
+        // Five letters allow one edit, not two.
+        assert_eq!(closest("cuotn", names), None);
+    }
+
+    #[test]
+    fn the_closest_wins_then_the_first() {
+        assert_eq!(closest("cont", ["contact", "count"]), Some("count".into()));
+        assert_eq!(closest("bat", ["cat", "hat"]), Some("cat".into()));
+        // Longer names allow more edits: two for six to eight letters.
+        assert_eq!(closest("buton", ["button"]), Some("button".into()));
+        assert_eq!(closest("hedaer", ["header"]), Some("header".into()));
+        assert_eq!(closest("set_itmes", ["set_items"]), Some("set_items".into()));
+    }
 }

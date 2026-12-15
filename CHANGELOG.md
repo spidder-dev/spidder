@@ -11,6 +11,13 @@ What changed in each release of spidder on
   made, and every wire, with where it is. Lines and columns are counted as
   in `spidder check --json`. A value a `fetch` or a sending function makes
   is placed at its own name, `loading` in `data, loading, error = fetch(...)`.
+- A misspelled name now says what it is closest to: `coutn` is "did you
+  mean `count`?", and so are a prop a component does not take, an element
+  (`buton`), a component (`Crad`), a state setter (`set_cuont`) and a name
+  imported from a file, `spidder.testing` or the standard library. Only a
+  close match is suggested, and only one that is in scope. `spidder check
+  --json` gives it as `suggestion`, the text to put in place of the span,
+  so an editor can offer the fix.
 
 ## 0.12.0
 

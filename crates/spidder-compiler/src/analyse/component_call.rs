@@ -49,6 +49,7 @@ impl<'a> Analyser<'a> {
             let Some(param) = signature.param(name) else {
                 let params: Vec<&str> =
                     signature.params.iter().map(|param| param.name.as_str()).collect();
+                let suggestion = crate::error::closest(name, params.iter().copied());
                 return Err(CompileError::new(
                     ErrorKind::UnknownProp {
                         component,
@@ -60,7 +61,8 @@ impl<'a> Analyser<'a> {
                         },
                     },
                     keyword.range().start(),
-                ));
+                )
+                .suggest(suggestion));
             };
             if bound.iter().any(|(existing, _)| existing.name == name) {
                 return Err(CompileError::new(

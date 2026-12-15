@@ -998,11 +998,13 @@ its code is at [spidder-dev/vscode](https://github.com/spidder-dev/vscode).
 scripts. Each problem has a `severity` (`error` or `warning`), a `file`, a
 `line` and `column` where it starts and an `end_line` and `end_column` where
 it ends, a `code` that names the kind of problem and stays the same when its
-message is reworded (`unknown-name`), and the `message`. Lines and columns
-count from 1, and columns count characters.
+message is reworded (`unknown-name`), the `message`, and a `suggestion`:
+for a name that looks misspelled, the one it is closest to, to write in
+place of the span (`null` otherwise). Lines and columns count from 1, and
+columns count characters.
 
 ```json
-{"version":1,"files":["app.py","parts.py"],"problems":[{"severity":"error","file":"app.py","line":7,"column":22,"end_line":7,"end_column":27,"code":"unknown-name","message":"`coutn` is not defined in this component"}, ...]}
+{"version":1,"files":["app.py","parts.py"],"problems":[{"severity":"error","file":"app.py","line":7,"column":22,"end_line":7,"end_column":27,"code":"unknown-name","message":"`coutn` is not defined in this component","suggestion":"count"}, ...]}
 ```
 
 ## Testing
