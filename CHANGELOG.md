@@ -4,6 +4,54 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.11.0
+
+`spidder test` runs tests of your components, written in Python, in a
+browser already on your machine. A test puts a component on a page, finds
+what a person would see, clicks and types, and asserts what the page shows,
+with `mock_fetch` standing in for the server. No app code needs to change:
+`pip install -U spidder`.
+
+### Added
+
+- **`spidder test`** finds test files (`test_*.py` or `*_test.py` that
+  import `spidder.testing`), compiles them with the components they test,
+  and runs each test in a page of its own in Chrome, Chromium, Edge or
+  Firefox, headless, whichever it finds first. Nothing is downloaded. It
+  prints a dot for each test that passes, and for each that fails, the
+  line and why; `assert` shows both sides of a comparison. A new project's
+  two tests take about 0.3 seconds in Chrome, start to finish. `-k` picks
+  tests by name with `and`, `or` and `not`, as pytest's does; `--open` runs
+  them in your own browser and keeps each failing test's page on show;
+  `--json` prints the results as JSON; `--browser` names the browser, and
+  `SPIDDER_BROWSER` any other program. It exits with 0, 1 when a test
+  fails, 2 when the tests cannot run, and 5 when it finds none, as pytest
+  does.
+- **`spidder.testing`**: `render(Component())` puts a component on a page.
+  `find` finds one element by `text=`, by `role=` and `name=`, by `label=`,
+  or by `css=`, waiting up to a second for exactly one; when it finds none
+  or several, the test fails with what the page does show. `find_all` and
+  `has` go with it. An element has `text`, `value`, `checked`, `disabled`,
+  `tag`, `classes`, `focused`, `visible` and `attr()`. `click`, `fill`,
+  `choose`, `check`, `press` and `submit` act as a person does, and each
+  waits for the page to update, so a test never waits by hand. An error in
+  the app fails the test at the line that caused it. Functions in a test
+  file can find, act and assert too, so tests share steps.
+- **`mock_fetch(url, json=, text=, status=, method=, delay=)`** answers
+  what the app fetches, uploads with progress included, and records each
+  request it answered in `requests`. A fetch that no mock answers fails the
+  test with the line to add, so nothing a test does reaches a server.
+- **`render(App(), url="/people/42")`** opens an app with a `Router` at a
+  path, and `screen.url` is where it is now. **`pick(field, "a.png")`**
+  picks files on a file input.
+- **`spidder new`** adds `tests/test_counter.py`, two tests of the counter.
+  **`spidder check`** checks test files too.
+
+### Fixes
+
+- A branch of `[]` renders nothing, as `None` does. `ul([li(t) for t in
+  todos] if todos else [])` showed the text `[]` while the list was empty.
+
 ## 0.10.0
 
 `spidder check` finds every error and warning in an app without building
