@@ -1,6 +1,7 @@
 """Components for the tests of `spidder.testing` (test_*.py beside this)."""
 
 from spidder import component, state, after, div, span, button, input, label, ul, li, h1, select, option, form, p
+from spidder import a, fetch, location, nav, navigate, post, Router
 
 # Shared state: each test must start with it fresh.
 visits, set_visits = state(0)
@@ -61,3 +62,55 @@ def Later():
 def Broken():
     count, set_count = state(1)
     return button(f"{10 // count}", on_click=lambda: set_count(count - 1))
+
+
+@component
+def RemoteTodos():
+    # From a server: tests stand in for it with mock_fetch().
+    todos, loading, error, reload = fetch("/api/todos")
+    text, set_text = state("")
+    add, adding, add_error = post("/api/todos", then=lambda saved: (set_text(""), reload()))
+    return div(
+        p("Loading...") if loading else p(f"{len(todos)} todos" if todos else "No todos", class_name="count"),
+        p(f"Could not load: {error}", role="alert") if error else p(""),
+        ul([li(todo["text"], key=todo["id"]) for todo in todos] if todos else []),
+        form(
+            input(value=text, on_input=set_text, aria_label="New todo"),
+            button("Add", type="submit", disabled=adding),
+            on_submit=lambda: add({"text": text, "done": False}),
+        ),
+        p(f"Could not add: {add_error}", class_name="add-error") if add_error else p(""),
+    )
+
+
+@component
+def Home():
+    return div(h1("Home"), a("Ada", href="/users/ada"))
+
+
+@component
+def User(id: str):
+    path, query = location()
+    return div(h1(f"User {id}"), p(f"tab {query.get('tab', 'about')}"), button("Back home", on_click=lambda: navigate("/")))
+
+
+@component
+def Missing():
+    return h1("No such page")
+
+
+@component
+def Pages():
+    return div(nav(a("Home", href="/")), Router({"/": Home, "/users/<id>": User}, not_found=Missing))
+
+
+@component
+def Photos():
+    files, set_files = state([])
+    upload, uploading, error, answer, progress = post("/api/photos")
+    return div(
+        label("Photos", input(type="file", multiple=True, on_change=set_files)),
+        ul([li(f"{f['name']} {f['type']}", key=f["name"]) for f in files]),
+        button("Upload", disabled=not files, on_click=lambda: upload({"album": "trip", "photo": files[0]})),
+        p(f"{progress}% {answer['saved'] if answer else ''}", class_name="progress"),
+    )

@@ -50,17 +50,9 @@
         LIMIT,
       );
       addEventListener("message", onMessage);
-      // A file that fails as it loads, before any test runs, fails each test.
-      frame.srcdoc = `<!doctype html><meta charset="utf-8" /><body><script type="module">
-        import { run } from "/testing.js";
-        let result;
-        try {
-          result = await run(await import(${JSON.stringify("/" + test.module)}), ${JSON.stringify(test.name)});
-        } catch (error) {
-          result = { passed: false, error: error?.name || "Error", message: String(error?.message ?? error), at: null, ms: 0 };
-        }
-        parent.postMessage(result, "*");
-      <\/script>`;
+      // A page of its own, at a real address: see test-frame.html.
+      const asked = new URLSearchParams({ testing: "/testing.js", module: "/" + test.module, name: test.name });
+      frame.src = `/__spidder/frame.html?${asked}`;
       row.append(frame);
     });
   }

@@ -60,9 +60,27 @@ function nextTask() {
   });
 }
 
-/** Let effects run, then raise what the app reported meanwhile. */
+/** Let effects run, and answers from `mock_fetch()` arrive, then raise
+ * what the app reported meanwhile. An answer takes a few steps (the
+ * response, its body, what the app does with it, which may fetch again),
+ * so this waits while they go on, a task at a time. A `delay=` answer is
+ * not waited for: it stands for a slow server, and `find` waits for what
+ * it brings. */
 async function settle() {
-  await nextTask();
+  // Once an answer has moved, a few quiet tasks in a row: the app's own
+  // reading of it (an upload's, made by the runtime) may take one.
+  let quiet = 0;
+  let moved = false;
+  for (let round = 0; round < 100; round++) {
+    const before = ACTIVITY;
+    await nextTask();
+    if (ACTIVITY !== before || ANSWERING > 0) {
+      moved = true;
+      quiet = 0;
+    } else if (++quiet >= (moved ? 3 : 1)) {
+      break;
+    }
+  }
   if (REPORTED.length > 0) {
     const error = REPORTED.shift();
     REPORTED.length = 0;
@@ -144,7 +162,17 @@ function typeOf(value) {
 // --- render -----------------------------------------------------------------
 
 /** `render(Counter(start=1))`: build the view on the page, as the app would. */
-export async function render(build) {
+export async function render(build, options = {}) {
+  // The app sees the path it would be at: `/`, or `url=` for a page of an
+  // app with a Router. The test's page is at a real address on the test
+  // server, so the path changes as it would in the app.
+  const url = options.url ?? "/";
+  if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//")) {
+    throw failure("TypeError", `render(url=) takes a path in the app, such as "/users/42", not ${rt.pyFormat(url, "", true)}`);
+  }
+  history.replaceState(null, "", url);
+  // An app already on the page reads the address again, as after Back.
+  dispatchEvent(new PopStateEvent("popstate", { state: null }));
   const root = document.createElement("div");
   document.body.appendChild(root);
   rt.mount(build, root);
@@ -386,7 +414,17 @@ export async function has(target, options) {
 export function read(target, name) {
   if (target instanceof Screen) {
     if (name === "text") return textOf(target[ELEMENT]);
-    throw failure("AttributeError", `the screen has no attribute '${name}'. It has text; find an element on it with find()`);
+    // Where the app is: its path and query, as a link in it would write.
+    if (name === "url") return location.pathname + location.search;
+    throw failure("AttributeError", `the screen has no attribute '${name}'. It has text and url; find an element on it with find()`);
+  }
+  if (target instanceof FetchMock) {
+    if (name === "requests") return [...target.requests];
+    throw failure("AttributeError", `a mock_fetch() has no attribute '${name}'. It has requests, what the app sent`);
+  }
+  if (target instanceof FetchRequest) {
+    if (FETCH_REQUEST.includes(name)) return target[name];
+    throw failure("AttributeError", `a request has no attribute '${name}'. It has ${FETCH_REQUEST.join(", ")}`);
   }
   if (!(target instanceof Found)) return rt.pyAttr(target, name);
   const el = target[ELEMENT];
@@ -523,6 +561,276 @@ export async function submit(target) {
   await settle();
 }
 
+/** `pick(field, "photo.png")`: files chosen in a file input, as a person
+ * picks them. Each holds a line of text; its type comes from its name, or
+ * `type=`. */
+export async function pick(target, ...rest) {
+  const options = rest.length && typeof rest[rest.length - 1] === "object" ? rest.pop() : {};
+  const el = elementOf(target, "pick");
+  await settle();
+  usable(el, "pick");
+  if (el.tagName.toLowerCase() !== "input" || el.type !== "file") {
+    throw failure("TypeError", `pick() takes a file input, not ${repr(found(el))}`);
+  }
+  const names = rest.map((name) => rt.str(name));
+  if (names.length > 1 && !el.multiple) {
+    throw failure("RuntimeError", `pick(): ${repr(found(el))} takes one file; give it multiple=True for more`);
+  }
+  const transfer = new DataTransfer();
+  for (const name of names) {
+    transfer.items.add(new File([`${name}\n`], name, { type: options.type ?? typeOfFile(name) }));
+  }
+  el.files = transfer.files;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+}
+
+const FILE_TYPES = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  pdf: "application/pdf",
+  json: "application/json",
+  csv: "text/csv",
+  txt: "text/plain",
+  html: "text/html",
+  mp3: "audio/mpeg",
+  mp4: "video/mp4",
+  zip: "application/zip",
+};
+
+function typeOfFile(name) {
+  const extension = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
+  return FILE_TYPES[extension] ?? "application/octet-stream";
+}
+
+// --- Standing in for the network -------------------------------------------
+
+/** What `mock_fetch()` set up, newest last: the newest that matches answers. */
+const MOCKS = [];
+
+/** For `settle`: each step of an answer without `delay=` counts, and how
+ * many such answers are still on their way, until their body is read. */
+let ACTIVITY = 0;
+let ANSWERING = 0;
+
+/** `todos = mock_fetch("/api/todos", json=[...])`: an answer, and what the
+ * app sent. */
+class FetchMock {
+  constructor(method, url, answer) {
+    this.method = method;
+    this.url = url;
+    this.answer = answer;
+    this.requests = [];
+  }
+}
+
+/** What a request carried, for a test to check: `todos.requests[0].json`. */
+class FetchRequest {}
+const FETCH_REQUEST = ["method", "url", "json", "text", "form", "files", "headers"];
+
+/** Each status's words, for the error an app shows: "404 Not Found". */
+const REASONS = {
+  200: "OK", 201: "Created", 202: "Accepted", 204: "No Content", 301: "Moved Permanently", 302: "Found",
+  304: "Not Modified", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
+  405: "Method Not Allowed", 409: "Conflict", 410: "Gone", 413: "Content Too Large", 422: "Unprocessable Content",
+  429: "Too Many Requests", 500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable",
+  504: "Gateway Timeout",
+};
+
+/** `mock_fetch(url, json=..., text=..., status=200, method="GET", delay=0)`:
+ * how the server answers `method` to `url`. A URL without a query string
+ * answers any query. Set it before what fetches: a request no mock answers
+ * fails the test. */
+export function mockFetch(url, options = {}) {
+  if (typeof url !== "string" || url === "") throw failure("TypeError", `mock_fetch() takes the URL it answers, such as "/api/todos"`);
+  if ("json" in options && "text" in options) throw failure("TypeError", "mock_fetch() answers json= or text=, not both");
+  const status = options.status ?? 200;
+  if (!Number.isInteger(status) || status < 200 || status > 599) {
+    throw failure("ValueError", `mock_fetch(status=) is an HTTP status from 200 to 599, not ${rt.pyFormat(status, "", true)}`);
+  }
+  const delay = options.delay ?? 0;
+  if (typeof delay !== "number" || delay < 0) throw failure("ValueError", "mock_fetch(delay=) is a number of seconds");
+  const method = rt.str(options.method ?? "GET").toUpperCase();
+  const mock = new FetchMock(method, url, { status, delay, options });
+  MOCKS.push(mock);
+  return mock;
+}
+
+/** The mock that answers `method` to `url`: the newest that matches. */
+function mockFor(method, url) {
+  const asked = new URL(url, location.href);
+  for (let i = MOCKS.length - 1; i >= 0; i--) {
+    const mock = MOCKS[i];
+    const answers = new URL(mock.url, location.href);
+    if (
+      mock.method === method &&
+      answers.origin === asked.origin &&
+      answers.pathname === asked.pathname &&
+      (!mock.url.includes("?") || answers.search === asked.search)
+    ) {
+      return mock;
+    }
+  }
+  return null;
+}
+
+/** A URL as a test would write it: the path, for one on this site. */
+function shownUrl(url) {
+  const address = new URL(url, location.href);
+  return address.origin === location.origin ? address.pathname + address.search : address.href;
+}
+
+/** What the app sent, as a test reads it. */
+function recorded(method, url, init) {
+  const request = new FetchRequest();
+  request.method = method;
+  request.url = shownUrl(url);
+  request.headers = { ...(init.headers ?? {}) };
+  request.json = null;
+  request.text = null;
+  request.form = null;
+  request.files = [];
+  const body = init.body;
+  if (typeof body === "string") {
+    request.text = body;
+    try {
+      request.json = JSON.parse(body);
+    } catch {
+      // Not JSON: the text is what was sent.
+    }
+  } else if (body instanceof FormData) {
+    request.form = {};
+    for (const [key, value] of body) {
+      const shown = value instanceof File ? value.name : value;
+      if (value instanceof File) request.files.push(value.name);
+      if (key in request.form) request.form[key] = [].concat(request.form[key], shown);
+      else request.form[key] = shown;
+    }
+  } else if (body instanceof File) {
+    request.files.push(body.name);
+  }
+  return request;
+}
+
+/** `fetch()` in a test: answered by a mock, never the network. */
+async function mockedFetch(input, init = {}) {
+  const url = typeof input === "string" ? input : String(input?.url ?? input);
+  const method = (init.method ?? "GET").toUpperCase();
+  const mock = mockFor(method, url);
+  if (!mock) {
+    const how = method === "GET" ? "" : `, method="${method}"`;
+    const error = failure(
+      "RuntimeError",
+      `the app fetched ${method} ${shownUrl(url)}, which no mock_fetch() answers: add mock_fetch("${shownUrl(url)}"${how}, json=...) before it is fetched`,
+    );
+    REPORTED.push(error);
+    throw error;
+  }
+  mock.requests.push(recorded(method, url, init));
+  const { status, delay, options } = mock.answer;
+  // Until the response is made, `settle` waits for it; then the
+  // response counts itself (see CountedResponse).
+  const waited = delay === 0;
+  if (waited) {
+    ACTIVITY++;
+    ANSWERING++;
+  }
+  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay * 1000));
+  if (waited) ANSWERING--;
+  if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  const json = "json" in options;
+  const body = json ? JSON.stringify(options.json ?? null) : "text" in options ? rt.str(options.text) : null;
+  const empty = [204, 205, 304].includes(status);
+  const headers = body === null ? {} : { "content-type": json ? "application/json" : "text/plain; charset=utf-8" };
+  return new CountedResponse(empty ? null : body, { status, statusText: REASONS[status] ?? "", headers });
+}
+
+/** A response in a test's page: one with a body to read counts as on its
+ * way, for `settle`, until it is read. The runtime makes one too, from an
+ * upload's answer, so `Response` is this in the test's page. An app reads
+ * no body from an error status, so that one has arrived as it is made. */
+const UNREAD = Symbol("unread");
+
+class CountedResponse extends Response {
+  constructor(body, init) {
+    super(body, init);
+    this[UNREAD] = this.ok && body !== null && body !== undefined;
+    ACTIVITY++;
+    if (this[UNREAD]) ANSWERING++;
+  }
+  json() {
+    return this.counted(super.json());
+  }
+  text() {
+    return this.counted(super.text());
+  }
+  counted(reading) {
+    return reading.finally(() => {
+      ACTIVITY++;
+      if (this[UNREAD]) {
+        this[UNREAD] = false;
+        ANSWERING--;
+      }
+    });
+  }
+}
+
+/** `XMLHttpRequest`, which an upload with progress uses, over the mocks:
+ * the whole body goes at once. */
+class MockedRequest {
+  constructor() {
+    this.upload = {};
+    this.headers = {};
+    this.status = 0;
+    this.statusText = "";
+    this.responseText = "";
+    this.withCredentials = false;
+    this.type = null;
+    this.aborted = false;
+  }
+  open(method, url) {
+    this.method = method;
+    this.url = url;
+  }
+  setRequestHeader(name, value) {
+    this.headers[name] = value;
+  }
+  getResponseHeader(name) {
+    return name.toLowerCase() === "content-type" ? this.type : null;
+  }
+  abort() {
+    this.aborted = true;
+  }
+  send(body) {
+    mockedFetch(this.url, { method: this.method, headers: this.headers, body }).then(
+      async (response) => {
+        if (this.aborted) return;
+        this.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 1 });
+        this.status = response.status;
+        this.statusText = response.statusText;
+        this.type = response.headers.get("content-type");
+        this.responseText = await response.text();
+        this.onload?.();
+      },
+      () => {
+        if (!this.aborted) this.onerror?.();
+      },
+    );
+  }
+}
+
+/** In the test's page only: no request leaves it. */
+function standIn() {
+  window.fetch = mockedFetch;
+  window.XMLHttpRequest = MockedRequest;
+  window.Response = CountedResponse;
+}
+
 /** `[item.text for item in items if ...]` where the item or the test
  * waits: one item at a time, in order, as Python runs it. */
 export async function comprehension(items, test, item) {
@@ -544,6 +852,7 @@ export async function comprehension(items, test, item) {
 export async function run(module, name) {
   AT = 0;
   REPORTED.length = 0;
+  standIn();
   const started = performance.now();
   try {
     await module[name]();

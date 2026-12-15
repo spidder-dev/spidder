@@ -25,11 +25,19 @@ Find elements the way a person sees them:
 ``find`` waits up to a second for exactly one match. Every action waits for
 the page to finish updating, and an error inside the app fails the test at the
 line that caused it.
+
+No request leaves a test: ``mock_fetch`` says how the server answers, and a
+request it does not answer fails the test::
+
+    def test_shows_the_todos():
+        mock_fetch("/api/todos", json=[{"id": 1, "text": "Milk"}])
+        screen = render(TodoList())
+        assert screen.has(text="Milk")
 """
 
 from __future__ import annotations
 
-from typing import Any, List
+from typing import Any, Dict, List, Optional
 
 
 def _declaration_only(name: str) -> RuntimeError:
@@ -84,12 +92,54 @@ class Element:
 class Screen(Element):
     """What ``render()`` put on the page."""
 
+    url: str
+    """Where the app is: its path and query, such as ``"/users/42?tab=posts"``."""
 
-def render(view: Any) -> Screen:
+
+class FetchRequest:
+    """A request the app sent, as ``mock_fetch()`` saw it."""
+
+    method: str
+    """``"GET"``, ``"POST"``..."""
+    url: str
+    """Its path and query on this site; a full URL for another site."""
+    json: Any
+    """The body sent as JSON, read back; ``None`` for any other body."""
+    text: Optional[str]
+    """The body sent as text or JSON, as it was sent."""
+    form: Optional[Dict[str, Any]]
+    """A form's fields, with each file as its name; ``None`` if not a form."""
+    files: List[str]
+    """The names of the files sent."""
+    headers: Dict[str, str]
+    """The headers the app set."""
+
+
+class FetchMock:
+    """What ``mock_fetch()`` gives: what the app sent to it."""
+
+    requests: List[FetchRequest]
+    """Each request it answered, first to last."""
+
+
+def render(view: Any, *, url: str = "/") -> Screen:
     """Put a component on a fresh page: ``render(Counter(start=1))``.
 
-    Each test starts with its own page and fresh shared state."""
+    ``url=`` is the path the app is at, for an app with a ``Router``:
+    ``render(App(), url="/users/42")``. Each test starts with its own page
+    and fresh shared state."""
     raise _declaration_only("render")
+
+
+def mock_fetch(url: str, *, json: Any = None, text: str = None, status: int = 200,
+               method: str = "GET", delay: float = 0) -> FetchMock:
+    """How the server answers ``method`` to ``url``: with ``json=``, ``text=``,
+    or nothing, and ``status=``. ``delay=`` seconds keeps the app loading.
+
+    A URL without a query string answers any query. The newest mock that
+    matches answers, so mocking again changes the answer. Set it before the
+    app fetches: a request no mock answers fails the test."""
+    raise _declaration_only("mock_fetch")
 
 
 def click(element: Element) -> None:
@@ -119,9 +169,31 @@ def press(element: Element, key: str) -> None:
     raise _declaration_only("press")
 
 
+def pick(element: Element, *names: str, type: str = None) -> None:
+    """Choose files in a file input, as a person would: ``pick(field, "photo.png")``.
+
+    Each file holds a line of text; its type comes from its name (``.png`` is
+    ``image/png``), or ``type=``."""
+    raise _declaration_only("pick")
+
+
 def submit(element: Element) -> None:
     """Send the form this element is in, as its submit button would."""
     raise _declaration_only("submit")
 
 
-__all__ = ["render", "click", "fill", "choose", "check", "press", "submit", "Screen", "Element"]
+__all__ = [
+    "render",
+    "click",
+    "fill",
+    "choose",
+    "check",
+    "press",
+    "pick",
+    "submit",
+    "mock_fetch",
+    "Screen",
+    "Element",
+    "FetchMock",
+    "FetchRequest",
+]

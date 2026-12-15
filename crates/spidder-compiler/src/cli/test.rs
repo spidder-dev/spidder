@@ -38,6 +38,8 @@ use crate::project::Project;
 
 /// The page the browser opens, which runs the tests.
 const PAGE: &str = include_str!("test.html");
+/// The page each test runs in, at `/__spidder/frame.html`.
+const FRAME: &str = include_str!("test-frame.html");
 
 /// How long a browser may take to open the page: Firefox's first start in
 /// a new profile is slow.
@@ -418,6 +420,11 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let form = form(&String::from_utf8_lossy(&body));
 
     match (method, path) {
+        // A test's page that left for the app's root, as a form sent
+        // without a handler does: not the run's page opening again.
+        ("GET", "/" | "/index.html") if dev::header(&headers, "sec-fetch-dest") == Some("iframe") => {
+            dev::respond(&mut stream, "404 Not Found", "text/plain", "a test's page left it for /")
+        }
         ("GET", "/" | "/index.html") => {
             // `--open`: each load compiles again, so a reload runs what
             // was just saved.
@@ -456,6 +463,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             let _ = shared.events.send(Event::Result(outcome));
             dev::respond(&mut stream, "200 OK", "text/plain; charset=utf-8", &place)
         }
+        ("GET", "/__spidder/frame.html") => dev::respond(&mut stream, "200 OK", "text/html; charset=utf-8", FRAME),
         ("POST", "/__spidder/done") => {
             let _ = shared.events.send(Event::Done(form.get("run").and_then(|run| run.parse().ok()).unwrap_or(usize::MAX)));
             dev::respond(&mut stream, "200 OK", "text/plain", "")

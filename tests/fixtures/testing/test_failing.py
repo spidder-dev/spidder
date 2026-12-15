@@ -1,8 +1,8 @@
 """Tests that must fail, each with its own message and line:
 tests/browser/testing.html checks each one."""
 
-from spidder.testing import render, click, fill
-from widgets import Counter, Todos, Broken
+from spidder.testing import render, click, fill, pick, mock_fetch
+from widgets import Counter, Todos, Broken, RemoteTodos, Pages
 
 
 def expect_left(screen, n):
@@ -65,3 +65,21 @@ def test_reads_an_unknown_attribute():
 def test_fails_in_a_helper():
     screen = render(Todos(start=["Milk"]))
     expect_left(screen, 5)
+
+
+def test_fetches_what_no_mock_answers():
+    mock_fetch("/api/todos", method="POST", json={})
+    render(RemoteTodos())
+
+
+def test_mocks_a_status_that_is_not_one():
+    mock_fetch("/api/todos", status=99)
+
+
+def test_renders_at_what_is_not_a_path():
+    render(Pages(), url="users/ada")
+
+
+def test_picks_for_a_button():
+    screen = render(Counter())
+    pick(screen.find(text="+"), "a.png")

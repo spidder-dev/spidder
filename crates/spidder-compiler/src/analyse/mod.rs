@@ -188,8 +188,9 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 if testing::TYPES.contains(&name.name.as_str()) {
                     continue;
                 }
-                if !testing::TESTING.iter().any(|(python, ..)| *python == name.name) {
-                    let supported: Vec<String> = testing::TESTING.iter().map(|(python, ..)| format!("`{python}`")).collect();
+                if !testing::TESTING.iter().any(|testing| testing.python == name.name) {
+                    let supported: Vec<String> =
+                        testing::TESTING.iter().map(|testing| format!("`{}`", testing.python)).collect();
                     return Err(CompileError::new(
                         ErrorKind::UnknownTestingName { name: name.name, supported: supported.join(", ") },
                         TextSize::new(name.at),

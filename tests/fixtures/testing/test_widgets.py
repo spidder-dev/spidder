@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
-from spidder.testing import render, click, fill, choose, check, press, submit, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later
+from spidder.testing import render, click, fill, choose, check, press, submit, pick, mock_fetch, Screen, Element
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos
 
 
 def money(cents):
@@ -118,3 +118,75 @@ def test_shares_steps_in_helpers():
     assert names(screen) == ["Milk×", "Eggs×"]
     assert [money(cents) for cents in [5, 10]] == ["$0.05", "$0.10"]
     click(plus(render(Counter())))
+
+
+def test_shows_what_the_server_sends():
+    mock_fetch("/api/todos", json=[{"id": 1, "text": "Milk"}, {"id": 2, "text": "Eggs"}])
+    screen = render(RemoteTodos())
+    assert screen.find(css=".count").text == "2 todos"
+    assert [item.text for item in screen.find_all(role="listitem")] == ["Milk", "Eggs"]
+
+
+def test_sends_what_was_typed():
+    mock_fetch("/api/todos", json=[])
+    saved = mock_fetch("/api/todos", method="POST", json={"id": 1}, status=201)
+    screen = render(RemoteTodos())
+    assert screen.find(css=".count").text == "No todos"
+    # Mocked again: the newest answers, so the reload after saving shows it.
+    mock_fetch("/api/todos", json=[{"id": 1, "text": "Milk"}])
+    fill(screen.find(label="New todo"), "Milk")
+    submit(screen.find(text="Add"))
+    assert screen.find(css=".count").text == "1 todos"
+    assert screen.find(label="New todo").value == ""
+    assert len(saved.requests) == 1
+    assert saved.requests[0].method == "POST"
+    assert saved.requests[0].url == "/api/todos"
+    assert saved.requests[0].json == {"text": "Milk", "done": False}
+    assert saved.requests[0].headers["Content-Type"] == "application/json"
+
+
+def test_shows_loading_then_the_answer():
+    mock_fetch("/api/todos", json=[], delay=0.2)
+    screen = render(RemoteTodos())
+    assert screen.has(text="Loading...")
+    assert screen.find(text="No todos").tag == "p"
+
+
+def test_shows_what_the_server_could_not_do():
+    mock_fetch("/api/todos", status=500)
+    mock_fetch("/api/todos", method="POST", status=422)
+    screen = render(RemoteTodos())
+    assert screen.find(role="alert").text == "Could not load: 500 Internal Server Error"
+    submit(screen.find(text="Add"))
+    assert screen.find(css=".add-error").text == "Could not add: 422 Unprocessable Content"
+
+
+def test_opens_at_a_path():
+    screen = render(Pages(), url="/users/ada?tab=posts")
+    assert screen.find(role="heading").text == "User ada"
+    assert screen.has(text="tab posts")
+    click(screen.find(text="Back home"))
+    assert screen.url == "/"
+    assert screen.find(role="heading").text == "Home"
+    click(screen.find(role="link", name="Ada"))
+    assert screen.url == "/users/ada"
+    assert screen.find(role="heading").text == "User ada"
+    assert screen.has(text="tab about")
+
+
+def test_opens_at_the_root():
+    screen = render(Pages())
+    assert screen.url == "/"
+    assert screen.find(role="heading").text == "Home"
+    assert render(Pages(), url="/nowhere").find(role="heading").text == "No such page"
+
+
+def test_picks_and_uploads_files():
+    sent = mock_fetch("/api/photos", method="POST", json={"saved": 1})
+    screen = render(Photos())
+    pick(screen.find(label="Photos"), "beach.png", "notes.txt")
+    assert [item.text for item in screen.find_all(role="listitem")] == ["beach.png image/png", "notes.txt text/plain"]
+    click(screen.find(text="Upload"))
+    assert screen.find(css=".progress").text == "100% 1"
+    assert sent.requests[0].form == {"album": "trip", "photo": "beach.png"}
+    assert sent.requests[0].files == ["beach.png"]

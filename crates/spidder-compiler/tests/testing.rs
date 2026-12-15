@@ -246,6 +246,44 @@ fn a_helper_that_waits_is_called_where_it_can_wait() {
 }
 
 #[test]
+fn mock_fetch_is_set_up_at_once_and_render_takes_a_path() {
+    let code = js(&with_counter(
+        r#"
+from spidder.testing import mock_fetch, pick
+
+def test_loads():
+    todos = mock_fetch("/api/todos", json=[{"title": "Milk"}], status=201, method="POST")
+    screen = render(Counter(), url="/users/42?tab=posts")
+    pick(screen.find(label="Photos"), "a.png", "b.png", type="image/png")
+    assert len(todos.requests) == 0
+"#,
+    ));
+    // Nothing on the page moves when a mock is set up: it is not awaited.
+    assert!(code.contains("todos = __t.mockFetch(\"/api/todos\", {\"json\": "), "{code}");
+    assert!(code.contains("\"status\": 201, \"method\": \"POST\"});"), "{code}");
+    assert!(code.contains("}, {\"url\": \"/users/42?tab=posts\"}));"), "{code}");
+    assert!(code.contains("await __t.pick("), "{code}");
+    assert!(code.contains("{\"type\": \"image/png\"}"), "{code}");
+}
+
+#[test]
+fn mock_fetch_render_and_pick_say_what_they_take() {
+    let cases = [
+        ("from spidder.testing import mock_fetch\n\ndef test_x():\n    mock_fetch()\n", "`mock_fetch()` takes 1 argument, found 0"),
+        (
+            "from spidder.testing import mock_fetch\n\ndef test_x():\n    mock_fetch(\"/a\", body=1)\n",
+            "`mock_fetch()` has no `body=`. It takes `json=`, `text=`, `status=`, `method=`, `delay=`",
+        ),
+        ("from spidder.testing import render\n\ndef test_x():\n    render(1, path=\"/\")\n", "`render()` has no `path=`. It takes `url=`"),
+        ("from spidder.testing import pick\n\ndef test_x():\n    pick(1)\n", "`pick()` takes at least 2 arguments, found 1"),
+    ];
+    for (source, expected) in cases {
+        let message = error(source);
+        assert!(message.contains(expected), "{source}\n  gave: {message}\n  expected: {expected}");
+    }
+}
+
+#[test]
 fn render_checks_props_as_an_app_does() {
     let message = error(&with_counter("def test_x():\n    render(Counter(begin=1))\n"));
     assert!(message.contains("begin"), "{message}");

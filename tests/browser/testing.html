@@ -28,11 +28,10 @@
         resolve(event.data);
       };
       addEventListener("message", onMessage);
-      frame.srcdoc = `<!doctype html><body><script type="module">
-        import { run } from ${JSON.stringify(dir + "testing.js")};
-        import * as tests from ${JSON.stringify(dir + file + ".js")};
-        parent.postMessage(await run(tests, ${JSON.stringify(name)}), "*");
-      <\/script>`;
+      // At a real address, as `spidder test` runs it: the command's own
+      // frame page, from the source tree.
+      const asked = new URLSearchParams({ testing: dir + "testing.js", module: dir + file + ".js", name });
+      frame.src = `../../crates/spidder-compiler/src/cli/test-frame.html?${asked}`;
       document.body.appendChild(frame);
     });
   }
@@ -47,7 +46,7 @@
     // Every test in test_widgets.py passes, in a page of its own.
     const widgets = await import(dir + "test_widgets.js");
     const names = Object.keys(widgets).filter((name) => name.startsWith("test_"));
-    check(names.length === 10, `test_widgets.py has its 10 tests (${names.length})`);
+    check(names.length === 17, `test_widgets.py has its 17 tests (${names.length})`);
     for (const name of names) {
       const result = await runInFrame("test_widgets", name);
       check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
@@ -77,6 +76,14 @@
       test_raises: ["ValueError", "on purpose", `raise ValueError`],
       test_reads_an_unknown_attribute: ["AttributeError", "an element has no attribute 'colour'", `.colour == "red"`],
       test_fails_in_a_helper: ["AssertionError", "assert '1 left' == '5 left'", `text == f"{n} left"`],
+      test_fetches_what_no_mock_answers: [
+        "RuntimeError",
+        `the app fetched GET /api/todos, which no mock_fetch() answers: add mock_fetch("/api/todos", json=...) before it is fetched`,
+        `render(RemoteTodos())`,
+      ],
+      test_mocks_a_status_that_is_not_one: ["ValueError", "mock_fetch(status=) is an HTTP status from 200 to 599, not 99", `status=99`],
+      test_renders_at_what_is_not_a_path: ["TypeError", `render(url=) takes a path in the app, such as "/users/42", not 'users/ada'`, `url="users/ada"`],
+      test_picks_for_a_button: ["TypeError", `pick() takes a file input, not <button "+">`, `pick(screen.find`],
     };
     const failing = await import(dir + "test_failing.js");
     const failingNames = Object.keys(failing).filter((name) => name.startsWith("test_"));
