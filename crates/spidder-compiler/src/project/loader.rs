@@ -5,6 +5,9 @@ use super::*;
 
 pub(super) struct Loader {
     pub(super) root: PathBuf,
+    /// Where `from x import Y` looks for `x.py`, first to last: the root,
+    /// and for a test, the test's own folder first, as pytest does.
+    pub(super) search: Vec<PathBuf>,
     pub(super) modules: Vec<Module>,
     /// Canonical path to module index, so a shared file loads once.
     pub(super) by_path: HashMap<PathBuf, usize>,
@@ -22,6 +25,7 @@ pub(super) struct Loader {
 impl Loader {
     pub(super) fn new(root: PathBuf, library: &Library) -> Loader {
         Loader {
+            search: vec![root.clone()],
             root,
             modules: Vec::new(),
             by_path: HashMap::new(),
@@ -29,6 +33,15 @@ impl Loader {
             library: library.clone(),
             read: Vec::new(),
             problems: Vec::new(),
+        }
+    }
+
+    /// Look for `from x import Y` beside `test` first, then in the root,
+    /// as pytest does for a test file.
+    pub(super) fn search_beside(&mut self, test: &Path) {
+        let folder = test.parent().map(Path::to_path_buf).unwrap_or_default();
+        if folder != self.root {
+            self.search.insert(0, folder);
         }
     }
 
@@ -173,15 +186,15 @@ impl Loader {
             // `from . import ui` names modules, not components.
             return None;
         }
-        let mut base = if level == 0 {
-            self.root.clone()
-        } else {
-            importer.parent().map(Path::to_path_buf).unwrap_or_default()
-        };
+        let file_name = format!("{}.py", name.replace('.', "/"));
+        if level == 0 {
+            return self.search.iter().map(|base| base.join(&file_name)).find(|file| file.is_file());
+        }
+        let mut base = importer.parent().map(Path::to_path_buf).unwrap_or_default();
         for _ in 1..level {
             base = base.parent().map(Path::to_path_buf).unwrap_or_default();
         }
-        let file = base.join(format!("{}.py", name.replace('.', "/")));
+        let file = base.join(file_name);
         file.is_file().then_some(file)
     }
 

@@ -268,10 +268,10 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     }
 }
 
-const JS: &str = "text/javascript; charset=utf-8";
+pub(super) const JS: &str = "text/javascript; charset=utf-8";
 
 /// A request header's value, by name in any case.
-fn header<'a>(headers: &'a [String], name: &str) -> Option<&'a str> {
+pub(super) fn header<'a>(headers: &'a [String], name: &str) -> Option<&'a str> {
     headers.iter().find_map(|line| {
         let (key, value) = line.split_once(':')?;
         key.trim().eq_ignore_ascii_case(name).then(|| value.trim())
@@ -288,7 +288,7 @@ fn host_name(host: &str) -> &str {
 }
 
 /// Whether `host` names this machine, or a name the developer allowed.
-fn host_allowed(host: &str, allowed: &[String]) -> bool {
+pub(super) fn host_allowed(host: &str, allowed: &[String]) -> bool {
     let name = host_name(host).to_ascii_lowercase();
     let name = name.strip_suffix('.').unwrap_or(&name);
     // `*.localhost` is this machine too: browsers never look it up.
@@ -363,7 +363,7 @@ fn host_only(rest: &str) -> String {
 
 /// A file from `public/`, with its content type. Paths that try to leave
 /// the folder (`..`) are refused.
-fn public_file(public: &Path, url: &str) -> Option<(Vec<u8>, &'static str)> {
+pub(super) fn public_file(public: &Path, url: &str) -> Option<(Vec<u8>, &'static str)> {
     let relative = url.trim_start_matches('/');
     if relative.is_empty() || relative.split('/').any(|part| part == ".." || part.is_empty()) {
         return None;
@@ -391,7 +391,7 @@ fn public_file(public: &Path, url: &str) -> Option<(Vec<u8>, &'static str)> {
     Some((std::fs::read(file).ok()?, kind))
 }
 
-fn respond_bytes(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> std::io::Result<()> {
+pub(super) fn respond_bytes(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> std::io::Result<()> {
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
@@ -402,7 +402,7 @@ fn respond_bytes(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) 
     stream.flush()
 }
 
-fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -> std::io::Result<()> {
+pub(super) fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -> std::io::Result<()> {
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\

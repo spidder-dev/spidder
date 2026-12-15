@@ -146,6 +146,8 @@ jobs:
           python -c "from spidder.ui import Button"
           spidder new smoke
           cd smoke && spidder build --no-css && test -f dist/index.html
+          # Its tests, in the runner's Chrome: the browser is found on each system.
+          spidder test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}

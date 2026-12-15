@@ -108,7 +108,8 @@ Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
 | `lint.rs` | Warnings for code that runs but probably not as meant (class names Tailwind cannot see) |
 | `check.rs` | `Problem`: an error or warning with its file, span and code, as text or JSON, for `spidder check` and editors |
 | `error.rs` | Every compile error, its message and its hint |
-| `cli/` | The `spidder` command: `new`, `dev` (live-reload server), `build`, `explain`, `check`, and Tailwind |
+| `cli/` | The `spidder` command: `new`, `dev` (live-reload server), `build`, `explain`, `check`, `test`, and Tailwind |
+| `cli/test.rs`, `cli/test.html`, `cli/browser.rs` | `spidder test`: finding test files, compiling them in memory, serving them on 127.0.0.1 to a page that runs each test in a fresh iframe and posts its result back, and the installed browser it runs in, headless |
 | `../vendor/` | Files from other projects shipped as they are: Tailwind's in-browser compiler, which `spidder dev` serves (see its README for where each comes from) |
 | `bin/` | The two programs, `spidder` and `spidderc`, both one line into `cli/` |
 | `runtime.js` | The JavaScript the compiled code calls: signals, effects, lists, Python's rules |
@@ -151,6 +152,7 @@ commented, which is easiest to read in DevTools.
 | Change `spidder dev`, `build` or `new` | `cli/dev.rs`, `cli/build.rs`, `cli/new.rs` |
 | Change what `spidder check` reports, or its JSON | `cli/check.rs`; a problem's span and JSON in `check.rs`; which errors stop a file in `analyse_module_partly` (`analyse/mod.rs`) |
 | Change how pages are matched, links followed or scroll kept | `router`, `matchRoute`, `followLink`, `goTo` and `restoreScroll` in `runtime.js`; the checks on the table are in `analyse/router.rs`; `--base` and `--host` in `cli/build.rs` |
+| Change how `spidder test` finds tests, reports or picks a browser | `cli/test.rs` (`discover`, `Report`, `Keyword` for `-k`); the page that runs the tests is `cli/test.html`; browsers and their flags in `cli/browser.rs` |
 | Change what a test can do (`spidder.testing`) | `TESTING`, `TEST_METHODS` and `FIND_OPTIONS` in `analyse/testing.rs`, the function in `testing.js`, its declaration in `python/spidder/testing.py`, and cases in `tests/fixtures/testing/` (checked by `tests/browser/testing.html`) |
 | Change a component in `spidder.ui` | Not here: [spidder-dev/components](https://github.com/spidder-dev/components), then `tools/sync-components.sh` |
 
