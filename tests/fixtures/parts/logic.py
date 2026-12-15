@@ -395,6 +395,63 @@ def raise_caught_as_parent():
         return "runtime: " + str(e)
 
 
+# --- map, filter and isinstance ----------------------------------------------
+
+
+def labels(items):
+    return ", ".join(map(str, items))
+
+
+def shouted(words):
+    return list(map(str.upper, words))
+
+
+def lengths(words):
+    return list(map(len, words))
+
+
+def squares(numbers):
+    return list(map(lambda n: n * n, numbers))
+
+
+def graded(scores):
+    return list(map(grade, scores))
+
+
+def evens(numbers):
+    return list(filter(lambda n: n % 2 == 0, numbers))
+
+
+def present(values):
+    return list(filter(None, values))
+
+
+def total_of_ints(values):
+    total = 0
+    for value in values:
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            total += value
+    return total
+
+
+def kinds(values):
+    out = []
+    for value in values:
+        if isinstance(value, str):
+            out.append("str")
+        elif isinstance(value, (list, dict)):
+            out.append("container")
+        elif isinstance(value, float):
+            out.append("float")
+        elif isinstance(value, int):
+            out.append("int")
+        else:
+            out.append("other")
+    return out
+
+
 # --- Scope ------------------------------------------------------------------
 
 

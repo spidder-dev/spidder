@@ -13,6 +13,13 @@ app can call JavaScript.
 
 ### Added
 
+- **`map`, `filter` and `isinstance`.** `map(str, items)`,
+  `map(str.upper, words)`, `filter(lambda x: x > 0, items)` and
+  `filter(None, items)` take a lambda, a builtin, a `str` method, a helper
+  or a `@js` function, and give a list (Python gives an iterator to turn
+  into one). `isinstance(x, int)` and `isinstance(x, (list, dict))` check
+  `str`, `int`, `float`, `bool`, `list` and `dict`; a bool is an int, as in
+  Python, and a whole-valued float counts as an int.
 - **Calling JavaScript.** `@js("./chart.js")` over `def draw_chart(element,
   points: list): ...` declares a JavaScript function, from a file beside
   the Python file or a URL (`name=` for its JavaScript name, or

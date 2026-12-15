@@ -2154,6 +2154,32 @@ export function pyUrlencode(query, doseq = false, safe = "") {
 // which), raise and catch errors, and unpack values. These do each the way
 // Python does, errors included.
 
+/**
+ * Python `isinstance(value, (int, str))`, `types` being the names. A bool is
+ * an int, as in Python. JavaScript has one number type, so a whole-valued
+ * float such as `2.0` counts as an int, not a float.
+ */
+export function pyIsinstance(value, types) {
+  return types.some((type) => {
+    switch (type) {
+      case "bool":
+        return typeof value === "boolean";
+      case "int":
+        return typeof value === "boolean" || Number.isInteger(value);
+      case "float":
+        return typeof value === "number" && !Number.isInteger(value);
+      case "str":
+        return typeof value === "string";
+      case "list":
+        return Array.isArray(value);
+      case "dict":
+        return isDict(value);
+      default:
+        return false;
+    }
+  });
+}
+
 /** A local read where it might not be set yet: Python raises. */
 export function pyBound(value, name) {
   if (value === undefined) {

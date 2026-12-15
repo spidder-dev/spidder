@@ -140,13 +140,22 @@ pub(super) fn call_kind(function: &str) -> Kind {
         }
         "pyMin" | "pyMax" | "pyGet" => Kind::Unknown,
         "sorted" => Kind::List,
+        // `isinstance(...)` is True or False.
+        "pyIsinstance" => Kind::Scalar,
         _ => Kind::Scalar,
     }
 }
 
+/// `map`, `filter` or `isinstance`, which take a function or a type.
+pub(super) fn special_builtin(call: &ast::ExprCall) -> Option<&'static str> {
+    let PyExpr::Name(name) = call.func.as_ref() else { return None };
+    ["map", "filter", "isinstance"].into_iter().find(|special| *special == name.id.as_str())
+}
+
 /// Whether a call is to a Python builtin we compile, old or new.
 pub(super) fn is_python_function(call: &ast::ExprCall) -> bool {
-    builtin_name(call).is_some()
+    special_builtin(call).is_some()
+        || builtin_name(call).is_some()
         || matches!(call.func.as_ref(), PyExpr::Name(name)
             if FUNCTIONS.iter().any(|(python, ..)| *python == name.id.as_str()))
 }

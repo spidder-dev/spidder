@@ -106,6 +106,9 @@ pub enum ErrorKind {
     )]
     SharedOutsideComponent { name: String },
 
+    #[error("`{function}()` {problem}")]
+    FunctionArgument { function: &'static str, problem: &'static str },
+
     #[error("`@js` {problem}")]
     JsDecorator { problem: &'static str },
 
@@ -285,7 +288,7 @@ pub enum ErrorKind {
     #[error("unsupported index: {found}. Use a literal, e.g. `item[\"name\"]` or `items[0]`")]
     UnsupportedIndex { found: &'static str },
 
-    #[error("`{name}()` is not supported. Supported builtins: len, list, reversed, sorted, range, enumerate, zip, min, max, sum, abs, round, str, int, float, bool, any, all")]
+    #[error("`{name}()` is not supported. Supported builtins: len, list, reversed, sorted, range, enumerate, zip, min, max, sum, abs, round, str, int, float, bool, any, all, map, filter, isinstance")]
     UnsupportedCall { name: String },
 
     // --- Components and props ---------------------------------------------

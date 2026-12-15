@@ -941,6 +941,173 @@
    "ok": "runtime: later"
   },
   {
+   "call": "labels",
+   "args": [
+    [
+     1,
+     2.5,
+     "x",
+     null,
+     true
+    ]
+   ],
+   "ok": "1, 2.5, x, None, True"
+  },
+  {
+   "call": "shouted",
+   "args": [
+    [
+     "a",
+     "Bc"
+    ]
+   ],
+   "ok": [
+    "A",
+    "BC"
+   ]
+  },
+  {
+   "call": "lengths",
+   "args": [
+    [
+     "ab",
+     "",
+     "xyz"
+    ]
+   ],
+   "ok": [
+    2,
+    0,
+    3
+   ]
+  },
+  {
+   "call": "squares",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "ok": [
+    1,
+    4,
+    9
+   ]
+  },
+  {
+   "call": "graded",
+   "args": [
+    [
+     95,
+     40
+    ]
+   ],
+   "ok": [
+    "A",
+    "F"
+   ]
+  },
+  {
+   "call": "evens",
+   "args": [
+    [
+     1,
+     2,
+     3,
+     4,
+     6
+    ]
+   ],
+   "ok": [
+    2,
+    4,
+    6
+   ]
+  },
+  {
+   "call": "present",
+   "args": [
+    [
+     0,
+     1,
+     "",
+     "a",
+     null,
+     [],
+     [
+      0
+     ],
+     {},
+     false
+    ]
+   ],
+   "ok": [
+    1,
+    "a",
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "call": "labels",
+   "args": [
+    []
+   ],
+   "ok": ""
+  },
+  {
+   "call": "evens",
+   "args": [
+    "abc"
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "total_of_ints",
+   "args": [
+    [
+     1,
+     true,
+     2.5,
+     "3",
+     4,
+     false,
+     null
+    ]
+   ],
+   "ok": 5
+  },
+  {
+   "call": "kinds",
+   "args": [
+    [
+     "a",
+     1,
+     1.5,
+     true,
+     null,
+     [
+      1
+     ],
+     {
+      "k": 1
+     }
+    ]
+   ],
+   "ok": [
+    "str",
+    "int",
+    "float",
+    "int",
+    "other",
+    "container",
+    "container"
+   ]
+  },
+  {
    "call": "maybe",
    "args": [
     true

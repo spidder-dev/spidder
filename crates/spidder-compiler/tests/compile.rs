@@ -1735,6 +1735,32 @@ fn js_errors() {
     rejects("@component\ndef E():\n    return div(use=lambda: 1)\n", "`use=` takes a lambda of one name", 3);
 }
 
+// --- map, filter and isinstance ----------------------------------------------
+
+#[test]
+fn map_and_filter_are_comprehensions() {
+    let source = "def f(xs):\n    return [list(map(str.upper, xs)), list(filter(lambda x: x != \"b\", xs)), list(map(len, xs)), isinstance(xs, (list, dict))]\n\n@component\ndef E():\n    return p(str(f([\"a\"])))\n";
+    let js = compile(source).expect("compiles");
+    // `list(...)` around a list that is new already copies nothing.
+    assert!(js.contains("__rt.list(xs).map((__each1) => __rt.pyUpper(__each1))"), "{js}");
+    assert!(!js.contains("__rt.list(__rt.list("), "{js}");
+    assert!(js.contains(".filter((x) => (x !== \"b\"))"), "{js}");
+    assert!(js.contains("__rt.len(__each1)"), "{js}");
+    assert!(js.contains("__rt.pyIsinstance(xs, [\"list\", \"dict\"])"), "{js}");
+}
+
+#[test]
+fn map_filter_and_isinstance_errors() {
+    let with = |call: &str| format!("def f(xs):\n    return {call}\n\n@component\ndef E():\n    return p(str(f([1])))\n");
+    rejects(&with("list(map(print, xs))"), "`map()` takes a lambda, a builtin such as `str`", 2);
+    rejects(&with("list(map(lambda a, b: a, xs))"), "`map()` takes a lambda of one argument", 2);
+    rejects(&with("list(map(str, xs, xs))"), "`map()` takes a function and one list here", 2);
+    rejects(&with("isinstance(xs, set)"), "`isinstance()` checks str, int, float, bool, list and dict", 2);
+    rejects("def two(a, b):\n    return a\n\ndef f(xs):\n    return list(map(two, xs))\n\n@component\ndef E():\n    return p(str(f([1])))\n", "must take one argument", 5);
+    // The names are Python's, so a helper cannot take them.
+    rejects("def map(f, xs):\n    return xs\n\n@component\ndef E():\n    return p(\"x\")\n", "cannot be named `map`: that name is a Python builtin", 1);
+}
+
 // --- Computed values (Phase 9) ----------------------------------------------
 
 #[test]
