@@ -18,20 +18,47 @@ use super::*;
 use crate::ir::{Assertion, Statement, TestCall};
 use ruff_python_ast::visitor::{self, Visitor};
 
-/// What a test file can import from `spidder.testing`: (Python name, test
-/// runtime function, fewest and most positional arguments).
-pub(super) const TESTING: &[(&str, &str, usize, usize)] = &[
-    ("render", "render", 1, 1),
-    ("click", "click", 1, 1),
-    ("fill", "fill", 2, 2),
-    ("choose", "choose", 2, 2),
-    ("check", "check", 1, 2),
-    ("press", "press", 2, 2),
-    ("submit", "submit", 1, 1),
+/// A function a test file can import from `spidder.testing`.
+pub(super) struct Testing {
+    pub(super) python: &'static str,
+    /// Its function in the test runtime.
+    runtime: &'static str,
+    /// The fewest and most arguments by position.
+    fewest: usize,
+    most: usize,
+    /// The keyword arguments it takes.
+    keywords: &'static [&'static str],
+    /// Whether it waits for the page, so is awaited.
+    waits: bool,
+}
+
+const fn testing(
+    python: &'static str,
+    runtime: &'static str,
+    fewest: usize,
+    most: usize,
+    keywords: &'static [&'static str],
+    waits: bool,
+) -> Testing {
+    Testing { python, runtime, fewest, most, keywords, waits }
+}
+
+pub(super) const TESTING: &[Testing] = &[
+    testing("render", "render", 1, 1, &["url"], true),
+    testing("click", "click", 1, 1, &[], true),
+    testing("fill", "fill", 2, 2, &[], true),
+    testing("choose", "choose", 2, 2, &[], true),
+    testing("check", "check", 1, 2, &[], true),
+    testing("press", "press", 2, 2, &[], true),
+    testing("submit", "submit", 1, 1, &[], true),
+    // `pick(field, "a.png", "b.png")`: any number of files.
+    testing("pick", "pick", 2, usize::MAX, &["type"], true),
+    // Sets up an answer: nothing on the page to wait for.
+    testing("mock_fetch", "mockFetch", 1, 1, &["json", "text", "status", "method", "delay"], false),
 ];
 
 /// The classes of `spidder.testing`, imported only for type hints.
-pub(super) const TYPES: &[&str] = &["Screen", "Element"];
+pub(super) const TYPES: &[&str] = &["Screen", "Element", "FetchMock", "FetchRequest"];
 
 /// What `find`, `find_all` and `has` look for.
 const FIND_OPTIONS: &[&str] = &["text", "role", "name", "label", "css"];
@@ -45,7 +72,7 @@ const TEST_METHODS: &[(&str, &str, bool)] =
 fn python_name(function: &str) -> &str {
     TESTING
         .iter()
-        .map(|(python, runtime, ..)| (*python, *runtime))
+        .map(|testing| (testing.python, testing.runtime))
         .chain(TEST_METHODS.iter().map(|(python, runtime, _)| (*python, *runtime)))
         .find(|(_, runtime)| *runtime == function)
         .map_or(function, |(python, _)| python)
@@ -93,7 +120,9 @@ impl<'a> Visitor<'a> for Waits<'_> {
             self.found |= match call.func.as_ref() {
                 PyExpr::Name(name) => {
                     let id = name.id.as_str();
-                    self.testing.iter().any(|(local, _)| local == id) || self.waiting.iter().any(|helper| helper == id)
+                    self.testing.iter().any(|(local, imported)| {
+                        local == id && TESTING.iter().any(|testing| testing.python == imported && testing.waits)
+                    }) || self.waiting.iter().any(|helper| helper == id)
                 }
                 PyExpr::Attribute(attribute) => TEST_METHODS.iter().any(|(python, _, waits)| {
                     *waits
@@ -141,14 +170,14 @@ impl<'a> Analyser<'a> {
 
     /// The `spidder.testing` function a call is to, by the name this file
     /// imported it as, unless a local name hides it.
-    fn testing_of(&self, call: &ast::ExprCall) -> Option<&'static (&'static str, &'static str, usize, usize)> {
+    fn testing_of(&self, call: &ast::ExprCall) -> Option<&'static Testing> {
         let PyExpr::Name(name) = call.func.as_ref() else { return None };
         let id = name.id.as_str();
         if self.local(id).is_some() {
             return None;
         }
         let (_, imported) = self.testing.iter().find(|(local, _)| local == id)?;
-        TESTING.iter().find(|(python, ..)| python == imported)
+        TESTING.iter().find(|testing| testing.python == imported)
     }
 
     /// The method of a screen or element a call is to: `screen.find(...)`.
@@ -177,11 +206,11 @@ impl<'a> Analyser<'a> {
         let at = expr.range().start();
         match expr {
             PyExpr::Call(call) if self.testing_of(call).is_some() => {
-                let &(python, function, fewest, most) = self.testing_of(call).expect("checked");
+                let testing = self.testing_of(call).expect("checked");
                 if !self.in_test {
-                    return Some(Err(CompileError::new(ErrorKind::TestingOutsideTest { name: python.into() }, at)));
+                    return Some(Err(CompileError::new(ErrorKind::TestingOutsideTest { name: testing.python.into() }, at)));
                 }
-                Some(self.testing_call(call, python, function, fewest, most))
+                Some(self.testing_call(call, testing))
             }
             PyExpr::Call(call) if self.in_test && self.test_method_of(call).is_some() => {
                 let &(python, function, waits) = self.test_method_of(call).expect("checked");
@@ -204,42 +233,48 @@ impl<'a> Analyser<'a> {
     }
 
     /// `render(view)`, `click(el)`, `fill(el, "text")` and the rest.
-    fn testing_call(
-        &self,
-        call: &ast::ExprCall,
-        python: &str,
-        function: &str,
-        fewest: usize,
-        most: usize,
-    ) -> Result<Expr, CompileError> {
+    fn testing_call(&self, call: &ast::ExprCall, testing: &Testing) -> Result<Expr, CompileError> {
         let at = call.range().start();
+        let python = testing.python;
         let problem = |problem: String| CompileError::new(ErrorKind::TestingArguments { name: format!("{python}()"), problem }, at);
         let args = &call.arguments.args;
         if args.iter().any(|arg| matches!(arg, PyExpr::Starred(_))) {
             return Err(problem("takes each argument as it is, not unpacked with `*`".into()));
         }
-        if !call.arguments.keywords.is_empty() {
-            return Err(problem("takes no keyword arguments".into()));
+        let mut options = Vec::new();
+        for keyword in &call.arguments.keywords {
+            let name = keyword.arg.as_ref().map(|arg| arg.as_str());
+            match name {
+                Some(name) if testing.keywords.contains(&name) => options.push((name.to_string(), self.expr(&keyword.value)?)),
+                _ if testing.keywords.is_empty() => return Err(problem("takes no keyword arguments".into())),
+                found => {
+                    let takes: Vec<String> = testing.keywords.iter().map(|keyword| format!("`{keyword}=`")).collect();
+                    let found = found.map_or("`**`".to_string(), |name| format!("`{name}=`"));
+                    return Err(problem(format!("has no {found}. It takes {}", takes.join(", "))));
+                }
+            }
         }
+        let (fewest, most) = (testing.fewest, testing.most);
         if args.len() < fewest || args.len() > most {
             let takes = match (fewest, most) {
                 (low, high) if low == high => format!("{low} argument{}", if low == 1 { "" } else { "s" }),
+                (low, usize::MAX) => format!("at least {low} arguments"),
                 (low, high) => format!("{low} or {high} arguments"),
             };
             return Err(problem(format!("takes {takes}, found {}", args.len())));
         }
-        let (view, values) = if function == "render" {
+        let (view, values) = if python == "render" {
             // What a component returns: an element, a component, several.
             (Some(self.node(&args[0])?), Vec::new())
         } else {
             (None, args.iter().map(|arg| self.expr(arg)).collect::<Result<Vec<_>, _>>()?)
         };
         Ok(Expr::Test(Box::new(TestCall {
-            function: function.into(),
+            function: testing.runtime.into(),
             args: values,
-            options: Vec::new(),
+            options,
             view,
-            waits: true,
+            waits: testing.waits,
             at: at.to_u32(),
         })))
     }

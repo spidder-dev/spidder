@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder test</title>
+<body>
+  <script type="module">
+    // One test's page: `?testing=` the test runtime, `?module=` the test
+    // file, `?name=` the test. It has a real address, so an app with a
+    // Router runs here as it does on a site; `render()` sets the path.
+    // What it reports goes to the page that opened it.
+    const asked = new URLSearchParams(location.search);
+    let result;
+    try {
+      const { run } = await import(asked.get("testing"));
+      result = await run(await import(asked.get("module")), asked.get("name"));
+    } catch (error) {
+      // A file that fails as it loads, before its test can run.
+      result = { passed: false, error: error?.name || "Error", message: String(error?.message ?? error), at: null, ms: 0 };
+    }
+    parent.postMessage(result, "*");
+  </script>
+</body>

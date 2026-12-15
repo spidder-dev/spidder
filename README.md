@@ -1046,6 +1046,44 @@ AssertionError: assert '1' == '5'
   state included, is new in every test.
 - **Shared steps:** other functions in a test file can find, act and
   `assert` too, so tests share steps: `add_todo(screen, "Milk")`.
+- **Files:** `pick(screen.find(label="Photos"), "beach.png")` picks files
+  on a file input, as a person would (`multiple=True` for more than one).
+  Each is a small file named so, with a type from its name, or `type=`.
+- **Pages at a path:** `render(App(), url="/users/42?tab=posts")` opens an
+  app with a `Router` at that path. `screen.url` is the path it is at now,
+  after a link or `navigate()`.
+
+### Standing in for the server
+
+`mock_fetch(url, json=...)` answers what the app fetches from that URL, so a
+test needs no server. Set it up before the app fetches:
+
+```python
+from spidder.testing import render, fill, submit, mock_fetch
+from components.todos import Todos
+
+
+def test_adds_a_todo():
+    mock_fetch("/api/todos", json=[{"title": "Milk"}])
+    added = mock_fetch("/api/todos", method="POST", json={"title": "Eggs"})
+    screen = render(Todos())
+    assert screen.find(role="listitem").text == "Milk"
+    fill(screen.find(label="New todo"), "Eggs")
+    submit(screen.find(label="New todo"))
+    assert added.requests[0].json == {"title": "Eggs"}
+```
+
+- **The answer** is `json=` or `text=`, with `status=` (200 unless given:
+  `status=500` tests what the app does when the server fails) and `method=`
+  (`"GET"` unless given). The newest mock for a method and path answers; a
+  mock with `?` in its URL answers only that query.
+- **What was sent:** `requests` lists each request it answered, with
+  `method`, `url`, `json`, `text`, `form` and `files` (for a form that sends
+  files) and `headers`.
+- **Loading states:** `delay=0.2` answers after 0.2 seconds, so a test can
+  see the page while it waits, then `find` what the answer brings.
+- **Nothing goes out:** a fetch that no mock answers fails the test, with the
+  `mock_fetch(...)` line to add. Uploads with `progress` are answered too.
 
 A test imports what it tests from the project's folder (`components.counter`),
 or from beside it, as pytest does. Test files that do not import
@@ -1064,9 +1102,8 @@ It exits with 0 when every test passes, 1 when one fails, 2 when the tests
 could not run (a test file that does not compile, no browser), and 5 when it
 finds no tests, as pytest does.
 
-Not yet: a test cannot stand in for `fetch`, or start an app with pages at a
-given path. The page has no Tailwind CSS, so a class such as `hidden` does
-not hide an element from `visible`.
+Not yet: the page has no Tailwind CSS, so a class such as `hidden` does not
+hide an element from `visible`.
 
 ## Errors point at your Python
 
