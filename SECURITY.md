@@ -38,7 +38,7 @@ What stays your responsibility, as in any framework:
 
 ## Security review, December 2026
 
-Before the repository opens, we reviewed the compiled code and runtime, `spidder dev`, `spidder build`'s download, the release pipeline and the dependencies. Found and fixed (released in the version after 0.9.0):
+Before the repository opens, we reviewed the compiled code and runtime, `spidder dev`, `spidder build`'s download, the release pipeline and the dependencies. Found and fixed (released in 0.9.1):
 
 - **`javascript:` addresses ran.** In 0.9.0 and earlier, `a(href=value)` and `navigate(value)` passed a `javascript:` address through, so an address from user input could run code when the link was followed. Fixed as described above.
 - **`spidder dev` answered any host name**, which a website could use to read the app under development through DNS rebinding. It now answers localhost only.
