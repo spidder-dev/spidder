@@ -2024,3 +2024,22 @@ def Retry(on_retry: Optional[Callable[[], None]] = None):
     let shown = "from typing import Callable\n\n@component\ndef R(on_retry: Callable[[], None]):\n    return p(on_retry)\n";
     rejects(shown, "`on_retry` is a callback", 5);
 }
+
+#[test]
+fn an_empty_list_branch_renders_nothing() {
+    // `[]` is no children, as `None` is nothing: never the text "[]".
+    let source = r#"
+@component
+def Todos():
+    todos, set_todos = state([])
+    on, set_on = state(False)
+    return div(
+        ul([li(t, key=t) for t in todos] if todos else []),
+        ul([] if on else [li(t, key=t) for t in todos]),
+        p("Saved") if on else [],
+        p(f"{len(todos)} todos" if todos else []),
+    )
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(!js.contains("str([])"), "{js}");
+}
