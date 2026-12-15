@@ -13,8 +13,8 @@ and including the next line matching the regex `end`. Common indentation is
 removed. `compile=` instead quotes the compiler's error output for a Python
 file, and `explain=` the output of `spidderc explain` for one. Paths are relative to the repository root.
 
-    python3 tools/sync-doc-snippets.py docs/PHASE-1.md          # rewrite
-    python3 tools/sync-doc-snippets.py docs/PHASE-1.md --check  # fail if stale
+    python3 tools/sync-doc-snippets.py docs/CONCEPTS.md         # rewrite
+    python3 tools/sync-doc-snippets.py docs/CONCEPTS.md --check # fail if stale
 """
 
 import re
