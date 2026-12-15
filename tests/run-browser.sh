@@ -1,7 +1,20 @@
 #!/usr/bin/env bash
 # Compile the examples and fixtures, then run every tests/browser/*.html page
-# in headless Chrome against the real DOM. Exits non-zero if any check fails.
+# in a headless browser against the real DOM. Exits non-zero if any check fails.
+#
+#   ./tests/run-browser.sh           Chrome, then the Node tests
+#   ./tests/run-browser.sh firefox   the pages in Firefox, through Playwright
+#   ./tests/run-browser.sh webkit    the pages in WebKit, Safari's engine
+#
+# Firefox and WebKit need `npm ci --prefix tests` and
+# `npx --prefix tests playwright install firefox webkit` once.
 set -euo pipefail
+
+browser="${1:-chrome}"
+case "$browser" in
+  chrome|firefox|webkit) ;;
+  *) echo "usage: $0 [chrome|firefox|webkit]" >&2; exit 2 ;;
+esac
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
@@ -15,7 +28,6 @@ done
 # The whole runtime, minified, for the tests that drive it directly.
 ./target/debug/spidderc runtime --out-dir dist/release --release >/dev/null
 
-chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
 status=0
 
 # Pages load over http:// from a local server (tests/serve.py), as an app
@@ -30,6 +42,15 @@ for _ in $(seq 100); do
   sleep 0.05
 done
 base="http://127.0.0.1:$(head -1 "$port_file")"
+
+# Firefox and WebKit: the same pages, through Playwright. The Node tests
+# below don't use a browser, so they run once, in the Chrome run.
+if [ "$browser" != chrome ]; then
+  node tests/run-pages.mjs "$base" "$browser"
+  exit
+fi
+
+chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
 
 # Every page runs twice: against the development build, then against the
 # release bundles, which must behave identically.

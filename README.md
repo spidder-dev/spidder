@@ -1103,6 +1103,7 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 cargo test                                        # 290 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 ./tests/run-browser.sh                            # 1299 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1299 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
@@ -1120,9 +1121,12 @@ tools/sync-components.sh                          # a new copy of spidder.ui fro
 python3 tools/sync-doc-snippets.py docs/PHASE-1.md --check   # docs quote the real output
 ```
 
-The browser suite runs the real compiled output against Chrome's real DOM,
-including a seeded stress test of 5,200 random list operations that checks
-order, row identity, row content and disposal after every step.
+The browser suite runs the real compiled output against the real DOM of
+Chrome, Firefox and WebKit (Safari's engine), including a seeded stress test
+of 5,200 random list operations that checks order, row identity, row content
+and disposal after every step. Firefox and WebKit run through Playwright:
+`npm ci --prefix tests`, then `npx --prefix tests playwright install firefox
+webkit` once. WebKit on Linux is Safari's engine, not Safari on a Mac.
 
 ## Releasing
 

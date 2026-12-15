@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Runs tests/browser in Firefox and WebKit (Safari's engine). Chrome needs none of this: tests/run-browser.sh drives it directly.",
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
