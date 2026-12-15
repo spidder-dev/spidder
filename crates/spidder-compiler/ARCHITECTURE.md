@@ -64,6 +64,7 @@ component's syntax tree. Each file adds the methods for one part of Python:
 | `component_call.rs` | Calling another component: arguments checked, `children=` passed as a slot |
 | `functions.rs` | Calling a helper function the file defines |
 | `statements.rs` | A helper's body: `if`, loops, `try`, `raise`, changes to its own lists and dicts, and Python's scoping (`UnboundLocalError`) |
+| `testing.rs` | Test files (`test_*.py`): `def test_...()`, `spidder.testing` calls, `assert` showing both sides, and which helpers wait (async, awaited where called) |
 | `router.rs` | `Router({...})`: the table of pages, each path and page checked |
 | `events.rs` | `on_click=lambda: ...` and the actions a handler can take |
 | `expr.rs` | Expressions: operators, f-strings, builtins, methods, comprehensions |
@@ -111,6 +112,7 @@ Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
 | `../vendor/` | Files from other projects shipped as they are: Tailwind's in-browser compiler, which `spidder dev` serves (see its README for where each comes from) |
 | `bin/` | The two programs, `spidder` and `spidderc`, both one line into `cli/` |
 | `runtime.js` | The JavaScript the compiled code calls: signals, effects, lists, Python's rules |
+| `testing.js` | The test runtime a compiled test file imports: `render`, finding elements as a person sees them, actions that wait for the page, and `run`, which runs one test and reports where it failed. Written beside `runtime.js` only when a build has tests |
 
 `runtime.js` is deliberately one file. Release builds split it into its
 top-level declarations and keep only those the app uses (`bundle.rs`), so
@@ -149,6 +151,7 @@ commented, which is easiest to read in DevTools.
 | Change `spidder dev`, `build` or `new` | `cli/dev.rs`, `cli/build.rs`, `cli/new.rs` |
 | Change what `spidder check` reports, or its JSON | `cli/check.rs`; a problem's span and JSON in `check.rs`; which errors stop a file in `analyse_module_partly` (`analyse/mod.rs`) |
 | Change how pages are matched, links followed or scroll kept | `router`, `matchRoute`, `followLink`, `goTo` and `restoreScroll` in `runtime.js`; the checks on the table are in `analyse/router.rs`; `--base` and `--host` in `cli/build.rs` |
+| Change what a test can do (`spidder.testing`) | `TESTING`, `TEST_METHODS` and `FIND_OPTIONS` in `analyse/testing.rs`, the function in `testing.js`, its declaration in `python/spidder/testing.py`, and cases in `tests/fixtures/testing/` (checked by `tests/browser/testing.html`) |
 | Change a component in `spidder.ui` | Not here: [spidder-dev/components](https://github.com/spidder-dev/components), then `tools/sync-components.sh` |
 
 ## Checking a change

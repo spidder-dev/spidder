@@ -146,6 +146,9 @@ pub enum Definition {
         body: Vec<Statement>,
         /// Byte offset of the `def`, for the source map.
         at: u32,
+        /// In a test file, whether it waits for the page: an async
+        /// function, awaited where it is called.
+        waits: bool,
     },
     /// `cart, set_cart = state([])` at the top of a file: `cart`, one live
     /// value shared by every component that imports it.
@@ -159,6 +162,9 @@ pub enum Definition {
     /// `@dataclass class Todo: ...`: its fields in order, and the defaults
     /// of those that have one, worked out anew for each instance.
     Record { name: String, fields: Vec<String>, defaults: Vec<(String, Expr)> },
+    /// `def test_counts_up(): ...` in a test file: run by `spidder test`,
+    /// never by an app. Its locals and statements, as a helper's.
+    Test { name: String, locals: Vec<String>, body: Vec<Statement>, at: u32 },
 }
 
 impl Definition {
@@ -169,7 +175,8 @@ impl Definition {
             | Definition::SharedValue { name, .. }
             | Definition::SharedSetter { name, .. }
             | Definition::Js { name, .. }
-            | Definition::Record { name, .. } => name,
+            | Definition::Record { name, .. }
+            | Definition::Test { name, .. } => name,
         }
     }
 }
@@ -187,5 +194,17 @@ impl ModuleIR {
     /// The component with this name.
     pub fn component(&self, name: &str) -> Option<&ComponentIR> {
         self.components.iter().find(|component| component.name == name)
+    }
+
+    /// The names of the file's tests, in order: empty for any file but a
+    /// test file.
+    pub fn tests(&self) -> Vec<&str> {
+        self.definitions
+            .iter()
+            .filter_map(|definition| match definition {
+                Definition::Test { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect()
     }
 }

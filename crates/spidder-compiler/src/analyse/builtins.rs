@@ -103,6 +103,14 @@ impl<'a> Analyser<'a> {
                     Defines::Function | Defines::Js(_) => {}
                     _ => return None,
                 }
+                // A helper that waits for the page is called with `await`,
+                // which a function given as a value is not.
+                if self.waiting.iter().any(|name| name == id) {
+                    return Some(Err(CompileError::new(
+                        ErrorKind::TestWaitsInside { name: format!("{id}()"), inside: "a function given as a value" },
+                        offset,
+                    )));
+                }
                 // Called with one argument: the rest must have defaults.
                 let first = function.params.first().filter(|param| !param.keyword_only);
                 let rest_default = function.params.iter().skip(1).all(|param| param.default.is_some());

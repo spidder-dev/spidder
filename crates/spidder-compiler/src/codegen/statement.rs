@@ -2,7 +2,7 @@
 //! one means; this spells it out.
 
 use super::expr::{js, js_ident, js_string, pattern};
-use crate::ir::{Change, Statement};
+use crate::ir::{Assertion, Change, Statement};
 
 /// Write `statements` at `depth` levels of indentation. `errors` holds the
 /// names of the errors being handled, innermost last, for a bare `raise`.
@@ -117,6 +117,31 @@ fn emit_statement(statement: &Statement, depth: usize, errors: &mut Vec<String>,
         Statement::Raise(None) => {
             let error = errors.last().expect("the analyser allows a bare `raise` only in an `except`");
             out.push_str(&format!("{pad}throw {error};\n"));
+        }
+        Statement::At(at) => out.push_str(&format!("{pad}__t.at({at});\n")),
+        // Each side worked out once, as Python does; the message only if it
+        // fails. `$left` and `$right` are names no Python code can write.
+        Statement::Assert { check, message } => {
+            let message = message.as_ref().map_or("null".to_string(), js);
+            out.push_str(&format!("{pad}{{\n"));
+            match check {
+                Assertion::Truthy(value) => {
+                    out.push_str(&format!("{pad}  const $left = {};\n", js(value)));
+                    out.push_str(&format!(
+                        "{pad}  if (!__rt.truthy($left)) throw __t.failed(null, $left, null, {message});\n"
+                    ));
+                }
+                Assertion::Compare { left, right, op, test } => {
+                    out.push_str(&format!("{pad}  const $left = {};\n", js(left)));
+                    out.push_str(&format!("{pad}  const $right = {};\n", js(right)));
+                    out.push_str(&format!(
+                        "{pad}  if (!{}) throw __t.failed({}, $left, $right, {message});\n",
+                        js(test),
+                        js_string(op)
+                    ));
+                }
+            }
+            out.push_str(&format!("{pad}}}\n"));
         }
     }
 }

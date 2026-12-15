@@ -95,9 +95,9 @@ impl Project {
             return Err(problem.report().to_string());
         }
         // Imported files may hold only helpers and constants; the file that
-        // is compiled must have a component to mount.
+        // is compiled must have a component to mount, or tests to run.
         let entry_module = loader.modules.last().expect("the entry is always loaded");
-        if entry_module.analysis.ir.components.is_empty() {
+        if entry_module.analysis.ir.components.is_empty() && entry_module.analysis.ir.tests().is_empty() {
             return Err(CompileError::new(ErrorKind::NoComponent, 0.into())
                 .report(&entry_module.source, &entry.display().to_string()));
         }
@@ -139,6 +139,11 @@ impl Project {
     /// The file that was asked for.
     pub fn entry(&self) -> &Module {
         self.modules.last().expect("the entry is always loaded")
+    }
+
+    /// Whether any file holds tests, so a build needs the test runtime.
+    pub fn has_tests(&self) -> bool {
+        self.modules.iter().any(|module| !module.analysis.ir.tests().is_empty())
     }
 
     /// Whether any file shows pages with a `Router`, so the app answers at

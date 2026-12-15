@@ -25,6 +25,10 @@ for source in examples/*.py tests/fixtures/*.py; do
   # The same app as a release bundle: tree-shaken and minified.
   ./target/debug/spidderc "$source" --out-dir dist/release --release >/dev/null
 done
+# Test files, run by tests/browser/testing.html as `spidder test` runs them.
+for source in tests/fixtures/testing/test_*.py; do
+  ./target/debug/spidderc "$source" --out-dir dist/testing >/dev/null
+done
 # The whole runtime, minified, for the tests that drive it directly.
 ./target/debug/spidderc runtime --out-dir dist/release --release >/dev/null
 

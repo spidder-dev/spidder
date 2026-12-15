@@ -40,6 +40,22 @@ pub enum Statement {
     /// `raise ValueError("...")`, or a bare `raise` inside an `except`,
     /// which raises the error being handled again (`None`).
     Raise(Option<Raised>),
+    /// In a test, where the next statement is, as a byte offset: a failure
+    /// is reported there.
+    At(u32),
+    /// `assert test, message`, in a test file.
+    Assert { check: Assertion, message: Option<Expr> },
+}
+
+/// What an `assert` checks.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Assertion {
+    /// `assert value`: Python's truthiness.
+    Truthy(Expr),
+    /// `assert left == right`, and the other comparisons: each side is
+    /// worked out once, and both are shown if it fails. `test` reads them
+    /// as `$left` and `$right`.
+    Compare { left: Expr, right: Expr, op: &'static str, test: Expr },
 }
 
 /// An error raised by `raise`: its Python name and its message.

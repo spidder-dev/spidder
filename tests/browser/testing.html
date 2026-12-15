@@ -1,0 +1,103 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Test files</title>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Test files (tests/fixtures/testing): each test runs in a page of its
+  // own, an iframe, as `spidder test` runs it, through testing.js's `run`.
+  // test_widgets.py must pass, every test; test_failing.py must fail, each
+  // test with its error, its message and its line. Tests run only against
+  // the development build, so `?release` runs the same.
+  const dir = new URL("../../dist/testing/", location.href).href;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+
+  /** Run one test in a fresh iframe, and give what `run` reported. */
+  function runInFrame(file, name) {
+    return new Promise((resolve) => {
+      const frame = document.createElement("iframe");
+      const onMessage = (event) => {
+        if (event.source !== frame.contentWindow) return;
+        removeEventListener("message", onMessage);
+        frame.remove();
+        resolve(event.data);
+      };
+      addEventListener("message", onMessage);
+      frame.srcdoc = `<!doctype html><body><script type="module">
+        import { run } from ${JSON.stringify(dir + "testing.js")};
+        import * as tests from ${JSON.stringify(dir + file + ".js")};
+        parent.postMessage(await run(tests, ${JSON.stringify(name)}), "*");
+      <\/script>`;
+      document.body.appendChild(frame);
+    });
+  }
+
+  /** The 1-based line of a byte offset in `source`. */
+  function lineOf(source, offset) {
+    const bytes = new TextEncoder().encode(source).slice(0, offset);
+    return new TextDecoder().decode(bytes).split("\n").length;
+  }
+
+  try {
+    // Every test in test_widgets.py passes, in a page of its own.
+    const widgets = await import(dir + "test_widgets.js");
+    const names = Object.keys(widgets).filter((name) => name.startsWith("test_"));
+    check(names.length === 10, `test_widgets.py has its 10 tests (${names.length})`);
+    for (const name of names) {
+      const result = await runInFrame("test_widgets", name);
+      check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
+    }
+
+    // Every test in test_failing.py fails: (error, part of the message, the
+    // line it fails on, by what it says).
+    const source = await (await fetch("../fixtures/testing/test_failing.py")).text();
+    const expected = {
+      test_compares: ["AssertionError", "assert '2' == '3'", `.text == "3"`],
+      test_asserts_a_value: ["AssertionError", "assert False", `assert screen.has(text="Nothing like this")`],
+      test_says_why: ["AssertionError", "arithmetic", `assert 1 + 1 == 3`],
+      test_finds_nothing: ["LookupError", "find(text='Add') found nothing. The page shows: '0+-'", `screen.find(text="Add")`],
+      test_finds_nothing_by_role: [
+        "LookupError",
+        "find(role='button', name='Add') found nothing. Elements with role 'button': '+', '-'.",
+        `name="Add")`,
+      ],
+      test_finds_too_many: [
+        "LookupError",
+        `find(role='button') found 2 elements: <button "+">, <button "-">. Say which, or use find_all()`,
+        `screen.find(role="button")`,
+      ],
+      test_clicks_a_disabled_button: ["RuntimeError", `click(): <button "-"> is disabled`, `click(screen.find(text="-"))`],
+      test_fills_a_button: ["TypeError", `fill() takes a text box, not <button "Add">`, `fill(screen.find(text="Add")`],
+      test_reports_an_app_error: ["ZeroDivisionError", "division", `click(screen.find(role="button"))`],
+      test_raises: ["ValueError", "on purpose", `raise ValueError`],
+      test_reads_an_unknown_attribute: ["AttributeError", "an element has no attribute 'colour'", `.colour == "red"`],
+      test_fails_in_a_helper: ["AssertionError", "assert '1 left' == '5 left'", `text == f"{n} left"`],
+    };
+    const failing = await import(dir + "test_failing.js");
+    const failingNames = Object.keys(failing).filter((name) => name.startsWith("test_"));
+    check(
+      failingNames.length === Object.keys(expected).length,
+      `test_failing.py has its ${Object.keys(expected).length} tests (${failingNames.length})`,
+    );
+    for (const name of failingNames) {
+      const result = await runInFrame("test_failing", name);
+      const [error, message, where] = expected[name] ?? ["?", "?", "?"];
+      const line = source.split("\n")[lineOf(source, result.at) - 1] ?? "";
+      check(
+        !result.passed && result.error === error && result.message.includes(message) && line.includes(where),
+        `${name} fails with ${error}: ${message}, at the line with ${where} ` +
+          `(${result.passed ? "it passed" : `${result.error}: ${result.message}, at ${JSON.stringify(line.trim())}`})`,
+      );
+    }
+  } catch (error) {
+    check(false, `the page ran without errors (${error.message})`);
+  }
+
+  document.getElementById("results").textContent =
+    lines.join("\n") + `\nRESULT: ${failed === 0 ? "ALL PASSED" : `${failed} FAILED`}\n`;
+</script>

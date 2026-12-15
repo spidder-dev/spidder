@@ -102,11 +102,15 @@ pub(super) fn js(expr: &Expr) -> String {
                 LogicalOp::And => "__rt.and",
                 LogicalOp::Or => "__rt.or",
             };
+            // In a test, a later operand that waits is an async thunk, and
+            // what it gives is awaited: `screen.has(...) and screen.has(...)`.
+            let waits = operands.iter().skip(1).any(Expr::waits);
+            let thunk = if waits { "async () =>" } else { "() =>" };
             let mut rendered = js(operands.last().expect("at least two operands"));
             for operand in operands.iter().rev().skip(1) {
-                rendered = format!("{func}({}, () => {rendered})", js(operand));
+                rendered = format!("{func}({}, {thunk} {rendered})", js(operand));
             }
-            rendered
+            if waits { format!("(await {rendered})") } else { rendered }
         }
 
         Expr::Cond { test, then, otherwise } => {
@@ -161,6 +165,17 @@ pub(super) fn js(expr: &Expr) -> String {
         Expr::Comprehension { elt, var, unpack, source, conditions } => {
             // `for i, t in ...` destructures the item: `([i, t]) => ...`.
             let param = pattern(var, unpack);
+            // In a test, an item or condition that waits: one item at a
+            // time, in order, as Python runs it.
+            if elt.waits() || conditions.iter().any(Expr::waits) {
+                let test = if conditions.is_empty() {
+                    "null".to_string()
+                } else {
+                    let tests: Vec<String> = conditions.iter().map(js).collect();
+                    format!("async ({param}) => {}", tests.join(" && "))
+                };
+                return format!("(await __t.comprehension({}, {test}, async ({param}) => {}))", js(source), js(elt));
+            }
             let mut out = js(source);
             if !conditions.is_empty() {
                 let tests: Vec<String> = conditions.iter().map(js).collect();
@@ -188,6 +203,24 @@ pub(super) fn js(expr: &Expr) -> String {
             if *negated { format!("(!{call})") } else { call }
         }
         Expr::Lambda { param, body } => format!("(({}) => {})", js_ident(param), js(body)),
+
+        // `testing.js`, imported as `__t`. What waits is awaited: the test
+        // is an async function.
+        Expr::Test(call) => {
+            let mut parts = Vec::new();
+            if let Some(view) = &call.view {
+                parts.push(super::view::closure("", Some(view), &mut 0));
+            }
+            parts.extend(call.args.iter().map(js));
+            if !call.options.is_empty() {
+                let pairs: Vec<String> =
+                    call.options.iter().map(|(name, value)| format!("{}: {}", js_string(name), js(value))).collect();
+                parts.push(format!("{{{}}}", pairs.join(", ")));
+            }
+            let called = format!("__t.{}({})", call.function, parts.join(", "));
+            if call.waits { format!("(await {called})") } else { called }
+        }
+        Expr::Await { value, .. } => format!("(await {})", js(value)),
     }
 }
 

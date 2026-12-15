@@ -115,6 +115,10 @@ impl<'a> Analyser<'a> {
         for param in &signature.params {
             self.locals.push((param.name.clone(), LocalKind::Value));
         }
+        // In a test file, a helper is test code: it may find, act and
+        // `assert`, and is async if it waits.
+        self.in_test = self.test_file;
+        let waits = self.waiting.contains(&signature.name);
         let names: Vec<String> = signature.params.iter().map(|param| param.name.clone()).collect();
         let (locals, body) = self.helper_body(func, &names)?;
         let params = signature
@@ -122,7 +126,7 @@ impl<'a> Analyser<'a> {
             .iter()
             .map(|param| (param.name.clone(), param.default.clone()))
             .collect();
-        Ok(Definition::Function { name: signature.name.clone(), params, locals, body, at: func.range().start().to_u32() })
+        Ok(Definition::Function { name: signature.name.clone(), params, locals, body, at: func.range().start().to_u32(), waits })
     }
 
 }

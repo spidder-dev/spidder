@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::expr::arith_op;
 use super::*;
-use crate::ir::{Change, Except, Raised, Statement};
+use crate::ir::{Assertion, Change, Except, Raised, Statement};
 
 /// The errors `raise` and `except` can name. The runtime's `pyCatches`
 /// knows which is a kind of which (a `KeyError` is a `LookupError`).
@@ -68,6 +68,8 @@ struct Body {
     /// How many loops, and `except` clauses, the statement read is inside.
     loops: usize,
     excepts: usize,
+    /// Whether it is a test's body, whose statements say where they are.
+    test: bool,
 }
 
 /// Whether a point in the body can be reached, and which locals are
@@ -112,7 +114,7 @@ impl<'a> Analyser<'a> {
             self.locals.push((name.clone(), LocalKind::Value));
         }
         let made = made_here(&func.body, &locals);
-        let mut body = Body { locals, made, loops: 0, excepts: 0 };
+        let mut body = Body { locals, made, loops: 0, excepts: 0, test: self.in_test };
         let mut flow = Flow { reachable: true, assigned: BTreeSet::new() };
         // A docstring first is documentation, not a statement.
         let statements = match func.body.split_first() {
@@ -129,6 +131,10 @@ impl<'a> Analyser<'a> {
         for stmt in stmts {
             if let Some(statement) = self.statement(stmt, body, flow)? {
                 out.push(Statement::Mark(stmt.range().start().to_u32()));
+                // A test says where it is, so a failure is reported there.
+                if body.test {
+                    out.push(Statement::At(stmt.range().start().to_u32()));
+                }
                 out.push(statement);
             }
         }
@@ -199,6 +205,22 @@ impl<'a> Analyser<'a> {
             Stmt::Global(_) | Stmt::Nonlocal(_) => return bad("`global` or `nonlocal`: return the new value instead"),
             Stmt::With(_) => return bad("a `with` block"),
             Stmt::Match(_) => return bad("a `match` statement: use `if` and `elif`"),
+            Stmt::Assert(assert) if self.in_test => {
+                let check = match assert.test.as_ref() {
+                    // `assert a == b`: both sides shown if it fails.
+                    PyExpr::Compare(compare) if compare.ops.len() == 1 => {
+                        let left = self.value(&compare.operands[0], body, flow)?;
+                        let right = self.value(&compare.operands[1], body, flow)?;
+                        self.assertion_check(compare.ops[0], left, right)
+                    }
+                    other => Assertion::Truthy(self.value(other, body, flow)?),
+                };
+                let message = assert.msg.as_deref().map(|message| self.value(message, body, flow)).transpose()?;
+                self.assertion(check, message)
+            }
+            Stmt::Assert(_) if self.test_file => {
+                return bad("`assert` outside a test: assert in the test, `def test_...():`, or raise an error");
+            }
             Stmt::Assert(_) => return bad("`assert`: raise an error instead, `if not ok: raise ValueError(\"...\")`"),
             _ => return bad("this statement"),
         };
@@ -211,12 +233,14 @@ impl<'a> Analyser<'a> {
     /// guarded, so it raises `UnboundLocalError` as Python does.
     fn value(&self, expr: &PyExpr, body: &Body, flow: &Flow) -> Result<Expr, CompileError> {
         let value = self.expr(expr)?;
+        testing::check_waits(&value)?;
         Ok(self.guarded(value, body, flow))
     }
 
     /// The test of an `if` or `while`, with Python's truthiness.
     fn test(&self, expr: &PyExpr, body: &Body, flow: &Flow) -> Result<Expr, CompileError> {
         let test = self.expr(expr)?;
+        testing::check_waits(&test)?;
         Ok(self.guarded(self.truthy(test), body, flow))
     }
 
@@ -331,8 +355,9 @@ impl<'a> Analyser<'a> {
             ))
         };
         let PyExpr::Call(call) = line else { return drops() };
-        // A JavaScript function, called for what it does.
-        if self.js_of(call).is_some() {
+        // A JavaScript function, called for what it does; in a test, the test
+        // runtime: `click(button)`, or `screen.find(...)` to say it is there.
+        if self.js_of(call).is_some() || self.is_testing_call(line) {
             return Ok(Statement::Call(self.value(line, body, flow)?));
         }
         let PyExpr::Attribute(attribute) = call.func.as_ref() else { return drops() };
@@ -486,6 +511,7 @@ impl<'a> Analyser<'a> {
             _ => return bad("this loop target: use a name, or names, `for i, item in ...`"),
         };
         let source = self.expr(&stmt.iter)?;
+        testing::check_waits(&source)?;
         let source = self.guarded(self.iterable(source), body, flow);
         let mut inside = flow.clone();
         if unpack.is_empty() {
