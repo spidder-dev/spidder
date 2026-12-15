@@ -20,6 +20,32 @@ spidder writes the JavaScript that runs in the browsers of everyone who uses an 
 
 Problems in `spidder.ui`'s components can be reported the same way, or to [spidder-dev/components](https://github.com/spidder-dev/components/security/advisories/new).
 
+## What spidder does for you
+
+- **Text is text.** Everything an app shows is written as text or as an attribute's value, never as HTML: the runtime has no `innerHTML`, `eval` or `new Function`. A user's input can't become markup.
+- **Only known attributes.** An element takes a fixed list of attributes, plus `aria_` and `data_` ones. There is no way to write `onclick="..."`, `srcdoc` or a `<script>`, `<iframe>` or `<object>` element from Python.
+- **No `javascript:` addresses.** A literal one in `href=` or `src=` is a compile error. One worked out while the app runs (text a user typed, an answer from a server) is left off the link, and `navigate()` refuses one. Browsers read `" Java\tScript:"` as one too, and so does spidder.
+- **`spidder dev` stays on your machine.** It listens on 127.0.0.1 only, serves `public/` without following `..` or links out of it, and answers only requests for localhost's names, so another website can't read your app by pointing its own name at your machine (DNS rebinding). For a forwarded address, `spidder dev --allow-host NAME`.
+- **Downloads are checked.** The Tailwind program `spidder build` downloads is kept only if its SHA-256 matches Tailwind's published checksum; otherwise it is deleted, never run.
+- **Releases are built in CI and published without a stored token**, through PyPI's trusted publishing, by actions pinned to exact commits.
+
+What stays your responsibility, as in any framework:
+
+- **`@js` and `use=` run your JavaScript as it is.** Code you call there can do anything JavaScript can, including writing HTML.
+- **`navigate()` and links go where the value says.** If an address comes from a user (`?next=` after a login, say), check it is one of your own pages before sending people there.
+- **`style=` from a user** can change how the page looks; don't pass one through unchecked.
+- **What the server accepts.** Checks in the browser help people fill in a form; your API still has to check every request itself.
+
+## Security review, December 2026
+
+Before the repository opens, we reviewed the compiled code and runtime, `spidder dev`, `spidder build`'s download, the release pipeline and the dependencies. Found and fixed (released in the version after 0.9.0):
+
+- **`javascript:` addresses ran.** In 0.9.0 and earlier, `a(href=value)` and `navigate(value)` passed a `javascript:` address through, so an address from user input could run code when the link was followed. Fixed as described above.
+- **`spidder dev` answered any host name**, which a website could use to read the app under development through DNS rebinding. It now answers localhost only.
+- **CI** used actions by tag, which their owners can move; they are pinned to commits now, and checkouts no longer keep the job's token where no step needs it.
+
+Checked and found sound: text and attribute writes, the attribute allow-list, `public/` file serving (including links pointing out of it), the dev error page's escaping, the Tailwind checksum, trusted publishing, and every Rust dependency in `Cargo.lock` against the RustSec and OSV advisory databases (no known advisories).
+
 ## Supported versions
 
 Fixes go into the newest release of [spidder](https://pypi.org/project/spidder/). `pip install -U spidder` gets it.

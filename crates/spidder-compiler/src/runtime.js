@@ -370,12 +370,31 @@ function appBase() {
  * An address in the app: a path starting with `/` gets the app's folder in
  * front, so `a(href="/people")` works wherever the app is served. Anything
  * else (another site, `//cdn...`, `#top`, a relative path) is left as it is.
+ *
+ * Except a `javascript:` address, which runs code when the link is followed:
+ * if one comes from text a user typed or a server sent, following the link
+ * runs the attacker's code in your app. It is left off instead (`None`, so
+ * the attribute is removed), with an error in the console saying why.
  */
 export function appUrl(value) {
-  if (typeof value === "string" && value.startsWith("/") && !value.startsWith("//")) {
+  if (typeof value !== "string") return value;
+  if (isScriptUrl(value)) {
+    console.error(`spidder left out a javascript: address, which would run code when followed: ${value.slice(0, 80)}`);
+    return null;
+  }
+  if (value.startsWith("/") && !value.startsWith("//")) {
     return appBase() + value;
   }
   return value;
+}
+
+/**
+ * Whether the browser would treat `url` as a `javascript:` address. Browsers
+ * ignore leading spaces and control characters, and tabs and line breaks
+ * anywhere, so `" java\tscript:..."` is one too.
+ */
+function isScriptUrl(url) {
+  return /^javascript:/i.test(String(url).replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+/, ""));
 }
 
 /**
@@ -539,9 +558,16 @@ function followLink(event) {
  * visit takes the place of the current one instead, as for a search box
  * that updates `?q=` while typing. A path starting with `/` is within the
  * app's folder. A full URL to another site is opened the ordinary way.
+ *
+ * A `javascript:` address is refused with an error: opening one would run
+ * its code, and the address may have come from a user.
  */
 export function navigate(to, replace = false) {
-  const target = new URL(appUrl(str(to)), location.href);
+  const address = str(to);
+  if (isScriptUrl(address)) {
+    throw new Error(`navigate() refused a javascript: address, which would run code: ${address.slice(0, 80)}`);
+  }
+  const target = new URL(appUrl(address), location.href);
   if (target.origin !== location.origin) {
     location.assign(target.href);
     return;

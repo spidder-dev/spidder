@@ -32,8 +32,11 @@ pub(crate) fn library() -> &'static Library {
 const USAGE: &str = "usage:
   spidder new <folder>                          start a project
   spidder dev [app.py] [--port N] [--component NAME] [--api URL]
+              [--allow-host NAME]
                                                 serve with live reload; --api forwards
-                                                /api/ requests to your backend
+                                                /api/ requests to your backend;
+                                                --allow-host answers a forwarded
+                                                address besides localhost
   spidder build [app.py] [--out-dir DIR] [--component NAME] [--no-css]
                 [--base /FOLDER/] [--host HOST] [--source-map]
                                                 build dist/ for production; --base for
@@ -159,12 +162,17 @@ fn dev_command(args: &[String]) -> ExitCode {
     let mut port = 8000u16;
     let mut component = None;
     let mut api = setting("api");
+    let mut allow_hosts = Vec::new();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--api" => match args.next() {
                 Some(url) => api = Some(url.clone()),
                 None => return usage_error("--api needs the backend's address, e.g. http://127.0.0.1:5000"),
+            },
+            "--allow-host" => match args.next() {
+                Some(name) => allow_hosts.push(name.to_ascii_lowercase()),
+                None => return usage_error("--allow-host needs a host name, e.g. abc-8000.app.github.dev"),
             },
             "--port" => match args.next().and_then(|value| value.parse().ok()) {
                 Some(value) => port = value,
@@ -189,7 +197,7 @@ fn dev_command(args: &[String]) -> ExitCode {
     if let Err(err) = tailwind::theme() {
         eprintln!("warning: {err}. Using the default accent.");
     }
-    match dev::serve(dev::Options { input, port, component, api }) {
+    match dev::serve(dev::Options { input, port, component, api, allow_hosts }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");

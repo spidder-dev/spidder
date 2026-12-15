@@ -49,9 +49,10 @@ jobs:
       build: ${{ steps.decide.outputs.build }}
       publish: ${{ steps.decide.outputs.publish }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # Kept: `git ls-remote` below reads the tags of this (private) repository.
       - id: decide
         shell: bash
         run: |
@@ -118,10 +119,11 @@ jobs:
           - { os: macos-15-intel, target: aarch64, test: false }
           - { os: windows-latest, target: x64, test: true }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ needs.version.outputs.sha }}
-      - uses: PyO3/maturin-action@v1
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           target: ${{ matrix.target }}
           args: --release --out dist
@@ -131,7 +133,7 @@ jobs:
           rust-toolchain: stable
       # Check the wheel installs and works.
       - if: matrix.test
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - if: matrix.test
@@ -144,7 +146,7 @@ jobs:
           python -c "from spidder.ui import Button"
           spidder new smoke
           cd smoke && spidder build --no-css && test -f dist/index.html
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}
           path: dist
@@ -154,14 +156,15 @@ jobs:
     if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ needs.version.outputs.sha }}
-      - uses: PyO3/maturin-action@v1
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           command: sdist
           args: --out dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: sdist
           path: dist
@@ -175,7 +178,7 @@ jobs:
       # Lets PyPI verify this workflow; no stored token.
       id-token: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
           merge-multiple: true
@@ -183,15 +186,16 @@ jobs:
       # spidder-0.1.0...).
       - name: Check the files are the version being released
         shell: bash
+        env:
+          version: ${{ needs.version.outputs.version }}
         run: |
-          version="${{ needs.version.outputs.version }}"
           ls dist
           test -f "dist/spidder-$version.tar.gz" || {
             echo "::error::no dist/spidder-$version.tar.gz: the files aren't version $version"
             exit 1
           }
       # skip-existing: re-running after a later step failed doesn't fail here.
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           skip-existing: true
 
@@ -202,8 +206,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ needs.version.outputs.sha }}
       - shell: bash
         env:

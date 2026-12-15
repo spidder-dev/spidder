@@ -338,3 +338,30 @@ fn the_page_loads_nothing_from_the_network() {
     let (status, map) = get(&server, "/app.js.map");
     assert!(status.contains("200") && map.contains("\"sources\":[\"app.py\"]"), "{status}\n{map}");
 }
+
+#[test]
+fn only_requests_for_localhost_are_answered() {
+    // DNS rebinding: another website's name pointed at 127.0.0.1. The
+    // browser still sends that name, and nothing is answered for it: not
+    // the page, the app's code, its files, or the API behind --api.
+    let backend = fake_backend();
+    let file = temp_file("rebinding", APP);
+    let server = start(&file, &["--api", &format!("http://127.0.0.1:{backend}")]);
+    for path in ["/", "/rebinding.js", "/runtime.js", "/api/todos"] {
+        let (status, body) = request(&server, &format!("GET {path} HTTP/1.1\r\nHost: evil.example:8000\r\n\r\n"));
+        assert!(status.contains("403"), "{path}: {status}");
+        assert!(body.contains("spidder dev --allow-host evil.example"), "{body}");
+    }
+    // The names of this machine are answered, as are requests with no name.
+    for host in ["localhost:8000", "127.0.0.1:8000", "[::1]:8000", "app.localhost:8000"] {
+        let (status, _) = request(&server, &format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n"));
+        assert!(status.contains("200"), "{host}: {status}");
+    }
+    let (status, _) = request(&server, "GET / HTTP/1.0\r\n\r\n");
+    assert!(status.contains("200"), "{status}");
+
+    // A forwarded address, once allowed.
+    let allowed = start(&file, &["--allow-host", "abc-8000.app.github.dev"]);
+    let (status, _) = request(&allowed, "GET / HTTP/1.1\r\nHost: abc-8000.app.github.dev\r\n\r\n");
+    assert!(status.contains("200"), "{status}");
+}

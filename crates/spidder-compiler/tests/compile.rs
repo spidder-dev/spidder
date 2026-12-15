@@ -1956,6 +1956,21 @@ def D():
 }
 
 #[test]
+fn a_literal_javascript_address_is_refused() {
+    let body = |call: &str| format!("@component\ndef L():\n    return {call}\n");
+    for address in ["javascript:alert(1)", "JavaScript:void(0)", "  javascript:x", "java\\tscript:x"] {
+        rejects(&body(&format!("a(\"x\", href=\"{address}\")")), "a `javascript:` address runs code", 3);
+    }
+    rejects(&body("img(src=\"javascript:x\")"), "use `on_click=`", 3);
+    // An address that only mentions javascript is an ordinary one.
+    compile(&body("a(\"x\", href=\"/docs/javascript:intro\")")).expect("compiles");
+    compile(&body("a(\"x\", href=\"https://example.com/javascript\")")).expect("compiles");
+    // One worked out while the app runs goes through the runtime, which leaves it off.
+    let source = "@component\ndef L():\n    to, set_to = state(\"\")\n    return a(\"x\", href=to)\n";
+    assert!(compile(source).expect("compiles").contains("__rt.appUrl(to.get())"));
+}
+
+#[test]
 fn keydown_on_a_custom_widget_keeps_the_page_still() {
     let source = r#"
 @component
