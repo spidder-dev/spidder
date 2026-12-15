@@ -327,3 +327,37 @@ fn help_is_help_never_a_folder_or_a_file() {
     assert_eq!(out.status.code(), Some(2));
     assert!(text(&out.stderr).contains("spidder new <folder>"));
 }
+
+#[test]
+fn explain_json_is_one_line_and_a_file_that_does_not_compile_prints_none() {
+    let dir = folder("explain-json");
+    let app = "from spidder import component, p, state\n\n@component\ndef App():\n    count, set_count = state(0)\n    return p(f\"{count}\")\n";
+    std::fs::write(dir.join("app.py"), app).unwrap();
+    let out = spidder(&dir, &["explain", "--json"], None);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let json = text(&out.stdout);
+    assert_eq!(json.lines().count(), 1, "{json}");
+    assert!(json.starts_with(r#"{"version":1,"file":"app.py","components":[{"name":"App","line":4,"column":5,"#), "{json}");
+    assert!(
+        json.contains(
+            r#"{"name":"count","kind":"state","detail":null,"line":5,"column":5,"handler_reads":0,"wires":[{"target":"text in <p>","line":6,"column":12,"context":null}]}"#
+        ),
+        "{json}"
+    );
+    // The flag goes before or after the file.
+    let named = spidder(&dir, &["explain", "--json", "app.py"], None);
+    assert_eq!(text(&named.stdout), json);
+    let after = spidder(&dir, &["explain", "app.py", "--json"], None);
+    assert_eq!(text(&after.stdout), json);
+
+    let wrong = spidder(&dir, &["explain", "--jsno"], None);
+    assert_eq!(wrong.status.code(), Some(2));
+    assert!(text(&wrong.stderr).contains("unknown option for explain: --jsno"), "{}", text(&wrong.stderr));
+
+    // A file that does not compile: its error, as `explain` gives it, and no JSON.
+    std::fs::write(dir.join("app.py"), app.replace("{count}", "{coutn}")).unwrap();
+    let broken = spidder(&dir, &["explain", "--json"], None);
+    assert_eq!(broken.status.code(), Some(1));
+    assert_eq!(text(&broken.stdout), "");
+    assert!(text(&broken.stderr).contains("`coutn` is not defined"), "{}", text(&broken.stderr));
+}

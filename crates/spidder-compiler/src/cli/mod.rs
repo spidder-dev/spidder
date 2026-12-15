@@ -49,7 +49,8 @@ const USAGE: &str = "usage:
                                                 (github, netlify, vercel, cloudflare,
                                                 surge) for an app with pages, and
                                                 --source-map to map errors to Python
-  spidder explain [app.py]                      show what each value updates
+  spidder explain [app.py] [--json]             show what each value updates; --json
+                                                for editors
   spidder check [FILE.py ...] [--json]          every error and warning in the app (or
                                                 in these files) and what they import,
                                                 without building; --json for editors
@@ -305,7 +306,12 @@ fn production_command(args: &[String]) -> ExitCode {
 
 /// `spidder explain [app.py]`: print each live value and the wires it drives.
 fn explain_command(args: &[String]) -> ExitCode {
-    let given = match args {
+    let json = args.iter().any(|arg| arg == "--json");
+    let files: Vec<&String> = args.iter().filter(|arg| *arg != "--json").collect();
+    if let Some(flag) = files.iter().find(|arg| arg.starts_with('-')) {
+        return usage_error(&format!("unknown option for explain: {flag}"));
+    }
+    let given = match files.as_slice() {
         [] => None,
         [input] => Some(PathBuf::from(input)),
         _ => return usage_error("explain takes at most one component file"),
@@ -320,10 +326,11 @@ fn explain_command(args: &[String]) -> ExitCode {
     match crate::project::Project::load_with(Path::new(input), library()) {
         Ok(project) => {
             let entry = project.entry();
-            print!(
-                "{}",
-                crate::explain::explain_module(&entry.analysis.ir, &entry.source, input)
-            );
+            if json {
+                println!("{}", crate::explain::explain_module_json(&entry.analysis.ir, &entry.source, input));
+            } else {
+                print!("{}", crate::explain::explain_module(&entry.analysis.ir, &entry.source, input));
+            }
             ExitCode::SUCCESS
         }
         Err(report) => {

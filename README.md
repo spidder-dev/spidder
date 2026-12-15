@@ -133,6 +133,20 @@ Counter (line 5)
 Compare the generated output for the counter above: the `<h1>` text gets its own
 text node and its own effect, while the static `"Increment"` label gets neither.
 
+`spidder explain --json` prints the same as one line of JSON, for editors:
+
+```json
+{"version":1,"file":"examples/counter.py","components":[{"name":"Counter","line":5,"column":5,"values":[{"name":"count","kind":"state","detail":null,"line":6,"column":5,"handler_reads":1,"wires":[{"target":"text in <h1>","line":11,"column":13,"context":null}]}],"static_elements":3,"static_texts":1}],"totals":{"components":1,"values":1,"wires":1,"static_elements":3,"static_texts":1}}
+```
+
+Each live value has a `kind` (`state`, `prop`, `fetched`, `sent`,
+`computed`, `url`, `row`, `given`, `navigation` or `shared`), where it is made,
+how many event handlers read it, and its wires: each one's `target`, where
+it is, and when it is written if that is limited (`"in each row"`). Lines
+and columns count from 1, and columns count characters, as in
+`spidder check --json`; a place there is none of, such as shared state made
+in another file, is `null`.
+
 ## Conditional rendering
 
 Use Python's own conditional expression. There is no new syntax to learn.

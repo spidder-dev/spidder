@@ -14,6 +14,9 @@
 //!
 //! The report is read straight off the IR the code generator uses, so it
 //! cannot drift from the code that actually runs.
+//!
+//! `spidder explain --json` gives the same report as one line of JSON, for
+//! editors: see [`explain_module_json`].
 
 use std::fmt::Write as _;
 
@@ -55,6 +58,91 @@ pub fn explain_module(module: &ModuleIR, source: &str, filename: &str) -> String
     out
 }
 
+/// Explain every component in `source` as JSON: see [`explain_module_json`].
+pub fn explain_json(source: &str, filename: &str) -> Result<String, CompileError> {
+    let module = crate::analyse::analyse(source)?;
+    Ok(explain_module_json(&module, source, filename))
+}
+
+/// The report as one line of JSON, for editors:
+///
+/// ```text
+/// {"version":1,"file":"app.py","components":[{"name","line","column",
+///   "values":[{"name","kind","detail","line","column","handler_reads",
+///     "wires":[{"target","line","column","context"}]}],
+///   "static_elements","static_texts"}],
+///  "totals":{"components","values","wires","static_elements","static_texts"}}
+/// ```
+///
+/// Lines are 1-based and columns count characters from 1, as in `spidder
+/// check --json`. A place that has none (shared state, defined in another
+/// file; text with no element around it) is `null`. `kind` is one of
+/// `state`, `fetched`, `sent`, `computed`, `url`, `prop`, `row`, `given`,
+/// `navigation` and `shared`; `detail` says whose a `row` or `given` value
+/// is, and is `null` for the others. `context` is when a wire is written,
+/// if that is limited: `"in each row"`.
+pub fn explain_module_json(module: &ModuleIR, source: &str, filename: &str) -> String {
+    use crate::check::json_string;
+    let number = |n: usize| if n == 0 { "null".to_string() } else { n.to_string() };
+    let mut totals = Totals::default();
+    let mut components = Vec::new();
+    for component in &module.components {
+        let report = Explainer::new(source, component).run();
+        totals.add(&report);
+        let (line, column) = crate::error::line_col(source, component.at as usize);
+        let values: Vec<String> = report
+            .live
+            .iter()
+            .map(|live| {
+                let wires: Vec<String> = live
+                    .wires
+                    .iter()
+                    .map(|wire| {
+                        format!(
+                            r#"{{"target":{},"line":{},"column":{},"context":{}}}"#,
+                            json_string(&wire.target),
+                            number(wire.line),
+                            number(wire.column),
+                            wire.context.as_deref().map_or("null".to_string(), json_string),
+                        )
+                    })
+                    .collect();
+                let detail = match live.kind {
+                    Kind::Row | Kind::Given => json_string(&live.detail),
+                    _ => "null".to_string(),
+                };
+                format!(
+                    r#"{{"name":{},"kind":"{}","detail":{},"line":{},"column":{},"handler_reads":{},"wires":[{}]}}"#,
+                    json_string(&live.name),
+                    live.code(),
+                    detail,
+                    number(live.line),
+                    number(live.column),
+                    live.handler_reads,
+                    wires.join(","),
+                )
+            })
+            .collect();
+        components.push(format!(
+            r#"{{"name":{},"line":{line},"column":{column},"values":[{}],"static_elements":{},"static_texts":{}}}"#,
+            json_string(&component.name),
+            values.join(","),
+            report.static_elements,
+            report.static_texts,
+        ));
+    }
+    format!(
+        r#"{{"version":1,"file":{},"components":[{}],"totals":{{"components":{},"values":{},"wires":{},"static_elements":{},"static_texts":{}}}}}"#,
+        json_string(filename),
+        components.join(","),
+        module.components.len(),
+        totals.values,
+        totals.wires,
+        totals.static_elements,
+        totals.static_texts,
+    )
+}
+
 /// What can change.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -75,7 +163,9 @@ enum Kind {
 struct Live {
     name: String,
     kind: Kind,
+    /// Where it is defined; 0 for nowhere in this file.
     line: usize,
+    column: usize,
     /// For a row item: the list it belongs to.
     detail: String,
     wires: Vec<Wire>,
@@ -87,7 +177,9 @@ struct Live {
 /// One compiled write.
 struct Wire {
     target: String,
+    /// Where the write is; 0 for nowhere in particular.
     line: usize,
+    column: usize,
     /// Where the write lives, when that limits when it happens.
     context: Option<String>,
 }
@@ -95,8 +187,8 @@ struct Wire {
 /// The surroundings of the node being walked.
 #[derive(Clone, Default)]
 struct Context {
-    /// The enclosing element's tag and line.
-    element: Option<(String, usize)>,
+    /// The enclosing element's tag, line and column.
+    element: Option<(String, usize, usize)>,
     /// List rows in scope, innermost last: loop variable and its `Live` index.
     rows: Vec<(String, usize)>,
     /// Why a write is conditional, e.g. inside a branch or a row.
@@ -126,7 +218,7 @@ struct Explainer<'a> {
 impl<'a> Explainer<'a> {
     fn new(source: &'a str, component: &'a ComponentIR) -> Self {
         let mut live = Vec::new();
-        let at_def = line_of(source, component.at);
+        let at_def = place(source, component.at);
         for prop in &component.props {
             // Callbacks and children are not values that change.
             if prop.role == PropRole::Value {
@@ -135,7 +227,7 @@ impl<'a> Explainer<'a> {
         }
         for signal in &component.signals {
             if signal.origin == crate::ir::Origin::Shared {
-                live.push(Live::new(&signal.name, Kind::Shared, 0, String::new()));
+                live.push(Live::new(&signal.name, Kind::Shared, (0, 0), String::new()));
                 continue;
             }
             let detail = match signal.origin {
@@ -146,7 +238,8 @@ impl<'a> Explainer<'a> {
                 crate::ir::Origin::UrlPath | crate::ir::Origin::UrlQuery => "from the URL".to_string(),
                 crate::ir::Origin::Shared => "shared".to_string(),
             };
-            live.push(Live::new(&signal.name, Kind::State, line_of(source, signal.at), detail));
+            let at = name_in_targets(source, signal.at, &signal.name);
+            live.push(Live::new(&signal.name, Kind::State, place(source, at), detail));
         }
         Self { source, component, live, static_elements: 0, static_texts: 0 }
     }
@@ -158,10 +251,10 @@ impl<'a> Explainer<'a> {
             self.handler_reads(&Callback::Lambda { params: Vec::new(), action: item.action.clone() }, &Context::default());
         }
         for fetch in &self.component.fetches {
-            let line = line_of(self.source, fetch.at);
-            self.wire(&fetch.url, format!("the URL `{}` fetches", fetch.data), line, &Context::default());
+            let at = self.place(fetch.at);
+            self.wire(&fetch.url, format!("the URL `{}` fetches", fetch.data), at, &Context::default());
             if let Some(headers) = &fetch.options.headers {
-                self.wire(headers, format!("the headers `{}` fetches with", fetch.data), line, &Context::default());
+                self.wire(headers, format!("the headers `{}` fetches with", fetch.data), at, &Context::default());
             }
         }
         // A sending function reads its URL and headers when it is called,
@@ -181,8 +274,8 @@ impl<'a> Explainer<'a> {
         // A computed value is a wire from what it reads.
         for signal in &self.component.signals {
             if signal.origin == crate::ir::Origin::Computed {
-                let line = line_of(self.source, signal.at);
-                self.wire(&signal.initial, format!("`{}`, computed", signal.name), line, &Context::default());
+                let at = self.place(signal.at);
+                self.wire(&signal.initial, format!("`{}`, computed", signal.name), at, &Context::default());
             }
         }
         self.node(&self.component.root, &Context::default());
@@ -195,8 +288,8 @@ impl<'a> Explainer<'a> {
         }
     }
 
-    fn line(&self, at: u32) -> usize {
-        line_of(self.source, at)
+    fn place(&self, at: u32) -> (usize, usize) {
+        place(self.source, at)
     }
 
     /// The live value a name read refers to here: an enclosing row's item
@@ -211,12 +304,13 @@ impl<'a> Explainer<'a> {
     }
 
     /// Record a wire from every live value `expr` reads.
-    fn wire(&mut self, expr: &Expr, target: String, line: usize, context: &Context) {
+    fn wire(&mut self, expr: &Expr, target: String, (line, column): (usize, usize), context: &Context) {
         for name in expr.dependencies() {
             if let Some(index) = self.resolve(&name, context) {
                 self.live[index].wires.push(Wire {
                     target: target.clone(),
                     line,
+                    column,
                     context: context.note.clone(),
                 });
             }
@@ -247,7 +341,7 @@ impl<'a> Explainer<'a> {
     fn node(&mut self, node: &Node, context: &Context) {
         match node {
             Node::Element { at, tag, class_name, attrs, handlers, uses, children } => {
-                let line = self.line(*at);
+                let line = self.place(*at);
                 let mut dynamic = false;
                 if let Some(class) = class_name.as_ref().filter(|class| class.is_dynamic()) {
                     dynamic = true;
@@ -268,7 +362,7 @@ impl<'a> Explainer<'a> {
                 if !dynamic {
                     self.static_elements += 1;
                 }
-                let inner = Context { element: Some((tag.clone(), line)), ..context.clone() };
+                let inner = Context { element: Some((tag.clone(), line.0, line.1)), ..context.clone() };
                 for child in children {
                     self.node(child, &inner);
                 }
@@ -280,14 +374,14 @@ impl<'a> Explainer<'a> {
                     return;
                 }
                 let (target, line) = match &context.element {
-                    Some((tag, line)) => (format!("text in <{tag}>"), *line),
-                    None => ("text".to_string(), 0),
+                    Some((tag, line, column)) => (format!("text in <{tag}>"), (*line, *column)),
+                    None => ("text".to_string(), (0, 0)),
                 };
                 self.wire(expr, target, line, context);
             }
 
             Node::Show { at, test, then, otherwise } => {
-                let line = self.line(*at);
+                let line = self.place(*at);
                 let shown = |branch: &Option<Box<Node>>| match branch.as_deref() {
                     Some(node) => describe(node),
                     None => "nothing".to_string(),
@@ -303,9 +397,9 @@ impl<'a> Explainer<'a> {
             }
 
             Node::Each { at, source, var, unpack, row, .. } => {
-                let line = self.line(*at);
+                let line = self.place(*at);
                 let list = match &context.element {
-                    Some((tag, _)) => format!("the list in <{tag}>"),
+                    Some((tag, ..)) => format!("the list in <{tag}>"),
                     None => "the list".to_string(),
                 };
                 self.wire(source, format!("which rows {list} has"), line, context);
@@ -322,7 +416,7 @@ impl<'a> Explainer<'a> {
             }
 
             Node::Component { at, name, args } => {
-                let line = self.line(*at);
+                let line = self.place(*at);
                 for (prop, arg) in args {
                     match arg {
                         Arg::Value(expr) => {
@@ -354,7 +448,7 @@ impl<'a> Explainer<'a> {
             // What the caller's lambda builds is explained in the caller;
             // here, the values given to it, and the component's own cell.
             Node::Pick { at, builder, args, fallback } => {
-                let line = self.line(*at);
+                let line = self.place(*at);
                 for (index, arg) in args.iter().enumerate() {
                     self.wire(arg, format!("argument {} of `{builder}`", index + 1), line, context);
                 }
@@ -369,15 +463,21 @@ impl<'a> Explainer<'a> {
             // The path decides which page shows; within one route, it sets
             // the page's params and nothing else.
             Node::Router { at, routes, .. } => {
-                let line = self.line(*at);
-                let mut url = Live::new("the URL's path", Kind::Url, line, String::new());
+                let (line, column) = self.place(*at);
+                let mut url = Live::new("the URL's path", Kind::Url, (line, column), String::new());
                 let note = context.note.clone();
-                url.wires.push(Wire { target: "which page the Router shows".to_string(), line, context: note.clone() });
+                url.wires.push(Wire {
+                    target: "which page the Router shows".to_string(),
+                    line,
+                    column,
+                    context: note.clone(),
+                });
                 for route in routes {
                     for param in route.params() {
                         url.wires.push(Wire {
                             target: format!("prop `{param}` of {}", route.page),
                             line,
+                            column,
                             context: Some(match &note {
                                 Some(outer) => format!("{outer}, while `{}` shows", route.pattern),
                                 None => format!("while `{}` shows", route.pattern),
@@ -393,7 +493,7 @@ impl<'a> Explainer<'a> {
 
 impl Explainer<'_> {
     /// A builder lambda's branches: the tests that choose, and what each builds.
-    fn choice(&mut self, choice: &Choice, place: &str, line: usize, context: &Context) {
+    fn choice(&mut self, choice: &Choice, place: &str, line: (usize, usize), context: &Context) {
         match choice {
             Choice::Nothing => {}
             Choice::Build(node) => self.node(node, context),
@@ -421,8 +521,26 @@ fn describe(node: &Node) -> String {
 }
 
 impl Live {
-    fn new(name: &str, kind: Kind, line: usize, detail: String) -> Self {
-        Self { name: name.to_string(), kind, line, detail, wires: Vec::new(), handler_reads: 0 }
+    fn new(name: &str, kind: Kind, (line, column): (usize, usize), detail: String) -> Self {
+        Self { name: name.to_string(), kind, line, column, detail, wires: Vec::new(), handler_reads: 0 }
+    }
+
+    /// Its kind, as `spidder explain --json` names it.
+    fn code(&self) -> &'static str {
+        match self.kind {
+            Kind::State => match self.detail.as_str() {
+                "fetched" => "fetched",
+                "sent" => "sent",
+                "computed" => "computed",
+                "from the URL" => "url",
+                _ => "state",
+            },
+            Kind::Prop => "prop",
+            Kind::Row => "row",
+            Kind::Url => "navigation",
+            Kind::Given => "given",
+            Kind::Shared => "shared",
+        }
     }
 }
 
@@ -501,6 +619,34 @@ fn static_summary(elements: usize, texts: usize) -> String {
 
 fn plural<'w>(count: usize, one: &'w str, many: &'w str) -> &'w str {
     if count == 1 { one } else { many }
+}
+
+/// Where `name` is among the targets of the assignment at `at`: in
+/// `data, loading, error = fetch(...)` every value is made by the one
+/// statement at `at`, and `loading` is placed at its own name. `at` if the
+/// name is not found before the `=`.
+fn name_in_targets(source: &str, at: u32, name: &str) -> u32 {
+    let start = (at as usize).min(source.len());
+    let rest = &source[start..];
+    let targets = &rest[..rest.find('=').unwrap_or(0)];
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut from = 0;
+    while let Some(found) = targets[from..].find(name) {
+        let begin = from + found;
+        let end = begin + name.len();
+        let before = targets[..begin].chars().next_back();
+        let after = targets[end..].chars().next();
+        if !before.is_some_and(word) && !after.is_some_and(word) {
+            return (start + begin) as u32;
+        }
+        from = end;
+    }
+    at
+}
+
+/// The 1-based line and column, in characters, of a byte offset.
+fn place(source: &str, at: u32) -> (usize, usize) {
+    crate::error::line_col(source, at as usize)
 }
 
 /// The 1-based line of a byte offset.
