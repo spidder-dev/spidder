@@ -323,3 +323,18 @@ fn an_unreachable_backend_is_reported() {
     assert!(status.contains("502"), "{status}");
     assert!(body.contains("could not reach the API") && body.contains("Is the backend running?"), "{body}");
 }
+
+#[test]
+fn the_page_loads_nothing_from_the_network() {
+    let file = temp_file("offline", "@component\ndef App():\n    return p(\"x\", className=\"bg-blue-600\")\n");
+    let server = start(&file, &[]);
+    let (_, page) = get(&server, "/");
+    // Every script the page loads comes from the dev server itself.
+    assert!(!page.contains("https://") && !page.contains("http://"), "{page}");
+    let (status, tailwind) = get(&server, "/__spidder/tailwind.js");
+    assert!(status.contains("200"), "{status}");
+    assert!(tailwind.starts_with("\"use strict\";") && tailwind.len() > 200_000, "Tailwind's in-browser compiler");
+    // And the source map of the app, beside it.
+    let (status, map) = get(&server, "/app.js.map");
+    assert!(status.contains("200") && map.contains("\"sources\":[\"app.py\"]"), "{status}\n{map}");
+}

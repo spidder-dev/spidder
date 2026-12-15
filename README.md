@@ -70,9 +70,11 @@ is a welcome page in spidder's colours, written in spidder: a counter
 component of your own (`components/counter.py`) running beside its code, and
 links to the docs. Change it, or replace it with your app. `spidder dev`
 recompiles on save and shows compile errors in the page with their Python
-line. `spidder build` writes a folder ready for any static host. Its Tailwind
-CSS is made automatically: the first build downloads Tailwind's standalone
-program once (checksum-verified, then cached), so there is nothing to install.
+line, and works offline: Tailwind's in-browser compiler comes with spidder,
+so the page loads nothing from the internet. `spidder build` writes a folder
+ready for any static host. Its Tailwind CSS is made automatically: the first
+build downloads Tailwind's standalone program once (checksum-verified, then
+cached), so there is nothing to install, and later builds work offline.
 
 To build the package from this repository instead:
 
@@ -1007,14 +1009,14 @@ Known gaps worth knowing about:
 - **Python's standard library:** only `quote`, `quote_plus` and
   `urlencode` from `urllib.parse`. `import math` and other modules aren't
   compiled.
-- **Tailwind:** `spidder build` makes the CSS, downloading Tailwind (about
-  100 MB) on the first build. The dev server still loads Tailwind from its
-  CDN, so development needs a connection.
+- **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
+  with Tailwind's standalone program, which the first build downloads (about
+  100 MB, checksum-verified, then cached); later builds work offline. Behind
+  a firewall, or in CI without a cache, set `SPIDDER_TAILWIND` to a copy you
+  have. `spidder dev` needs no network: it ships Tailwind's in-browser
+  compiler itself.
 - **A prop read always costs an effect**, even when the caller passes a
   constant, because the child is compiled once for every caller.
-- **`+` on two values of unknown type** (e.g. `a["tags"] + b["tags"]`) uses
-  JavaScript's `+`, which is wrong if both are lists. Literals and `state([])`
-  values are handled.
 - **Whole-valued floats display as integers**: `8 / 2` shows as `4`, not
   `4.0`, because JavaScript has one number type. The value is right; use
   `f"{x:.1f}"` when the decimal point matters.

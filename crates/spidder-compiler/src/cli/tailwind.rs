@@ -1,7 +1,7 @@
 //! Tailwind for production builds, with nothing to install.
 //!
-//! `spidder dev` loads Tailwind from its CDN into the browser, which suits
-//! development. A production build instead needs a CSS file made ahead of
+//! `spidder dev` serves Tailwind's in-browser compiler, shipped inside
+//! spidder ([`BROWSER_JS`]), which suits development and needs no network. A production build instead needs a CSS file made ahead of
 //! time, holding only the classes the app uses. Tailwind's own standalone
 //! program makes it: one file per platform, no Node needed.
 //!
@@ -21,6 +21,11 @@ use sha2::{Digest, Sha256};
 
 /// The Tailwind version every build uses, so builds are repeatable.
 pub const VERSION: &str = "4.3.5";
+
+/// Tailwind's in-browser compiler at [`VERSION`] (`@tailwindcss/browser`,
+/// MIT), which `spidder dev` serves so its page works offline. See
+/// `vendor/README.md` for where it comes from and how to update it.
+pub const BROWSER_JS: &str = include_str!("../../vendor/tailwindcss-browser.js");
 
 /// Tailwind's standalone builds: (OS, CPU, musl libc, file name, SHA-256).
 /// The checksums are Tailwind's own, from the v4.3.5 release's
@@ -211,7 +216,10 @@ fn download(name: &str, expected: &str, path: &Path) -> Result<(), String> {
         })?;
     if !status.success() {
         let _ = std::fs::remove_file(&partial);
-        return Err(format!("downloading {url} failed. Check the connection, or build with --no-css"));
+        return Err(format!(
+            "downloading {url} failed. Check the connection; or set SPIDDER_TAILWIND to a Tailwind \
+             program you have (behind a firewall, say); or build with --no-css"
+        ));
     }
 
     install(&partial, expected, path)
