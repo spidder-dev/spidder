@@ -79,9 +79,11 @@ build downloads Tailwind's standalone program once (checksum-verified, then
 cached), so there is nothing to install, and later builds work offline.
 
 In VS Code, install the [spidder extension](https://marketplace.visualstudio.com/items?itemName=spidder.spidder)
-(`code --install-extension spidder.spidder`): it underlines spidder's errors
-each time you save, and runs `spidder dev`, `build` and `explain` from the
-Command Palette.
+(`code --install-extension spidder.spidder`; for Cursor and VSCodium it is on
+[Open VSX](https://open-vsx.org/extension/spidder/spidder)): it underlines
+spidder's errors each time you save, shows your app beside the code as you
+work, runs your tests from the editor, makes new apps, and runs `spidder dev`,
+`build` and `explain` from the Command Palette.
 
 To build the package from this repository instead:
 
@@ -975,7 +977,8 @@ In VS Code, the
 [spidder extension](https://marketplace.visualstudio.com/items?itemName=spidder.spidder)
 runs `spidder check` when you open or save a file of the app, and underlines
 each problem where it is. It checks the file as saved, not yet as you type.
-Its code is at [spidder-dev/vscode](https://github.com/spidder-dev/vscode).
+It is on [Open VSX](https://open-vsx.org/extension/spidder/spidder) too, and
+its code is at [spidder-dev/vscode](https://github.com/spidder-dev/vscode).
 
 `spidder check --json` prints the same as one line of JSON, for editors and
 scripts. Each problem has a `severity` (`error` or `warning`), a `file`, a
