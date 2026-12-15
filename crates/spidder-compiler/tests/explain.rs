@@ -1,6 +1,6 @@
 //! `spidderc explain`: every live value and the wires it drives.
 
-use spidder_compiler::explain::explain;
+use spidder_compiler::explain::{explain, explain_json};
 
 const APP: &str = r#"from typing import Callable
 
@@ -194,4 +194,101 @@ def Chart():
         ["  points  state, line 7", "    → the JavaScript `use=` gives <div>        line 8"],
         "{report}"
     );
+}
+
+#[test]
+fn json_gives_each_value_its_kind_place_and_wires() {
+    let json = explain_json(APP, "app.py").expect("should explain");
+    assert_eq!(json.lines().count(), 1, "one line: {json}");
+    assert!(json.starts_with(r#"{"version":1,"file":"app.py","components":[{"name":"Badge","line":4,"column":5,"values":["#), "{json}");
+    // A prop is placed at its component; its wires at the element they write.
+    assert!(
+        json.contains(
+            r#"{"name":"label","kind":"prop","detail":null,"line":4,"column":5,"handler_reads":0,"wires":[{"target":"text in <span>","line":5,"column":12,"context":null}]}"#
+        ),
+        "{json}"
+    );
+    // State: where it is made, and what reads it in handlers.
+    assert!(
+        json.contains(r#"{"name":"items","kind":"state","detail":null,"line":13,"column":5,"handler_reads":1,"wires":[{"target":"text in <h1>","line":17,"column":9,"context":null}"#),
+        "{json}"
+    );
+    assert!(json.contains(r#"{"name":"unused","kind":"state","detail":null,"line":15,"column":5,"handler_reads":0,"wires":[]}"#), "{json}");
+    // A row's item says whose it is, and its wires when they are written.
+    assert!(json.contains(r#""kind":"row","detail":"the list in <ul>""#), "{json}");
+    assert!(json.contains(r#""context":"while <ul> shows, in each row""#), "{json}");
+    // The totals are the text report's.
+    let report = explain(APP, "app.py").expect("should explain");
+    let summary = report.lines().find(|line| line.contains(" component")).expect("a summary line");
+    let numbers: Vec<&str> = summary.split(' ').filter(|word| word.parse::<usize>().is_ok()).collect();
+    assert_eq!(numbers.len(), 3, "{summary}");
+    assert!(
+        json.contains(&format!(r#""totals":{{"components":{},"values":{},"wires":{},"#, numbers[0], numbers[1], numbers[2])),
+        "{summary} / {json}"
+    );
+}
+
+#[test]
+fn json_columns_count_characters_and_places_it_lacks_are_null() {
+    let source = r#"
+cart, set_cart = state([])
+
+@component
+def Badge():
+    return span("🕷️ 🕸", strong(f"{len(cart)}"))
+
+@component
+def Bare():
+    label, set_label = state("x")
+    return label
+"#;
+    let json = explain_json(source, "app.py").expect("should explain");
+    // Shared state is made at the top of the file, not in the component.
+    assert!(json.contains(r#"{"name":"cart","kind":"shared","detail":null,"line":null,"column":null,"#), "{json}");
+    // `strong(` comes after a spider, a variation selector, a space and a
+    // web in quotes: columns count characters, not their bytes.
+    let line = source.lines().nth(5).unwrap();
+    let at = line.find("strong(").unwrap();
+    let column = line[..at].chars().count() + 1;
+    assert!(column < at + 1, "the line has characters of more than one byte");
+    assert!(
+        json.contains(&format!(r#"{{"target":"text in <strong>","line":6,"column":{column},"context":null}}"#)),
+        "{column}: {json}"
+    );
+    // Text with no element around it has no place of its own.
+    assert!(json.contains(r#"{"target":"text","line":null,"column":null,"context":null}"#), "{json}");
+}
+
+#[test]
+fn json_escapes_what_it_quotes() {
+    let source = r#"
+@component
+def App():
+    items, set_items = state([])
+    return ul([li(item["a"]) for item in items])
+"#;
+    let json = explain_json(source, "dir \"x\"/app.py").expect("should explain");
+    assert!(json.contains(r#""file":"dir \"x\"/app.py""#), "{json}");
+}
+
+#[test]
+fn json_places_each_value_a_fetch_makes_at_its_own_name() {
+    let source = r#"
+@component
+def Users():
+    users, loading, error = fetch("/api/users")
+    errors, set_errors = state(0)
+    return div(p(f"{len(users)}"), p("Loading") if loading else p(f"{error} {errors}"))
+"#;
+    let json = explain_json(source, "app.py").expect("should explain");
+    let line = source.lines().nth(3).unwrap();
+    for name in ["users", "loading", "error"] {
+        let column = line.find(&format!("{name},")).or_else(|| line.find(&format!("{name} ="))).unwrap() + 1;
+        assert!(
+            json.contains(&format!(r#"{{"name":"{name}","kind":"fetched","detail":null,"line":4,"column":{column},"#)),
+            "{name} at {column}: {json}"
+        );
+    }
+    // A name that contains another, `errors` and `error`, is not mistaken for it.
+    assert!(json.contains(r#"{"name":"errors","kind":"state","detail":null,"line":5,"column":5,"#), "{json}");
 }

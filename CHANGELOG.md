@@ -4,6 +4,14 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+- `spidder explain --json` prints the report as one line of JSON, for
+  editors: each component's live values, with their kind, where each is
+  made, and every wire, with where it is. Lines and columns are counted as
+  in `spidder check --json`. A value a `fetch` or a sending function makes
+  is placed at its own name, `loading` in `data, loading, error = fetch(...)`.
+
 ## 0.12.0
 
 Tests can check what a component tells its parent, and anything on a timer,
