@@ -35,11 +35,12 @@ const USAGE: &str = "usage:
                                                 serve with live reload; --api forwards
                                                 /api/ requests to your backend
   spidder build [app.py] [--out-dir DIR] [--component NAME] [--no-css]
-                [--base /FOLDER/] [--host HOST]
+                [--base /FOLDER/] [--host HOST] [--source-map]
                                                 build dist/ for production; --base for
                                                 an app served from a sub-folder, --host
                                                 (github, netlify, vercel, cloudflare,
-                                                surge) for an app with pages
+                                                surge) for an app with pages, and
+                                                --source-map to map errors to Python
   spidder explain [app.py]                      show what each value updates
   spidder <app.py> [--out-dir DIR] [--release]  compile one file (the original form)
   spidder runtime [--out-dir DIR] [--release]   write the runtime alone
@@ -203,6 +204,7 @@ fn production_command(args: &[String]) -> ExitCode {
     let mut out_dir = PathBuf::from("dist");
     let mut component = None;
     let mut css = true;
+    let mut source_map = false;
     let mut base = setting("base");
     let mut host = setting("host");
     let mut args = args.iter();
@@ -225,6 +227,7 @@ fn production_command(args: &[String]) -> ExitCode {
                 None => return usage_error("--component needs a name"),
             },
             "--no-css" => css = false,
+            "--source-map" => source_map = true,
             other if other.starts_with("--") => {
                 return usage_error(&format!("unknown argument `{other}`"));
             }
@@ -245,7 +248,15 @@ fn production_command(args: &[String]) -> ExitCode {
         Ok(host) => host,
         Err(err) => return usage_error(&err),
     };
-    let options = build::Options { entry: &input, out_dir: &out_dir, component: component.as_deref(), css, base: &base, host };
+    let options = build::Options {
+        entry: &input,
+        out_dir: &out_dir,
+        component: component.as_deref(),
+        css,
+        base: &base,
+        host,
+        source_map,
+    };
     match build::build(&options) {
         Ok(written) => {
             println!("Built {}/ from {}:", out_dir.display(), input.display());

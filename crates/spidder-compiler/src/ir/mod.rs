@@ -144,6 +144,8 @@ pub enum Definition {
         params: Vec<(String, Option<Expr>)>,
         locals: Vec<String>,
         body: Vec<Statement>,
+        /// Byte offset of the `def`, for the source map.
+        at: u32,
     },
     /// `cart, set_cart = state([])` at the top of a file: `cart`, one live
     /// value shared by every component that imports it.

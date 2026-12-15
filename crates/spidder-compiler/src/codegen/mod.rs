@@ -122,7 +122,8 @@ fn emit_definition(definition: &Definition, export: &str, out: &mut String) {
         Definition::SharedSetter { name, value } => {
             out.push_str(&format!("{export}const {} = (v) => {}.set(v);\n", js_ident(name), js_ident(value)));
         }
-        Definition::Function { name, params, locals, body } => {
+        Definition::Function { name, params, locals, body, at } => {
+            out.push_str(&crate::sourcemap::marker(*at));
             let params: Vec<String> = params
                 .iter()
                 .map(|(param, default)| match default {
@@ -172,6 +173,7 @@ pub fn emit_bundled(module: &ModuleIR) -> String {
 fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
     let mut counter = 0usize;
 
+    out.push_str(&crate::sourcemap::marker(ir.at));
     if ir.props.is_empty() {
         out.push_str(&format!("{export}function {}() {{\n", js_ident(&ir.name)));
     } else {
@@ -198,6 +200,7 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
         if sig.origin == Origin::Shared {
             continue;
         }
+        out.push_str(&crate::sourcemap::marker(sig.at));
         // `total = sum(...)`: recalculated when what it reads changes.
         if sig.origin == Origin::Computed {
             out.push_str(&format!(
@@ -231,6 +234,7 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
         }
     }
     for fetch in &ir.fetches {
+        out.push_str(&crate::sourcemap::marker(fetch.at));
         // The URL is a getter: read inside an effect, so a change in what it
         // reads fetches again.
         let call = format!(
@@ -247,6 +251,7 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
         }
     }
     for send in &ir.sends {
+        out.push_str(&crate::sourcemap::marker(send.at));
         // A function: calling it sends the request. The URL is read then.
         // Progress needs XMLHttpRequest, so only an app that asks ships it.
         let progress = send
@@ -267,6 +272,7 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
         ));
     }
     for item in &ir.lifecycle {
+        out.push_str(&crate::sourcemap::marker(item.at));
         let action = action_js(&item.action);
         let line = match &item.kind {
             LifecycleKind::Mount => format!("__rt.onMount(() => {action})"),

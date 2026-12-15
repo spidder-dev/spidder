@@ -122,7 +122,7 @@ impl<'a> Analyser<'a> {
             .iter()
             .map(|param| (param.name.clone(), param.default.clone()))
             .collect();
-        Ok(Definition::Function { name: signature.name.clone(), params, locals, body })
+        Ok(Definition::Function { name: signature.name.clone(), params, locals, body, at: func.range().start().to_u32() })
     }
 
 }

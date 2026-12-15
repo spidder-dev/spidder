@@ -101,7 +101,8 @@ Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
 | `project/scripts.rs` | The JavaScript files `@js` functions name: found beside the Python file, with the app's files they import, and copied into the output |
 | `library.rs` | Where `spidder.ui` comes from: the installed `spidder-ui` package, else the built-in copy in `library/` |
 | `bundle.rs` | Release builds: keeps only the runtime the app calls, wraps each module in its own scope |
-| `minify.rs` | Removes comments and indentation, nothing else, so it cannot change behaviour |
+| `minify.rs` | Removes comments and indentation, nothing else, so it cannot change behaviour; it keeps source map markers |
+| `sourcemap.rs` | Source maps: the code generator marks lines with `/*@offset*/`, and this takes the markers out and builds the map |
 | `explain.rs` | `spidder explain`: prints which page writes each value causes, read off the IR |
 | `lint.rs` | Warnings for code that runs but probably not as meant (class names Tailwind cannot see) |
 | `error.rs` | Every compile error, its message and its hint |

@@ -14,15 +14,26 @@
 /// as an unterminated string.
 pub fn minify(source: &str) -> String {
     let mut out = String::with_capacity(source.len() / 2);
+    // The last byte of code written, which decides whether the next token
+    // needs a space: a source map marker in between is not code, so
+    // `else /*@9*/if` keeps its space once the marker is taken out.
+    let mut last: Option<u8> = None;
+    let mut line_start = true;
     for token in tokens(source) {
+        let marker = token.text.starts_with("/*@");
         if !out.is_empty() && token.gap {
             if token.newline {
                 out.push('\n');
-            } else if needs_space(out.as_bytes()[out.len() - 1], token.text.as_bytes()[0]) {
+                line_start = true;
+            } else if !marker && !line_start && last.is_some_and(|before| needs_space(before, token.text.as_bytes()[0])) {
                 out.push(' ');
             }
         }
         out.push_str(token.text);
+        if !marker {
+            last = token.text.as_bytes().last().copied();
+            line_start = false;
+        }
     }
     out.push('\n');
     out
@@ -121,6 +132,18 @@ fn tokens(source: &str) -> Vec<Token<'_>> {
                 i += 1;
             }
             gap = true;
+            continue;
+        }
+        // A source map marker (`/*@12*/`, see `sourcemap`) stays, as a token,
+        // so a bundle can be mapped once it is minified. It is not code, so
+        // it does not count as the last token.
+        if source[i..].starts_with("/*@") {
+            let end = source[i..].find("*/").expect("unterminated marker") + i + 2;
+            tokens.push(Token { text: &source[i..end], gap, newline: gap_newline });
+            // The line break goes before the marker; a gap before it still
+            // separates the code on either side of it.
+            gap_newline = false;
+            i = end;
             continue;
         }
         if c == b'/' && bytes.get(i + 1) == Some(&b'*') {

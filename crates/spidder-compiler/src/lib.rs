@@ -28,6 +28,7 @@ pub mod library;
 pub mod lint;
 pub mod minify;
 pub mod project;
+pub mod sourcemap;
 pub mod ir;
 
 pub use error::{CompileError, ErrorKind};
@@ -37,7 +38,7 @@ pub use ir::{ComponentIR, ModuleIR};
 /// function per component.
 pub fn compile(source: &str) -> Result<String, CompileError> {
     let module = analyse::analyse(source)?;
-    Ok(codegen::emit(&module))
+    Ok(sourcemap::strip(&codegen::emit(&module)))
 }
 
 /// Compile Python component source to a release bundle: one minified ES
@@ -62,7 +63,7 @@ pub fn compile_release(source: &str) -> Result<String, CompileError> {
             })
             .collect(),
     };
-    Ok(bundle::release(RUNTIME_JS, &[bundled]))
+    Ok(sourcemap::strip(&bundle::release(RUNTIME_JS, &[bundled])))
 }
 
 /// Compile, rendering any error as a report with the Python line and column.

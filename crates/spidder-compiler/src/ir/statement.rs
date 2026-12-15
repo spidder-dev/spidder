@@ -9,6 +9,8 @@ use super::Expr;
 /// One statement in a helper's body, with its Python meaning decided.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Statement {
+    /// Where the next statement is in the Python, for the source map.
+    Mark(u32),
     /// `total = 0`, and `total += x` read as `total = total + x`.
     Assign { target: String, value: Expr },
     /// `a, b = b, a + b`: every value is computed before any name is set.

@@ -25,6 +25,10 @@ pub struct Options<'a> {
     /// Where an app with pages is hosted, which decides how the host is told
     /// to show the app at every path.
     pub host: Host,
+    /// Write `app.js.map` beside the bundle, so an error in the running app
+    /// points at the Python line. Off by default: the map holds the Python
+    /// source, which a public site would then publish.
+    pub source_map: bool,
 }
 
 /// Static hosts, by how each is told to serve the app at a path it has no
@@ -88,12 +92,21 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
     };
 
     let mut written = Vec::new();
-    let bundle = project.release();
+    let bundle = if options.source_map {
+        let (bundle, map) = project.release_with_map(&format!("{stem}.js"));
+        write(&format!("{stem}.js.map"), &map)?;
+        format!("{bundle}//# sourceMappingURL={stem}.js.map\n")
+    } else {
+        project.release()
+    };
     write(&format!("{stem}.js"), &bundle)?;
     written.push(match gzipped_size(&bundle) {
         Some(gzipped) => format!("{stem}.js ({} KB, {} KB gzipped)", kb(bundle.len()), kb(gzipped)),
         None => format!("{stem}.js ({} KB)", kb(bundle.len())),
     });
+    if options.source_map {
+        written.push(format!("{stem}.js.map (holds your Python: keep it off a public site unless you mean to share it)"));
+    }
 
     if options.css {
         super::tailwind::build_css(&out.join(format!("{stem}.js")), &out.join("styles.css"))?;

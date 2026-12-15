@@ -209,11 +209,14 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             events(&mut stream, shared, since)
         }
         // A module of the project: the entry, or a file it imports.
-        module if module.ends_with(".js") || module.ends_with(".mjs") => {
+        module if module.ends_with(".js") || module.ends_with(".mjs") || module.ends_with(".js.map") => {
             let build = shared.build.lock().expect("build lock");
             match &build.outcome {
                 Ok(compiled) => match compiled.modules.iter().find(|(url, _)| *url == module[1..]) {
-                    Some((_, js)) => respond(&mut stream, "200 OK", JS, js),
+                    Some((_, js)) => {
+                        let kind = if module.ends_with(".map") { "application/json" } else { JS };
+                        respond(&mut stream, "200 OK", kind, js)
+                    }
                     None => respond(&mut stream, "404 Not Found", "text/plain", "not found"),
                 },
                 // The page shows the error; no module is served meanwhile.
