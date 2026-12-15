@@ -365,9 +365,32 @@ function shows(scope, options) {
     const names = same.slice(0, 10).map((el) => rt.pyFormat(nameOf(el), "", true));
     return `Elements with role ${rt.pyFormat(options.role, "", true)}: ${names.join(", ")}${same.length > 10 ? ", ..." : ""}.`;
   }
-  const text = textOf(scope);
-  if (text === "") return "The page is empty.";
-  return `The page shows: ${rt.pyFormat(text.length > 200 ? text.slice(0, 199) + "…" : text, "", true)}`;
+  const quoted = (text) => rt.pyFormat(text.length > 60 ? text.slice(0, 59) + "…" : text, "", true);
+  if (options.label !== undefined) {
+    const fields = [...scope.querySelectorAll("*")].filter(
+      (el) => visible(el) && (CONTROLS.includes(el.tagName.toLowerCase()) || el.isContentEditable),
+    );
+    const labels = fields.map(labelOf).filter((label) => label !== "");
+    if (labels.length > 0) {
+      return `Fields with a label: ${labels.slice(0, 10).map(quoted).join(", ")}${labels.length > 10 ? ", ..." : ""}.`;
+    }
+    // A placeholder is gone once something is typed, and is not read out
+    // as the field's name: say so, as it is the usual cause.
+    const hint = fields.map((el) => el.getAttribute("placeholder")).find(Boolean);
+    if (hint) {
+      return `No field has a label. A placeholder, such as ${quoted(normal(hint))}, is not one: give the field aria_label=, or put it in a label().`;
+    }
+    if (fields.length > 0) return "No field has a label.";
+  }
+  // Each piece of text on its own, as the page sets it apart.
+  const pieces = [];
+  const walker = scope.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node && pieces.length <= 15; node = walker.nextNode()) {
+    const piece = normal(node.data);
+    if (piece !== "" && node.parentElement && visible(node.parentElement)) pieces.push(piece);
+  }
+  if (pieces.length === 0) return "The page is empty.";
+  return `The page shows: ${pieces.slice(0, 15).map(quoted).join(", ")}${pieces.length > 15 ? ", ..." : ""}.`;
 }
 
 /** `screen.find(text="+")`: the one element, waiting up to a second for it. */

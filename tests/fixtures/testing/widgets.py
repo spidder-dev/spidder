@@ -114,3 +114,9 @@ def Photos():
         button("Upload", disabled=not files, on_click=lambda: upload({"album": "trip", "photo": files[0]})),
         p(f"{progress}% {answer['saved'] if answer else ''}", class_name="progress"),
     )
+
+
+@component
+def Search():
+    # A placeholder and no label: find(label=) says why it finds nothing.
+    return div(input(placeholder="Search"), button("Go"))
