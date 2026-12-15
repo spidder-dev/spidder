@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Helpers with statements</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Helpers with loops, changes to their own lists and dicts, and try and
+  // except (tests/fixtures/logic.py), showing what CPython prints for the
+  // same calls. With `?release`, the release bundle, which must keep every
+  // part of the runtime they use. tests/helpers.mjs checks every helper.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "logic.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+
+  try {
+    const app = document.getElementById("app");
+    mount(module.Logic, app);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const text = (name) => app.querySelector("." + name).textContent;
+    // What CPython prints: python3 -c "from parts.logic import *; print(...)".
+    check(text("grade") === "B", "an if / elif chain returns from its branch");
+    check(text("fib") === "[0, 1, 1, 2, 3, 5, 8]", "a while loop, unpacking and append");
+    check(text("counts") === "{'a': 2, 'b': 1}", "a for loop counting into a dict with +=");
+    check(text("finally") === "['try', 'caught boom', 'finally']", "raise, except as, and finally");
+  } catch (error) {
+    check(false, `threw ${error.name}: ${error.message}`);
+  }
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

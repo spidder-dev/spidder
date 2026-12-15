@@ -609,6 +609,16 @@ impl<'a> Analyser<'a> {
             }
             return Ok(Expr::ListConcat(parts));
         }
+        // Neither a string written out nor a value known to be a number or
+        // string: JavaScript's `+` would turn two lists into a string, so
+        // Python's `+` decides at run time.
+        let unknown = !parts.iter().any(|part| matches!(part, Expr::Str(_)))
+            && kinds.iter().all(|kind| matches!(kind, Kind::Unknown | Kind::Dict));
+        if unknown {
+            let mut parts = parts.into_iter();
+            let first = parts.next().expect("`+` has two sides");
+            return Ok(parts.fold(first, |sum, part| Expr::Call { function: "pyAdd".into(), args: vec![sum, part] }));
+        }
         Ok(Expr::Concat(parts))
     }
 

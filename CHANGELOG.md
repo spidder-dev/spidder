@@ -4,6 +4,42 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+Helper functions are plain Python now: they can branch, loop, catch errors
+and build up lists and dicts of their own.
+
+### Added
+
+- **Statements in helpers.** `if`/`elif`/`else`, `for` (with `for i, x in
+  ...`), `while`, `break`, `continue`, `pass`, any number of `return`s (a
+  helper that falls off the end returns `None`), `x += 1` and the other
+  `op=` forms, and `a, b = b, a + b`.
+- **Errors.** `try`/`except`/`finally`, `except (KeyError, ValueError) as
+  e`, a bare `except:`, `raise ValueError("...")` and a bare `raise` inside
+  `except`. `except LookupError` catches a `KeyError` and `except
+  ArithmeticError` a `ZeroDivisionError`, as in Python; `e` holds the
+  error's message, what `str(e)` gives in Python.
+- **Changing a list or dict the helper made.** `append`, `extend`,
+  `insert`, `pop`, `remove`, `clear`, `update`, `xs[i] = v`, `counts[k] +=
+  1` and `del d[k]`, on a list or dict the helper made itself (`rows = []`,
+  `mine = list(items)`). Changing a value it was given is a compile error
+  that says to change a copy: Python would change the caller's value too,
+  and that value may be a component's live value.
+- `tests/helpers.mjs` runs 106 calls of the helpers in
+  `tests/fixtures/parts/logic.py` against CPython's answers
+  (`tools/helpers-oracle.py`), errors included.
+
+### Changed
+
+- **`+` follows Python when neither side's kind is known.** `a + b` on two
+  values the compiler cannot type, such as a helper's parameters, used
+  JavaScript's `+`, which turns two lists into a string. It now joins lists,
+  adds numbers and joins strings, and raises `TypeError` for anything else,
+  as Python does. `count + 1` and `"Hi " + name` still compile to `+`.
+- A helper's local variables are declared together at its top, as Python
+  scopes them; reading one before it is set raises `UnboundLocalError`.
+
 ## 0.8.3
 
 A new first page. The project `spidder new` makes now opens on a welcome

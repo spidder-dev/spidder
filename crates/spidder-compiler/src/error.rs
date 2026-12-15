@@ -86,11 +86,21 @@ pub enum ErrorKind {
     )]
     HelperAsValue { name: String },
 
-    #[error(
-        "a helper function can only contain assignments and a final `return`, \
-         not {found}. Use `a if test else b` to choose a value"
-    )]
+    #[error("a helper function cannot contain {found}")]
     HelperStatement { found: &'static str },
+
+    #[error(
+        "`{what}` changes `{target}`, which this function did not make: Python \
+         would change the caller's value too, and spidder never changes a live \
+         value in place. Change a copy: `{copy}`"
+    )]
+    ChangeOutside { what: String, target: String, copy: String },
+
+    #[error("`{method}()` is not something a {kind} this function made can do here (it can: {supported})")]
+    UnsupportedChange { method: String, kind: &'static str, supported: &'static str },
+
+    #[error("`{name}` is not an error spidder knows. It can raise and catch: {supported}")]
+    UnknownError { name: String, supported: String },
 
     #[error("a top-level `{found}` is not supported: write `NAME = value`")]
     TopLevelAssign { found: &'static str },

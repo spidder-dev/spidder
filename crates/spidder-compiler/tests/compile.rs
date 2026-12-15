@@ -1517,7 +1517,7 @@ def Cart():
     assert!(js.contains("export const TAX = 0.2;"), "{js}");
     assert!(js.contains("export const SIZES = [\"S\", \"M\"];"), "{js}");
     assert!(js.contains("export function money(amount, places = 2) {"), "{js}");
-    assert!(js.contains("  let rounded = __rt.pyRound(amount, places);"), "{js}");
+    assert!(js.contains("  let rounded;\n  rounded = __rt.pyRound(amount, places);"), "{js}");
     assert!(js.contains("export function taxed(amount, rate = TAX) {"), "{js}");
     // Keywords become positions; the call is live because `price` is read.
     assert!(js.contains("money(taxed(price.get(), 0.1))"), "{js}");
@@ -1532,7 +1532,7 @@ fn helpers_can_assign_a_name_again() {
     // Declared once; a second `let`, or `let` on a parameter, is a
     // JavaScript syntax error.
     assert!(js.contains("  text = __rt.pyStrip(text);"), "{js}");
-    assert!(js.contains("  let loud = __rt.pyUpper(text);"), "{js}");
+    assert!(js.contains("  let loud;\n  text = __rt.pyStrip(text);\n  loud = __rt.pyUpper(text);"), "{js}");
     assert!(js.contains("  loud = (__rt.str(loud) + \"!\");"), "{js}");
     assert_eq!(js.matches("let ").count(), 1, "{js}");
 }
@@ -1553,8 +1553,7 @@ fn helper_calls_are_checked() {
 
 #[test]
 fn helper_and_constant_errors() {
-    rejects("def f(x):\n    if x:\n        return 1\n    return 2\n\n@component\ndef E():\n    return p(f(1))\n", "not an `if` statement", 2);
-    rejects("def f(x):\n    y = x\n\n@component\ndef E():\n    return p(f(1))\n", "without a final `return`", 1);
+    rejects("def f(x):\n    def g():\n        return 1\n    return g()\n\n@component\ndef E():\n    return p(f(1))\n", "a function inside a function", 2);
     rejects("A = B\nB = 1\n\n@component\ndef E():\n    return p(A)\n", "`B` is used before it is defined", 1);
     rejects("a, b = 1, 2\n\n@component\ndef E():\n    return p(a)\n", "unpacking assignment", 1);
     rejects("def span(x):\n    return x\n\n@component\ndef E():\n    return p(\"x\")\n", "cannot be named `span`: that name is an HTML element", 1);
@@ -1564,6 +1563,80 @@ fn helper_and_constant_errors() {
     // Inside a component, a prop or state shadows a module name, as in Python.
     let js = compile("N = 1\n\n@component\ndef E(N: int = 2):\n    return p(N)\n").expect("compiles");
     assert!(js.contains("__rt.str(N())"), "{js}");
+}
+
+// --- Statements in helpers -------------------------------------------------
+
+/// A helper whose body is `body` (indented four spaces), called by a component.
+fn helper_with(body: &str) -> String {
+    let body: String = body.lines().map(|line| format!("    {line}\n")).collect();
+    format!("def f(x):\n{body}\n@component\ndef E():\n    return p(f([1]))\n")
+}
+
+#[test]
+fn helpers_branch_loop_and_catch() {
+    let js = compile(&helper_with(
+        "total = 0\nfor i, n in enumerate(x):\n    if n < 0:\n        continue\n    elif n > 9:\n        break\n    total += n\nwhile total > 100:\n    total //= 2\ntry:\n    total = 1 / total\nexcept (ZeroDivisionError, KeyError) as e:\n    return str(e)\nfinally:\n    pass\nreturn total",
+    ))
+    .expect("compiles");
+    // Every local declared once, at the top, as Python scopes them.
+    assert!(js.contains("  let total, i, n, e;\n"), "{js}");
+    assert!(js.contains("  for ([i, n] of __rt.pyEnumerate(x)) {"), "{js}");
+    assert!(js.contains("    } else if ((n > 9)) {\n      break;"), "{js}");
+    assert!(js.contains("total = __rt.pyAdd(total, n);"), "{js}");
+    assert!(js.contains("  while ((total > 100)) {"), "{js}");
+    assert!(js.contains("if (__rt.pyCatches(__e1, [\"ZeroDivisionError\", \"KeyError\"])) {"), "{js}");
+    assert!(js.contains("e = __rt.pyMessage(__e1);"), "{js}");
+    assert!(js.contains("} else {\n      throw __e1;"), "{js}");
+}
+
+#[test]
+fn helpers_return_none_when_they_fall_off_the_end() {
+    let js = compile(&helper_with("if x:\n    return 1")).expect("compiles");
+    assert!(js.contains("    return 1;\n  }\n  return null;\n}"), "{js}");
+    let js = compile(&helper_with("return 2")).expect("compiles");
+    assert!(!js.contains("return null"), "{js}");
+}
+
+#[test]
+fn helpers_guard_reads_that_might_come_before_a_value() {
+    // `y` is set on one branch only: reading it may raise UnboundLocalError.
+    let js = compile(&helper_with("if x:\n    y = 1\nreturn y")).expect("compiles");
+    assert!(js.contains("return __rt.pyBound(y, \"y\");"), "{js}");
+    // Set on both branches: certain, so read plainly.
+    let js = compile(&helper_with("if x:\n    y = 1\nelse:\n    y = 2\nreturn y")).expect("compiles");
+    assert!(js.contains("return y;"), "{js}");
+    // A comprehension's own name is never guarded.
+    let js = compile(&helper_with("out = [y for y in x]\nreturn out")).expect("compiles");
+    assert!(!js.contains("pyBound"), "{js}");
+}
+
+#[test]
+fn helpers_change_only_what_they_made() {
+    let js = compile(&helper_with("rows = list(x)\nrows.append(1)\nrows[0] = 2\ncounts = {}\ncounts[\"a\"] = 1\ndel counts[\"a\"]\nreturn rows"))
+        .expect("compiles");
+    assert!(js.contains("rows.push(1);"), "{js}");
+    assert!(js.contains("__rt.pySetAt(rows, 0, 2);"), "{js}");
+    assert!(js.contains("__rt.pyDelAt(counts, \"a\");"), "{js}");
+    // A parameter, or another name for it, belongs to the caller.
+    rejects(&helper_with("x.append(1)\nreturn x"), "`x.append()` changes `x`, which this function did not make", 2);
+    rejects(&helper_with("y = x\ny[0] = 1\nreturn y"), "Change a copy: `mine = list(y)` or `mine = {**y}`", 3);
+    rejects(&helper_with("d = {}\nd.sort()\nreturn d"), "`sort()` is not something a dict this function made can do here", 3);
+    rejects(&helper_with("r = []\nr.insert(1)\nreturn r"), "`r.insert()` takes 2 arguments, found 1", 3);
+}
+
+#[test]
+fn helper_statement_errors() {
+    rejects(&helper_with("break"), "`break` or `continue` outside a loop", 2);
+    rejects(&helper_with("raise"), "a bare `raise` outside an `except`", 2);
+    rejects(&helper_with("raise MyError()"), "`MyError` is not an error spidder knows", 2);
+    rejects(&helper_with("try:\n    return 1\nexcept Oops:\n    return 2"), "`Oops` is not an error spidder knows", 4);
+    rejects(&helper_with("for y in x:\n    pass\nelse:\n    pass\nreturn 1"), "an `else` on a loop", 2);
+    rejects(&helper_with("with x:\n    pass\nreturn 1"), "a `with` block", 2);
+    rejects(&helper_with("x.upper()\nreturn 1"), "a line that computes a value and drops it", 2);
+    rejects(&helper_with("a = b = 1\nreturn a"), "a chained assignment", 2);
+    rejects(&helper_with("try:\n    return 1\nexcept:\n    return 2\nexcept ValueError:\n    return 3"), "a bare `except:` before another `except`", 4);
+    rejects(&helper_with("global y\nreturn 1"), "`global` or `nonlocal`", 2);
 }
 
 // --- Computed values (Phase 9) ----------------------------------------------

@@ -1538,6 +1538,21 @@ function operands(symbol, a, b) {
   return [Number(a), Number(b)];
 }
 
+/**
+ * Python `a + b`, where the compiler cannot tell the kinds: numbers add,
+ * strings join, lists join into a new list, and anything else raises.
+ */
+export function pyAdd(a, b) {
+  if (isNum(a) && isNum(b)) return Number(a) + Number(b);
+  if (typeof a === "string" && typeof b === "string") return a + b;
+  if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];
+  if (typeof a === "string" || Array.isArray(a)) {
+    const kind = typeof a === "string" ? "str" : "list";
+    throw pyError("TypeError", `can only concatenate ${kind} (not "${typeOf(b)}") to ${kind}`);
+  }
+  throw pyError("TypeError", `unsupported operand type(s) for +: '${typeOf(a)}' and '${typeOf(b)}'`);
+}
+
 /** Python `a - b`. */
 export function pySub(a, b) {
   const [x, y] = operands("-", a, b);
@@ -1835,7 +1850,7 @@ export function pyLower(text) {
   return receiver(text, "str", "lower").toLowerCase();
 }
 
-const WHITESPACE = " \t\n\r\x0b\x0c\x1c\x1d\x1e\x1f\x85\xa0                　";
+const WHITESPACE = " \t\n\r\x0b\x0c\x1c\x1d\x1e\x1f\x85\xa0              　";
 
 function stripChars(text, chars, method, start, end) {
   receiver(text, "str", method);
@@ -2099,6 +2114,139 @@ export function pyUrlencode(query, doseq = false, safe = "") {
     for (const item of items) out.push(k + "=" + encode(item));
   }
   return out.join("&");
+}
+
+// --- Statements in helper functions ----------------------------------------
+//
+// A helper may change a list or dict it made itself (the compiler checks
+// which), raise and catch errors, and unpack values. These do each the way
+// Python does, errors included.
+
+/** A local read where it might not be set yet: Python raises. */
+export function pyBound(value, name) {
+  if (value === undefined) {
+    throw pyError("UnboundLocalError", `cannot access local variable '${name}' where it is not associated with a value`);
+  }
+  return value;
+}
+
+/** `a, b = value`: exactly `count` values, or Python's ValueError. */
+export function pyUnpack(value, count) {
+  if (!(typeof value === "string" || Array.isArray(value) || isDict(value))) {
+    throw pyError("TypeError", `cannot unpack non-iterable ${typeOf(value)} object`);
+  }
+  const items = toList(value);
+  if (items.length < count) {
+    throw pyError("ValueError", `not enough values to unpack (expected ${count}, got ${items.length})`);
+  }
+  if (items.length > count) throw pyError("ValueError", `too many values to unpack (expected ${count})`);
+  return items;
+}
+
+/** A list position for `items[i] = x`, `del items[i]` and `pop(i)`. */
+function position(items, index, problem) {
+  if (!isInt(index)) {
+    throw pyError("TypeError", `list indices must be integers or slices, not ${typeOf(index)}`);
+  }
+  const at = Number(index) < 0 ? items.length + Number(index) : Number(index);
+  if (at < 0 || at >= items.length) throw pyError("IndexError", problem);
+  return at;
+}
+
+/** `items.insert(i, x)`: a position past either end inserts at that end. */
+export function pyInsert(items, index, value) {
+  let at = integer(index);
+  if (at < 0) at = Math.max(0, items.length + at);
+  items.splice(Math.min(at, items.length), 0, value);
+}
+
+/** `items.pop()` or `items.pop(i)`. */
+export function pyPop(items, index = -1) {
+  if (items.length === 0) throw pyError("IndexError", "pop from empty list");
+  return items.splice(position(items, index, "pop index out of range"), 1)[0];
+}
+
+/** `d.pop(key)`. */
+export function pyDictPop(dict, key) {
+  if (!Object.hasOwn(dict, key)) throw pyError("KeyError", repr(key));
+  const value = dict[key];
+  delete dict[key];
+  return value;
+}
+
+/** `items.remove(x)`: the first item equal to `x`, as Python compares. */
+export function pyRemove(items, value) {
+  const at = items.findIndex((item) => eq(item, value));
+  if (at < 0) throw pyError("ValueError", "list.remove(x): x not in list");
+  items.splice(at, 1);
+}
+
+/** `items.clear()` or `d.clear()`. */
+export function pyClear(value) {
+  if (Array.isArray(value)) value.length = 0;
+  else for (const key of Object.keys(value)) delete value[key];
+}
+
+/** `d.update(other)`: another dict, or a list of key and value pairs. */
+export function pyUpdate(dict, other) {
+  if (isDict(other)) {
+    Object.assign(dict, other);
+    return;
+  }
+  if (!Array.isArray(other)) throw pyError("TypeError", `'${typeOf(other)}' object is not iterable`);
+  for (const pair of other) {
+    const [key, value] = pyUnpack(pair, 2);
+    dict[key] = value;
+  }
+}
+
+/** `items[i] = x` or `d[key] = x`. */
+export function pySetAt(base, index, value) {
+  if (isDict(base)) {
+    base[index] = value;
+    return;
+  }
+  if (typeof base === "string") throw pyError("TypeError", "'str' object does not support item assignment");
+  base[position(base, index, "list assignment index out of range")] = value;
+}
+
+/** `del items[i]` or `del d[key]`. */
+export function pyDelAt(base, index) {
+  if (isDict(base)) {
+    if (!Object.hasOwn(base, index)) throw pyError("KeyError", repr(index));
+    delete base[index];
+    return;
+  }
+  base.splice(position(base, index, "list assignment index out of range"), 1);
+}
+
+/** `raise ValueError("...")`. */
+export function pyRaise(name, message) {
+  return pyError(name, message);
+}
+
+// Which error is a kind of which, for `except`: a KeyError is a LookupError.
+const PARENT_ERRORS = {
+  ZeroDivisionError: "ArithmeticError",
+  OverflowError: "ArithmeticError",
+  KeyError: "LookupError",
+  IndexError: "LookupError",
+  UnboundLocalError: "NameError",
+  NotImplementedError: "RuntimeError",
+};
+
+/** Whether `except (A, B):` catches `error`. Every error is an `Exception`. */
+export function pyCatches(error, names) {
+  if (names.includes("Exception")) return true;
+  for (let name = error?.name; name; name = PARENT_ERRORS[name]) {
+    if (names.includes(name)) return true;
+  }
+  return false;
+}
+
+/** `except ValueError as e`: `e` is the message, what Python's `str(e)` gives. */
+export function pyMessage(error) {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function sequence(value, what) {
