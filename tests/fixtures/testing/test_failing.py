@@ -2,7 +2,7 @@
 tests/browser/testing.html checks each one."""
 
 from spidder.testing import render, click, fill, pick, mock_fetch
-from widgets import Counter, Todos, Broken, RemoteTodos, Pages
+from widgets import Counter, Todos, Broken, RemoteTodos, Pages, Search
 
 
 def expect_left(screen, n):
@@ -83,3 +83,13 @@ def test_renders_at_what_is_not_a_path():
 def test_picks_for_a_button():
     screen = render(Counter())
     pick(screen.find(text="+"), "a.png")
+
+
+def test_finds_a_label_that_is_not_there():
+    screen = render(Todos())
+    screen.find(label="Todo")
+
+
+def test_finds_a_placeholder_by_label():
+    screen = render(Search())
+    screen.find(label="Search")

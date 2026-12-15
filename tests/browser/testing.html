@@ -59,11 +59,17 @@
       test_compares: ["AssertionError", "assert '2' == '3'", `.text == "3"`],
       test_asserts_a_value: ["AssertionError", "assert False", `assert screen.has(text="Nothing like this")`],
       test_says_why: ["AssertionError", "arithmetic", `assert 1 + 1 == 3`],
-      test_finds_nothing: ["LookupError", "find(text='Add') found nothing. The page shows: '0+-'", `screen.find(text="Add")`],
+      test_finds_nothing: ["LookupError", "find(text='Add') found nothing. The page shows: '0', '+', '-'.", `screen.find(text="Add")`],
       test_finds_nothing_by_role: [
         "LookupError",
         "find(role='button', name='Add') found nothing. Elements with role 'button': '+', '-'.",
         `name="Add")`,
+      ],
+      test_finds_a_label_that_is_not_there: ["LookupError", "find(label='Todo') found nothing. Fields with a label: 'New todo'.", `screen.find(label="Todo")`],
+      test_finds_a_placeholder_by_label: [
+        "LookupError",
+        "find(label='Search') found nothing. No field has a label. A placeholder, such as 'Search', is not one: give the field aria_label=, or put it in a label().",
+        `screen.find(label="Search")`,
       ],
       test_finds_too_many: [
         "LookupError",
