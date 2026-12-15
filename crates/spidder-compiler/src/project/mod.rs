@@ -32,9 +32,11 @@ use crate::library::Library;
 
 mod class_merging;
 mod loader;
+pub mod scripts;
 
 use class_merging::*;
 use loader::*;
+pub use scripts::Script;
 
 /// Where the component library's JavaScript goes in a development build.
 const LIBRARY_OUT: &str = "spidder/ui.js";
@@ -42,6 +44,9 @@ const LIBRARY_OUT: &str = "spidder/ui.js";
 /// An entry file and everything it imports, dependencies first.
 pub struct Project {
     pub modules: Vec<Module>,
+    /// The app's JavaScript files that `@js` functions name, to copy into
+    /// the output beside the compiled modules.
+    pub scripts: Vec<Script>,
 }
 
 /// One loaded and analysed file.
@@ -87,7 +92,8 @@ impl Project {
             return Err(CompileError::new(ErrorKind::NoComponent, 0.into())
                 .report(&entry_module.source, &entry.display().to_string()));
         }
-        Ok(Project { modules: loader.modules })
+        let scripts = scripts::collect(&loader.modules)?;
+        Ok(Project { modules: loader.modules, scripts })
     }
 
     /// The file that was asked for.
@@ -107,7 +113,8 @@ impl Project {
     /// Every source file in the project, for a watcher. Library modules are
     /// part of the compiler, not files to watch.
     pub fn sources(&self) -> Vec<PathBuf> {
-        self.modules.iter().filter(|m| !m.library).map(|m| m.path.clone()).collect()
+        let python = self.modules.iter().filter(|m| !m.library).map(|m| m.path.clone());
+        python.chain(self.scripts.iter().map(|script| script.source.clone())).collect()
     }
 
     /// A development build: one module per file, importing each other and
@@ -124,6 +131,8 @@ impl Project {
                 };
                 (module.out.clone(), codegen::emit_with(&module.analysis.ir, &runtime, &path_of))
             })
+            // The app's JavaScript files, beside the modules that import them.
+            .chain(self.scripts.iter().map(|script| (script.out.clone(), script.contents.clone())))
             .collect()
     }
 
@@ -182,8 +191,28 @@ impl Project {
             .iter()
             .map(|(index, ir)| {
                 let module = &self.modules[*index];
+                // `@js` functions: imported at the bundle's top, from where
+                // the bundle is (the output folder) to the copied file.
+                let scripts = ir
+                    .definitions
+                    .iter()
+                    .filter_map(|definition| match definition {
+                        crate::ir::Definition::Js { name, module: from, export, .. } => {
+                            let from = if scripts::is_local(from) {
+                                let here = module.out.parent().unwrap_or(Path::new(""));
+                                let out = scripts::normalize(&here.join(from)).expect("checked when loaded");
+                                relative(Path::new(""), &out)
+                            } else {
+                                from.clone()
+                            };
+                            Some((from, export.clone(), codegen::js_name(name)))
+                        }
+                        _ => None,
+                    })
+                    .collect();
                 bundle::Module {
                     id: id(module),
+                    scripts,
                     code: codegen::emit_bundled(ir),
                     exports: ir
                         .definitions

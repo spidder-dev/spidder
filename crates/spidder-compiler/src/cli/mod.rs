@@ -351,7 +351,10 @@ fn build_command(args: &[String]) -> ExitCode {
     // build is one module per file, sharing the full runtime beside them.
     let entry_path = out_dir.join(&project.entry().out);
     let files: Vec<(PathBuf, String)> = if release {
-        vec![(entry_path.clone(), project.release())]
+        // The bundle, and the app's JavaScript files it imports.
+        let mut files = vec![(entry_path.clone(), project.release())];
+        files.extend(project.scripts.iter().map(|script| (out_dir.join(&script.out), script.contents.clone())));
+        files
     } else {
         let mut files: Vec<(PathBuf, String)> =
             project.emit().into_iter().map(|(path, js)| (out_dir.join(path), js)).collect();

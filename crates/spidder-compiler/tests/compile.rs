@@ -1685,6 +1685,56 @@ fn shared_state_errors() {
     rejects("cart, set_cart = state([])\ncart = 1\n\n@component\ndef E():\n    return p(\"x\")\n", "two components named `cart`", 2);
 }
 
+// --- Calling JavaScript --------------------------------------------------------
+
+#[test]
+fn js_functions_are_imported_and_called() {
+    let source = r#"
+@js("https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/+esm", name="default")
+def confetti(options: dict = {"spread": 70}): ...
+
+@js("./chart.js", name="drawChart")
+def draw_chart(element, points: list): ...
+
+@js("./text.js")
+def shout(text: str) -> str: ...
+
+@component
+def App():
+    points, set_points = state([1, 2])
+    return div(
+        div(use=lambda el: draw_chart(el, points)),
+        p(shout("a") + shout("b")),
+        button("Party", on_click=lambda: confetti()),
+    )
+"#;
+    let js = compile(source).expect("compiles");
+    assert!(js.contains("import { default as confetti } from \"https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/+esm\";\nexport { confetti };"), "{js}");
+    assert!(js.contains("import { drawChart as draw_chart } from \"./chart.js\";"), "{js}");
+    // Given the element once it is on the page; `points` is read inside, so it runs again.
+    assert!(js.contains("__rt.use(__el2, (el) => draw_chart(el, points.get()));"), "{js}");
+    // `-> str` says both sides are strings, so `+` needs no run-time check.
+    assert!(js.contains("(shout(\"a\") + shout(\"b\"))"), "{js}");
+    // A default written in Python is passed: JavaScript cannot see it.
+    assert!(js.contains("confetti(({\"spread\": 70}))"), "{js}");
+
+    let release = spidder_compiler::compile_release(source).expect("bundles");
+    assert!(release.starts_with("import{default as __js1}from\"https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/+esm\";"), "{release}");
+    assert!(release.contains("const draw_chart=__js2"), "{release}");
+}
+
+#[test]
+fn js_errors() {
+    let with = |decorator: &str, body: &str| format!("{decorator}\ndef f(x):\n    {body}\n\n@component\ndef E():\n    return p(f(1))\n");
+    rejects(&with("@js(\"chart.js\")", "..."), "`chart.js` is a package name, which needs a bundler", 1);
+    rejects(&with("@js(\"./chart.css\")", "..."), "is not a JavaScript file", 1);
+    rejects(&with("@js(\"./chart.js\")", "return x"), "functions are written in JavaScript", 3);
+    rejects(&with("@js(\"./chart.js\", label=\"x\")", "..."), "takes one keyword, `name=", 1);
+    compile(&with("@js(\"./chart.js\")", "\"\"\"Draws it.\"\"\"\n    ...")).expect("a docstring and `...` compile");
+    rejects("@js(\"./a.js\")\ndef f(x): ...\n\n@component\ndef E():\n    return p(f())\n", "`f()` is missing its argument `x`", 6);
+    rejects("@component\ndef E():\n    return div(use=lambda: 1)\n", "`use=` takes a lambda of one name", 3);
+}
+
 // --- Computed values (Phase 9) ----------------------------------------------
 
 #[test]

@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Calling JavaScript</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // JavaScript called from Python with @js and use= (tests/fixtures/scripted.py).
+  // The JavaScript records every call in globalThis.__widgets. With
+  // `?release`, the release bundle, which imports the same copied files.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "scripted.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  try {
+    const app = document.getElementById("app");
+    const $ = (selector) => app.querySelector(selector);
+    const text = (selector) => $(selector)?.textContent;
+    const click = async (selector) => {
+      $(selector).click();
+      await settle();
+    };
+    const log = globalThis.__widgets;
+    check(log !== undefined, "the JavaScript file, and the file it imports, loaded");
+
+    const unmount = mount(module.Scripted, app);
+    await settle();
+    check(text(".bars") === "#|##" && log.runs === 1, `use= gives the element to JavaScript once it is on the page (${text(".bars")}, runs ${log.runs})`);
+    check(log.mounted === 1, "on_mount calls JavaScript");
+    check(text(".shout") === "ADA!", "a JavaScript function's result shows in the view");
+    check(JSON.stringify(log.notes) === '["waiting"]', "a helper calls JavaScript on a line of its own");
+
+    await click(".more");
+    check(text(".bars") === "#|##|###" && log.runs === 2, "when what use= reads changes, the JavaScript runs again");
+    check(log.cleanups === 1, "after the function it returned took the last run down");
+
+    await click(".rename");
+    check(text(".shout") === "GRACE!", "a JavaScript value updates when its argument changes");
+
+    await click(".click");
+    check(JSON.stringify(log.clicks) === "[3]", "a handler calls JavaScript with the current values");
+
+    await click(".ask");
+    await settle();
+    check(text(".message") === "from JavaScript", "JavaScript sets state later, through the setter it was given");
+    check(JSON.stringify(log.notes) === '["waiting","from JavaScript"]', "the helper ran again for the new message");
+
+    await click(".hide");
+    check($(".bars") === null && log.cleanups === 2, "when the element leaves the page, its JavaScript takes itself down");
+    await click(".more");
+    check(log.runs === 2, "and runs no more");
+
+    unmount();
+    check(app.childNodes.length === 0, "unmounting takes the app away");
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

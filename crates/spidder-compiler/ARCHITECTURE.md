@@ -98,6 +98,7 @@ Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
 | `project/mod.rs` | `Project`: an entry file and every file it imports, compiled together |
 | `project/loader.rs` | Finds imported files the way Python does, analyses each once, dependencies first |
 | `project/class_merging.rs` | Leaves out the runtime's class merging when no caller restyles a component |
+| `project/scripts.rs` | The JavaScript files `@js` functions name: found beside the Python file, with the app's files they import, and copied into the output |
 | `library.rs` | Where `spidder.ui` comes from: the installed `spidder-ui` package, else the built-in copy in `library/` |
 | `bundle.rs` | Release builds: keeps only the runtime the app calls, wraps each module in its own scope |
 | `minify.rs` | Removes comments and indentation, nothing else, so it cannot change behaviour |

@@ -31,6 +31,9 @@ pub(super) enum Defines {
     SharedValue(Kind),
     /// `set_cart`, which sets it.
     SharedSetter,
+    /// A JavaScript function declared with `@js`, returning this kind
+    /// (from its `->` annotation).
+    Js(Kind),
 }
 
 impl Signature {
@@ -323,13 +326,15 @@ pub(super) enum Top<'s> {
     Function(&'s ast::StmtFunctionDef),
     /// `cart, set_cart = state([])`: shared state, `call` being `state(...)`.
     Shared { name: String, setter: String, call: &'s ast::ExprCall, at: TextSize },
+    /// `@js("./chart.js") def draw_chart(el, points): ...`.
+    Js { func: &'s ast::StmtFunctionDef, module: String, export: String },
 }
 
 impl Top<'_> {
     pub(super) fn name(&self) -> &str {
         match self {
             Top::Constant { name, .. } | Top::Shared { name, .. } => name,
-            Top::Function(func) => func.name.as_str(),
+            Top::Function(func) | Top::Js { func, .. } => func.name.as_str(),
         }
     }
 
@@ -344,7 +349,7 @@ impl Top<'_> {
     pub(super) fn at(&self) -> TextSize {
         match self {
             Top::Constant { at, .. } | Top::Shared { at, .. } => *at,
-            Top::Function(func) => func.name.range().start(),
+            Top::Function(func) | Top::Js { func, .. } => func.name.range().start(),
         }
     }
 }
@@ -359,6 +364,7 @@ pub(super) fn top_definition(stmt: &Stmt) -> Result<Option<Top<'_>>, CompileErro
     let dunder = |name: &str| name.starts_with("__") && name.ends_with("__");
     match stmt {
         Stmt::FunctionDef(func) if func.decorator_list.is_empty() => Ok(Some(Top::Function(func))),
+        Stmt::FunctionDef(func) if js_decorator(&func.decorator_list).is_some() => js_function(func).map(Some),
         // `cart, set_cart = state([])`: state every component shares.
         Stmt::Assign(assign) if is_state_call(&assign.value) => {
             let at = assign.range().start();
@@ -395,6 +401,60 @@ pub(super) fn top_definition(stmt: &Stmt) -> Result<Option<Top<'_>>, CompileErro
         },
         _ => Ok(None),
     }
+}
+
+/// The `@js(...)` call among a function's decorators, if it has one.
+fn js_decorator(decorators: &[ast::Decorator]) -> Option<&ast::ExprCall> {
+    decorators.iter().find_map(|decorator| match &decorator.expression {
+        PyExpr::Call(call) if matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "js") => Some(call),
+        _ => None,
+    })
+}
+
+/// `@js("./chart.js")` or `@js(url, name="drawChart")` over a function
+/// whose body is only a docstring or `...`: the JavaScript does the work.
+fn js_function(func: &ast::StmtFunctionDef) -> Result<Top<'_>, CompileError> {
+    let call = js_decorator(&func.decorator_list).expect("caller checked");
+    let at = call.range().start();
+    let bad = |problem| Err(CompileError::new(ErrorKind::JsDecorator { problem }, at));
+    if func.decorator_list.len() > 1 {
+        return bad("must be the function's only decorator");
+    }
+    let [PyExpr::StringLiteral(module)] = call.arguments.args.as_ref() else {
+        return bad("takes the JavaScript file or URL as one string: `@js(\"./chart.js\")`");
+    };
+    let module = module.value.to_str().to_string();
+    let mut export = func.name.to_string();
+    for keyword in &call.arguments.keywords {
+        match (keyword.arg.as_ref().map(|arg| arg.as_str()), &keyword.value) {
+            (Some("name"), PyExpr::StringLiteral(name)) => export = name.value.to_str().to_string(),
+            _ => return bad("takes one keyword, `name=\"...\"`: the function's name in JavaScript"),
+        }
+    }
+    let local = module.starts_with("./") || module.starts_with("../");
+    let url = module.starts_with("https://") || module.starts_with("http://");
+    if !local && !url {
+        return Err(CompileError::new(ErrorKind::JsPackage { module }, at));
+    }
+    if local && !(module.ends_with(".js") || module.ends_with(".mjs")) {
+        return Err(CompileError::new(
+            ErrorKind::JsFile { module, problem: "is not a JavaScript file: name a `.js` or `.mjs` file".into() },
+            at,
+        ));
+    }
+    // The body is JavaScript's: Python sees only a docstring and `...`.
+    let stub = func.body.iter().all(|stmt| match stmt {
+        Stmt::Pass(_) => true,
+        Stmt::Expr(expr) => matches!(expr.value.as_ref(), PyExpr::StringLiteral(_) | PyExpr::EllipsisLiteral(_)),
+        _ => false,
+    });
+    if !stub {
+        return Err(CompileError::new(
+            ErrorKind::JsDecorator { problem: "functions are written in JavaScript: their body is only a docstring and `...`" },
+            func.body[0].range().start(),
+        ));
+    }
+    Ok(Top::Js { func, module, export })
 }
 
 /// A helper's parameters. Defaults are worked out where the `def` is.

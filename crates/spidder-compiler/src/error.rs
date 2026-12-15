@@ -106,6 +106,25 @@ pub enum ErrorKind {
     )]
     SharedOutsideComponent { name: String },
 
+    #[error("`@js` {problem}")]
+    JsDecorator { problem: &'static str },
+
+    #[error(
+        "`{module}` is a package name, which needs a bundler. Use a file beside \
+         this one (`./chart.js`) or a URL, such as \
+         `https://cdn.jsdelivr.net/npm/{module}/+esm`"
+    )]
+    JsPackage { module: String },
+
+    #[error("`{module}` {problem}")]
+    JsFile { module: String, problem: String },
+
+    #[error(
+        "`use=` takes a lambda of one name, the element, that calls JavaScript: \
+         `use=lambda el: draw_chart(el, points)`"
+    )]
+    UseValue,
+
     #[error("`{name}` is not an error spidder knows. It can raise and catch: {supported}")]
     UnknownError { name: String, supported: String },
 

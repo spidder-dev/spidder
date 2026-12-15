@@ -335,3 +335,49 @@ fn shared_state_is_imported_from_its_file() {
     assert_eq!(release.matches("signal([])").count(), 1, "{release}");
     assert!(!release.contains("set_unused"), "{release}");
 }
+
+#[test]
+fn js_files_are_copied_with_the_files_they_import() {
+    let dir = folder("js", &[
+        ("lib/chart.js", "import { scale } from \"./scale.js\";\nexport function drawBars(el, v) { el.textContent = scale(v); }\n"),
+        ("lib/scale.js", "export const scale = (v) => v;\n"),
+        ("charts/bars.py", "@js(\"../lib/chart.js\", name=\"drawBars\")\ndef draw_bars(element, values: list): ...\n"),
+        ("app.py", "from charts.bars import draw_bars\n\n@component\ndef App():\n    return div(use=lambda el: draw_bars(el, [1]))\n"),
+    ]);
+    let project = load(&dir, "app.py").expect("loads");
+    let outs: Vec<String> = project.scripts.iter().map(|script| script.out.display().to_string()).collect();
+    assert_eq!(outs, ["lib/chart.js", "lib/scale.js"]);
+    // Served beside the modules in a development build...
+    let bars = module(&project, "charts/bars.js");
+    assert!(bars.contains(r#"import { drawBars as draw_bars } from "../lib/chart.js";"#), "{bars}");
+    assert!(project.emit().iter().any(|(path, _)| path == Path::new("lib/scale.js")));
+    // ...and imported from the bundle's folder in a release.
+    let release = project.release();
+    assert!(release.starts_with(r#"import{drawBars as __js1}from"./lib/chart.js";"#), "{release}");
+    // A change to one is a change to the app.
+    assert!(project.sources().iter().any(|path| path.ends_with("lib/scale.js")));
+}
+
+#[test]
+fn js_files_that_are_missing_or_outside_the_app_are_errors() {
+    let missing = folder("js-missing", &[
+        ("app.py", "@js(\"./nope.js\")\ndef f(): ...\n\n@component\ndef App():\n    return p(f())\n"),
+    ]);
+    let report = load(&missing, "app.py").err().expect("rejects");
+    assert!(report.contains("`./nope.js` cannot be read") && report.contains("does not exist"), "{report}");
+    assert!(report.contains("app.py:1:"), "{report}");
+
+    let outside = folder("js-outside", &[
+        ("app/app.py", "@js(\"../shared.js\")\ndef f(): ...\n\n@component\ndef App():\n    return p(f())\n"),
+        ("shared.js", "export const f = () => 1;\n"),
+    ]);
+    let report = load(&outside, "app/app.py").err().expect("rejects");
+    assert!(report.contains("is outside the app's folder"), "{report}");
+
+    let broken = folder("js-broken-import", &[
+        ("a.js", "import { b } from \"./b.js\";\nexport const f = b;\n"),
+        ("app.py", "@js(\"./a.js\")\ndef f(): ...\n\n@component\ndef App():\n    return p(f())\n"),
+    ]);
+    let report = load(&broken, "app.py").err().expect("rejects");
+    assert!(report.contains("imports") && report.contains("b.js") && report.contains("does not exist"), "{report}");
+}

@@ -33,6 +33,16 @@ pub struct Module {
     pub exports: Vec<String>,
     /// Names it uses from earlier modules: (module id, exported name, local name).
     pub imports: Vec<(String, String, String)>,
+    /// JavaScript functions it declares with `@js`: (where from, relative to
+    /// the bundle or a URL; the name there; the local name).
+    pub scripts: Vec<(String, String, String)>,
+}
+
+/// Whether `name` can be written bare in an import: `drawChart`, `default`.
+fn is_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_' || first == '$')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
 }
 
 /// Build a release bundle. `modules` must list dependencies before the
@@ -44,6 +54,22 @@ pub fn release(runtime: &str, modules: &[Module]) -> String {
     let kept = keep(&declarations, &used);
 
     let mut out = String::from("// Built by spidder (release). Do not edit.\n");
+    // `@js` functions: one import each at the top, where imports must be,
+    // handed to the module that declares them below.
+    let mut scripts: Vec<(&str, &str)> = Vec::new();
+    for module in modules {
+        for (from, export, _) in &module.scripts {
+            if !scripts.contains(&(from.as_str(), export.as_str())) {
+                scripts.push((from, export));
+                let imported = if is_identifier(export) { export.clone() } else { format!("{export:?}") };
+                out.push_str(&format!("import {{ {imported} as __js{} }} from {from:?};\n", scripts.len()));
+            }
+        }
+    }
+    let script_name = |from: &str, export: &str| {
+        let index = scripts.iter().position(|known| *known == (from, export)).expect("imported above");
+        format!("__js{}", index + 1)
+    };
     out.push_str("const __rt = (() => {\n");
     for declaration in declarations.iter().filter(|d| kept.contains(&d.name)) {
         out.push_str(&declaration.code);
@@ -62,6 +88,9 @@ pub fn release(runtime: &str, modules: &[Module]) -> String {
         out.push_str(&format!("const {} = (() => {{\n", scope_name(&module.id)));
         for (from, name, local) in &module.imports {
             out.push_str(&format!("const {local} = {}.{name};\n", scope_name(from)));
+        }
+        for (from, export, local) in &module.scripts {
+            out.push_str(&format!("const {local} = {};\n", script_name(from, export)));
         }
         out.push_str(&module.code);
         out.push_str(&format!("return {{ {} }};\n}})();\n", module.exports.join(", ")));
@@ -215,7 +244,7 @@ function schedule(n) { /* uses each? no: comments do not count */ return n; }
 ";
 
     fn module(code: &str) -> Module {
-        Module { id: "app".into(), code: code.into(), exports: vec!["App".into()], imports: vec![] }
+        Module { id: "app".into(), code: code.into(), exports: vec!["App".into()], imports: vec![], scripts: vec![] }
     }
 
     #[test]
@@ -262,6 +291,7 @@ function schedule(n) { /* uses each? no: comments do not count */ return n; }
         // The runtime calls `Number()`: a component called `Number` must not
         // be a name at the bundle's top level.
         let app = Module {
+            scripts: vec![],
             id: "app".into(),
             code: "function Number() {}\n".into(),
             exports: vec!["Number".into()],
@@ -275,12 +305,14 @@ function schedule(n) { /* uses each? no: comments do not count */ return n; }
     #[test]
     fn modules_import_from_earlier_modules() {
         let ui = Module {
+            scripts: vec![],
             id: "ui".into(),
             code: "function Badge() {}\n".into(),
             exports: vec!["Badge".into()],
             imports: vec![],
         };
         let app = Module {
+            scripts: vec![],
             id: "app".into(),
             code: "function App() { return Badge(); }\n".into(),
             exports: vec!["App".into()],

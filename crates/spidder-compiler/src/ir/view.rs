@@ -200,6 +200,9 @@ pub enum Node {
         /// `True` sets it empty, as HTML boolean attributes expect.
         attrs: Vec<(String, Expr)>,
         handlers: Vec<Handler>,
+        /// `use=lambda el: draw_chart(el, points)`: JavaScript given the
+        /// element once it is on the page, again when what it reads changes.
+        uses: Vec<Use>,
         children: Vec<Node>,
     },
     /// A text child. Dynamic text becomes an effect over one text node.
@@ -314,6 +317,17 @@ pub enum Segment {
     Fixed(String),
     /// `<id>`: any one part of the path, given to the page as `id`.
     Param(String),
+}
+
+/// `use=lambda el: ...` on an element: `body`, with `param` the element,
+/// run once the element is on the page and again when what `body` reads
+/// changes. A function it returns is called before the next run, and when
+/// the element leaves the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Use {
+    pub param: String,
+    pub body: Expr,
+    pub at: u32,
 }
 
 /// Where a signal's value comes from.

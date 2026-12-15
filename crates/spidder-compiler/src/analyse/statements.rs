@@ -324,6 +324,10 @@ impl<'a> Analyser<'a> {
             ))
         };
         let PyExpr::Call(call) = line else { return drops() };
+        // A JavaScript function, called for what it does.
+        if self.js_of(call).is_some() {
+            return Ok(Statement::Call(self.value(line, body, flow)?));
+        }
         let PyExpr::Attribute(attribute) = call.func.as_ref() else { return drops() };
         let method = attribute.attr.as_str();
         if !MUTATORS.contains(&method) {

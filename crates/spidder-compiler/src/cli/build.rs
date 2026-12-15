@@ -140,6 +140,19 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
         }
     }
 
+    // The app's JavaScript files that `@js` functions name, where the bundle
+    // imports them from.
+    for script in &project.scripts {
+        let path = out.join(&script.out);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
+        }
+        std::fs::write(&path, &script.contents).map_err(|err| format!("cannot write {}: {err}", path.display()))?;
+    }
+    if !project.scripts.is_empty() {
+        written.push(format!("{} JavaScript file(s) that @js functions name", project.scripts.len()));
+    }
+
     let public = options.entry.parent().unwrap_or(Path::new("")).join("public");
     if public.is_dir() {
         let copied = copy_dir(&public, out)?;

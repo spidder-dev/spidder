@@ -209,7 +209,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             events(&mut stream, shared, since)
         }
         // A module of the project: the entry, or a file it imports.
-        module if module.ends_with(".js") => {
+        module if module.ends_with(".js") || module.ends_with(".mjs") => {
             let build = shared.build.lock().expect("build lock");
             match &build.outcome {
                 Ok(compiled) => match compiled.modules.iter().find(|(url, _)| *url == module[1..]) {

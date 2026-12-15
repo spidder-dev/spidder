@@ -176,3 +176,22 @@ def Own():
     // A component's own value of the same name is its own.
     assert_eq!(section(&report, "Own"), ["  cart  state, line 18", "    → text in <p>                              line 19"], "{report}");
 }
+
+#[test]
+fn use_shows_what_the_javascript_reads() {
+    let source = r#"
+@js("./chart.js")
+def draw(element, points: list): ...
+
+@component
+def Chart():
+    points, set_points = state([1])
+    return div(use=lambda el: draw(el, points))
+"#;
+    let report = explain(source, "app.py").expect("should explain");
+    assert_eq!(
+        section(&report, "Chart"),
+        ["  points  state, line 7", "    → the JavaScript `use=` gives <div>        line 8"],
+        "{report}"
+    );
+}

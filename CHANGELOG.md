@@ -7,10 +7,26 @@ What changed in each release of spidder on
 ## Unreleased
 
 Helper functions are plain Python now: they can branch, loop, catch errors
-and build up lists and dicts of their own. And state can be shared across
-components, from the top of a file.
+and build up lists and dicts of their own. State can be shared across
+components, from the top of a file. And when spidder lacks something, an
+app can call JavaScript.
 
 ### Added
+
+- **Calling JavaScript.** `@js("./chart.js")` over `def draw_chart(element,
+  points: list): ...` declares a JavaScript function, from a file beside
+  the Python file or a URL (`name=` for its JavaScript name, or
+  `"default"`). Call it in a view, a handler, `on_mount` or a helper; calls
+  are checked against its parameters, defaults written in Python are passed,
+  and `-> str` says what it returns. Pass it a setter and JavaScript can set
+  state when its answer is ready.
+- **`use=` on elements.** `div(use=lambda el: draw_chart(el, points))`
+  gives the element to JavaScript once it is on the page, and again when
+  what it reads changes; a function it returns is called before the next
+  run and when the element leaves.
+- `spidder dev` serves the app's JavaScript files and `spidder build`
+  copies them, with the app's own files they import. A bare package name is
+  an error that suggests a CDN URL.
 
 - **Shared state.** `cart, set_cart = state([])` at the top of a file is
   one value the whole app shares. Any component, in any file, imports it

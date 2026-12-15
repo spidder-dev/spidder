@@ -17,13 +17,41 @@ impl<'a> Analyser<'a> {
         self.definition(id).filter(|signature| signature.defines == Defines::Function)
     }
 
+    /// The JavaScript function (`@js`) a call calls, unless a local name
+    /// shadows it.
+    pub(super) fn js_of(&self, call: &ast::ExprCall) -> Option<&'a Signature> {
+        let PyExpr::Name(name) = call.func.as_ref() else { return None };
+        let id = name.id.as_str();
+        if self.local(id).is_some()
+            || self.current.is_some_and(|current| current.param(id).is_some())
+            || self.signals.iter().any(|signal| signal.name == id || signal.setter == id)
+        {
+            return None;
+        }
+        self.definition(id).filter(|signature| matches!(signature.defines, Defines::Js(_)))
+    }
+
+    /// A JavaScript call's arguments, in parameter order, checked like a
+    /// helper's. Every parameter gets a value: a default written in Python
+    /// is passed, since the JavaScript function cannot see it.
+    pub(super) fn js_args(&self, call: &ast::ExprCall, function: &Signature) -> Result<Vec<Expr>, CompileError> {
+        let mut given = self.helper_args(call, function)?.into_iter();
+        Ok(function
+            .params
+            .iter()
+            .map(|param| given.next().flatten().or_else(|| param.default.clone()).unwrap_or(Expr::None))
+            .collect())
+    }
+
     /// Whether a call produces a value rather than a view: a builtin, a
-    /// method, a function imported from Python's library, or a helper.
+    /// method, a function imported from Python's library, a helper, or a
+    /// JavaScript function.
     pub(super) fn is_value_call(&self, call: &ast::ExprCall) -> bool {
         is_python_function(call)
             || is_method_call(call)
             || self.library_of(call).is_some()
             || self.helper_of(call).is_some()
+            || self.js_of(call).is_some()
     }
 
     /// A helper call's arguments, in parameter order. A trailing argument
