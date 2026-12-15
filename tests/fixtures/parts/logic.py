@@ -5,6 +5,8 @@ same calls on what spidder compiled, and requires the same answers, or the
 same exception. Plain Python: nothing here imports spidder.
 """
 
+from dataclasses import asdict, dataclass, field, replace
+
 LIMIT = 3
 
 
@@ -586,6 +588,78 @@ def set_against_list(items):
 
 def bits(a, b):
     return [a | b, a & b, a ^ b]
+
+
+# --- Dataclasses ------------------------------------------------------------
+
+
+@dataclass
+class Item:
+    name: str
+    price: float
+    qty: int = 1
+    tags: list = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Order:
+    id: int
+    items: list
+
+
+def record_basics():
+    a = Item("tea", 2.5)
+    b = Item("tea", 2.5, qty=1)
+    c = replace(a, qty=3)
+    return [str(a), a == b, a == c, c.qty, a.qty, a.name, bool(Item("x", 0)), isinstance(a, Item),
+            isinstance(a, dict), isinstance(asdict(a), dict), str(asdict(c)), str([a, c])]
+
+
+def own_defaults():
+    a = Item("a", 1)
+    b = Item("b", 2)
+    c = replace(a, tags=a.tags + ["x"])
+    return [a.tags, b.tags, c.tags]
+
+
+def from_rows(rows):
+    return [str(Item(**row)) for row in rows]
+
+
+def cart_total(rows):
+    items = [Item(**row) for row in rows]
+    total = 0
+    for item in items:
+        total += item.price * item.qty
+    return total
+
+
+def cheapest_first(rows):
+    return [item.name for item in sorted([Item(**row) for row in rows], key=lambda item: item.price)]
+
+
+def nested_asdict():
+    return str(asdict(Order(1, [Item("a", 1), Item("b", 2, tags=["t"])])))
+
+
+def missing_field():
+    return Item("a", 1).colour
+
+
+def field_of_a_dict(d):
+    return d.name
+
+
+def replace_unknown():
+    return replace(Item("a", 1), colour="red")
+
+
+def record_in_set():
+    return len({Item("a", 1)})
+
+
+def records_differ_by_class():
+    return Order(1, []) == Item("a", 1)
 
 
 # --- Scope ------------------------------------------------------------------

@@ -492,6 +492,22 @@ impl<'a> Analyser<'a> {
                 Ok(Expr::Call { function: function.to_string(), args })
             }
 
+            // `Todo(1, "milk")`, `Todo(**row)`: a `@dataclass` record.
+            PyExpr::Call(call) if self.record_of(call).is_some() => {
+                let record = self.record_of(call).expect("checked");
+                self.record_call(call, record)
+            }
+            // `replace(todo, done=True)`, `asdict(todo)`.
+            PyExpr::Call(call) if self.dataclass_function(call).is_some() => {
+                let function = self.dataclass_function(call).expect("checked");
+                self.dataclass_call(call, function)
+            }
+            // `todo.text`: a record's field; Python's AttributeError for any other value.
+            PyExpr::Attribute(attribute) => Ok(Expr::Call {
+                function: "pyAttr".into(),
+                args: vec![self.expr(&attribute.value)?, Expr::Str(attribute.attr.to_string())],
+            }),
+
             // `format_date(ts)`: a JavaScript function declared with `@js`.
             PyExpr::Call(call) if self.js_of(call).is_some() => {
                 let function = self.js_of(call).expect("checked");

@@ -154,6 +154,9 @@ pub enum Definition {
     /// function `export` from `module`, called here `name`. `module` is a
     /// path relative to this file (`./chart.js`) or a URL.
     Js { name: String, module: String, export: String, at: u32 },
+    /// `@dataclass class Todo: ...`: its fields in order, and the defaults
+    /// of those that have one, worked out anew for each instance.
+    Record { name: String, fields: Vec<String>, defaults: Vec<(String, Expr)> },
 }
 
 impl Definition {
@@ -163,7 +166,8 @@ impl Definition {
             | Definition::Function { name, .. }
             | Definition::SharedValue { name, .. }
             | Definition::SharedSetter { name, .. }
-            | Definition::Js { name, .. } => name,
+            | Definition::Js { name, .. }
+            | Definition::Record { name, .. } => name,
         }
     }
 }

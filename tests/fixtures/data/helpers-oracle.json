@@ -1732,6 +1732,154 @@
    "error": "TypeError"
   },
   {
+   "call": "record_basics",
+   "args": [],
+   "ok": [
+    "Item(name='tea', price=2.5, qty=1, tags=[])",
+    true,
+    false,
+    3,
+    1,
+    "tea",
+    true,
+    true,
+    false,
+    true,
+    "{'name': 'tea', 'price': 2.5, 'qty': 3, 'tags': []}",
+    "[Item(name='tea', price=2.5, qty=1, tags=[]), Item(name='tea', price=2.5, qty=3, tags=[])]"
+   ]
+  },
+  {
+   "call": "own_defaults",
+   "args": [],
+   "ok": [
+    [],
+    [],
+    [
+     "x"
+    ]
+   ]
+  },
+  {
+   "call": "from_rows",
+   "args": [
+    [
+     {
+      "name": "a",
+      "price": 1.5
+     },
+     {
+      "name": "b",
+      "price": 2,
+      "qty": 3
+     }
+    ]
+   ],
+   "ok": [
+    "Item(name='a', price=1.5, qty=1, tags=[])",
+    "Item(name='b', price=2, qty=3, tags=[])"
+   ]
+  },
+  {
+   "call": "from_rows",
+   "args": [
+    [
+     {
+      "name": "a"
+     }
+    ]
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "from_rows",
+   "args": [
+    [
+     {
+      "name": "a",
+      "price": 1,
+      "colour": "red"
+     }
+    ]
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "cart_total",
+   "args": [
+    [
+     {
+      "name": "a",
+      "price": 1.5,
+      "qty": 2
+     },
+     {
+      "name": "b",
+      "price": 4
+     }
+    ]
+   ],
+   "ok": 7.0
+  },
+  {
+   "call": "cheapest_first",
+   "args": [
+    [
+     {
+      "name": "a",
+      "price": 3
+     },
+     {
+      "name": "b",
+      "price": 1
+     },
+     {
+      "name": "c",
+      "price": 2
+     }
+    ]
+   ],
+   "ok": [
+    "b",
+    "c",
+    "a"
+   ]
+  },
+  {
+   "call": "nested_asdict",
+   "args": [],
+   "ok": "{'id': 1, 'items': [{'name': 'a', 'price': 1, 'qty': 1, 'tags': []}, {'name': 'b', 'price': 2, 'qty': 1, 'tags': ['t']}]}"
+  },
+  {
+   "call": "missing_field",
+   "args": [],
+   "error": "AttributeError"
+  },
+  {
+   "call": "field_of_a_dict",
+   "args": [
+    {
+     "name": "x"
+    }
+   ],
+   "error": "AttributeError"
+  },
+  {
+   "call": "replace_unknown",
+   "args": [],
+   "error": "TypeError"
+  },
+  {
+   "call": "record_in_set",
+   "args": [],
+   "error": "TypeError"
+  },
+  {
+   "call": "records_differ_by_class",
+   "args": [],
+   "ok": false
+  },
+  {
    "call": "maybe",
    "args": [
     true

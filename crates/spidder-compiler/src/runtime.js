@@ -1417,7 +1417,73 @@ function longestIncreasing(values) {
 // --- Python semantics ---------------------------------------------------
 
 const isDict = (value) =>
-  value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof PySet);
+  value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof PySet) && !isRecord(value);
+
+// --- @dataclass records -------------------------------------------------------
+//
+// A `@dataclass` compiles to a class from `record`, which knows its fields.
+// An instance prints as Python's (`Todo(id=1, text='milk')`), equals another
+// of its class with equal fields, is always true, cannot go in a set, and
+// is never changed in place: `replace` makes a new one.
+
+const RECORD = Symbol("record");
+const isRecord = (value) => value !== null && typeof value === "object" && value[RECORD] !== undefined;
+
+/** The class for `@dataclass class name`: its `fields`, and `defaults()` for those that have one. */
+export function record(name, fields, defaults) {
+  const made = { [name]: class {} }[name];
+  made.prototype[RECORD] = { fields, defaults };
+  return made;
+}
+
+/** `Todo(...)`: an instance from `values`, its fields by name, checked as Python's `__init__` checks them. */
+export function make(cls, values) {
+  const { fields, defaults } = cls.prototype[RECORD];
+  const given = defaults ? defaults() : {};
+  for (const key of Object.keys(values)) {
+    if (!fields.includes(key)) {
+      throw pyError("TypeError", `${cls.name}.__init__() got an unexpected keyword argument '${key}'`);
+    }
+    given[key] = values[key];
+  }
+  const instance = new cls();
+  for (const field of fields) {
+    if (!Object.hasOwn(given, field)) {
+      throw pyError("TypeError", `${cls.name}.__init__() missing 1 required positional argument: '${field}'`);
+    }
+    instance[field] = given[field];
+  }
+  return instance;
+}
+
+/** `value.name`: a field of a record; Python's AttributeError for anything else. */
+export function pyAttr(value, name) {
+  if (isRecord(value) && value[RECORD].fields.includes(name)) return value[name];
+  throw pyError("AttributeError", `'${typeOf(value)}' object has no attribute '${name}'`);
+}
+
+/** `dataclasses.replace(record, **changes)`: a new record, with these fields changed. */
+export function pyDataclassReplace(value, changes) {
+  if (!isRecord(value)) throw pyError("TypeError", "replace() should be called on dataclass instances");
+  const fields = Object.fromEntries(value[RECORD].fields.map((field) => [field, value[field]]));
+  return make(Object.getPrototypeOf(value).constructor, { ...fields, ...changes });
+}
+
+/** `dataclasses.asdict(record)`: its fields as a dict, records inside it too. */
+export function pyAsdict(value) {
+  if (!isRecord(value)) throw pyError("TypeError", "asdict() should be called on dataclass instances");
+  const plain = (item) =>
+    isRecord(item)
+      ? Object.fromEntries(item[RECORD].fields.map((field) => [field, plain(item[field])]))
+      : isTuple(item)
+        ? tuple(item.map(plain))
+        : Array.isArray(item)
+          ? item.map(plain)
+          : isDict(item)
+            ? Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, plain(inner)]))
+            : item;
+  return plain(value);
+}
 
 /**
  * A Python set. Items are kept under a key made from their value, so `1`
@@ -1492,6 +1558,8 @@ const typeName = (value) =>
       ? isTuple(value) ? "tuple" : "list"
       : value instanceof PySet
       ? "set"
+      : isRecord(value)
+      ? Object.getPrototypeOf(value).constructor.name
       : isDict(value)
         ? "dict"
         : { string: "str", number: "int", boolean: "bool" }[typeof value] ?? typeof value;
@@ -1500,6 +1568,7 @@ const typeName = (value) =>
 export function truthy(value) {
   if (Array.isArray(value) || typeof value === "string") return value.length > 0;
   if (isSet(value)) return value.size > 0;
+  if (isRecord(value)) return true;
   if (isDict(value)) return Object.keys(value).length > 0;
   return Boolean(value);
 }
@@ -1519,6 +1588,11 @@ export function eq(a, b) {
   if (a === b) return true;
   if (Array.isArray(a)) {
     return Array.isArray(b) && isTuple(a) === isTuple(b) && a.length === b.length && a.every((x, i) => eq(x, b[i]));
+  }
+  // Records are equal when they are of one class with equal fields.
+  if (isRecord(a)) {
+    return isRecord(b) && Object.getPrototypeOf(a) === Object.getPrototypeOf(b) &&
+      a[RECORD].fields.every((field) => eq(a[field], b[field]));
   }
   // Sets are equal with the same items, whatever their order.
   if (isSet(a)) return isSet(b) && a.size === b.size && a.values().every((item) => b.has(item));
@@ -1590,7 +1664,7 @@ export function str(value) {
   if (value === true) return "True";
   if (value === false) return "False";
   if (value === null || value === undefined) return "None";
-  if (Array.isArray(value) || isDict(value) || isSet(value)) return repr(value);
+  if (Array.isArray(value) || isDict(value) || isSet(value) || isRecord(value)) return repr(value);
   return String(value);
 }
 
@@ -1610,6 +1684,11 @@ function repr(value) {
   }
   // `(1, 2)`, and `(1,)` for one item, as Python writes them.
   if (isTuple(value)) return "(" + value.map(repr).join(", ") + (value.length === 1 ? ",)" : ")");
+  // `Todo(id=1, text='milk')`.
+  if (isRecord(value)) {
+    const fields = value[RECORD].fields.map((field) => `${field}=${repr(value[field])}`);
+    return `${typeOf(value)}(${fields.join(", ")})`;
+  }
   // `{1, 2}`, and `set()` when empty: `{}` is a dict.
   if (isSet(value)) return value.size === 0 ? "set()" : "{" + value.values().map(repr).join(", ") + "}";
   if (Array.isArray(value)) return "[" + value.map(repr).join(", ") + "]";
@@ -2339,6 +2418,8 @@ export function pyUrlencode(query, doseq = false, safe = "") {
  */
 export function pyIsinstance(value, types) {
   return types.some((type) => {
+    // A `@dataclass`, as its class.
+    if (typeof type === "function") return isRecord(value) && value instanceof type;
     switch (type) {
       case "bool":
         return typeof value === "boolean";
@@ -2364,7 +2445,9 @@ export function pyIsinstance(value, types) {
 
 /** For `JSON.stringify`: a set cannot be sent, as in Python's `json`. */
 function sendable(key, value) {
-  if (isSet(value)) throw pyError("TypeError", "Object of type set is not JSON serializable");
+  if (isSet(value) || isRecord(value)) {
+    throw pyError("TypeError", `Object of type ${typeOf(value)} is not JSON serializable`);
+  }
   return value;
 }
 

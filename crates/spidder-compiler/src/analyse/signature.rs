@@ -34,6 +34,8 @@ pub(super) enum Defines {
     /// A JavaScript function declared with `@js`, returning this kind
     /// (from its `->` annotation).
     Js(Kind),
+    /// A `@dataclass`: its fields are the signature's params.
+    Record,
 }
 
 impl Signature {
@@ -330,6 +332,24 @@ pub(super) enum Top<'s> {
     Shared { name: String, setter: String, call: &'s ast::ExprCall, at: TextSize },
     /// `@js("./chart.js") def draw_chart(el, points): ...`.
     Js { func: &'s ast::StmtFunctionDef, module: String, export: String },
+    /// `@dataclass class Todo: ...`, its fields in order.
+    Record { class: &'s ast::StmtClassDef, fields: Vec<Field<'s>> },
+}
+
+/// One field of a `@dataclass`.
+pub(super) struct Field<'s> {
+    pub name: String,
+    pub annotation: &'s PyExpr,
+    pub default: FieldDefault<'s>,
+}
+
+/// What a field holds when a call leaves it out.
+pub(super) enum FieldDefault<'s> {
+    None,
+    /// `done: bool = False`, or `field(default=False)`.
+    Value(&'s PyExpr),
+    /// `field(default_factory=list)`: a new `list`, `dict`, `set` or `tuple` each time.
+    Factory(&'static str),
 }
 
 impl Top<'_> {
@@ -337,6 +357,7 @@ impl Top<'_> {
         match self {
             Top::Constant { name, .. } | Top::Shared { name, .. } => name,
             Top::Function(func) | Top::Js { func, .. } => func.name.as_str(),
+            Top::Record { class, .. } => class.name.as_str(),
         }
     }
 
@@ -352,6 +373,7 @@ impl Top<'_> {
         match self {
             Top::Constant { at, .. } | Top::Shared { at, .. } => *at,
             Top::Function(func) | Top::Js { func, .. } => func.name.range().start(),
+            Top::Record { class, .. } => class.name.range().start(),
         }
     }
 }
@@ -367,6 +389,8 @@ pub(super) fn top_definition(stmt: &Stmt) -> Result<Option<Top<'_>>, CompileErro
     match stmt {
         Stmt::FunctionDef(func) if func.decorator_list.is_empty() => Ok(Some(Top::Function(func))),
         Stmt::FunctionDef(func) if js_decorator(&func.decorator_list).is_some() => js_function(func).map(Some),
+        // `@dataclass class Todo: ...`; any other class is an error, not ignored.
+        Stmt::ClassDef(class) if !has_component_decorator(&class.decorator_list) => record(class).map(Some),
         // `cart, set_cart = state([])`: state every component shares.
         Stmt::Assign(assign) if is_state_call(&assign.value) => {
             let at = assign.range().start();
@@ -403,6 +427,99 @@ pub(super) fn top_definition(stmt: &Stmt) -> Result<Option<Top<'_>>, CompileErro
         },
         _ => Ok(None),
     }
+}
+
+/// `@dataclass` over a class of annotated fields.
+fn record(class: &ast::StmtClassDef) -> Result<Top<'_>, CompileError> {
+    let fail = |problem: String, at: TextSize| Err(CompileError::new(ErrorKind::RecordClass { problem }, at));
+    let start = class.range().start();
+    let decorator = match class.decorator_list.as_slice() {
+        [decorator] => &decorator.expression,
+        [] => return fail("is not supported: spidder compiles a class only as a `@dataclass` of fields".into(), start),
+        _ => return fail("takes one decorator, `@dataclass`".into(), start),
+    };
+    let named = |expr: &PyExpr| matches!(expr, PyExpr::Name(name) if name.id.as_str() == "dataclass");
+    match decorator {
+        expr if named(expr) => {}
+        PyExpr::Call(call) if named(&call.func) => {
+            // `frozen=True` changes nothing: fields are never changed in place here.
+            for keyword in &call.arguments.keywords {
+                let ok = keyword.arg.as_ref().is_some_and(|arg| arg.as_str() == "frozen")
+                    && matches!(keyword.value, PyExpr::BooleanLiteral(_));
+                if !ok {
+                    return fail("takes `frozen=True` or nothing: other options are not supported yet".into(), keyword.range().start());
+                }
+            }
+            if !call.arguments.args.is_empty() {
+                return fail("takes `frozen=True` or nothing".into(), call.range().start());
+            }
+        }
+        _ => return fail("is not supported: spidder compiles a class only as a `@dataclass` of fields".into(), start),
+    }
+    if class.arguments.as_ref().is_some_and(|arguments| !arguments.is_empty()) {
+        return fail("cannot inherit from another class yet: write out its fields".into(), start);
+    }
+    let mut fields = Vec::new();
+    for (index, stmt) in class.body.iter().enumerate() {
+        let at = stmt.range().start();
+        match stmt {
+            Stmt::Expr(expr) if index == 0 && matches!(expr.value.as_ref(), PyExpr::StringLiteral(_)) => {}
+            Stmt::Pass(_) => {}
+            Stmt::AnnAssign(assign) => {
+                let PyExpr::Name(name) = assign.target.as_ref() else {
+                    return fail("fields are names: `text: str`".into(), at);
+                };
+                let name = name.id.to_string();
+                if name.starts_with("__") {
+                    return fail(format!("cannot have a field named `{name}`"), at);
+                }
+                let default = match assign.value.as_deref() {
+                    None => FieldDefault::None,
+                    Some(PyExpr::Call(call)) if matches!(call.func.as_ref(), PyExpr::Name(f) if f.id.as_str() == "field") => {
+                        let [keyword] = call.arguments.keywords.as_slice() else {
+                            return fail("`field()` takes `default=` or `default_factory=`".into(), call.range().start());
+                        };
+                        match (keyword.arg.as_ref().map(|arg| arg.as_str()), &keyword.value) {
+                            (Some("default"), value) => FieldDefault::Value(value),
+                            (Some("default_factory"), PyExpr::Name(factory))
+                                if matches!(factory.id.as_str(), "list" | "dict" | "set" | "tuple") =>
+                            {
+                                FieldDefault::Factory(match factory.id.as_str() {
+                                    "list" => "list",
+                                    "dict" => "dict",
+                                    "set" => "set",
+                                    _ => "tuple",
+                                })
+                            }
+                            _ => {
+                                return fail(
+                                    "`field()` takes `default=` or `default_factory=` with `list`, `dict`, `set` or `tuple`".into(),
+                                    keyword.range().start(),
+                                );
+                            }
+                        }
+                    }
+                    // Python refuses these too: one list would be shared by every instance.
+                    Some(value @ (PyExpr::List(_) | PyExpr::Dict(_) | PyExpr::Set(_) | PyExpr::ListComp(_))) => {
+                        return fail(
+                            format!("field `{name}` has a mutable default: use `field(default_factory=list)` (or `dict`, `set`), as Python requires"),
+                            value.range().start(),
+                        );
+                    }
+                    Some(value) => FieldDefault::Value(value),
+                };
+                if matches!(default, FieldDefault::None) && fields.iter().any(|field: &Field| !matches!(field.default, FieldDefault::None)) {
+                    return fail(format!("field `{name}` without a default follows one with a default, which Python does not allow"), at);
+                }
+                fields.push(Field { name, annotation: &assign.annotation, default });
+            }
+            Stmt::FunctionDef(_) => {
+                return fail("cannot have methods yet: write a helper function that takes the record, `def label(todo): ...`".into(), at);
+            }
+            _ => return fail("holds only fields with type annotations: `text: str`, `done: bool = False`".into(), at),
+        }
+    }
+    Ok(Top::Record { class, fields })
 }
 
 /// The `@js(...)` call among a function's decorators, if it has one.

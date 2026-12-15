@@ -31,6 +31,7 @@
     check(text("counts") === "{'a': 2, 'b': 1}", "a for loop counting into a dict with +=");
     check(text("finally") === "['try', 'caught boom', 'finally']", "raise, except as, and finally");
     check(text("sets") === "['a', 'b'] {1, (1, 2)}", `sets: built up in a helper, and one item for 1 and True (${text("sets")})`);
+    check(text("record") === "Item(name='tea', price=2.5, qty=1, tags=['hot'])", `a dataclass, imported from another file (${text("record")})`);
   } catch (error) {
     check(false, `threw ${error.name}: ${error.message}`);
   }
