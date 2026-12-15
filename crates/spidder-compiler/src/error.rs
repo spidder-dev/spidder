@@ -286,6 +286,14 @@ pub enum ErrorKind {
     Mutation { target: String, method: String, hint: String },
 
     #[error(
+        "`{target}.{method}(...)` changes the value in place, which a test does only \
+         as a line of its own, not in a lambda or an expression. To keep what a \
+         callback is called with, make it with `calls()`: `{target} = calls()`, then \
+         read `{target}.calls`"
+    )]
+    MutationInTest { target: String, method: String },
+
+    #[error(
         "`key=` only applies to the element a list comprehension produces, \
          e.g. `[li(t[\"text\"], key=t[\"id\"]) for t in todos]`"
     )]
