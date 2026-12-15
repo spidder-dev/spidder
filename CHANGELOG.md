@@ -4,24 +4,38 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.9.1
 
-- **Security:** a `javascript:` address is never written into a link.
+A security release: upgrade if an app puts an address that came from a user
+or a server into a link or `navigate()`. In 0.9.0 and earlier, a
+`javascript:` address there ran code when the link was followed; now it
+never reaches the page. `spidder dev` also stops answering other websites.
+Nothing else changes for apps, and no app code needs to change, unless it
+wrote a `javascript:` link on purpose (use `on_click=`). No change to
+`spidder.ui`: spidder-ui 0.3.1 is current.
+
+### Security
+
+- A `javascript:` address is never written into a link.
   A literal one in `href=` or `src=` is a compile error, and one worked out
   while the app runs (from user input, say) is left off, with an error in
   the console; `navigate()` refuses one. In 0.9.0 and earlier, such an
   address from user input ran code when the link was followed.
-- **Security:** `spidder dev` answers only requests for localhost, so a
+- `spidder dev` answers only requests for localhost, so a
   website can't read the app under development by pointing its own name at
   your machine (DNS rebinding). For a forwarded address (a Codespace, a
   tunnel), `spidder dev --allow-host NAME`.
-- CI's actions are pinned to exact commits. SECURITY.md says what spidder
-  protects against, what stays the app's job, and what the December 2026
-  security review found.
+- SECURITY.md says what spidder protects against, what stays the app's job,
+  and what the December 2026 security review found.
+
+### Testing and releases
+
 - The browser tests run in Firefox and WebKit (Safari's engine) as well as
-  Chrome, on every pull request: the same 1,299 checks against the
+  Chrome, on every pull request: the same 1,337 checks against the
   development build and the release bundles. `./tests/run-browser.sh firefox`
   or `webkit` runs them locally.
+- CI's actions are pinned to exact commits, and only `main` and release tags
+  can publish to PyPI.
 
 ## 0.9.0
 

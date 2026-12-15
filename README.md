@@ -1107,10 +1107,10 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 290 Rust tests
+cargo test                                        # 293 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1299 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1299 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 1337 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1337 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
