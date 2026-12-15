@@ -145,3 +145,34 @@ fn unpacked_rows_are_shown_by_their_names() {
     let row = section(&report, "  i, item  row item");
     assert!(row.iter().any(|line| line.contains("text in <li>") && line.contains("(in each row)")), "{report}");
 }
+
+#[test]
+fn shared_state_shows_where_each_component_reads_it() {
+    let source = r#"
+cart, set_cart = state([])
+
+@component
+def Badge():
+    return span(f"{len(cart)} in cart")
+
+@component
+def Add():
+    return button("Add", on_click=lambda: set_cart(cart + ["tea"]))
+
+@component
+def Plain():
+    return p("x")
+
+@component
+def Own():
+    cart, set_cart = state(0)
+    return p(cart)
+"#;
+    let report = explain(source, "app.py").expect("should explain");
+    assert_eq!(section(&report, "Badge"), ["  cart  shared state", "    → text in <span>                           line 6"], "{report}");
+    assert_eq!(section(&report, "Add"), ["  cart  shared state", "    · not on the page: only event handlers read it"], "{report}");
+    // A component that does not read it does not list it.
+    assert_eq!(section(&report, "Plain"), ["  no live values: built once, never written again"], "{report}");
+    // A component's own value of the same name is its own.
+    assert_eq!(section(&report, "Own"), ["  cart  state, line 18", "    → text in <p>                              line 19"], "{report}");
+}

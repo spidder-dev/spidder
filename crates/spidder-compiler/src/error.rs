@@ -99,6 +99,13 @@ pub enum ErrorKind {
     #[error("`{method}()` is not something a {kind} this function made can do here (it can: {supported})")]
     UnsupportedChange { method: String, kind: &'static str, supported: &'static str },
 
+    #[error(
+        "`{name}` is shared state, which only a component reads or sets, so \
+         what shows it updates. Pass the value in from a component, \
+         `total(cart)`, and set it in the component's handler"
+    )]
+    SharedOutsideComponent { name: String },
+
     #[error("`{name}` is not an error spidder knows. It can raise and catch: {supported}")]
     UnknownError { name: String, supported: String },
 

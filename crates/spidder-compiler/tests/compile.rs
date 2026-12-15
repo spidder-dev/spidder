@@ -1639,6 +1639,52 @@ fn helper_statement_errors() {
     rejects(&helper_with("global y\nreturn 1"), "`global` or `nonlocal`", 2);
 }
 
+// --- Shared state ------------------------------------------------------------
+
+const SHARED: &str = r#"
+count, set_count = state(0)
+
+@component
+def Show():
+    return p(f"{count} clicks")
+
+@component
+def Add():
+    return button("+", on_click=lambda: set_count(count + 1))
+"#;
+
+#[test]
+fn shared_state_is_one_signal_for_every_component() {
+    let js = compile(SHARED).expect("compiles");
+    // Made once, when the file loads, with a setter any component can call.
+    assert!(js.contains("export const count = __rt.signal(0);"), "{js}");
+    assert!(js.contains("export const set_count = (v) => count.set(v);"), "{js}");
+    assert_eq!(js.matches("__rt.signal(").count(), 1, "{js}");
+    // Read and set like a component's own state.
+    assert!(js.contains("__rt.effect(() => { __txt2.data = (__rt.str(count.get()) + \" clicks\"); });"), "{js}");
+    assert!(js.contains("set_count((count.get() + 1))"), "{js}");
+}
+
+#[test]
+fn a_components_own_names_shadow_shared_state() {
+    // As in Python, a local name hides the module's.
+    let source = "count, set_count = state(0)\n\n@component\ndef Own():\n    count, set_count = state(5)\n    return p(count)\n\n@component\ndef Prop(count: int):\n    return p(count)\n";
+    let js = compile(source).expect("compiles");
+    assert!(js.contains("  const count = __rt.signal(5);"), "{js}");
+    assert!(js.contains("__rt.str(count())"), "{js}");
+}
+
+#[test]
+fn shared_state_errors() {
+    let helper = |body: &str| format!("cart, set_cart = state([])\n\ndef f():\n    {body}\n\n@component\ndef E():\n    return p(f())\n");
+    rejects(&helper("return len(cart)"), "`cart` is shared state, which only a component reads or sets", 4);
+    rejects(&helper("return set_cart([])"), "`set_cart` is shared state", 4);
+    rejects("cart, set_cart = state([])\nN = len(cart)\n\n@component\ndef E():\n    return p(N)\n", "`cart` is shared state", 2);
+    rejects("cart = state([])\n\n@component\ndef E():\n    return p(\"x\")\n", "`state()` must be unpacked into a value and a setter", 1);
+    rejects("x, y = state(1, 2)\n\n@component\ndef E():\n    return p(x)\n", "`state()` takes exactly one initial value", 1);
+    rejects("cart, set_cart = state([])\ncart = 1\n\n@component\ndef E():\n    return p(\"x\")\n", "two components named `cart`", 2);
+}
+
 // --- Computed values (Phase 9) ----------------------------------------------
 
 #[test]

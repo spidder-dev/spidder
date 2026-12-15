@@ -67,6 +67,8 @@ enum Kind {
     /// A parameter of a caller's lambda for a prop that builds elements:
     /// live, given by the component that calls it.
     Given,
+    /// State at the top of a file, which every component shares.
+    Shared,
 }
 
 /// One live value and where it goes.
@@ -132,12 +134,17 @@ impl<'a> Explainer<'a> {
             }
         }
         for signal in &component.signals {
+            if signal.origin == crate::ir::Origin::Shared {
+                live.push(Live::new(&signal.name, Kind::Shared, 0, String::new()));
+                continue;
+            }
             let detail = match signal.origin {
                 crate::ir::Origin::State => String::new(),
                 crate::ir::Origin::Fetch => "fetched".to_string(),
                 crate::ir::Origin::Send => "sent".to_string(),
                 crate::ir::Origin::Computed => "computed".to_string(),
                 crate::ir::Origin::UrlPath | crate::ir::Origin::UrlQuery => "from the URL".to_string(),
+                crate::ir::Origin::Shared => "shared".to_string(),
             };
             live.push(Live::new(&signal.name, Kind::State, line_of(source, signal.at), detail));
         }
@@ -179,6 +186,8 @@ impl<'a> Explainer<'a> {
             }
         }
         self.node(&self.component.root, &Context::default());
+        // Every component can see shared state; show only what this one reads.
+        self.live.retain(|live| live.kind != Kind::Shared || !live.wires.is_empty() || live.handler_reads > 0);
         Report {
             live: self.live,
             static_elements: self.static_elements,
@@ -198,7 +207,7 @@ impl<'a> Explainer<'a> {
         }
         self.live
             .iter()
-            .position(|live| live.name == name && matches!(live.kind, Kind::Prop | Kind::State))
+            .position(|live| live.name == name && matches!(live.kind, Kind::Prop | Kind::State | Kind::Shared))
     }
 
     /// Record a wire from every live value `expr` reads.
@@ -436,8 +445,13 @@ impl Report {
                 Kind::Row => format!("row item of {}", live.detail),
                 Kind::Url => "changes on navigation".to_string(),
                 Kind::Given => format!("given by {}", live.detail),
+                Kind::Shared => "shared state".to_string(),
             };
-            let _ = writeln!(out, "  {}  {kind}, line {}", live.name, live.line);
+            if live.kind == Kind::Shared {
+                let _ = writeln!(out, "  {}  {kind}", live.name);
+            } else {
+                let _ = writeln!(out, "  {}  {kind}, line {}", live.name, live.line);
+            }
             for wire in &live.wires {
                 let place = if wire.line == 0 { String::new() } else { format!("line {}", wire.line) };
                 let context = wire.context.as_deref().map(|note| format!("  ({note})")).unwrap_or_default();

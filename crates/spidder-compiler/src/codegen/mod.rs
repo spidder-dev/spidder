@@ -83,6 +83,14 @@ fn emit_definition(definition: &Definition, export: &str, out: &mut String) {
         Definition::Constant { name, value } => {
             out.push_str(&format!("{export}const {} = {};\n", js_ident(name), js(value)));
         }
+        // Shared state: one signal for the whole app, made when the file
+        // loads, and a setter any component can call.
+        Definition::SharedValue { name, initial } => {
+            out.push_str(&format!("{export}const {} = __rt.signal({});\n", js_ident(name), js(initial)));
+        }
+        Definition::SharedSetter { name, value } => {
+            out.push_str(&format!("{export}const {} = (v) => {}.set(v);\n", js_ident(name), js_ident(value)));
+        }
         Definition::Function { name, params, locals, body } => {
             let params: Vec<String> = params
                 .iter()
@@ -148,6 +156,10 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
     }
 
     for sig in &ir.signals {
+        // Shared state: made once by the file that defines it.
+        if sig.origin == Origin::Shared {
+            continue;
+        }
         // `total = sum(...)`: recalculated when what it reads changes.
         if sig.origin == Origin::Computed {
             out.push_str(&format!(
@@ -226,7 +238,8 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
         };
         out.push_str(&format!("  {line};\n"));
     }
-    if !ir.signals.is_empty() || !ir.lifecycle.is_empty() || !ir.sends.is_empty() {
+    let own_signals = ir.signals.iter().any(|signal| signal.origin != Origin::Shared);
+    if own_signals || !ir.lifecycle.is_empty() || !ir.sends.is_empty() {
         out.push('\n');
     }
 

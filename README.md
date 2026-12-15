@@ -635,6 +635,42 @@ Constants and helper functions import the same way
 from, and checks each call against the real signature in the other file, so
 a wrong prop or argument is still a compile error with a line number.
 
+## Shared state
+
+`state()` at the top of a file is one value the whole app shares: a
+logged-in user, a cart, a theme. Any component, in any file, imports it,
+shows it and sets it, with no props passed through the layers in between:
+
+```python
+# store.py
+from spidder import state
+
+cart, set_cart = state([])
+```
+
+```python
+from store import cart, set_cart
+
+@component
+def Badge():                                 # in the header
+    return span(f"{len(cart)} in cart")
+
+@component
+def AddButton(item: str):                    # on a product page
+    return button("Add", on_click=lambda: set_cart(cart + [item]))
+```
+
+Setting it writes only the places that show it, on every page: the badge
+updates when a product page adds to the cart. It is made once, when the app
+starts, and keeps its value while pages change and components come and go.
+A component's own `state()` with the same name hides it, as a local name
+does in Python. `spidder explain` lists it under each component that reads
+it, as `cart  shared state`.
+
+Only a component reads or sets it. A helper function cannot (it would not
+update what shows it): pass the value in, `total(cart)`, and set it in the
+component's handler.
+
 ## Pages
 
 `Router` shows the page for the URL's path, from a table of paths and the
@@ -825,6 +861,7 @@ string and dict methods, computed values, constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
+state shared across components (`state()` at the top of a file),
 event values and forms, the `spidder.ui` component library, lifetime
 functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, `post`,
 `put`, `patch` and `delete`, file uploads with progress, pages with `Router` and `navigate`, and `on_*`

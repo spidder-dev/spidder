@@ -145,12 +145,20 @@ pub enum Definition {
         locals: Vec<String>,
         body: Vec<Statement>,
     },
+    /// `cart, set_cart = state([])` at the top of a file: `cart`, one live
+    /// value shared by every component that imports it.
+    SharedValue { name: String, initial: Expr },
+    /// ... and `set_cart`, which sets it.
+    SharedSetter { name: String, value: String },
 }
 
 impl Definition {
     pub fn name(&self) -> &str {
         match self {
-            Definition::Constant { name, .. } | Definition::Function { name, .. } => name,
+            Definition::Constant { name, .. }
+            | Definition::Function { name, .. }
+            | Definition::SharedValue { name, .. }
+            | Definition::SharedSetter { name, .. } => name,
         }
     }
 }

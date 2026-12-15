@@ -50,6 +50,11 @@ def state(initial: T) -> tuple[T, Callable[[T], None]]:
     ``set_count`` writes along those wires and nothing re-runs. The compiler
     finds the wires itself, so there are no dependency lists; run
     ``spidderc explain app.py`` to see them.
+
+    At the top of a file it is shared state: one value every component that
+    imports it shows and sets, kept while pages change::
+
+        cart, set_cart = state([])   # store.py
     """
     raise RuntimeError(
         "spidder.state() is a compile-time declaration and cannot be called at run time. "

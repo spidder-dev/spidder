@@ -313,3 +313,25 @@ fn a_component_used_only_in_a_builder_lambda_ships_in_the_release_bundle() {
     assert!(bundle.contains("const Badge=__m_ui.Badge;"), "{bundle}");
     assert!(bundle.contains("function Note("), "{bundle}");
 }
+
+#[test]
+fn shared_state_is_imported_from_its_file() {
+    let dir = folder("shared", &[
+        ("store.py", "from spidder import state\n\ncart, set_cart = state([])\nunused, set_unused = state(0)\n"),
+        ("badge.py", "from store import cart\n\n@component\ndef Badge():\n    return span(f\"{len(cart)} items\")\n"),
+        ("app.py", "from badge import Badge\nfrom store import cart as basket, set_cart\n\n@component\ndef App():\n    return div(Badge(), button(\"Add\", on_click=lambda: set_cart(basket + [\"tea\"])))\n"),
+    ]);
+    let project = load(&dir, "app.py").expect("loads");
+    let store = module(&project, "store.js");
+    assert!(store.contains("export const cart = __rt.signal([]);"), "{store}");
+    let app = module(&project, "app.js");
+    // One value for both files: imported, never made again.
+    assert!(app.contains(r#"import { cart as basket, set_cart } from "./store.js";"#), "{app}");
+    assert!(!app.contains("__rt.signal("), "{app}");
+    assert!(app.contains(r#"set_cart([...basket.get(), "tea"])"#), "{app}");
+    // A release keeps the shared value both files use, once, and leaves out
+    // the one nothing uses.
+    let release = project.release();
+    assert_eq!(release.matches("signal([])").count(), 1, "{release}");
+    assert!(!release.contains("set_unused"), "{release}");
+}

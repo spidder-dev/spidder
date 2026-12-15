@@ -330,4 +330,8 @@ pub enum Origin {
     UrlPath,
     /// The second: the query string, as a dict.
     UrlQuery,
+    /// `cart, set_cart = state([])` at the top of a file: one value every
+    /// component that reads it shares. Seen only while a component is
+    /// analysed; the value itself is a `Definition::SharedValue`.
+    Shared,
 }
