@@ -38,11 +38,13 @@ mod records;
 mod router;
 mod signature;
 mod statements;
+mod testing;
 mod view;
 
 pub use imports::{import_lines, ImportLine, ImportedName, Imported};
 pub use names::is_library_module;
 pub use signature::Signature;
+pub use testing::is_test_file;
 
 use errors::*;
 use imports::*;
@@ -94,11 +96,22 @@ pub fn analyse_module_all(source: &str, imported: &[Imported]) -> Result<Analysi
 /// this one can still be checked, and the components and helpers that had
 /// none. An `Err` is an error before the bodies, where nothing is kept.
 pub fn analyse_module_partly(source: &str, imported: &[Imported]) -> Result<(Analysis, Vec<CompileError>), CompileError> {
+    analyse_file_partly(source, imported, false)
+}
+
+/// As `analyse_module_partly`, for a test file (`test_*.py`): its
+/// `def test_...()` functions are tests, which may use `spidder.testing`
+/// and `assert`.
+pub fn analyse_test_module_partly(source: &str, imported: &[Imported]) -> Result<(Analysis, Vec<CompileError>), CompileError> {
+    analyse_file_partly(source, imported, true)
+}
+
+fn analyse_file_partly(source: &str, imported: &[Imported], tests: bool) -> Result<(Analysis, Vec<CompileError>), CompileError> {
     let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
         CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
     })?;
     let suite = parsed.into_suite();
-    Ok(first_pass(source, imported, &suite)?.bodies())
+    Ok(first_pass(source, imported, &suite, tests)?.bodies())
 }
 
 /// Pass 1's results: every signature, and what pass 2 checks against them.
@@ -110,6 +123,12 @@ struct FirstPass<'s> {
     imported_count: usize,
     library: Vec<(String, usize)>,
     dataclasses: Vec<(String, String)>,
+    /// Names imported from `spidder.testing`: (local name, name there).
+    testing: Vec<(String, String)>,
+    /// Whether this is a test file.
+    tests: bool,
+    /// The helpers of a test file that wait.
+    waiting: Vec<String>,
     /// Each top-level definition's value, and where its first signature is.
     values: Vec<Option<Expr>>,
     first: Vec<usize>,
@@ -119,14 +138,18 @@ struct FirstPass<'s> {
 
 /// Every signature, constant and import of a parsed file: what each body is
 /// checked against.
-fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt]) -> Result<FirstPass<'s>, CompileError> {
+fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tests: bool) -> Result<FirstPass<'s>, CompileError> {
     let mut functions = Vec::new();
     let mut tops: Vec<Top> = Vec::new();
     for stmt in suite {
         if let Some(func) = component_function(stmt)? {
             functions.push(func);
         } else if let Some(top) = top_definition(stmt)? {
-            tops.push(top);
+            // In a test file, `def test_...()` is a test.
+            tops.push(match top {
+                Top::Function(func) if tests && func.name.starts_with("test_") => Top::Test(func),
+                other => other,
+            });
         }
     }
     if functions.is_empty() && tops.is_empty() {
@@ -153,7 +176,29 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt]) -> 
     // this file gives them.
     let mut library: Vec<(String, usize)> = Vec::new();
     let mut dataclasses: Vec<(String, String)> = Vec::new();
+    let mut testing: Vec<(String, String)> = Vec::new();
     for line in import_lines(source)? {
+        // `from spidder.testing import render, click`: in a test file only.
+        if line.module == "spidder.testing" {
+            for name in line.names {
+                if !tests {
+                    return Err(CompileError::new(ErrorKind::TestingOutsideTestFile, TextSize::new(name.at)));
+                }
+                // `Screen` and `Element` are for type hints: nothing to call.
+                if testing::TYPES.contains(&name.name.as_str()) {
+                    continue;
+                }
+                if !testing::TESTING.iter().any(|(python, ..)| *python == name.name) {
+                    let supported: Vec<String> = testing::TESTING.iter().map(|(python, ..)| format!("`{python}`")).collect();
+                    return Err(CompileError::new(
+                        ErrorKind::UnknownTestingName { name: name.name, supported: supported.join(", ") },
+                        TextSize::new(name.at),
+                    ));
+                }
+                testing.push((name.local, name.name));
+            }
+            continue;
+        }
         if !is_library_module(&line.module) {
             continue;
         }
@@ -219,6 +264,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt]) -> 
     // Python, a constant or a default can only use what is defined above it.
     // Shared state defines two names, its value and its setter.
     let later: Vec<String> = tops.iter().flat_map(|top| top.names()).map(str::to_string).collect();
+    let waiting = if tests { testing::waiting_helpers(&tops, &testing) } else { Vec::new() };
     // For each top-level definition: its value (a constant's, or shared
     // state's initial value), and where its first signature is.
     let mut values: Vec<Option<Expr>> = Vec::new();
@@ -251,6 +297,9 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt]) -> 
         let mut analyser = Analyser::new(&signatures);
         analyser.library = &library;
         analyser.dataclasses = &dataclasses;
+        analyser.testing = &testing;
+        analyser.test_file = tests;
+        analyser.waiting = &waiting;
         let (value, made) = match top {
             Top::Constant { name, value, .. } => {
                 let value = analyser.expr(value).map_err(above)?;
@@ -262,6 +311,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt]) -> 
                 let name = func.name.to_string();
                 (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Function }])
             }
+            // Run by `spidder test`, not called.
+            Top::Test(func) => (None, vec![signature(func.name.as_str(), Defines::Test)]),
             Top::Record { class, fields } => {
                 // Each field is a parameter of the constructor, so calls are
                 // checked as a helper's are; a default makes it optional.
@@ -350,7 +401,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt]) -> 
     // component is an error that says where it should come from.
     let unresolved: Vec<(String, String)> = import_lines(source)?
         .into_iter()
-        .filter(|line| line.module != "spidder" && !is_library_module(&line.module))
+        .filter(|line| line.module != "spidder" && line.module != "spidder.testing" && !is_library_module(&line.module))
         .flat_map(|line| {
             line.names.into_iter().map(move |name| (name.local, line.module.clone()))
         })
@@ -365,6 +416,9 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt]) -> 
         imported_count,
         library,
         dataclasses,
+        testing,
+        tests,
+        waiting,
         values,
         first,
         shared,
@@ -383,6 +437,9 @@ impl FirstPass<'_> {
             imported_count,
             library,
             dataclasses,
+            testing,
+            tests,
+            waiting,
             values,
             first,
             shared,
@@ -394,6 +451,9 @@ impl FirstPass<'_> {
             analyser.unresolved = &unresolved;
             analyser.library = &library;
             analyser.dataclasses = &dataclasses;
+            analyser.testing = &testing;
+            analyser.test_file = tests;
+            analyser.waiting = &waiting;
             analyser
         };
         let local = &signatures[imported_count..imported_count + functions.len()];
@@ -414,6 +474,10 @@ impl FirstPass<'_> {
                 }
                 (Top::Function(func), _) => match analyser().helper(func, &signatures[at]) {
                     Ok(helper) => definitions.push(helper),
+                    Err(error) => errors.push(error),
+                },
+                (Top::Test(func), _) => match analyser().test_function(func) {
+                    Ok(test) => definitions.push(test),
                     Err(error) => errors.push(error),
                 },
                 (Top::Record { class, fields }, Some(Expr::Dict(defaults))) => {
@@ -520,6 +584,15 @@ struct Analyser<'a> {
     /// The functions `post`, `put`, `patch` and `delete` gave, which can be
     /// cancelled: `upload.cancel()`.
     senders: Vec<String>,
+    /// Names imported from `spidder.testing`: (local name, name there).
+    testing: &'a [(String, String)],
+    /// Whether the file is a test file, where `assert` is known.
+    test_file: bool,
+    /// Whether the body being read is test code, which may wait: a test,
+    /// or a helper in a test file.
+    in_test: bool,
+    /// The helpers of a test file that wait, so are awaited.
+    waiting: &'a [String],
 }
 
 impl<'a> Analyser<'a> {
@@ -534,6 +607,10 @@ impl<'a> Analyser<'a> {
             dataclasses: &[],
             functions: Vec::new(),
             senders: Vec::new(),
+            testing: &[],
+            test_file: false,
+            in_test: false,
+            waiting: &[],
         }
     }
 

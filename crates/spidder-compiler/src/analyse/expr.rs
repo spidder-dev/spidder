@@ -120,6 +120,10 @@ impl<'a> Analyser<'a> {
     /// Analyse a value expression, resolving names to signal reads.
     pub(super) fn expr(&self, expr: &PyExpr) -> Result<Expr, CompileError> {
         let offset = expr.range().start();
+        // `spidder.testing`, and in a test what is found on the page.
+        if let Some(found) = self.testing_expr(expr) {
+            return found;
+        }
         match expr {
             PyExpr::StringLiteral(lit) => Ok(Expr::Str(lit.value.to_str().to_string())),
             PyExpr::NumberLiteral(lit) => number(&lit.value, false, offset),
@@ -528,7 +532,16 @@ impl<'a> Analyser<'a> {
             // `money(total)`: a helper defined at the top of a file.
             PyExpr::Call(call) if self.helper_of(call).is_some() => {
                 let helper = self.helper_of(call).expect("checked");
-                Ok(Expr::Helper { name: helper.name.clone(), args: self.helper_args(call, helper)? })
+                let called = Expr::Helper { name: helper.name.clone(), args: self.helper_args(call, helper)? };
+                // In a test file, a helper that waits for the page: awaited.
+                if self.waiting.contains(&helper.name) {
+                    let name = format!("{}()", helper.name);
+                    if !self.in_test {
+                        return Err(CompileError::new(ErrorKind::TestingOutsideTest { name }, call.range().start()));
+                    }
+                    return Ok(Expr::Await { value: Box::new(called), name, at: call.range().start().to_u32() });
+                }
+                Ok(called)
             }
 
             PyExpr::Call(call) => {

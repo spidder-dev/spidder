@@ -127,6 +127,14 @@ impl<'a> Analyser<'a> {
                 Some(Signature { defines: Defines::Js(kind), .. }) => *kind,
                 _ => Kind::Unknown,
             },
+            // `has` gives a bool, `find_all` a list; what `find` gives is not
+            // a Python value, and a read may be a record's field of any kind.
+            Expr::Await { value, .. } => self.kind(value),
+            Expr::Test(call) => match call.function.as_str() {
+                "has" => Kind::Scalar,
+                "findAll" => Kind::List,
+                _ => Kind::Unknown,
+            },
             Expr::VarRead(_)
             | Expr::Index { .. }
             | Expr::Logical { .. }

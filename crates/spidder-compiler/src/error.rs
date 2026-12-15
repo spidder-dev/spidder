@@ -571,4 +571,31 @@ pub enum ErrorKind {
          e.g. `path, query = location()`, and pass it nothing"
     )]
     LocationBinding,
+
+    #[error(
+        "`spidder.testing` is for test files: name this file `test_*.py` (or \
+         `*_test.py`) and run it with `spidder test`"
+    )]
+    TestingOutsideTestFile,
+
+    #[error("`spidder.testing` has no `{name}`. It has: {supported}")]
+    UnknownTestingName { name: String, supported: String },
+
+    #[error(
+        "`{name}` waits for the page, so it works in a test (`def test_...():`) \
+         or a function in a test file, not here"
+    )]
+    TestingOutsideTest { name: String },
+
+    #[error("`{name}` {problem}")]
+    TestingArguments { name: String, problem: String },
+
+    #[error(
+        "`{name}` waits for the page, which it cannot do inside {inside}: use a \
+         `for` loop, or a list comprehension"
+    )]
+    TestWaitsInside { name: String, inside: &'static str },
+
+    #[error("a test {problem}")]
+    TestFunction { problem: &'static str },
 }

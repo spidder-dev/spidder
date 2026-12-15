@@ -74,3 +74,7 @@ pub fn compile_or_report(source: &str, filename: &str) -> Result<String, String>
 
 /// The runtime that generated modules import. Written out beside the output.
 pub const RUNTIME_JS: &str = include_str!("runtime.js");
+
+/// The test runtime that test files import, beside `runtime.js`. Never part
+/// of an app: only a file of tests imports it.
+pub const TESTING_JS: &str = include_str!("testing.js");

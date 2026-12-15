@@ -377,6 +377,11 @@ fn build_command(args: &[String]) -> ExitCode {
         }
     };
 
+    // Tests run with `spidder test`; a release build is for an app.
+    if release && project.has_tests() {
+        eprintln!("error: {input} holds tests, which run with `spidder test`, not in a release build");
+        return ExitCode::FAILURE;
+    }
     // A release build is one bundle carrying its own runtime. A development
     // build is one module per file, sharing the full runtime beside them.
     let entry_path = out_dir.join(&project.entry().out);
@@ -389,6 +394,10 @@ fn build_command(args: &[String]) -> ExitCode {
         let mut files: Vec<(PathBuf, String)> =
             project.emit().into_iter().map(|(path, js)| (out_dir.join(path), js)).collect();
         files.push((out_dir.join("runtime.js"), crate::RUNTIME_JS.to_string()));
+        // Tests call the test runtime, beside the app's.
+        if project.has_tests() {
+            files.push((out_dir.join("testing.js"), crate::TESTING_JS.to_string()));
+        }
         files
     };
     for (path, contents) in &files {

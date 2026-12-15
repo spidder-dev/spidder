@@ -36,6 +36,8 @@ pub(super) enum Defines {
     Js(Kind),
     /// A `@dataclass`: its fields are the signature's params.
     Record,
+    /// A test in a test file: run, never called.
+    Test,
 }
 
 impl Signature {
@@ -334,6 +336,8 @@ pub(super) enum Top<'s> {
     Js { func: &'s ast::StmtFunctionDef, module: String, export: String },
     /// `@dataclass class Todo: ...`, its fields in order.
     Record { class: &'s ast::StmtClassDef, fields: Vec<Field<'s>> },
+    /// `def test_...():` in a test file.
+    Test(&'s ast::StmtFunctionDef),
 }
 
 /// One field of a `@dataclass`.
@@ -356,7 +360,7 @@ impl Top<'_> {
     pub(super) fn name(&self) -> &str {
         match self {
             Top::Constant { name, .. } | Top::Shared { name, .. } => name,
-            Top::Function(func) | Top::Js { func, .. } => func.name.as_str(),
+            Top::Function(func) | Top::Js { func, .. } | Top::Test(func) => func.name.as_str(),
             Top::Record { class, .. } => class.name.as_str(),
         }
     }
@@ -372,7 +376,7 @@ impl Top<'_> {
     pub(super) fn at(&self) -> TextSize {
         match self {
             Top::Constant { at, .. } | Top::Shared { at, .. } => *at,
-            Top::Function(func) | Top::Js { func, .. } => func.name.range().start(),
+            Top::Function(func) | Top::Js { func, .. } | Top::Test(func) => func.name.range().start(),
             Top::Record { class, .. } => class.name.range().start(),
         }
     }

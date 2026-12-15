@@ -89,6 +89,32 @@ pub enum Expr {
     /// `lambda row: row["name"]`, as `sorted()`'s `key=`. `param` is read
     /// with `VarRead` in the body.
     Lambda { param: String, body: Box<Expr> },
+    /// In a test, a call to `spidder.testing`: `render(...)`, `click(el)`,
+    /// `screen.find(text="+")`, or a read such as `el.text`.
+    Test(Box<TestCall>),
+    /// In a test file, a call to a helper that waits for the page: an async
+    /// function, so the call is awaited. `name` and `at` (the call's byte
+    /// offset) are for errors.
+    Await { value: Box<Expr>, name: String, at: u32 },
+}
+
+/// A call to the test runtime, `testing.js`, from a test function.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TestCall {
+    /// The test runtime's function: `render`, `click`, `find`, `read`.
+    pub function: String,
+    /// Its arguments in order; for a method, the value it is called on first.
+    pub args: Vec<Expr>,
+    /// Keyword arguments, passed as one object: `{text: "+"}`.
+    pub options: Vec<(String, Expr)>,
+    /// `render(Counter(start=1))`: what to put on the page, built when the
+    /// test runtime asks for it.
+    pub view: Option<super::Node>,
+    /// Whether the test waits for it: what acts on the page or finds on it
+    /// lets the page settle first. A read does not.
+    pub waits: bool,
+    /// Byte offset of the call, for errors.
+    pub at: u32,
 }
 
 impl Expr {
@@ -133,6 +159,67 @@ impl Expr {
                 found
             }
             Expr::Contains { item, container, .. } => vec![item, container],
+            Expr::Test(call) => {
+                let TestCall { args, options, .. } = call.as_mut();
+                args.iter_mut().chain(options.iter_mut().map(|(_, value)| value)).collect()
+            }
+            Expr::Await { value, .. } => vec![value],
+            Expr::Str(_)
+            | Expr::Num(_)
+            | Expr::Bool(_)
+            | Expr::None
+            | Expr::VarRead(_)
+            | Expr::SignalRead(_)
+            | Expr::PropRead(_) => Vec::new(),
+        }
+    }
+
+    /// The expressions directly inside this one, to read.
+    pub fn children(&self) -> Vec<&Expr> {
+        match self {
+            Expr::Concat(parts)
+            | Expr::ListConcat(parts)
+            | Expr::List(parts)
+            | Expr::Logical { operands: parts, .. }
+            | Expr::Call { args: parts, .. } => parts.iter().collect(),
+            Expr::Compare { left, right, .. } | Expr::Arith { left, right, .. } => vec![left, right],
+            Expr::Not(inner)
+            | Expr::Truthy(inner)
+            | Expr::Neg(inner)
+            | Expr::Format { value: inner, .. }
+            | Expr::Builtin { arg: inner, .. }
+            | Expr::Lambda { body: inner, .. } => vec![inner],
+            Expr::Index { base, index } => {
+                let mut found = vec![&**base];
+                if let Index::Dynamic(index) = index {
+                    found.push(index);
+                }
+                found
+            }
+            Expr::Slice { base, start, stop, step } => {
+                let mut found = vec![&**base];
+                found.extend([start, stop, step].into_iter().flatten().map(|part| &**part));
+                found
+            }
+            Expr::Helper { args, .. } => args.iter().flatten().collect(),
+            Expr::Cond { test, then, otherwise } => vec![test, then, otherwise],
+            Expr::Dict(entries) => entries
+                .iter()
+                .map(|entry| match entry {
+                    DictEntry::Pair(_, value) | DictEntry::Spread(value) => value,
+                })
+                .collect(),
+            Expr::Comprehension { elt, source, conditions, .. } => {
+                let mut found = vec![&**source, &**elt];
+                found.extend(conditions.iter());
+                found
+            }
+            Expr::Contains { item, container, .. } => vec![item, container],
+            Expr::Test(call) => {
+                let TestCall { args, options, .. } = call.as_ref();
+                args.iter().chain(options.iter().map(|(_, value)| value)).collect()
+            }
+            Expr::Await { value, .. } => vec![value],
             Expr::Str(_)
             | Expr::Num(_)
             | Expr::Bool(_)
@@ -228,6 +315,12 @@ impl Expr {
                 container.collect_deps(found);
             }
             Expr::Lambda { body, .. } => body.collect_deps(found),
+            Expr::Test(call) => {
+                for value in call.args.iter().chain(call.options.iter().map(|(_, value)| value)) {
+                    value.collect_deps(found);
+                }
+            }
+            Expr::Await { value, .. } => value.collect_deps(found),
             Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None | Expr::VarRead(_) => {}
         }
     }
@@ -238,6 +331,16 @@ impl Expr {
     /// effect. This single distinction is what makes updates surgical.
     pub fn is_dynamic(&self) -> bool {
         !self.dependencies().is_empty()
+    }
+
+    /// Whether a test waits somewhere in this expression, so its JavaScript
+    /// is awaited.
+    pub fn waits(&self) -> bool {
+        match self {
+            Expr::Test(call) if call.waits => true,
+            Expr::Await { .. } => true,
+            other => other.children().into_iter().any(Expr::waits),
+        }
     }
 }
 

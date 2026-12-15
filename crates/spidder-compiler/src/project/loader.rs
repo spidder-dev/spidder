@@ -71,7 +71,7 @@ impl Loader {
         let mut deps: Vec<(String, usize)> = Vec::new();
         for line in &lines {
             // spidder's own names, and Python's: nothing to load.
-            if line.module == "spidder" || analyse::is_library_module(&line.module) {
+            if line.module == "spidder" || line.module == "spidder.testing" || analyse::is_library_module(&line.module) {
                 continue;
             }
             let loaded = if crate::library::MODULES.contains(&line.module.as_str()) {
@@ -117,7 +117,14 @@ impl Loader {
         }
         self.stack.pop();
 
-        let (analysis, errors) = analyse::analyse_module_partly(&source, &imported).map_err(report)?;
+        // A test file's `def test_...()` functions are tests.
+        let tests = path.file_name().is_some_and(|name| analyse::is_test_file(&name.to_string_lossy()));
+        let analysed = if tests {
+            analyse::analyse_test_module_partly(&source, &imported)
+        } else {
+            analyse::analyse_module_partly(&source, &imported)
+        };
+        let (analysis, errors) = analysed.map_err(report)?;
         self.problems.extend(errors.iter().map(|err| Problem::error(err, &source, &display)));
         let out = self.output_path(path).map_err(|report| vec![Problem::general("outside-project", Some(&display), report)])?;
         self.modules.push(Module {
