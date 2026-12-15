@@ -44,6 +44,10 @@ const BUILDS: &[(&str, &str, bool, &str, &str)] = &[
 /// theme entries (`animate-spidder-dots` and so on). The same text goes to
 /// production builds and to the dev page, so both look the same. Tailwind
 /// emits a keyframe only when a class uses it.
+///
+/// The VS Code extension completes classes with a copy of the `@theme`
+/// entries here (`SPIDDER_THEME` in spidder-dev/vscode's `src/classes.ts`),
+/// and pins Tailwind to [`VERSION`]: change those with these.
 pub const THEME: &str = r#"@property --spidder-angle {
   syntax: "<angle>";
   initial-value: 0deg;

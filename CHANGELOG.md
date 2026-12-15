@@ -4,20 +4,34 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.13.0
 
-- `spidder explain --json` prints the report as one line of JSON, for
+For editors: `spidder explain --json` says what each value updates, and a
+misspelled name says what it is closest to, in the error and in
+`spidder check --json`. The VS Code extension uses both, for the line
+above each value and for its quick fixes. No app code needs to change:
+`pip install -U spidder`.
+
+### Added
+
+- **`spidder explain --json`** prints the report as one line of JSON, for
   editors: each component's live values, with their kind, where each is
   made, and every wire, with where it is. Lines and columns are counted as
   in `spidder check --json`. A value a `fetch` or a sending function makes
   is placed at its own name, `loading` in `data, loading, error = fetch(...)`.
-- A misspelled name now says what it is closest to: `coutn` is "did you
-  mean `count`?", and so are a prop a component does not take, an element
-  (`buton`), a component (`Crad`), a state setter (`set_cuont`) and a name
-  imported from a file, `spidder.testing` or the standard library. Only a
-  close match is suggested, and only one that is in scope. `spidder check
-  --json` gives it as `suggestion`, the text to put in place of the span,
-  so an editor can offer the fix.
+- **Did you mean**: a misspelled name now says what it is closest to:
+  `coutn` ends with "help: did you mean `count`?". So do a prop a
+  component does not take, an element (`buton`), a component (`Crad`), a
+  state setter (`set_cuont`) and a name imported from a file,
+  `spidder.testing` or the standard library. Only a close match is
+  suggested, and only one that is in scope. `spidder check --json` gives
+  it as `suggestion`, the text to put in place of the span, so an editor
+  can offer the fix.
+
+### Changed
+
+- The error for an unknown state setter in an event handler now points at
+  the setter's name, not at the start of the lambda.
 
 ## 0.12.0
 
