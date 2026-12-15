@@ -673,8 +673,17 @@ component's handler.
 
 ## Calling JavaScript
 
-When spidder lacks something (a chart, a map, a payment form, a browser API),
-declare the JavaScript function with `@js` and call it like a helper:
+You write the app in Python, and most apps never need anything else. But a
+browser runs only JavaScript: spidder works by compiling your Python into
+it. Everything that already exists as JavaScript, and nowhere else, stays
+out of reach without a way to call it: charts (Chart.js, ECharts, D3), maps
+(Leaflet, Mapbox), payment forms (Stripe, Razorpay), editors, players, and
+browser features spidder does not wrap yet, such as the clipboard or
+geolocation. `@js` is the way to them, as C extensions are for Python
+itself.
+
+When spidder lacks something, declare the JavaScript function with `@js`
+and call it like a helper:
 
 ```python
 from spidder import js
@@ -703,6 +712,30 @@ def Sales(points: list):
   `-> str` (or `list`, `dict`, ...) tells the compiler what comes back.
 - **JavaScript can set state:** pass it a setter, `locate(set_place)`, and
   it can call it whenever its answer is ready.
+- **What you write in JavaScript:** nothing, for a library that exports a
+  function you can call directly (the confetti above, from a CDN URL). A
+  few lines, for one that needs setting up, such as a chart made with
+  `new Chart(el, {...})`: `@js` calls functions, not classes, so wrap it in
+  one:
+
+  ```js
+  // chart.js, beside the Python file
+  import Chart from "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/auto/+esm";
+
+  export function drawChart(element, points) {
+    const canvas = document.createElement("canvas");
+    element.append(canvas);
+    const chart = new Chart(canvas, { type: "line", data: { labels: points.map((_, i) => i), datasets: [{ data: points }] } });
+    return () => { chart.destroy(); canvas.remove(); };   // spidder calls this before redrawing
+  }
+  ```
+- **How it works:** `@js` is only a declaration. Its body stays `...`,
+  since the code is in JavaScript, and the compiler uses it to check calls
+  and writes an `import` in the JavaScript it produces:
+  `import { drawChart as draw_chart } from "./chart.js"`. A call is a plain
+  JavaScript call, and `use=` becomes `__rt.use(element, (el) =>
+  draw_chart(el, points.get()))`, which runs it in an effect: reading
+  `points` there is what makes it run again when `points` changes.
 - **Where the JavaScript comes from:** a file beside the Python file
   (`./chart.js`), which `spidder dev` serves and `spidder build` copies, with
   the app's own files it imports; or a URL, which the browser imports. A
