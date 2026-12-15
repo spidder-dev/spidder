@@ -15,6 +15,8 @@ pub(super) fn emit_statements(statements: &[Statement], depth: usize, errors: &m
 fn emit_statement(statement: &Statement, depth: usize, errors: &mut Vec<String>, out: &mut String) {
     let pad = "  ".repeat(depth);
     match statement {
+        // At the start of the line the next statement writes.
+        Statement::Mark(at) => out.push_str(&crate::sourcemap::marker(*at)),
         Statement::Assign { target, value } => {
             out.push_str(&format!("{pad}{} = {};\n", js_ident(target), js(value)));
         }
@@ -130,6 +132,11 @@ fn emit_if(statement: &Statement, depth: usize, errors: &mut Vec<String>, out: &
         [] => out.push_str(&format!("{pad}}}\n")),
         [elif @ Statement::If { .. }] => {
             out.push_str(&format!("{pad}}} else "));
+            emit_if(elif, depth, errors, out);
+        }
+        // An `elif`, marked where it is in the Python.
+        [Statement::Mark(at), elif @ Statement::If { .. }] => {
+            out.push_str(&format!("{pad}}} else {}", crate::sourcemap::marker(*at)));
             emit_if(elif, depth, errors, out);
         }
         _ => {

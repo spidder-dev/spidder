@@ -381,3 +381,25 @@ fn js_files_that_are_missing_or_outside_the_app_are_errors() {
     let report = load(&broken, "app.py").err().expect("rejects");
     assert!(report.contains("imports") && report.contains("b.js") && report.contains("does not exist"), "{report}");
 }
+
+#[test]
+fn source_maps_point_back_at_the_python() {
+    let dir = folder("maps", &[
+        ("lib.py", "def double(x):\n    if x:\n        return x * 2\n    return 0\n"),
+        ("app.py", "from lib import double\n\n@component\ndef App():\n    return p(str(double(2)))\n"),
+    ]);
+    let project = load(&dir, "app.py").expect("loads");
+    // A development build: a map beside each module, holding its Python.
+    let app = module(&project, "app.js");
+    assert!(app.ends_with("//# sourceMappingURL=app.js.map\n"), "{app}");
+    assert!(!app.contains("/*@"), "markers are taken out: {app}");
+    let map = module(&project, "lib.js.map");
+    assert!(map.contains("\"sources\":[\"lib.py\"]"), "{map}");
+    assert!(map.contains("\"sourcesContent\":[\"def double(x):\\n"), "{map}");
+    // A release: one map over every file, and the bundle without markers.
+    let (bundle, map) = project.release_with_map("app.js");
+    assert!(!bundle.contains("/*@"), "{bundle}");
+    assert!(map.contains("\"lib.py\"") && map.contains("\"app.py\""), "{map}");
+    // Without a map, the release is what it always was.
+    assert_eq!(project.release(), bundle);
+}

@@ -13,6 +13,14 @@ app can call JavaScript.
 
 ### Added
 
+- **Source maps.** `spidder dev` writes a map beside each compiled file, so
+  the browser's developer tools show an error, or a breakpoint, at the line
+  in your Python file. Statements in helpers, elements, computed values,
+  requests and lifetime functions map to their lines. `spidder build
+  --source-map` writes `app.js.map` for a release bundle too, mapping back
+  to every Python file in it; it is off by default, since the map holds the
+  Python source. Without it, release bundles are byte for byte what they
+  were.
 - **Dataclasses.** `@dataclass class Todo:` with typed fields, defaults and
   `field(default_factory=list)`. `Todo(1, "milk")` is checked against the
   fields when it compiles and `Todo(**row)` when it runs; `todo.text` reads

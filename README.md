@@ -917,6 +917,21 @@ GitHub Pages serves `404.html` with the status 404: people see the right
 page, but a search engine sees a missing one. `spidder dev` serves an app
 with pages at every path, always from the root.
 
+## Errors point at your Python
+
+`spidder dev` writes a source map beside each compiled file, so when the
+running app raises an error, or you set a breakpoint, the browser's
+developer tools show the line in your `.py` file, not the JavaScript
+spidder wrote. Each statement of a helper, each element, computed value and
+lifetime function is mapped to its line; the code that writes an element's
+text or listens to its events maps to the element.
+
+`spidder build --source-map` does the same for a release build: it writes
+`app.js.map` beside the bundle. It is off by default, because the map holds
+your Python source, and anything put on a public site can be read. Use it
+when you want to: for a private site, or to upload to an error tracker
+without publishing it.
+
 ## Release builds
 
 ```sh

@@ -128,6 +128,7 @@ impl<'a> Analyser<'a> {
         let mut out = Vec::new();
         for stmt in stmts {
             if let Some(statement) = self.statement(stmt, body, flow)? {
+                out.push(Statement::Mark(stmt.range().start().to_u32()));
                 out.push(statement);
             }
         }
@@ -456,7 +457,10 @@ impl<'a> Analyser<'a> {
         let otherwise = match rest.split_first() {
             None => Vec::new(),
             Some((clause, rest)) => match &clause.test {
-                Some(test) => vec![self.if_chain(test, &clause.body, rest, body, &mut else_flow)?],
+                Some(test) => vec![
+                    Statement::Mark(clause.range().start().to_u32()),
+                    self.if_chain(test, &clause.body, rest, body, &mut else_flow)?,
+                ],
                 None => self.block(&clause.body, body, &mut else_flow)?,
             },
         };

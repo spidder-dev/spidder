@@ -26,6 +26,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::analyse::{self, Analysis, Imported};
 use crate::error::{CompileError, ErrorKind};
 use crate::ir::{Arg, ComponentIR, Expr, ModuleIR, Node};
+use crate::sourcemap::{self, Source};
 use crate::{bundle, codegen};
 
 use crate::library::Library;
@@ -122,14 +123,23 @@ impl Project {
     pub fn emit(&self) -> Vec<(PathBuf, String)> {
         self.modules
             .iter()
-            .map(|module| {
+            .flat_map(|module| {
                 let here = module.out.parent().unwrap_or(Path::new(""));
                 let runtime = relative(here, Path::new("runtime.js"));
                 let path_of = |spec: &str| {
                     let (_, index) = module.deps.iter().find(|(dep, _)| dep == spec).expect("resolved");
                     relative(here, &self.modules[*index].out)
                 };
-                (module.out.clone(), codegen::emit_with(&module.analysis.ir, &runtime, &path_of))
+                let marked = codegen::emit_with(&module.analysis.ir, &runtime, &path_of);
+                // A source map beside each module, back to its own Python.
+                let name = |extension: &str| {
+                    module.out.with_extension(extension).file_name().unwrap_or_default().to_string_lossy().to_string()
+                };
+                let source = Source { name: name("py"), text: &module.source };
+                let (code, map) = sourcemap::extract(&marked, &name("js"), &[source]);
+                let map_name = format!("{}.map", name("js"));
+                let code = format!("{code}//# sourceMappingURL={map_name}\n");
+                [(module.out.clone(), code), (module.out.with_extension("js.map"), map)]
             })
             // The app's JavaScript files, beside the modules that import them.
             .chain(self.scripts.iter().map(|script| (script.out.clone(), script.contents.clone())))
@@ -141,6 +151,23 @@ impl Project {
     /// helpers and constants that what ships uses. Using one component from
     /// a library does not ship the rest of it.
     pub fn release(&self) -> String {
+        sourcemap::strip(&self.release_marked())
+    }
+
+    /// A release build, as `release`, and its source map back to every
+    /// Python file: (the bundle, the map). `file` is the bundle's name.
+    pub fn release_with_map(&self, file: &str) -> (String, String) {
+        let sources: Vec<Source> = self
+            .modules
+            .iter()
+            .map(|module| Source { name: module.out.with_extension("py").to_string_lossy().replace('\\', "/"), text: &module.source })
+            .collect();
+        sourcemap::extract(&self.release_marked(), file, &sources)
+    }
+
+    /// The release bundle with its source map markers, each naming its file
+    /// by its place in `modules`.
+    fn release_marked(&self) -> String {
         let used = self.used_components();
         let is_used = |index: usize, name: &str| used.contains(&(index, name.to_string()));
         let defines = |index: usize, name: &str| {
@@ -213,7 +240,7 @@ impl Project {
                 bundle::Module {
                     id: id(module),
                     scripts,
-                    code: codegen::emit_bundled(ir),
+                    code: sourcemap::tag_file(&codegen::emit_bundled(ir), *index),
                     exports: ir
                         .definitions
                         .iter()
