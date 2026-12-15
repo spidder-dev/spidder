@@ -1126,6 +1126,7 @@ cargo run --bin spidder -- dev examples/gallery.py    # the component library
 python3 -m http.server -d dist                    # then open localhost:8000
 tools/sync-components.sh                          # a new copy of spidder.ui from spidder-dev/components
 python3 tools/sync-doc-snippets.py docs/PHASE-1.md --check   # docs quote the real output
+npm ci --prefix bench && node bench/build.mjs && node bench/run.mjs   # benchmarks: bench/README.md
 ```
 
 The browser suite runs the real compiled output against the real DOM of

@@ -4,6 +4,14 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+- **Benchmarks.** `bench/` times spidder against plain JavaScript, Solid,
+  Svelte and React on the js-framework-benchmark's table app, using the
+  benchmark's own apps for the others and its steps, warm-ups and CPU
+  slowdowns. `bench/README.md` has the results, how they were measured and
+  how to run them.
+
 ## 0.9.1
 
 A security release: upgrade if an app puts an address that came from a user

@@ -8,3 +8,4 @@ node_modules/
 
 # Internal pitch and proposal documents — kept local, not published.
 /docs/proposals/
+/bench/dist
