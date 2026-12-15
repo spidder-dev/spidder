@@ -1,0 +1,1021 @@
+{
+ "python": "3.14.4",
+ "cases": [
+  {
+   "call": "grade",
+   "args": [
+    95
+   ],
+   "ok": "A"
+  },
+  {
+   "call": "grade",
+   "args": [
+    80
+   ],
+   "ok": "B"
+  },
+  {
+   "call": "grade",
+   "args": [
+    50
+   ],
+   "ok": "C"
+  },
+  {
+   "call": "grade",
+   "args": [
+    10
+   ],
+   "ok": "F"
+  },
+  {
+   "call": "describe",
+   "args": [
+    []
+   ],
+   "ok": "empty"
+  },
+  {
+   "call": "describe",
+   "args": [
+    {}
+   ],
+   "ok": "empty"
+  },
+  {
+   "call": "describe",
+   "args": [
+    ""
+   ],
+   "ok": "empty"
+  },
+  {
+   "call": "describe",
+   "args": [
+    [
+     1
+    ]
+   ],
+   "ok": "one"
+  },
+  {
+   "call": "describe",
+   "args": [
+    [
+     2
+    ]
+   ],
+   "ok": "other"
+  },
+  {
+   "call": "describe",
+   "args": [
+    0
+   ],
+   "ok": "empty"
+  },
+  {
+   "call": "sign",
+   "args": [
+    3
+   ],
+   "ok": "positive"
+  },
+  {
+   "call": "sign",
+   "args": [
+    -2
+   ],
+   "ok": "negative"
+  },
+  {
+   "call": "sign",
+   "args": [
+    0
+   ],
+   "ok": "zero"
+  },
+  {
+   "call": "nothing",
+   "args": [
+    true
+   ],
+   "ok": null
+  },
+  {
+   "call": "nothing",
+   "args": [
+    false
+   ],
+   "ok": null
+  },
+  {
+   "call": "falls_off",
+   "args": [
+    2
+   ],
+   "ok": null
+  },
+  {
+   "call": "summary",
+   "args": [
+    [
+     {
+      "status": "paid",
+      "amount": "10.5"
+     },
+     {
+      "status": "cancelled",
+      "amount": "3"
+     },
+     {
+      "status": "paid",
+      "amount": "oops"
+     },
+     {
+      "status": "new",
+      "amount": "2"
+     }
+    ]
+   ],
+   "ok": {
+    "counts": {
+     "paid": 2,
+     "new": 1
+    },
+    "total": 12.5
+   }
+  },
+  {
+   "call": "summary",
+   "args": [
+    []
+   ],
+   "ok": {
+    "counts": {},
+    "total": 0
+   }
+  },
+  {
+   "call": "stats",
+   "args": [
+    [
+     3,
+     -1,
+     7,
+     2
+    ]
+   ],
+   "ok": {
+    "count": 3,
+    "mean": 4.0,
+    "biggest": 7
+   }
+  },
+  {
+   "call": "stats",
+   "args": [
+    [
+     -1
+    ]
+   ],
+   "ok": {
+    "count": 0,
+    "mean": null,
+    "biggest": null
+   }
+  },
+  {
+   "call": "stats",
+   "args": [
+    []
+   ],
+   "ok": {
+    "count": 0,
+    "mean": null,
+    "biggest": null
+   }
+  },
+  {
+   "call": "stats",
+   "args": [
+    [
+     1,
+     "a"
+    ]
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "letters",
+   "args": [
+    "a b c"
+   ],
+   "ok": [
+    "A",
+    "B",
+    "C"
+   ]
+  },
+  {
+   "call": "keys_of",
+   "args": [
+    {
+     "x": 1,
+     "y": 2
+    }
+   ],
+   "ok": [
+    "x",
+    "y"
+   ]
+  },
+  {
+   "call": "keys_of",
+   "args": [
+    "hi"
+   ],
+   "ok": [
+    "h",
+    "i"
+   ]
+  },
+  {
+   "call": "pairs",
+   "args": [
+    [
+     "p",
+     "q",
+     "r"
+    ]
+   ],
+   "ok": [
+    "0:p",
+    "1:q",
+    "2:r",
+    "a=1",
+    "b=2",
+    "p10",
+    "q20"
+   ]
+  },
+  {
+   "call": "first_over",
+   "args": [
+    [
+     1,
+     5,
+     9
+    ],
+    4
+   ],
+   "ok": 5
+  },
+  {
+   "call": "first_over",
+   "args": [
+    [
+     1,
+     2
+    ],
+    4
+   ],
+   "ok": null
+  },
+  {
+   "call": "collatz",
+   "args": [
+    6
+   ],
+   "ok": 8
+  },
+  {
+   "call": "collatz",
+   "args": [
+    1
+   ],
+   "ok": 0
+  },
+  {
+   "call": "grid",
+   "args": [
+    3,
+    3
+   ],
+   "ok": [
+    [
+     0
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     6,
+     7,
+     8
+    ]
+   ]
+  },
+  {
+   "call": "countdown",
+   "args": [
+    3
+   ],
+   "ok": [
+    3,
+    2,
+    1
+   ]
+  },
+  {
+   "call": "countdown",
+   "args": [
+    0
+   ],
+   "ok": []
+  },
+  {
+   "call": "last_seen",
+   "args": [
+    [
+     1,
+     2
+    ]
+   ],
+   "ok": 2
+  },
+  {
+   "call": "last_seen",
+   "args": [
+    []
+   ],
+   "error": "UnboundLocalError"
+  },
+  {
+   "call": "operators",
+   "args": [
+    5
+   ],
+   "ok": 2.0
+  },
+  {
+   "call": "operators",
+   "args": [
+    2.5
+   ],
+   "ok": 2.0
+  },
+  {
+   "call": "build_text",
+   "args": [
+    [
+     "a",
+     "b",
+     "c"
+    ]
+   ],
+   "ok": "a, b, c"
+  },
+  {
+   "call": "build_text",
+   "args": [
+    []
+   ],
+   "ok": ""
+  },
+  {
+   "call": "fib",
+   "args": [
+    8
+   ],
+   "ok": [
+    0,
+    1,
+    1,
+    2,
+    3,
+    5,
+    8,
+    13
+   ]
+  },
+  {
+   "call": "fib",
+   "args": [
+    0
+   ],
+   "ok": []
+  },
+  {
+   "call": "unpack",
+   "args": [
+    [
+     1,
+     2
+    ]
+   ],
+   "ok": [
+    2,
+    1
+   ]
+  },
+  {
+   "call": "unpack",
+   "args": [
+    "xy"
+   ],
+   "ok": [
+    "y",
+    "x"
+   ]
+  },
+  {
+   "call": "unpack",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "error": "ValueError"
+  },
+  {
+   "call": "unpack",
+   "args": [
+    [
+     1
+    ]
+   ],
+   "error": "ValueError"
+  },
+  {
+   "call": "unpack",
+   "args": [
+    5
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "join_lists",
+   "args": [
+    [
+     1
+    ],
+    [
+     2,
+     3
+    ]
+   ],
+   "ok": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "call": "join_lists",
+   "args": [
+    "a",
+    "b"
+   ],
+   "ok": "ab"
+  },
+  {
+   "call": "join_lists",
+   "args": [
+    [
+     1
+    ],
+    "b"
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "join_lists",
+   "args": [
+    "a",
+    1
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "join_lists",
+   "args": [
+    1,
+    "a"
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "join_lists",
+   "args": [
+    null,
+    1
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "join_lists",
+   "args": [
+    true,
+    2
+   ],
+   "ok": 3
+  },
+  {
+   "call": "add_any",
+   "args": [
+    [
+     1
+    ],
+    [
+     2
+    ]
+   ],
+   "ok": [
+    1,
+    2
+   ]
+  },
+  {
+   "call": "add_any",
+   "args": [
+    1.5,
+    2
+   ],
+   "ok": 3.5
+  },
+  {
+   "call": "add_any",
+   "args": [
+    "x",
+    "y"
+   ],
+   "ok": "xy"
+  },
+  {
+   "call": "list_changes",
+   "args": [
+    3
+   ],
+   "ok": [
+    "zero",
+    2,
+    11,
+    "a",
+    "near end",
+    "last"
+   ]
+  },
+  {
+   "call": "list_changes",
+   "args": [
+    0
+   ],
+   "ok": [
+    "zero",
+    "near end",
+    "last"
+   ]
+  },
+  {
+   "call": "removes_dict",
+   "args": [
+    [
+     {
+      "id": 1
+     },
+     {
+      "id": 2
+     },
+     {
+      "id": 3
+     }
+    ]
+   ],
+   "ok": [
+    {
+     "id": 1
+    },
+    {
+     "id": 3
+    }
+   ]
+  },
+  {
+   "call": "removes_dict",
+   "args": [
+    [
+     {
+      "id": 1
+     }
+    ]
+   ],
+   "error": "ValueError"
+  },
+  {
+   "call": "remove_missing",
+   "args": [
+    2
+   ],
+   "ok": [
+    1
+   ]
+  },
+  {
+   "call": "remove_missing",
+   "args": [
+    5
+   ],
+   "error": "ValueError"
+  },
+  {
+   "call": "pop_empty",
+   "args": [],
+   "error": "IndexError"
+  },
+  {
+   "call": "set_out_of_range",
+   "args": [
+    -3
+   ],
+   "ok": [
+    0,
+    2,
+    3
+   ]
+  },
+  {
+   "call": "set_out_of_range",
+   "args": [
+    3
+   ],
+   "error": "IndexError"
+  },
+  {
+   "call": "set_out_of_range",
+   "args": [
+    "1"
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "emptied",
+   "args": [],
+   "ok": [
+    [],
+    {}
+   ]
+  },
+  {
+   "call": "word_counts",
+   "args": [
+    "the cat the hat THE"
+   ],
+   "ok": {
+    "the": 3,
+    "cat": 1,
+    "hat": 1
+   }
+  },
+  {
+   "call": "word_counts",
+   "args": [
+    ""
+   ],
+   "ok": {}
+  },
+  {
+   "call": "dict_changes",
+   "args": [],
+   "ok": {
+    "a": 10,
+    "z": 26,
+    "p": 1,
+    "q": 2
+   }
+  },
+  {
+   "call": "bump_missing",
+   "args": [],
+   "error": "KeyError"
+  },
+  {
+   "call": "pop_missing",
+   "args": [
+    "a"
+   ],
+   "ok": {}
+  },
+  {
+   "call": "pop_missing",
+   "args": [
+    "b"
+   ],
+   "error": "KeyError"
+  },
+  {
+   "call": "sorted_copy",
+   "args": [
+    [
+     3,
+     1,
+     2
+    ]
+   ],
+   "ok": [
+    [
+     1,
+     2,
+     3,
+     0
+    ],
+    [
+     3,
+     1,
+     2
+    ]
+   ]
+  },
+  {
+   "call": "parse_age",
+   "args": [
+    "42"
+   ],
+   "ok": 42
+  },
+  {
+   "call": "parse_age",
+   "args": [
+    "x"
+   ],
+   "ok": "not a number: invalid literal for int() with base 10: 'x'"
+  },
+  {
+   "call": "parse_age",
+   "args": [
+    "-3"
+   ],
+   "error": "ValueError"
+  },
+  {
+   "call": "safe_get",
+   "args": [
+    [
+     1,
+     2
+    ],
+    1
+   ],
+   "ok": 2
+  },
+  {
+   "call": "safe_get",
+   "args": [
+    [
+     1,
+     2
+    ],
+    5
+   ],
+   "ok": "missing"
+  },
+  {
+   "call": "safe_get",
+   "args": [
+    [
+     1,
+     2
+    ],
+    "a"
+   ],
+   "ok": "missing"
+  },
+  {
+   "call": "lookup",
+   "args": [
+    {
+     "a": 1
+    },
+    "a"
+   ],
+   "ok": 1
+  },
+  {
+   "call": "lookup",
+   "args": [
+    {
+     "a": 1
+    },
+    "b"
+   ],
+   "ok": "no such key"
+  },
+  {
+   "call": "lookup",
+   "args": [
+    [
+     1
+    ],
+    4
+   ],
+   "ok": "no such key"
+  },
+  {
+   "call": "divide",
+   "args": [
+    6,
+    3
+   ],
+   "ok": 2.0
+  },
+  {
+   "call": "divide",
+   "args": [
+    1,
+    0
+   ],
+   "ok": "error: division by zero"
+  },
+  {
+   "call": "catch_all",
+   "args": [
+    2
+   ],
+   "ok": 5
+  },
+  {
+   "call": "catch_all",
+   "args": [
+    0
+   ],
+   "ok": "caught"
+  },
+  {
+   "call": "catch_all",
+   "args": [
+    "a"
+   ],
+   "ok": "caught"
+  },
+  {
+   "call": "reraise",
+   "args": [
+    5
+   ],
+   "ok": 2
+  },
+  {
+   "call": "reraise",
+   "args": [
+    0
+   ],
+   "error": "ZeroDivisionError"
+  },
+  {
+   "call": "uncaught",
+   "args": [
+    "7"
+   ],
+   "ok": 7
+  },
+  {
+   "call": "uncaught",
+   "args": [
+    "x"
+   ],
+   "error": "ValueError"
+  },
+  {
+   "call": "finally_runs",
+   "args": [
+    false
+   ],
+   "ok": [
+    "try",
+    "no error",
+    "finally"
+   ]
+  },
+  {
+   "call": "finally_runs",
+   "args": [
+    true
+   ],
+   "ok": [
+    "try",
+    "caught boom",
+    "finally"
+   ]
+  },
+  {
+   "call": "finally_in_loop",
+   "args": [
+    5
+   ],
+   "ok": [
+    0,
+    "f0",
+    "f1",
+    2,
+    "f2",
+    "f3"
+   ]
+  },
+  {
+   "call": "raise_plain",
+   "args": [],
+   "error": "NotImplementedError"
+  },
+  {
+   "call": "raise_number",
+   "args": [],
+   "error": "ValueError"
+  },
+  {
+   "call": "raise_caught_as_parent",
+   "args": [],
+   "ok": "runtime: later"
+  },
+  {
+   "call": "maybe",
+   "args": [
+    true
+   ],
+   "ok": 1
+  },
+  {
+   "call": "maybe",
+   "args": [
+    false
+   ],
+   "error": "UnboundLocalError"
+  },
+  {
+   "call": "previous",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "ok": [
+    1,
+    3,
+    2,
+    5,
+    3
+   ]
+  },
+  {
+   "call": "shadow",
+   "args": [],
+   "ok": 6
+  },
+  {
+   "call": "unbound_constant",
+   "args": [],
+   "error": "UnboundLocalError"
+  },
+  {
+   "call": "in_comprehension",
+   "args": [
+    [
+     1,
+     10,
+     2
+    ]
+   ],
+   "ok": [
+    10,
+    20
+   ]
+  },
+  {
+   "call": "recurse",
+   "args": [
+    5
+   ],
+   "ok": 120
+  },
+  {
+   "call": "uses_helper",
+   "args": [
+    [
+     99,
+     60,
+     3
+    ]
+   ],
+   "ok": [
+    "A",
+    "C",
+    "F"
+   ]
+  }
+ ]
+}

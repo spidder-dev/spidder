@@ -1,0 +1,447 @@
+"""Helpers with statements, imported by tests/fixtures/logic.py.
+
+tools/helpers-oracle.py runs each one in CPython; tests/helpers.mjs runs the
+same calls on what spidder compiled, and requires the same answers, or the
+same exception. Plain Python: nothing here imports spidder.
+"""
+
+LIMIT = 3
+
+
+# --- Choosing ---------------------------------------------------------------
+
+
+def grade(score):
+    """A letter for a score."""
+    if score >= 90:
+        return "A"
+    elif score >= 75:
+        return "B"
+    elif score >= 50:
+        return "C"
+    else:
+        return "F"
+
+
+def describe(value):
+    if not value:
+        return "empty"
+    if value == [1]:
+        return "one"
+    return "other"
+
+
+def sign(n):
+    if n > 0:
+        result = "positive"
+    elif n < 0:
+        result = "negative"
+    else:
+        result = "zero"
+    return result
+
+
+def nothing(x):
+    if x:
+        return
+
+
+def falls_off(x):
+    total = x * 2  # noqa: F841 - on purpose: no `return`, so the call gives None
+
+
+# --- Loops ------------------------------------------------------------------
+
+
+def summary(orders):
+    counts = {}
+    total = 0
+    for order in orders:
+        if order["status"] == "cancelled":
+            continue
+        counts[order["status"]] = counts.get(order["status"], 0) + 1
+        try:
+            total += float(order["amount"])
+        except ValueError:
+            pass
+    return {"counts": counts, "total": total}
+
+
+
+def stats(numbers):
+    total = 0
+    count = 0
+    biggest = None
+    for n in numbers:
+        if n < 0:
+            continue
+        total += n
+        count += 1
+        if biggest is None or n > biggest:
+            biggest = n
+    if count == 0:
+        return {"count": 0, "mean": None, "biggest": None}
+    return {"count": count, "mean": total / count, "biggest": biggest}
+
+
+def letters(text):
+    out = []
+    for ch in text:
+        if ch == " ":
+            continue
+        out.append(ch.upper())
+    return out
+
+
+def keys_of(d):
+    out = []
+    for key in d:
+        out.append(key)
+    return out
+
+
+def pairs(items):
+    out = []
+    for i, item in enumerate(items):
+        out.append(f"{i}:{item}")
+    for key, value in {"a": 1, "b": 2}.items():
+        out.append(f"{key}={value}")
+    for x, y in zip(items, [10, 20]):
+        out.append(x + str(y))
+    return out
+
+
+def first_over(numbers, limit):
+    found = None
+    for n in numbers:
+        if n > limit:
+            found = n
+            break
+    return found
+
+
+def collatz(n):
+    steps = 0
+    while n != 1:
+        if n % 2 == 0:
+            n //= 2
+        else:
+            n = 3 * n + 1
+        steps += 1
+    return steps
+
+
+def grid(rows, cols):
+    out = []
+    for r in range(rows):
+        row = []
+        for c in range(cols):
+            if c > r:
+                break
+            row.append(r * cols + c)
+        out.append(row)
+    return out
+
+
+def countdown(n):
+    out = []
+    while True:
+        if n <= 0:
+            break
+        out.append(n)
+        n -= 1
+    return out
+
+
+def last_seen(items):
+    for item in items:
+        pass
+    return item
+
+
+# --- Assignment -------------------------------------------------------------
+
+
+def operators(x):
+    x += 3
+    x -= 1
+    x *= 4
+    x /= 2
+    x //= 3
+    x **= 2
+    x %= 7
+    return x
+
+
+def build_text(words):
+    text = ""
+    for word in words:
+        if text:
+            text += ", "
+        text += word
+    return text
+
+
+def fib(n):
+    a, b = 0, 1
+    out = []
+    while len(out) < n:
+        out.append(a)
+        a, b = b, a + b
+    return out
+
+
+def unpack(values):
+    first, second = values
+    return [second, first]
+
+
+def join_lists(a, b):
+    return a + b
+
+
+def add_any(a, b):
+    total = a
+    total += b
+    return total
+
+
+# --- Changing a list or dict the function made ------------------------------
+
+
+def list_changes(n):
+    items = []
+    for i in range(n):
+        items.append(i)
+    items.extend([10, 11])
+    items.extend("ab")
+    items.insert(0, "start")
+    items.insert(-1, "near end")
+    items.insert(100, "end")
+    items.remove(10)
+    items.pop()
+    items.pop(0)
+    items[0] = "zero"
+    items[-1] = "last"
+    del items[1]
+    return items
+
+
+def removes_dict(rows):
+    mine = list(rows)
+    mine.remove({"id": 2})
+    return mine
+
+
+def remove_missing(n):
+    items = [1, 2]
+    items.remove(n)
+    return items
+
+
+def pop_empty():
+    items = []
+    items.pop()
+    return items
+
+
+def set_out_of_range(i):
+    items = [1, 2, 3]
+    items[i] = 0
+    return items
+
+
+def emptied():
+    items = [1, 2]
+    items.clear()
+    counts = {"a": 1}
+    counts.clear()
+    return [items, counts]
+
+
+def word_counts(text):
+    counts = {}
+    for word in text.lower().split():
+        if word in counts:
+            counts[word] += 1
+        else:
+            counts[word] = 1
+    return counts
+
+
+def dict_changes():
+    d = {"a": 1, "b": 2}
+    d["c"] = 3
+    d.update({"a": 10, "z": 26})
+    d.update([["p", 1], ["q", 2]])
+    d.pop("b")
+    del d["c"]
+    return d
+
+
+def bump_missing():
+    d = {}
+    d["k"] += 1
+    return d
+
+
+def pop_missing(key):
+    d = {"a": 1}
+    d.pop(key)
+    return d
+
+
+def sorted_copy(items):
+    mine = sorted(items)
+    mine.append(0)
+    return [mine, items]
+
+
+# --- Errors -----------------------------------------------------------------
+
+
+def parse_age(text):
+    try:
+        age = int(text)
+    except ValueError as e:
+        return "not a number: " + str(e)
+    if age < 0:
+        raise ValueError("negative")
+    return age
+
+
+def safe_get(items, i):
+    try:
+        return items[i]
+    except (IndexError, TypeError):
+        return "missing"
+
+
+def lookup(d, key):
+    try:
+        return d[key]
+    except LookupError:
+        return "no such key"
+
+
+def divide(a, b):
+    try:
+        return a / b
+    except ArithmeticError as e:
+        return f"error: {e}"
+
+
+def catch_all(x):
+    try:
+        return 10 // x
+    except:
+        return "caught"
+
+
+def reraise(x):
+    try:
+        return 10 // x
+    except ZeroDivisionError:
+        raise
+
+
+def uncaught(x):
+    try:
+        return int(x)
+    except KeyError:
+        return "never"
+
+
+def finally_runs(x):
+    log = []
+    try:
+        log.append("try")
+        if x:
+            raise RuntimeError("boom")
+        log.append("no error")
+    except RuntimeError as e:
+        log.append(f"caught {e}")
+    finally:
+        log.append("finally")
+    return log
+
+
+def finally_in_loop(n):
+    log = []
+    for i in range(n):
+        try:
+            if i == 1:
+                continue
+            if i == 3:
+                break
+            log.append(i)
+        finally:
+            log.append("f" + str(i))
+    return log
+
+
+def raise_plain():
+    raise NotImplementedError
+
+
+def raise_number():
+    raise ValueError(42)
+
+
+def raise_caught_as_parent():
+    try:
+        raise NotImplementedError("later")
+    except RuntimeError as e:
+        return "runtime: " + str(e)
+
+
+# --- Scope ------------------------------------------------------------------
+
+
+def maybe(flag):
+    if flag:
+        x = 1
+    return x
+
+
+def previous(items):
+    # `prev` is read on a later pass than the one that sets it, which a
+    # linter cannot follow but Python allows.
+    out = []
+    for item in items:
+        if out:
+            out.append(prev + item)  # noqa: F821
+        prev = item  # noqa: F841
+        out.append(item)
+    return out
+
+
+def shadow():
+    total = LIMIT * 2
+    return total
+
+
+def unbound_constant():
+    # On purpose: assigning LIMIT below makes it local to the whole function,
+    # so this read raises UnboundLocalError instead of reading the constant.
+    value = LIMIT  # noqa: F823
+    LIMIT = 4  # noqa: F841
+    return value
+
+
+def in_comprehension(items):
+    scale = 10
+    return [x * scale for x in items if x != scale]
+
+
+def recurse(n):
+    if n <= 1:
+        return 1
+    return n * recurse(n - 1)
+
+
+def uses_helper(scores):
+    out = []
+    for score in scores:
+        out.append(grade(score))
+    return out

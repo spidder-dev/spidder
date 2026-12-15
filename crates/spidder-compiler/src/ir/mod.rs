@@ -9,9 +9,11 @@
 //! the code generator never has to guess.
 
 mod expr;
+mod statement;
 mod view;
 
 pub use expr::*;
+pub use statement::*;
 pub use view::*;
 
 /// A reactive value declared via `state(initial)`, or one of the values a
@@ -135,12 +137,13 @@ pub enum Definition {
     /// `TAX = 0.2`.
     Constant { name: String, value: Expr },
     /// `def money(x, places=2): ...`: its parameters with their defaults,
-    /// the assignments in its body, and what it returns.
+    /// the names its body assigns (its local variables, as Python scopes
+    /// them), and its statements.
     Function {
         name: String,
         params: Vec<(String, Option<Expr>)>,
-        body: Vec<(String, Expr)>,
-        result: Expr,
+        locals: Vec<String>,
+        body: Vec<Statement>,
     },
 }
 

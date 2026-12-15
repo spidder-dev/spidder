@@ -112,12 +112,17 @@ A constant at the top of a file becomes a JavaScript `const`. A plain
 can hold assignments and must end in `return`; to choose a value, use
 `a if test else b`.
 
+*Since [Phase 12](PHASE-12.md), a helper's body is plain Python: `if`,
+loops, `try` and changes to its own lists and dicts, with every local
+declared at its top. The listing below is today's output.*
+
 <!-- snippet file=dist/parts/fmt.js start="export const SEP" end="^}$" -->
 ```javascript
 export const SEP = " · ";
 
 export function money(amount, places = 2) {
-  let rounded = __rt.pyRound(amount, places);
+  let rounded;
+  rounded = __rt.pyRound(amount, places);
   return ("$" + __rt.str((__rt.pyFormat(rounded, ",.2f", false))));
 }
 ```

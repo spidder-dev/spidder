@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Write the answers spidder's compiled helpers must give, from CPython.
+
+Runs every case below on tests/fixtures/parts/logic.py in CPython, and
+writes what each returned, or the name of the exception it raised.
+tests/helpers.mjs then runs the same calls on what spidder compiled.
+
+    python3 tools/helpers-oracle.py          # rewrite the answers
+    python3 tools/helpers-oracle.py --check  # fail if they are out of date
+"""
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "tests" / "fixtures" / "parts" / "logic.py"
+OUT = ROOT / "tests" / "fixtures" / "data" / "helpers-oracle.json"
+
+# (function, arguments). Keep the values JSON: lists, dicts with string keys,
+# strings, numbers, booleans and None.
+CASES = [
+    ("grade", [95]), ("grade", [80]), ("grade", [50]), ("grade", [10]),
+    ("describe", [[]]), ("describe", [{}]), ("describe", [""]), ("describe", [[1]]), ("describe", [[2]]), ("describe", [0]),
+    ("sign", [3]), ("sign", [-2]), ("sign", [0]),
+    ("nothing", [True]), ("nothing", [False]), ("falls_off", [2]),
+    ("summary", [[{"status": "paid", "amount": "10.5"}, {"status": "cancelled", "amount": "3"},
+                  {"status": "paid", "amount": "oops"}, {"status": "new", "amount": "2"}]]),
+    ("summary", [[]]),
+    ("stats", [[3, -1, 7, 2]]), ("stats", [[-1]]), ("stats", [[]]), ("stats", [[1, "a"]]),
+    ("letters", ["a b c"]), ("keys_of", [{"x": 1, "y": 2}]), ("keys_of", ["hi"]),
+    ("pairs", [["p", "q", "r"]]),
+    ("first_over", [[1, 5, 9], 4]), ("first_over", [[1, 2], 4]),
+    ("collatz", [6]), ("collatz", [1]), ("grid", [3, 3]), ("countdown", [3]), ("countdown", [0]),
+    ("last_seen", [[1, 2]]), ("last_seen", [[]]),
+    ("operators", [5]), ("operators", [2.5]),
+    ("build_text", [["a", "b", "c"]]), ("build_text", [[]]),
+    ("fib", [8]), ("fib", [0]),
+    ("unpack", [[1, 2]]), ("unpack", ["xy"]), ("unpack", [[1, 2, 3]]), ("unpack", [[1]]), ("unpack", [5]),
+    ("join_lists", [[1], [2, 3]]), ("join_lists", ["a", "b"]), ("join_lists", [[1], "b"]), ("join_lists", ["a", 1]),
+    ("join_lists", [1, "a"]), ("join_lists", [None, 1]), ("join_lists", [True, 2]),
+    ("add_any", [[1], [2]]), ("add_any", [1.5, 2]), ("add_any", ["x", "y"]),
+    ("list_changes", [3]), ("list_changes", [0]),
+    ("removes_dict", [[{"id": 1}, {"id": 2}, {"id": 3}]]), ("removes_dict", [[{"id": 1}]]),
+    ("remove_missing", [2]), ("remove_missing", [5]), ("pop_empty", []),
+    ("set_out_of_range", [-3]), ("set_out_of_range", [3]), ("set_out_of_range", ["1"]),
+    ("emptied", []),
+    ("word_counts", ["the cat the hat THE"]), ("word_counts", [""]),
+    ("dict_changes", []), ("bump_missing", []), ("pop_missing", ["a"]), ("pop_missing", ["b"]),
+    ("sorted_copy", [[3, 1, 2]]),
+    ("parse_age", ["42"]), ("parse_age", ["x"]), ("parse_age", ["-3"]),
+    ("safe_get", [[1, 2], 1]), ("safe_get", [[1, 2], 5]), ("safe_get", [[1, 2], "a"]),
+    ("lookup", [{"a": 1}, "a"]), ("lookup", [{"a": 1}, "b"]), ("lookup", [[1], 4]),
+    ("divide", [6, 3]), ("divide", [1, 0]),
+    ("catch_all", [2]), ("catch_all", [0]), ("catch_all", ["a"]),
+    ("reraise", [5]), ("reraise", [0]),
+    ("uncaught", ["7"]), ("uncaught", ["x"]),
+    ("finally_runs", [False]), ("finally_runs", [True]), ("finally_in_loop", [5]),
+    ("raise_plain", []), ("raise_number", []), ("raise_caught_as_parent", []),
+    ("maybe", [True]), ("maybe", [False]),
+    ("previous", [[1, 2, 3]]), ("shadow", []), ("unbound_constant", []),
+    ("in_comprehension", [[1, 10, 2]]), ("recurse", [5]), ("uses_helper", [[99, 60, 3]]),
+]
+
+
+def answers():
+    spec = importlib.util.spec_from_file_location("logic", SOURCE)
+    logic = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(logic)
+    out = []
+    for name, args in CASES:
+        case = {"call": name, "args": args}
+        try:
+            case["ok"] = getattr(logic, name)(*json.loads(json.dumps(args)))
+        except Exception as error:  # noqa: BLE001 - the name is the answer
+            case["error"] = type(error).__name__
+        out.append(case)
+    return {"python": sys.version.split()[0], "cases": out}
+
+
+def main():
+    text = json.dumps(answers(), indent=1) + "\n"
+    if "--check" in sys.argv:
+        current = OUT.read_text() if OUT.exists() else ""
+        # The CPython version may differ; the answers may not.
+        strip = lambda data: {**json.loads(data), "python": None}  # noqa: E731
+        if not current or strip(current) != strip(text):
+            sys.exit(f"{OUT.relative_to(ROOT)} is out of date: run python3 tools/helpers-oracle.py")
+        return
+    OUT.write_text(text)
+    print(f"wrote {len(CASES)} answers to {OUT.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

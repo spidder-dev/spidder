@@ -1,0 +1,808 @@
+//! A helper function's body: Python statements, scoped as Python scopes them.
+//!
+//! Every name a function assigns anywhere is local to the whole function, so
+//! reading it before it is certainly set raises `UnboundLocalError`. The
+//! analyser follows which names are certainly set at each point (`Flow`),
+//! and guards the reads that might not be, so the error is Python's.
+//!
+//! A helper may change a list or dict it made itself (`rows = []`, then
+//! `rows.append(row)`), but never one it was given: Python would change the
+//! caller's value too, and a value passed in may be a component's live value,
+//! which only its setter may change.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::expr::arith_op;
+use super::*;
+use crate::ir::{Change, Except, Raised, Statement};
+
+/// The errors `raise` and `except` can name. The runtime's `pyCatches`
+/// knows which is a kind of which (a `KeyError` is a `LookupError`).
+pub(super) const ERRORS: &[&str] = &[
+    "Exception",
+    "ArithmeticError",
+    "LookupError",
+    "ValueError",
+    "TypeError",
+    "KeyError",
+    "IndexError",
+    "ZeroDivisionError",
+    "OverflowError",
+    "RuntimeError",
+    "NotImplementedError",
+    "NameError",
+    "UnboundLocalError",
+];
+
+/// A list or dict a helper made itself, so it may change it in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Made {
+    List,
+    Dict,
+}
+
+impl Made {
+    fn describe(self) -> &'static str {
+        match self {
+            Made::List => "list",
+            Made::Dict => "dict",
+        }
+    }
+}
+
+/// The changes a made list or dict accepts: method, fewest and most arguments.
+const LIST_CHANGES: &[(&str, usize, usize)] =
+    &[("append", 1, 1), ("extend", 1, 1), ("insert", 2, 2), ("pop", 0, 1), ("remove", 1, 1), ("clear", 0, 0)];
+const DICT_CHANGES: &[(&str, usize, usize)] = &[("update", 1, 1), ("pop", 1, 1), ("clear", 0, 0)];
+
+/// What is known about the body being read.
+struct Body {
+    /// Every name the body assigns: its local variables.
+    locals: Vec<String>,
+    /// The locals whose every assignment makes a new list, or a new dict.
+    made: BTreeMap<String, Made>,
+    /// How many loops, and `except` clauses, the statement read is inside.
+    loops: usize,
+    excepts: usize,
+}
+
+/// Whether a point in the body can be reached, and which locals are
+/// certainly set there.
+#[derive(Debug, Clone)]
+struct Flow {
+    /// False after `return`, `raise`, `break` or `continue`.
+    reachable: bool,
+    assigned: BTreeSet<String>,
+}
+
+impl Flow {
+    /// Where two paths meet: a name is certainly set if it is set on every
+    /// path that can reach here.
+    fn join(a: Flow, b: Flow) -> Flow {
+        match (a.reachable, b.reachable) {
+            (true, false) | (false, false) => a,
+            (false, true) => b,
+            (true, true) => Flow {
+                reachable: true,
+                assigned: a.assigned.intersection(&b.assigned).cloned().collect(),
+            },
+        }
+    }
+}
+
+type Found = Result<Statement, CompileError>;
+
+impl<'a> Analyser<'a> {
+    /// Read a helper's body. Its parameters are already in scope; its locals
+    /// are put in scope here, before any statement is read, as Python does.
+    /// Returns the locals and the statements.
+    pub(super) fn helper_body(
+        mut self,
+        func: &ast::StmtFunctionDef,
+        params: &[String],
+    ) -> Result<(Vec<String>, Vec<Statement>), CompileError> {
+        let mut locals = Vec::new();
+        bound_names(&func.body, &mut locals);
+        locals.retain(|name| !params.contains(name));
+        for name in &locals {
+            self.locals.push((name.clone(), LocalKind::Value));
+        }
+        let made = made_here(&func.body, &locals);
+        let mut body = Body { locals, made, loops: 0, excepts: 0 };
+        let mut flow = Flow { reachable: true, assigned: BTreeSet::new() };
+        // A docstring first is documentation, not a statement.
+        let statements = match func.body.split_first() {
+            Some((Stmt::Expr(first), rest)) if matches!(first.value.as_ref(), PyExpr::StringLiteral(_)) => {
+                self.block(rest, &mut body, &mut flow)?
+            }
+            _ => self.block(&func.body, &mut body, &mut flow)?,
+        };
+        Ok((body.locals, statements))
+    }
+
+    fn block(&self, stmts: &[Stmt], body: &mut Body, flow: &mut Flow) -> Result<Vec<Statement>, CompileError> {
+        let mut out = Vec::new();
+        for stmt in stmts {
+            if let Some(statement) = self.statement(stmt, body, flow)? {
+                out.push(statement);
+            }
+        }
+        Ok(out)
+    }
+
+    fn statement(&self, stmt: &Stmt, body: &mut Body, flow: &mut Flow) -> Result<Option<Statement>, CompileError> {
+        let at = stmt.range().start();
+        let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
+        let statement = match stmt {
+            Stmt::Pass(_) => return Ok(None),
+            Stmt::Expr(line) => self.change_call(&line.value, body, flow)?,
+            Stmt::Assign(assign) => self.assign(assign, body, flow)?,
+            Stmt::AnnAssign(assign) => match (assign.target.as_ref(), assign.value.as_deref()) {
+                (PyExpr::Name(target), Some(value)) => {
+                    let value = self.value(value, body, flow)?;
+                    flow.assigned.insert(target.id.to_string());
+                    Statement::Assign { target: target.id.to_string(), value }
+                }
+                // `total: int` declares a local and sets nothing, as in Python.
+                (PyExpr::Name(_), None) => return Ok(None),
+                _ => return bad("an annotated assignment to anything but one name"),
+            },
+            Stmt::AugAssign(aug) => self.aug_assign(aug, body, flow)?,
+            Stmt::If(stmt_if) => self.if_chain(&stmt_if.test, &stmt_if.body, &stmt_if.elif_else_clauses, body, flow)?,
+            Stmt::For(stmt_for) => self.for_loop(stmt_for, body, flow)?,
+            Stmt::While(stmt_while) => {
+                if !stmt_while.orelse.is_empty() {
+                    return bad("an `else` on a loop");
+                }
+                let test = self.test(&stmt_while.test, body, flow)?;
+                let mut inside = flow.clone();
+                body.loops += 1;
+                let statements = self.block(&stmt_while.body, body, &mut inside);
+                body.loops -= 1;
+                // The loop may run no times, so what it sets is not certain after it.
+                Statement::While { test, body: statements? }
+            }
+            Stmt::Break(_) | Stmt::Continue(_) => {
+                if body.loops == 0 {
+                    return bad("`break` or `continue` outside a loop");
+                }
+                flow.reachable = false;
+                if matches!(stmt, Stmt::Break(_)) { Statement::Break } else { Statement::Continue }
+            }
+            Stmt::Return(ret) => {
+                let value = match ret.value.as_deref() {
+                    Some(value) => self.value(value, body, flow)?,
+                    None => Expr::None,
+                };
+                flow.reachable = false;
+                Statement::Return(value)
+            }
+            Stmt::Raise(raise) => self.raise(raise, body, flow)?,
+            Stmt::Try(stmt_try) => self.try_statement(stmt_try, body, flow)?,
+            Stmt::Delete(delete) => {
+                let [PyExpr::Subscript(subscript)] = delete.targets.as_slice() else {
+                    return bad("this `del`: delete one item, `del counts[key]`");
+                };
+                let what = format!("del {}[...]", name_of(&subscript.value));
+                let (target, _) = self.made_target(&subscript.value, what, None, body, flow)?;
+                let at = self.value(&subscript.slice, body, flow)?;
+                Statement::Change { target, change: Change::DeleteItem(at) }
+            }
+            Stmt::FunctionDef(_) => return bad("a function inside a function: define it at the top of the file"),
+            Stmt::ClassDef(_) => return bad("a class"),
+            Stmt::Import(_) | Stmt::ImportFrom(_) => return bad("an import: import at the top of the file"),
+            Stmt::Global(_) | Stmt::Nonlocal(_) => return bad("`global` or `nonlocal`: return the new value instead"),
+            Stmt::With(_) => return bad("a `with` block"),
+            Stmt::Match(_) => return bad("a `match` statement: use `if` and `elif`"),
+            Stmt::Assert(_) => return bad("`assert`: raise an error instead, `if not ok: raise ValueError(\"...\")`"),
+            _ => return bad("this statement"),
+        };
+        Ok(Some(statement))
+    }
+
+    // --- Values -----------------------------------------------------------
+
+    /// An expression, with each read of a local that might not be set yet
+    /// guarded, so it raises `UnboundLocalError` as Python does.
+    fn value(&self, expr: &PyExpr, body: &Body, flow: &Flow) -> Result<Expr, CompileError> {
+        let value = self.expr(expr)?;
+        Ok(self.guarded(value, body, flow))
+    }
+
+    /// The test of an `if` or `while`, with Python's truthiness.
+    fn test(&self, expr: &PyExpr, body: &Body, flow: &Flow) -> Result<Expr, CompileError> {
+        let test = self.expr(expr)?;
+        Ok(self.guarded(self.truthy(test), body, flow))
+    }
+
+    fn guarded(&self, mut value: Expr, body: &Body, flow: &Flow) -> Expr {
+        let unsure: BTreeSet<&str> =
+            body.locals.iter().map(String::as_str).filter(|name| !flow.assigned.contains(*name)).collect();
+        if !unsure.is_empty() {
+            guard(&mut value, &unsure);
+        }
+        value
+    }
+
+    // --- Assignment -------------------------------------------------------
+
+    fn assign(&self, assign: &ast::StmtAssign, body: &mut Body, flow: &mut Flow) -> Found {
+        let at = assign.range().start();
+        let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
+        let [target] = assign.targets.as_slice() else {
+            return bad("a chained assignment (`a = b = 0`): assign each name on its own line");
+        };
+        match target {
+            PyExpr::Name(name) => {
+                let value = self.value(&assign.value, body, flow)?;
+                flow.assigned.insert(name.id.to_string());
+                Ok(Statement::Assign { target: name.id.to_string(), value })
+            }
+            PyExpr::Tuple(ast::ExprTuple { elts, .. }) | PyExpr::List(ast::ExprList { elts, .. }) => {
+                let Some(targets) = names(elts) else {
+                    return bad("this unpacking: unpack into names, `a, b = ...`");
+                };
+                let written = match assign.value.as_ref() {
+                    PyExpr::Tuple(ast::ExprTuple { elts, .. }) | PyExpr::List(ast::ExprList { elts, .. })
+                        if !elts.iter().any(|elt| matches!(elt, PyExpr::Starred(_))) =>
+                    {
+                        Some(elts)
+                    }
+                    _ => None,
+                };
+                let (value, written_out) = match written {
+                    Some(values) => {
+                        let values =
+                            values.iter().map(|value| self.value(value, body, flow)).collect::<Result<Vec<_>, _>>()?;
+                        let exact = values.len() == targets.len();
+                        (Expr::List(values), exact)
+                    }
+                    None => (self.value(&assign.value, body, flow)?, false),
+                };
+                flow.assigned.extend(targets.iter().cloned());
+                Ok(Statement::Unpack { targets, value, written_out })
+            }
+            PyExpr::Subscript(subscript) => {
+                let what = format!("{}[...] = ...", name_of(&subscript.value));
+                let (target, _) = self.made_target(&subscript.value, what, None, body, flow)?;
+                let value = self.value(&assign.value, body, flow)?;
+                let at = self.value(&subscript.slice, body, flow)?;
+                Ok(Statement::Change { target, change: Change::SetItem { at, value } })
+            }
+            PyExpr::Attribute(_) => bad("an assignment to an attribute"),
+            _ => bad("an assignment to this target: assign to a name"),
+        }
+    }
+
+    /// `total += x` is `total = total + x`; `counts[key] += 1` changes the
+    /// item of a dict or list the function made.
+    fn aug_assign(&self, aug: &ast::StmtAugAssign, body: &mut Body, flow: &mut Flow) -> Found {
+        let at = aug.range().start();
+        let combine = |left: Expr, right: Expr| -> Result<Expr, CompileError> {
+            match aug.op {
+                ast::Operator::Add => self.addition(vec![left, right], at),
+                op => match arith_op(op) {
+                    Some(op) => Ok(Expr::Arith { op, left: Box::new(left), right: Box::new(right) }),
+                    None => Err(CompileError::new(
+                        ErrorKind::HelperStatement { found: "this operator in `x op= y` (it can be + - * / // % **)" },
+                        at,
+                    )),
+                },
+            }
+        };
+        match aug.target.as_ref() {
+            PyExpr::Name(name) => {
+                let current = self.value(&aug.target, body, flow)?;
+                let value = combine(current, self.value(&aug.value, body, flow)?)?;
+                flow.assigned.insert(name.id.to_string());
+                Ok(Statement::Assign { target: name.id.to_string(), value })
+            }
+            PyExpr::Subscript(subscript) => {
+                let what = format!("{}[...] += ...", name_of(&subscript.value));
+                let (target, _) = self.made_target(&subscript.value, what, None, body, flow)?;
+                let at = self.value(&subscript.slice, body, flow)?;
+                // Read as `d[key]` with a key known only at run time, which
+                // raises KeyError for a missing key, as Python's `+=` does.
+                let current = Expr::Index { base: Box::new(target.clone()), index: Index::Dynamic(Box::new(at.clone())) };
+                let value = combine(current, self.value(&aug.value, body, flow)?)?;
+                Ok(Statement::Change { target, change: Change::SetItem { at, value } })
+            }
+            _ => Err(CompileError::new(ErrorKind::HelperStatement { found: "an `op=` to this target" }, at)),
+        }
+    }
+
+    /// `items.append(x)` and the other changes, on a list or dict this
+    /// function made. Any other line on its own computes a value and drops it.
+    fn change_call(&self, line: &PyExpr, body: &mut Body, flow: &mut Flow) -> Found {
+        let at = line.range().start();
+        let drops = || {
+            Err(CompileError::new(
+                ErrorKind::HelperStatement {
+                    found: "a line that computes a value and drops it: assign it, or return it",
+                },
+                at,
+            ))
+        };
+        let PyExpr::Call(call) = line else { return drops() };
+        let PyExpr::Attribute(attribute) = call.func.as_ref() else { return drops() };
+        let method = attribute.attr.as_str();
+        if !MUTATORS.contains(&method) {
+            return drops();
+        }
+        let what = format!("{}.{method}()", name_of(&attribute.value));
+        let hint = if method == "update" { Made::Dict } else { Made::List };
+        let (target, made) = self.made_target(&attribute.value, what, Some(hint), body, flow)?;
+
+        let table = match made {
+            Made::List => LIST_CHANGES,
+            Made::Dict => DICT_CHANGES,
+        };
+        let Some(&(_, fewest, most)) = table.iter().find(|(name, ..)| *name == method) else {
+            let supported = match made {
+                Made::List => "append, extend, insert, pop, remove, clear",
+                Made::Dict => "update, pop, clear",
+            };
+            return Err(CompileError::new(
+                ErrorKind::UnsupportedChange { method: method.to_string(), kind: made.describe(), supported },
+                at,
+            ));
+        };
+        // `HelperArguments` adds the `()` itself.
+        let called = format!("{}.{method}", name_of(&attribute.value));
+        let problem = |problem: String| CompileError::new(ErrorKind::HelperArguments { name: called.clone(), problem }, at);
+        if !call.arguments.keywords.is_empty() {
+            return Err(problem("takes no keyword arguments".into()));
+        }
+        let given = call.arguments.args.len();
+        if given < fewest || given > most || call.arguments.args.iter().any(|arg| matches!(arg, PyExpr::Starred(_))) {
+            let takes = match (fewest, most) {
+                (0, 0) => "no arguments".to_string(),
+                (low, high) if low == high => format!("{low} argument{}", if low == 1 { "" } else { "s" }),
+                (low, high) => format!("{low} to {high} arguments"),
+            };
+            return Err(problem(format!("takes {takes}, found {given}")));
+        }
+        let mut args = call
+            .arguments
+            .args
+            .iter()
+            .map(|arg| self.value(arg, body, flow))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter();
+        let mut next = || args.next().expect("counted");
+        let change = match (made, method) {
+            (Made::List, "append") => Change::Append(next()),
+            (Made::List, "extend") => Change::Extend(next()),
+            (Made::List, "insert") => {
+                let position = next();
+                Change::Insert(position, next())
+            }
+            (Made::List, "pop") => Change::Pop { dict: false, at: (given == 1).then(next) },
+            (Made::List, "remove") => Change::Remove(next()),
+            (Made::Dict, "update") => Change::Update(next()),
+            (Made::Dict, "pop") => Change::Pop { dict: true, at: Some(next()) },
+            (_, "clear") => Change::Clear,
+            _ => unreachable!("in the table"),
+        };
+        Ok(Statement::Change { target, change })
+    }
+
+    /// The list or dict a change is made to: a local this function made.
+    fn made_target(
+        &self,
+        target: &PyExpr,
+        what: String,
+        hint: Option<Made>,
+        body: &Body,
+        flow: &Flow,
+    ) -> Result<(Expr, Made), CompileError> {
+        let PyExpr::Name(name) = target else {
+            return Err(CompileError::new(
+                ErrorKind::HelperStatement {
+                    found: "a change to part of a value: change a list or dict this function made, by its name",
+                },
+                target.range().start(),
+            ));
+        };
+        let id = name.id.as_str();
+        match body.made.get(id) {
+            Some(made) => Ok((self.guarded(Expr::VarRead(id.to_string()), body, flow), *made)),
+            None => {
+                let copy = match hint {
+                    Some(Made::List) => format!("mine = list({id})"),
+                    Some(Made::Dict) => format!("mine = {{**{id}}}"),
+                    None => format!("mine = list({id})` or `mine = {{**{id}}}"),
+                };
+                Err(CompileError::new(ErrorKind::ChangeOutside { what, target: id.to_string(), copy }, target.range().start()))
+            }
+        }
+    }
+
+    // --- Control flow -----------------------------------------------------
+
+    fn if_chain(
+        &self,
+        test: &PyExpr,
+        then: &[Stmt],
+        rest: &[ast::ElifElseClause],
+        body: &mut Body,
+        flow: &mut Flow,
+    ) -> Found {
+        let test = self.test(test, body, flow)?;
+        let mut then_flow = flow.clone();
+        let then = self.block(then, body, &mut then_flow)?;
+        let mut else_flow = flow.clone();
+        let otherwise = match rest.split_first() {
+            None => Vec::new(),
+            Some((clause, rest)) => match &clause.test {
+                Some(test) => vec![self.if_chain(test, &clause.body, rest, body, &mut else_flow)?],
+                None => self.block(&clause.body, body, &mut else_flow)?,
+            },
+        };
+        *flow = Flow::join(then_flow, else_flow);
+        Ok(Statement::If { test, then, otherwise })
+    }
+
+    fn for_loop(&self, stmt: &ast::StmtFor, body: &mut Body, flow: &mut Flow) -> Found {
+        let at = stmt.range().start();
+        let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
+        if stmt.is_async {
+            return bad("`async for`");
+        }
+        if !stmt.orelse.is_empty() {
+            return bad("an `else` on a loop");
+        }
+        let (var, unpack) = match stmt.target.as_ref() {
+            PyExpr::Name(name) => (name.id.to_string(), Vec::new()),
+            PyExpr::Tuple(ast::ExprTuple { elts, .. }) | PyExpr::List(ast::ExprList { elts, .. }) => match names(elts) {
+                Some(names) if names.len() >= 2 => (String::new(), names),
+                _ => return bad("this loop target: use a name, or names, `for i, item in ...`"),
+            },
+            _ => return bad("this loop target: use a name, or names, `for i, item in ...`"),
+        };
+        let source = self.expr(&stmt.iter)?;
+        let source = self.guarded(self.iterable(source), body, flow);
+        let mut inside = flow.clone();
+        if unpack.is_empty() {
+            inside.assigned.insert(var.clone());
+        }
+        inside.assigned.extend(unpack.iter().cloned());
+        body.loops += 1;
+        let statements = self.block(&stmt.body, body, &mut inside);
+        body.loops -= 1;
+        // The loop may run no times, so what it sets is not certain after it.
+        Ok(Statement::For { var, unpack, source, body: statements? })
+    }
+
+    fn raise(&self, raise: &ast::StmtRaise, body: &mut Body, flow: &mut Flow) -> Found {
+        let at = raise.range().start();
+        let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
+        if raise.cause.is_some() {
+            return bad("`raise ... from ...`");
+        }
+        let raised = match raise.exc.as_deref() {
+            None if body.excepts == 0 => return bad("a bare `raise` outside an `except`"),
+            None => None,
+            Some(PyExpr::Name(name)) => {
+                Some(Raised { name: error_name(name.id.as_str(), at)?, message: Expr::Str(String::new()) })
+            }
+            Some(PyExpr::Call(call)) => {
+                let PyExpr::Name(name) = call.func.as_ref() else {
+                    return bad("this `raise`: raise an error by its name, `raise ValueError(\"...\")`");
+                };
+                let name = error_name(name.id.as_str(), at)?;
+                if !call.arguments.keywords.is_empty() {
+                    return bad("an error with keyword arguments: give it one message");
+                }
+                let message = match call.arguments.args.as_ref() {
+                    [] => Expr::Str(String::new()),
+                    [message] => Expr::Call { function: "str".into(), args: vec![self.value(message, body, flow)?] },
+                    _ => return bad("an error with more than one argument: give it one message"),
+                };
+                Some(Raised { name, message })
+            }
+            Some(_) => return bad("this `raise`: raise an error by its name, `raise ValueError(\"...\")`"),
+        };
+        flow.reachable = false;
+        Ok(Statement::Raise(raised))
+    }
+
+    fn try_statement(&self, stmt: &ast::StmtTry, body: &mut Body, flow: &mut Flow) -> Found {
+        let at = stmt.range().start();
+        let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
+        if stmt.is_star {
+            return bad("`except*`");
+        }
+        if !stmt.orelse.is_empty() {
+            return bad("an `else` on a `try`: put its lines at the end of the `try` block");
+        }
+        let before = flow.clone();
+        let mut after = flow.clone();
+        let try_body = self.block(&stmt.body, body, &mut after)?;
+
+        let mut handlers = Vec::new();
+        for (index, handler) in stmt.handlers.iter().enumerate() {
+            let ast::ExceptHandler::ExceptHandler(handler) = handler;
+            let here = handler.range().start();
+            let catches = match handler.type_.as_deref() {
+                None if index + 1 < stmt.handlers.len() => {
+                    return Err(CompileError::new(
+                        ErrorKind::HelperStatement { found: "a bare `except:` before another `except`: it must be last" },
+                        here,
+                    ));
+                }
+                None => Vec::new(),
+                Some(PyExpr::Name(name)) => vec![error_name(name.id.as_str(), here)?],
+                Some(PyExpr::Tuple(tuple)) => tuple
+                    .elts
+                    .iter()
+                    .map(|elt| match elt {
+                        PyExpr::Name(name) => error_name(name.id.as_str(), elt.range().start()),
+                        other => Err(CompileError::new(
+                            ErrorKind::HelperStatement { found: "this `except`: name the errors, `except (KeyError, ValueError):`" },
+                            other.range().start(),
+                        )),
+                    })
+                    .collect::<Result<_, _>>()?,
+                Some(other) => {
+                    return Err(CompileError::new(
+                        ErrorKind::HelperStatement { found: "this `except`: name the error, `except ValueError:`" },
+                        other.range().start(),
+                    ));
+                }
+            };
+            // The error may come from any line of the `try`, so only what was
+            // set before it is certain here.
+            let mut inside = before.clone();
+            let name = handler.name.as_ref().map(|name| name.to_string());
+            if let Some(name) = &name {
+                inside.assigned.insert(name.clone());
+            }
+            body.excepts += 1;
+            let statements = self.block(&handler.body, body, &mut inside);
+            body.excepts -= 1;
+            after = Flow::join(after, inside);
+            handlers.push(Except { catches, name, body: statements? });
+        }
+
+        let finally = if stmt.finalbody.is_empty() {
+            Vec::new()
+        } else {
+            let mut inside = before;
+            let statements = self.block(&stmt.finalbody, body, &mut inside)?;
+            if inside.reachable {
+                after.assigned.extend(inside.assigned);
+            } else {
+                after.reachable = false;
+            }
+            statements
+        };
+        *flow = after;
+        Ok(Statement::Try { body: try_body, handlers, finally })
+    }
+}
+
+/// An error name `raise` and `except` accept.
+fn error_name(name: &str, at: TextSize) -> Result<String, CompileError> {
+    if ERRORS.contains(&name) {
+        Ok(name.to_string())
+    } else {
+        Err(CompileError::new(ErrorKind::UnknownError { name: name.to_string(), supported: ERRORS.join(", ") }, at))
+    }
+}
+
+/// The name a change is made to, for its error message.
+fn name_of(target: &PyExpr) -> String {
+    match target {
+        PyExpr::Name(name) => name.id.to_string(),
+        _ => "...".to_string(),
+    }
+}
+
+/// The names in `a, b`, if every part is a name.
+fn names(elts: &[PyExpr]) -> Option<Vec<String>> {
+    elts.iter()
+        .map(|elt| match elt {
+            PyExpr::Name(name) => Some(name.id.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every name the statements assign, in order of first appearance: the
+/// function's local variables, as Python decides them.
+fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
+    fn add(name: &str, out: &mut Vec<String>) {
+        if !out.iter().any(|known| known == name) {
+            out.push(name.to_string());
+        }
+    }
+    fn targets<'t>(target: &'t PyExpr, found: &mut Vec<&'t str>) {
+        match target {
+            PyExpr::Name(name) => found.push(name.id.as_str()),
+            PyExpr::Tuple(ast::ExprTuple { elts, .. }) | PyExpr::List(ast::ExprList { elts, .. }) => {
+                for elt in elts {
+                    targets(elt, found);
+                }
+            }
+            PyExpr::Starred(starred) => targets(&starred.value, found),
+            _ => {}
+        }
+    }
+    for stmt in stmts {
+        let mut found = Vec::new();
+        match stmt {
+            Stmt::Assign(assign) => assign.targets.iter().for_each(|target| targets(target, &mut found)),
+            Stmt::AnnAssign(assign) => targets(&assign.target, &mut found),
+            Stmt::AugAssign(aug) => targets(&aug.target, &mut found),
+            Stmt::For(stmt_for) => targets(&stmt_for.target, &mut found),
+            _ => {}
+        }
+        for name in found {
+            add(name, out);
+        }
+        match stmt {
+            Stmt::If(stmt_if) => {
+                bound_names(&stmt_if.body, out);
+                for clause in &stmt_if.elif_else_clauses {
+                    bound_names(&clause.body, out);
+                }
+            }
+            Stmt::For(stmt_for) => bound_names(&stmt_for.body, out),
+            Stmt::While(stmt_while) => bound_names(&stmt_while.body, out),
+            Stmt::Try(stmt_try) => {
+                bound_names(&stmt_try.body, out);
+                for handler in &stmt_try.handlers {
+                    let ast::ExceptHandler::ExceptHandler(handler) = handler;
+                    if let Some(name) = &handler.name {
+                        add(name.as_str(), out);
+                    }
+                    bound_names(&handler.body, out);
+                }
+                bound_names(&stmt_try.finalbody, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The locals every assignment of which makes a new list, or a new dict:
+/// the values the function owns, and may change in place.
+fn made_here(stmts: &[Stmt], locals: &[String]) -> BTreeMap<String, Made> {
+    let mut seen: BTreeMap<String, Option<Made>> = BTreeMap::new();
+    fn note(name: &str, made: Option<Made>, seen: &mut BTreeMap<String, Option<Made>>) {
+        let entry = seen.entry(name.to_string()).or_insert(made);
+        if *entry != made {
+            *entry = None;
+        }
+    }
+    fn walk(stmts: &[Stmt], seen: &mut BTreeMap<String, Option<Made>>) {
+        for stmt in stmts {
+            match stmt {
+                Stmt::Assign(assign) => match assign.targets.as_slice() {
+                    [PyExpr::Name(name)] => note(name.id.as_str(), fresh(&assign.value), seen),
+                    targets => {
+                        let mut found = Vec::new();
+                        for target in targets {
+                            collect_names(target, &mut found);
+                        }
+                        for name in found {
+                            note(&name, None, seen);
+                        }
+                    }
+                },
+                Stmt::AnnAssign(assign) => {
+                    if let (PyExpr::Name(name), Some(value)) = (assign.target.as_ref(), assign.value.as_deref()) {
+                        note(name.id.as_str(), fresh(value), seen);
+                    }
+                }
+                // `rows += more` makes a new list from a list, so it stays one.
+                Stmt::AugAssign(_) => {}
+                Stmt::For(stmt_for) => {
+                    let mut found = Vec::new();
+                    collect_names(&stmt_for.target, &mut found);
+                    for name in found {
+                        note(&name, None, seen);
+                    }
+                    walk(&stmt_for.body, seen);
+                }
+                Stmt::If(stmt_if) => {
+                    walk(&stmt_if.body, seen);
+                    for clause in &stmt_if.elif_else_clauses {
+                        walk(&clause.body, seen);
+                    }
+                }
+                Stmt::While(stmt_while) => walk(&stmt_while.body, seen),
+                Stmt::Try(stmt_try) => {
+                    walk(&stmt_try.body, seen);
+                    for handler in &stmt_try.handlers {
+                        let ast::ExceptHandler::ExceptHandler(handler) = handler;
+                        if let Some(name) = &handler.name {
+                            note(name.as_str(), None, seen);
+                        }
+                        walk(&handler.body, seen);
+                    }
+                    walk(&stmt_try.finalbody, seen);
+                }
+                _ => {}
+            }
+        }
+    }
+    walk(stmts, &mut seen);
+    seen.into_iter()
+        .filter(|(name, _)| locals.contains(name))
+        .filter_map(|(name, made)| made.map(|made| (name, made)))
+        .collect()
+}
+
+fn collect_names(target: &PyExpr, found: &mut Vec<String>) {
+    match target {
+        PyExpr::Name(name) => found.push(name.id.to_string()),
+        PyExpr::Tuple(ast::ExprTuple { elts, .. }) | PyExpr::List(ast::ExprList { elts, .. }) => {
+            for elt in elts {
+                collect_names(elt, found);
+            }
+        }
+        PyExpr::Starred(starred) => collect_names(&starred.value, found),
+        _ => {}
+    }
+}
+
+/// Whether a value is certainly a new list or dict: one nothing else holds.
+fn fresh(value: &PyExpr) -> Option<Made> {
+    match value {
+        PyExpr::List(_) | PyExpr::ListComp(_) => Some(Made::List),
+        PyExpr::Dict(_) => Some(Made::Dict),
+        // These copy, or build a new list.
+        PyExpr::Call(call) => match call.func.as_ref() {
+            PyExpr::Name(name)
+                if matches!(name.id.as_str(), "list" | "sorted" | "reversed" | "range" | "enumerate" | "zip") =>
+            {
+                Some(Made::List)
+            }
+            _ => None,
+        },
+        // `[] + items` is a new list.
+        PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::Add) => {
+            if fresh(&binop.left) == Some(Made::List) || fresh(&binop.right) == Some(Made::List) {
+                Some(Made::List)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Replace each read of an `unsure` local with `pyBound(name)`, which raises
+/// `UnboundLocalError` if it is not set. Names a comprehension or lambda
+/// binds are its own, so they are left alone inside it.
+fn guard(expr: &mut Expr, unsure: &BTreeSet<&str>) {
+    match expr {
+        Expr::VarRead(name) if unsure.contains(name.as_str()) => {
+            let name = name.clone();
+            *expr = Expr::Call { function: "pyBound".into(), args: vec![Expr::VarRead(name.clone()), Expr::Str(name)] };
+        }
+        Expr::Comprehension { elt, var, unpack, source, conditions } => {
+            guard(source, unsure);
+            let inner: BTreeSet<&str> = unsure
+                .iter()
+                .copied()
+                .filter(|name| *name != var.as_str() && !unpack.iter().any(|part| part == name))
+                .collect();
+            guard(elt, &inner);
+            for condition in conditions {
+                guard(condition, &inner);
+            }
+        }
+        Expr::Lambda { param, body } => {
+            let inner: BTreeSet<&str> = unsure.iter().copied().filter(|name| *name != param.as_str()).collect();
+            guard(body, &inner);
+        }
+        other => {
+            for child in other.children_mut() {
+                guard(child, unsure);
+            }
+        }
+    }
+}

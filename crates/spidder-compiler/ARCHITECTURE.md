@@ -63,6 +63,7 @@ component's syntax tree. Each file adds the methods for one part of Python:
 | `view.rs` | The view it returns: elements, text, `a if c else b`, list comprehensions |
 | `component_call.rs` | Calling another component: arguments checked, `children=` passed as a slot |
 | `functions.rs` | Calling a helper function the file defines |
+| `statements.rs` | A helper's body: `if`, loops, `try`, `raise`, changes to its own lists and dicts, and Python's scoping (`UnboundLocalError`) |
 | `router.rs` | `Router({...})`: the table of pages, each path and page checked |
 | `events.rs` | `on_click=lambda: ...` and the actions a handler can take |
 | `expr.rs` | Expressions: operators, f-strings, builtins, methods, comprehensions |
@@ -75,6 +76,7 @@ component's syntax tree. Each file adds the methods for one part of Python:
 |---|---|
 | `mod.rs` | `ModuleIR` (one file) and `ComponentIR` (one component): state, requests, lifecycle hooks |
 | `expr.rs` | `Expr`: every value a view or handler computes, with its Python meaning decided |
+| `statement.rs` | `Statement`: a helper's body, one statement at a time |
 | `view.rs` | `Node`, the element tree, plus props, handlers and actions |
 
 Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
@@ -87,6 +89,7 @@ Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
 | `mod.rs` | One exported function per component, the imports, and the bundled form |
 | `view.rs` | DOM construction for each `Node`, and one effect per value that can change |
 | `expr.rs` | The JavaScript for each `Expr`, and safe names and strings |
+| `statement.rs` | The JavaScript for a helper's statements |
 
 ### Projects, builds and the command
 
@@ -135,6 +138,7 @@ commented, which is easiest to read in DevTools.
 | Support another HTML element | `ELEMENTS` in `analyse/names.rs` |
 | Pass a value to handlers of another event (`on_x=lambda v: ...`) | `VALUE_EVENTS` in `analyse/names.rs`, and `value` in `runtime.js`; any `on_<event>` without one already works |
 | Support a new kind of expression | A variant in `ir/expr.rs`, reading it in `analyse/expr.rs`, writing it in `codegen/expr.rs` |
+| Support another statement in helpers | A variant in `ir/statement.rs`, reading it in `analyse/statements.rs`, writing it in `codegen/statement.rs`, and cases in `tests/fixtures/parts/logic.py` (then `python3 tools/helpers-oracle.py`) |
 | Improve an error message | `error.rs`, and `analyse/errors.rs` if it should quote the code |
 | Change how imports are found | `project/loader.rs` |
 | Change what a release build keeps or how it is minified | `bundle.rs`, `minify.rs` |

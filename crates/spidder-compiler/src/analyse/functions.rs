@@ -75,7 +75,8 @@ impl<'a> Analyser<'a> {
         Ok(args)
     }
 
-    /// Analyse a helper function's body: assignments, then `return`.
+    /// Analyse a helper function: its parameters, then its body
+    /// (`statements.rs`).
     pub(super) fn helper(
         mut self,
         func: &ast::StmtFunctionDef,
@@ -84,52 +85,14 @@ impl<'a> Analyser<'a> {
         for param in &signature.params {
             self.locals.push((param.name.clone(), LocalKind::Value));
         }
-        let mut body = Vec::new();
-        let mut result = None;
-        for (index, stmt) in func.body.iter().enumerate() {
-            let bad = |found| Err(CompileError::new(ErrorKind::HelperStatement { found }, stmt.range().start()));
-            if result.is_some() {
-                return bad("code after `return`");
-            }
-            match stmt {
-                // A docstring.
-                Stmt::Expr(expr) if index == 0 && matches!(expr.value.as_ref(), PyExpr::StringLiteral(_)) => {}
-                Stmt::Assign(assign) => {
-                    let [PyExpr::Name(target)] = assign.targets.as_slice() else {
-                        return bad("an assignment to anything but one name");
-                    };
-                    let value = self.expr(&assign.value)?;
-                    let name = target.id.to_string();
-                    if self.local(&name).is_none() {
-                        self.locals.push((name.clone(), LocalKind::Value));
-                    }
-                    body.push((name, value));
-                }
-                Stmt::Return(ret) => {
-                    result = Some(match ret.value.as_deref() {
-                        Some(value) => self.expr(value)?,
-                        None => Expr::None,
-                    });
-                }
-                Stmt::If(_) => return bad("an `if` statement"),
-                Stmt::For(_) | Stmt::While(_) => {
-                    return bad("a loop (build lists with `[x for x in items]`)");
-                }
-                _ => return bad("this statement"),
-            }
-        }
-        let Some(result) = result else {
-            return Err(CompileError::new(
-                ErrorKind::HelperStatement { found: "a body without a final `return`" },
-                func.name.range().start(),
-            ));
-        };
+        let names: Vec<String> = signature.params.iter().map(|param| param.name.clone()).collect();
+        let (locals, body) = self.helper_body(func, &names)?;
         let params = signature
             .params
             .iter()
             .map(|param| (param.name.clone(), param.default.clone()))
             .collect();
-        Ok(Definition::Function { name: signature.name.clone(), params, body, result })
+        Ok(Definition::Function { name: signature.name.clone(), params, locals, body })
     }
 
 }
