@@ -4,6 +4,36 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.12.0
+
+Tests can check what a component tells its parent, and anything on a timer,
+without waiting for it. A new project says how to run its tests. No app code
+needs to change: `pip install -U spidder`.
+
+### Added
+
+- **`calls()`** is a callback a test gives a component in place of its
+  parent's: `saved = calls()`, then `render(NameForm(on_save=saved))`. It
+  keeps the arguments of each call, so `assert saved.calls == [["Ada"]]`
+  checks what the form sent. A name set to `calls()` in a test can be given
+  to any callback prop.
+- **`wait(seconds)`** lets that much time pass on the test page's clock, at
+  once. Each `after` and `every` due by then runs, in order, and the page
+  updates after each, so a message that goes after 3 seconds is gone after
+  `wait(3)`, and the test doesn't take 3 seconds. A `mock_fetch(delay=)`
+  answer is on the same clock, so `wait(2)` brings a two-second answer. A
+  test that doesn't call `wait` sees time pass as before.
+- **`spidder new`** ends with what to run next: `spidder dev`, and
+  `spidder test` for the tests it made, and the new app's welcome page says
+  where those tests are. `spidder test` in a folder with no tests prints an example test
+  and a link to the testing docs.
+
+### Changed
+
+- In a test, a lambda that changes a list in place, such as
+  `lambda id: checked.append(id)`, is refused with a message that points
+  at `calls()`, not at a setter a test doesn't have.
+
 ## 0.11.0
 
 `spidder test` runs tests of your components, written in Python, in a
