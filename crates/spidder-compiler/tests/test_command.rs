@@ -164,7 +164,9 @@ fn says_why_no_test_ran() {
     let empty = project("empty", &[("app.py", COUNTER)]);
     let run = spidder(&empty, &["test"]);
     assert_eq!(run.status.code(), Some(5));
-    assert!(text(&run.stderr).contains("no tests found: a test file is named test_*.py"), "{}", text(&run.stderr));
+    let said = text(&run.stderr);
+    assert!(said.contains("no tests found. A test file is named test_*.py"), "{said}");
+    assert!(said.contains("https://spidder.in/docs/testing"), "{said}");
 
     let dir = counter_project("errors");
     let run = spidder(&dir, &["test", "-k", "nothing_like_this"]);
@@ -194,4 +196,21 @@ fn says_why_no_test_ran() {
         assert_eq!(run.status.code(), Some(2), "{args:?}");
         assert!(text(&run.stderr).contains(expected), "{args:?}: {}", text(&run.stderr));
     }
+
+    // The test it shows passes, as it is, in a project `spidder new` makes.
+    if !browser() {
+        return;
+    }
+    let example: String = said
+        .lines()
+        .skip_while(|line| !line.contains("from spidder.testing"))
+        .take_while(|line| !line.starts_with("How to"))
+        .map(|line| format!("{}\n", line.strip_prefix("    ").unwrap_or(line)))
+        .collect();
+    let new = project("new", &[]);
+    std::fs::create_dir_all(&new).unwrap();
+    assert!(spidder(&new, &["new", "app"]).status.success());
+    std::fs::write(new.join("app/tests/test_counter.py"), &example).unwrap();
+    let run = spidder(&new.join("app"), &["test"]);
+    assert_eq!(run.status.code(), Some(0), "{example}\n{}\n{}", text(&run.stdout), text(&run.stderr));
 }

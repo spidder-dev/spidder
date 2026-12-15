@@ -176,12 +176,23 @@ def App():
                             Link("Discord", "Ask questions and show what you build.", "https://discord.gg/Gth6aVUfzR"),
                         ],
                     ),
-                    p(
-                        className="text-center text-sm text-zinc-500",
+                    div(
+                        className="flex flex-col gap-2 text-center text-sm text-zinc-500",
                         children=[
-                            "Ready to ship? ",
-                            code("spidder build", className="text-zinc-300"),
-                            " writes a static site to dist/.",
+                            p(
+                                children=[
+                                    "The counter has tests, in tests/test_counter.py: ",
+                                    code("spidder test", className="text-zinc-300"),
+                                    " runs them.",
+                                ],
+                            ),
+                            p(
+                                children=[
+                                    "Ready to ship? ",
+                                    code("spidder build", className="text-zinc-300"),
+                                    " writes a static site to dist/.",
+                                ],
+                            ),
                         ],
                     ),
                 ],
