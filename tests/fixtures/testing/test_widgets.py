@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
-from spidder.testing import render, click, fill, choose, check, press, submit, pick, mock_fetch, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos
+from spidder.testing import render, click, fill, choose, check, press, submit, pick, mock_fetch, calls, wait, Screen, Element
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker
 
 
 def money(cents):
@@ -192,3 +192,46 @@ def test_picks_and_uploads_files():
     assert screen.find(css=".progress").text == "100% 1"
     assert sent.requests[0].form == {"album": "trip", "photo": "beach.png"}
     assert sent.requests[0].files == ["beach.png"]
+
+
+def test_records_what_a_component_calls_back():
+    saved = calls()
+    cancelled = calls()
+    screen = render(NameForm(on_save=saved, on_cancel=cancelled))
+    assert saved.calls == []
+    fill(screen.find(label="Name"), "Ada")
+    click(screen.find(role="button", name="Save"))
+    assert saved.calls == [["Ada"]]
+    click(screen.find(role="button", name="Cancel"))
+    click(screen.find(role="button", name="Cancel"))
+    assert cancelled.calls == [[], []]
+    assert len(saved.calls) == 1
+
+
+def test_waits_for_a_timer():
+    screen = render(Toast())
+    assert screen.find(role="status").text == "Saved"
+    wait(2.9)
+    assert screen.has(text="Saved")
+    wait(0.1)
+    assert not screen.has(text="Saved")
+
+
+def test_waits_for_what_repeats():
+    screen = render(Ticker())
+    assert screen.find(role="timer").text == "0"
+    wait(3)
+    assert screen.find(role="timer").text == "3"
+    wait(0.5)
+    wait(0.5)
+    assert screen.find(role="timer").text == "4"
+    wait(0)
+    assert screen.find(role="timer").text == "4"
+
+
+def test_waits_for_a_slow_server():
+    mock_fetch("/api/todos", json=[], delay=5)
+    screen = render(RemoteTodos())
+    assert screen.has(text="Loading...")
+    wait(5)
+    assert screen.has(text="No todos")

@@ -1081,9 +1081,45 @@ def test_adds_a_todo():
   `method`, `url`, `json`, `text`, `form` and `files` (for a form that sends
   files) and `headers`.
 - **Loading states:** `delay=0.2` answers after 0.2 seconds, so a test can
-  see the page while it waits, then `find` what the answer brings.
+  see the page while it waits, then `find` what the answer brings, or
+  `wait(0.2)` for it.
 - **Nothing goes out:** a fetch that no mock answers fails the test, with the
   `mock_fetch(...)` line to add. Uploads with `progress` are answered too.
+
+### Callbacks and timers
+
+`calls()` stands in for a parent: give it to a callback prop, and it keeps
+the arguments of each call. `wait(seconds)` lets that much time pass on the
+page's clock, at once, so `after` and `every` can be tested without the test
+waiting:
+
+```python
+from spidder.testing import render, fill, click, calls, wait
+from components.forms import NameForm, Toast
+
+
+def test_saves_the_name():
+    saved = calls()
+    screen = render(NameForm(on_save=saved))
+    fill(screen.find(label="Name"), "Ada")
+    click(screen.find(role="button", name="Save"))
+    assert saved.calls == [["Ada"]]
+
+
+def test_the_toast_goes_after_3_seconds():
+    screen = render(Toast())
+    assert screen.has(text="Saved")
+    wait(3)
+    assert not screen.has(text="Saved")
+```
+
+- **`saved.calls`** is a list with the arguments of each call, first to
+  last: `[["Ada"]]` after one call with `"Ada"`, `[[], []]` after two calls
+  with none. A name set to `calls()`, and to nothing else, in the same
+  function can be given to any callback prop.
+- **`wait(3)`** runs each timer due in the next 3 seconds, in order, and lets
+  the page update after each: `every(1, ...)` runs three times. A test that
+  does not call `wait` sees time pass as it really does.
 
 A test imports what it tests from the project's folder (`components.counter`),
 or from beside it, as pytest does. Test files that do not import

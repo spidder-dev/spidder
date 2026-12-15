@@ -110,8 +110,10 @@ impl<'a> Analyser<'a> {
         let mut locals = Vec::new();
         bound_names(&func.body, &mut locals);
         locals.retain(|name| !params.contains(name));
+        let recorders = if self.in_test { self.recorders(&func.body) } else { Vec::new() };
         for name in &locals {
-            self.locals.push((name.clone(), LocalKind::Value));
+            let kind = if recorders.contains(name) { LocalKind::Recorder } else { LocalKind::Value };
+            self.locals.push((name.clone(), kind));
         }
         let made = made_here(&func.body, &locals);
         let mut body = Body { locals, made, loops: 0, excepts: 0, test: self.in_test };

@@ -429,6 +429,12 @@ pub enum ErrorKind {
     )]
     CallbackExpected { name: String },
 
+    #[error(
+        "callback prop `{name}` takes a lambda, or in a test a `calls()`, \
+         which keeps what it is called with: `saved = calls()`, then `{name}=saved`"
+    )]
+    CallbackExpectedInTest { name: String },
+
     #[error("callback `{name}` takes {expected} argument(s), found {found}")]
     CallbackArity { name: String, expected: usize, found: usize },
 

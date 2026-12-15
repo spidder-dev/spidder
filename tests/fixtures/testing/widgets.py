@@ -1,6 +1,8 @@
 """Components for the tests of `spidder.testing` (test_*.py beside this)."""
 
-from spidder import component, state, after, div, span, button, input, label, ul, li, h1, select, option, form, p
+from typing import Callable
+
+from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
 from spidder import a, fetch, location, nav, navigate, post, Router
 
 # Shared state: each test must start with it fresh.
@@ -120,3 +122,30 @@ def Photos():
 def Search():
     # A placeholder and no label: find(label=) says why it finds nothing.
     return div(input(placeholder="Search"), button("Go"))
+
+
+@component
+def NameForm(on_save: Callable[[str], None], on_cancel: Callable[[], None]):
+    # Tells its parent what happened: a test gives it calls() to see what.
+    name, set_name = state("")
+    return form(
+        label("Name", for_="name"),
+        input(id="name", value=name, on_input=set_name),
+        button("Save", type="submit"),
+        button("Cancel", type="button", on_click=on_cancel),
+        on_submit=lambda: on_save(name),
+    )
+
+
+@component
+def Toast():
+    shown, set_shown = state(True)
+    after(3, lambda: set_shown(False))
+    return div(p("Saved", role="status") if shown else None)
+
+
+@component
+def Ticker():
+    ticks, set_ticks = state(0)
+    every(1, lambda: set_ticks(ticks + 1))
+    return span(f"{ticks}", role="timer")

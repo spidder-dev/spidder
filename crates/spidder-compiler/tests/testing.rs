@@ -283,6 +283,60 @@ fn mock_fetch_render_and_pick_say_what_they_take() {
     }
 }
 
+const NAME_FORM: &str = r#"
+from typing import Callable
+from spidder import component, state, form, input, button
+from spidder.testing import render, calls, wait
+
+@component
+def NameForm(on_save: Callable[[str], None], on_cancel: Callable[[], None]):
+    name, set_name = state("")
+    return form(input(value=name, on_input=set_name), button("Cancel", on_click=on_cancel), on_submit=lambda: on_save(name))
+"#;
+
+#[test]
+fn calls_is_a_callback_a_test_gives_and_wait_moves_the_clock() {
+    let code = js(&format!(
+        "{NAME_FORM}\n{}",
+        r#"
+def test_saves():
+    saved = calls()
+    screen = render(NameForm(on_save=saved, on_cancel=saved))
+    wait(3)
+    assert saved.calls == [["Ada"]]
+"#
+    ));
+    // A recorder is made at once; the clock moving is awaited, as the page
+    // updates.
+    assert!(code.contains("saved = __t.calls();"), "{code}");
+    // Given as it is, whatever the prop's arity: it keeps any arguments.
+    assert!(code.contains("NameForm({ on_save: saved, on_cancel: saved })"), "{code}");
+    assert!(code.contains("(await __t.wait(3));"), "{code}");
+    assert!(code.contains("__t.read(saved, \"calls\")"), "{code}");
+}
+
+#[test]
+fn only_a_name_set_to_calls_is_a_callback() {
+    let cases = [
+        // Set to something else too: not only a recorder.
+        "def test_x():\n    saved = calls()\n    saved = 1\n    render(NameForm(on_save=saved, on_cancel=saved))\n",
+        "def test_x():\n    saved = 1\n    render(NameForm(on_save=saved, on_cancel=saved))\n",
+    ];
+    for test in cases {
+        let message = error(&format!("{NAME_FORM}\n{test}"));
+        assert!(message.contains("`saved = calls()`, then `on_save=saved`"), "{test}\n  gave: {message}");
+    }
+    let cases = [
+        ("def test_x():\n    calls(1)\n", "`calls()` takes 0 arguments, found 1"),
+        ("def test_x():\n    wait()\n", "`wait()` takes 1 argument, found 0"),
+        ("def test_x():\n    wait(1, 2)\n", "`wait()` takes 1 argument, found 2"),
+    ];
+    for (test, expected) in cases {
+        let message = error(&format!("{NAME_FORM}\n{test}"));
+        assert!(message.contains(expected), "{test}\n  gave: {message}\n  expected: {expected}");
+    }
+}
+
 #[test]
 fn render_checks_props_as_an_app_does() {
     let message = error(&with_counter("def test_x():\n    render(Counter(begin=1))\n"));

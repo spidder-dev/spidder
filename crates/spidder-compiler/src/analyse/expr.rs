@@ -155,7 +155,7 @@ impl<'a> Analyser<'a> {
                 match self.local(&id) {
                     // A row's item is reactive; a plain loop value is not.
                     Some(LocalKind::Row) => Ok(Expr::SignalRead(id)),
-                    Some(LocalKind::Value) => Ok(Expr::VarRead(id)),
+                    Some(LocalKind::Value | LocalKind::Recorder) => Ok(Expr::VarRead(id)),
                     Some(LocalKind::RowPart(item, position)) => Ok(Expr::Index {
                         base: Box::new(Expr::SignalRead(item)),
                         index: Index::Position(position as i64),

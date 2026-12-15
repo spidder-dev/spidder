@@ -1,8 +1,8 @@
 """Tests that must fail, each with its own message and line:
 tests/browser/testing.html checks each one."""
 
-from spidder.testing import render, click, fill, pick, mock_fetch
-from widgets import Counter, Todos, Broken, RemoteTodos, Pages, Search
+from spidder.testing import render, click, fill, pick, mock_fetch, calls, wait
+from widgets import Counter, Todos, Broken, RemoteTodos, Pages, Search, NameForm, Ticker
 
 
 def expect_left(screen, n):
@@ -93,3 +93,19 @@ def test_finds_a_label_that_is_not_there():
 def test_finds_a_placeholder_by_label():
     screen = render(Search())
     screen.find(label="Search")
+
+
+def test_waits_less_than_no_time():
+    render(Counter())
+    wait(-1)
+
+
+def test_reads_what_calls_does_not_have():
+    saved = calls()
+    render(NameForm(on_save=saved, on_cancel=saved))
+    assert saved.count == 0
+
+
+def test_waits_through_too_many_timers():
+    render(Ticker())
+    wait(20000)
