@@ -14,6 +14,8 @@ use crate::ir::{ComponentIR, Expr, ModuleIR, Node};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Warning {
     pub at: u32,
+    /// A stable name for the kind of warning, as `CompileError::code`.
+    pub code: &'static str,
     pub message: String,
 }
 
@@ -43,6 +45,7 @@ fn node(component: &ComponentIR, node: &Node, found: &mut Vec<Warning>) {
             {
                 found.push(Warning {
                     at: *at,
+                    code: "assembled-class-name",
                     message: format!(
                         "a class name in `{}` is put together from pieces (`{piece}`...), so \
                          Tailwind cannot find it and a production build will have no CSS \

@@ -8,6 +8,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::check::Problem;
 use crate::error::{CompileError, ErrorKind};
 use crate::ir::Definition;
 
@@ -29,7 +30,7 @@ pub fn is_local(module: &str) -> bool {
 
 /// Every JavaScript file the modules' `@js` functions name, and the files of
 /// the app those import, each once.
-pub(super) fn collect(modules: &[Module]) -> Result<Vec<Script>, String> {
+pub(super) fn collect(modules: &[Module]) -> Result<Vec<Script>, Box<Problem>> {
     let mut scripts: Vec<Script> = Vec::new();
     for module in modules.iter().filter(|module| !module.library) {
         for definition in &module.analysis.ir.definitions {
@@ -38,8 +39,8 @@ pub(super) fn collect(modules: &[Module]) -> Result<Vec<Script>, String> {
                 continue;
             }
             let fail = |problem: String| {
-                CompileError::new(ErrorKind::JsFile { module: name.clone(), problem }, (*at).into())
-                    .report(&module.source, &module.path.display().to_string())
+                let error = CompileError::new(ErrorKind::JsFile { module: name.clone(), problem }, (*at).into());
+                Box::new(Problem::error(&error, &module.source, &module.path.display().to_string()))
             };
             let here = module.path.parent().unwrap_or(Path::new(""));
             let out_here = module.out.parent().unwrap_or(Path::new(""));
@@ -54,9 +55,9 @@ fn add(
     source: &Path,
     out: &Path,
     scripts: &mut Vec<Script>,
-    fail: &dyn Fn(String) -> String,
+    fail: &dyn Fn(String) -> Box<Problem>,
     imported_by: Option<&Path>,
-) -> Result<(), String> {
+) -> Result<(), Box<Problem>> {
     let Some(out) = normalize(out) else {
         return Err(fail(match imported_by {
             None => "is outside the app's folder: put it in the folder of the file you compile, or below".into(),

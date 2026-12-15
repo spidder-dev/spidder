@@ -20,6 +20,7 @@
 
 pub mod analyse;
 pub mod bundle;
+pub mod check;
 pub mod cli;
 pub mod codegen;
 pub mod error;

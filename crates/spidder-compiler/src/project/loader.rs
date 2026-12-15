@@ -12,30 +12,58 @@ pub(super) struct Loader {
     pub(super) stack: Vec<(PathBuf, PathBuf)>,
     /// What `spidder.ui` and `spidder_ui` compile from.
     pub(super) library: Library,
+    /// Every project file read, as shown, whether or not it compiled.
+    pub(super) read: Vec<PathBuf>,
+    /// Errors in component and helper bodies. A file with them is still
+    /// loaded, with every signature, so the files importing it are checked.
+    pub(super) problems: Vec<Problem>,
 }
 
 impl Loader {
-    pub(super) fn load(&mut self, path: &Path) -> Result<usize, String> {
+    pub(super) fn new(root: PathBuf, library: &Library) -> Loader {
+        Loader {
+            root,
+            modules: Vec::new(),
+            by_path: HashMap::new(),
+            stack: Vec::new(),
+            library: library.clone(),
+            read: Vec::new(),
+            problems: Vec::new(),
+        }
+    }
+
+    /// Load `path` and what it imports. An `Err` is an error that stops
+    /// it, and the files loaded before it stay in `modules`; an error in a
+    /// component or helper body goes in `problems` and the load goes on.
+    pub(super) fn load(&mut self, path: &Path) -> Result<usize, Vec<Problem>> {
         let display = path.display().to_string();
-        let canonical = std::fs::canonicalize(path)
-            .map_err(|err| format!("error: cannot read {display}: {err}"))?;
+        let unreadable = |err: std::io::Error| {
+            vec![Problem::general("unreadable-file", Some(&display), format!("error: cannot read {display}: {err}"))]
+        };
+        let canonical = std::fs::canonicalize(path).map_err(unreadable)?;
         if let Some(index) = self.by_path.get(&canonical) {
             return Ok(*index);
         }
         if let Some(start) = self.stack.iter().position(|(seen, _)| *seen == canonical) {
             let mut chain: Vec<String> =
                 self.stack[start..].iter().map(|(_, shown)| shown.display().to_string()).collect();
-            chain.push(display);
-            return Err(format!(
-                "error: circular import: {}. Components can use each other within one file, \
-                 but two files cannot import from each other",
-                chain.join(" → ")
-            ));
+            chain.push(display.clone());
+            // Reported in the file whose import closes the circle.
+            let importer = self.stack.last().map(|(_, shown)| shown.display().to_string());
+            return Err(vec![Problem::general(
+                "circular-import",
+                importer.as_deref(),
+                format!(
+                    "error: circular import: {}. Components can use each other within one file, \
+                     but two files cannot import from each other",
+                    chain.join(" → ")
+                ),
+            )]);
         }
 
-        let source = std::fs::read_to_string(path)
-            .map_err(|err| format!("error: cannot read {display}: {err}"))?;
-        let report = |err: CompileError| err.report(&source, &display);
+        let source = std::fs::read_to_string(path).map_err(unreadable)?;
+        self.read.push(path.to_path_buf());
+        let report = |err: CompileError| vec![Problem::error(&err, &source, &display)];
         let lines = analyse::import_lines(&source).map_err(report)?;
 
         self.stack.push((canonical.clone(), path.to_path_buf()));
@@ -89,8 +117,9 @@ impl Loader {
         }
         self.stack.pop();
 
-        let analysis = analyse::analyse_module(&source, &imported).map_err(report)?;
-        let out = self.output_path(path)?;
+        let (analysis, errors) = analyse::analyse_module_partly(&source, &imported).map_err(report)?;
+        self.problems.extend(errors.iter().map(|err| Problem::error(err, &source, &display)));
+        let out = self.output_path(path).map_err(|report| vec![Problem::general("outside-project", Some(&display), report)])?;
         self.modules.push(Module {
             path: path.to_path_buf(),
             source,
@@ -106,14 +135,15 @@ impl Loader {
     }
 
     /// Load the component library, once, whichever name imports it.
-    pub(super) fn load_library(&mut self) -> Result<usize, String> {
+    pub(super) fn load_library(&mut self) -> Result<usize, Vec<Problem>> {
         let key = PathBuf::from("<spidder>/spidder/ui.py");
         if let Some(index) = self.by_path.get(&key) {
             return Ok(*index);
         }
         let Library { source, shown, .. } = &self.library;
         // An error here is a bug in the components, but report it like any other.
-        let analysis = analyse::analyse_module(source, &[]).map_err(|err| err.report(source, shown))?;
+        let analysis = analyse::analyse_module_all(source, &[])
+            .map_err(|errors| errors.iter().map(|err| Problem::error(err, source, shown)).collect::<Vec<_>>())?;
         self.modules.push(Module {
             path: PathBuf::from(shown),
             source: source.to_string(),

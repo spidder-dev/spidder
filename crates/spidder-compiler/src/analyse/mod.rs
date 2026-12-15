@@ -71,14 +71,58 @@ pub struct Analysis {
 
 /// Analyse `source`, which may call the `imported` components.
 pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, CompileError> {
+    analyse_module_all(source, imported).map_err(|mut errors| errors.swap_remove(0))
+}
+
+/// As `analyse_module`, but with every error it can find rather than the
+/// first, for `spidder check` and editors. Components and helper functions
+/// are checked one by one, each against every signature, so an error in one
+/// does not hide an error in the next. An error before that (a syntax error,
+/// an import, a signature, a constant) stops there, because what follows
+/// would be checked against something wrong. Never empty, and the first
+/// error is the one `analyse_module` gives.
+pub fn analyse_module_all(source: &str, imported: &[Imported]) -> Result<Analysis, Vec<CompileError>> {
+    match analyse_module_partly(source, imported) {
+        Ok((analysis, errors)) if errors.is_empty() => Ok(analysis),
+        Ok((_, errors)) => Err(errors),
+        Err(error) => Err(vec![error]),
+    }
+}
+
+/// As `analyse_module_all`, keeping what can be kept when a component or
+/// helper function has an error: every signature, so files that import
+/// this one can still be checked, and the components and helpers that had
+/// none. An `Err` is an error before the bodies, where nothing is kept.
+pub fn analyse_module_partly(source: &str, imported: &[Imported]) -> Result<(Analysis, Vec<CompileError>), CompileError> {
     let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
         CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
     })?;
-
     let suite = parsed.into_suite();
+    Ok(first_pass(source, imported, &suite)?.bodies())
+}
+
+/// Pass 1's results: every signature, and what pass 2 checks against them.
+struct FirstPass<'s> {
+    imported: &'s [Imported],
+    functions: Vec<&'s ast::StmtFunctionDef>,
+    tops: Vec<Top<'s>>,
+    signatures: Vec<Signature>,
+    imported_count: usize,
+    library: Vec<(String, usize)>,
+    dataclasses: Vec<(String, String)>,
+    /// Each top-level definition's value, and where its first signature is.
+    values: Vec<Option<Expr>>,
+    first: Vec<usize>,
+    shared: Vec<Signal>,
+    unresolved: Vec<(String, String)>,
+}
+
+/// Every signature, constant and import of a parsed file: what each body is
+/// checked against.
+fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt]) -> Result<FirstPass<'s>, CompileError> {
     let mut functions = Vec::new();
     let mut tops: Vec<Top> = Vec::new();
-    for stmt in &suite {
+    for stmt in suite {
         if let Some(func) = component_function(stmt)? {
             functions.push(func);
         } else if let Some(top) = top_definition(stmt)? {
@@ -313,75 +357,108 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
         .filter(|(local, _)| !imported.iter().any(|import| &import.local == local))
         .collect();
 
-    // Pass 2: every body.
-    let local = &signatures[imported_count..imported_count + functions.len()];
-    let components = functions
-        .iter()
-        .zip(local)
-        .map(|(func, signature)| {
+    Ok(FirstPass {
+        imported,
+        functions,
+        tops,
+        signatures,
+        imported_count,
+        library,
+        dataclasses,
+        values,
+        first,
+        shared,
+        unresolved,
+    })
+}
+
+impl FirstPass<'_> {
+    /// Pass 2: every body, and every error in them.
+    fn bodies(self) -> (Analysis, Vec<CompileError>) {
+        let FirstPass {
+            imported,
+            functions,
+            tops,
+            mut signatures,
+            imported_count,
+            library,
+            dataclasses,
+            values,
+            first,
+            shared,
+            unresolved,
+        } = self;
+        let mut errors = Vec::new();
+        let analyser = || {
             let mut analyser = Analyser::new(&signatures);
             analyser.unresolved = &unresolved;
             analyser.library = &library;
             analyser.dataclasses = &dataclasses;
+            analyser
+        };
+        let local = &signatures[imported_count..imported_count + functions.len()];
+        let mut components = Vec::new();
+        for (func, signature) in functions.iter().zip(local) {
+            let mut analyser = analyser();
             analyser.signals = shared.clone();
-            analyser.component(func, signature)
-        })
-        .collect::<Result<_, _>>()?;
-    let mut definitions = Vec::new();
-    for ((top, value), at) in tops.iter().zip(values).zip(first) {
-        match (top, value) {
-            (Top::Constant { .. }, Some(value)) => {
-                definitions.push(Definition::Constant { name: signatures[at].name.clone(), value });
+            match analyser.component(func, signature) {
+                Ok(component) => components.push(component),
+                Err(error) => errors.push(error),
             }
-            (Top::Function(func), _) => {
-                let mut analyser = Analyser::new(&signatures);
-                analyser.unresolved = &unresolved;
-                analyser.library = &library;
-            analyser.dataclasses = &dataclasses;
-                definitions.push(analyser.helper(func, &signatures[at])?);
-            }
-            (Top::Record { class, fields }, Some(Expr::Dict(defaults))) => {
-                let defaults = defaults
-                    .into_iter()
-                    .map(|entry| match entry {
-                        DictEntry::Pair(name, value) => (name, value),
-                        DictEntry::Spread(_) => unreachable!("defaults are named"),
-                    })
-                    .collect();
-                definitions.push(Definition::Record {
-                    name: class.name.to_string(),
-                    fields: fields.iter().map(|field| field.name.clone()).collect(),
-                    defaults,
-                });
-            }
-            (Top::Js { func, module, export }, _) => {
-                definitions.push(Definition::Js {
-                    name: func.name.to_string(),
-                    module: module.clone(),
-                    export: export.clone(),
-                    at: func.range().start().to_u32(),
-                });
-            }
-            (Top::Shared { name, setter, .. }, Some(initial)) => {
-                definitions.push(Definition::SharedValue { name: name.clone(), initial });
-                definitions.push(Definition::SharedSetter { name: setter.clone(), value: name.clone() });
-            }
-            _ => unreachable!("a constant and shared state always have a value"),
         }
-    }
-
-    // One import per module, for the code generator.
-    let mut imports: Vec<ModuleImport> = Vec::new();
-    for import in imported {
-        let pair = (import.name.clone(), import.local.clone());
-        match imports.iter_mut().find(|existing| existing.module == import.module) {
-            Some(existing) => existing.names.push(pair),
-            None => imports.push(ModuleImport { module: import.module.clone(), names: vec![pair] }),
+        let mut definitions = Vec::new();
+        for ((top, value), at) in tops.iter().zip(values).zip(first) {
+            match (top, value) {
+                (Top::Constant { .. }, Some(value)) => {
+                    definitions.push(Definition::Constant { name: signatures[at].name.clone(), value });
+                }
+                (Top::Function(func), _) => match analyser().helper(func, &signatures[at]) {
+                    Ok(helper) => definitions.push(helper),
+                    Err(error) => errors.push(error),
+                },
+                (Top::Record { class, fields }, Some(Expr::Dict(defaults))) => {
+                    let defaults = defaults
+                        .into_iter()
+                        .map(|entry| match entry {
+                            DictEntry::Pair(name, value) => (name, value),
+                            DictEntry::Spread(_) => unreachable!("defaults are named"),
+                        })
+                        .collect();
+                    definitions.push(Definition::Record {
+                        name: class.name.to_string(),
+                        fields: fields.iter().map(|field| field.name.clone()).collect(),
+                        defaults,
+                    });
+                }
+                (Top::Js { func, module, export }, _) => {
+                    definitions.push(Definition::Js {
+                        name: func.name.to_string(),
+                        module: module.clone(),
+                        export: export.clone(),
+                        at: func.range().start().to_u32(),
+                    });
+                }
+                (Top::Shared { name, setter, .. }, Some(initial)) => {
+                    definitions.push(Definition::SharedValue { name: name.clone(), initial });
+                    definitions.push(Definition::SharedSetter { name: setter.clone(), value: name.clone() });
+                }
+                _ => unreachable!("a constant and shared state always have a value"),
+            }
         }
-    }
 
-    let own = signatures.split_off(imported_count);
-    Ok(Analysis { ir: ModuleIR { imports, definitions, components }, signatures: own })
+        // One import per module, for the code generator.
+        let mut imports: Vec<ModuleImport> = Vec::new();
+        for import in imported {
+            let pair = (import.name.clone(), import.local.clone());
+            match imports.iter_mut().find(|existing| existing.module == import.module) {
+                Some(existing) => existing.names.push(pair),
+                None => imports.push(ModuleImport { module: import.module.clone(), names: vec![pair] }),
+            }
+        }
+
+        let own = signatures.split_off(imported_count);
+        (Analysis { ir: ModuleIR { imports, definitions, components }, signatures: own }, errors)
+    }
 }
 
 /// A value of `kind`, standing in for shared state's initial value in a

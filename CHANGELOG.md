@@ -6,6 +6,16 @@ What changed in each release of spidder on
 
 ## Unreleased
 
+- **`spidder check`** reports every error and warning in an app and the
+  files it imports, without building. Where a build stops at the first
+  error, a check goes on to every component and helper function, and to
+  the files that import one with an error. It writes nothing and does not
+  run Tailwind: the 41 example and test files take under a fifth of a
+  second, even in a debug build. Name files to check just those; a file is
+  checked as part of the app whose `pyproject.toml` is above it. `--json`
+  prints each problem with its file, start and end, severity, message, and
+  a `code` that stays the same when the message is reworded, for editors
+  and scripts. It exits with 1 on an error, so it can guard a commit or CI.
 - **Benchmarks.** `bench/` times spidder against plain JavaScript, Solid,
   Svelte and React on the js-framework-benchmark's table app, using the
   benchmark's own apps for the others and its steps, warm-ups and CPU
@@ -20,6 +30,9 @@ What changed in each release of spidder on
 
 ### Fixes
 
+- An error's column counts characters, not bytes. After an `é` or another
+  character that is more than one byte, earlier on the same line, the
+  column was too large and the `^` stood to the right of the mistake.
 - The router's scroll memory no longer grows without end. It kept the
   scroll position of every history entry an app had visited, so a
   long-lived app that navigated thousands of times held thousands of them.
