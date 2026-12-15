@@ -111,7 +111,27 @@ impl<'a> Analyser<'a> {
             name: func.name.to_string(),
             at: func.name.range().start().to_u32(),
             props: signature.props(),
-            signals: self.signals,
+            // Shared values stay, so `explain` can show what reading one
+            // writes; the file that defines them makes them. A setter alone
+            // has nothing to show, and a shared name the component uses for
+            // its own value is hidden by it.
+            signals: {
+                let own: Vec<&str> = self
+                    .signals
+                    .iter()
+                    .filter(|signal| signal.origin != Origin::Shared)
+                    .flat_map(|signal| [signal.name.as_str(), signal.setter.as_str()])
+                    .collect();
+                let hidden: Vec<bool> = self
+                    .signals
+                    .iter()
+                    .map(|signal| {
+                        signal.origin == Origin::Shared
+                            && (signal.name.is_empty() || own.contains(&signal.name.as_str()))
+                    })
+                    .collect();
+                self.signals.into_iter().zip(hidden).filter(|(_, hidden)| !hidden).map(|(signal, _)| signal).collect()
+            },
             fetches,
             sends,
             lifecycle,

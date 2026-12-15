@@ -174,6 +174,10 @@ impl<'a> Analyser<'a> {
                     None if self.definition(&id).is_some() => {
                         match self.definition(&id).expect("checked").defines {
                             Defines::Constant(_) => Ok(Expr::VarRead(id)),
+                            // Seen here only outside a component.
+                            Defines::SharedValue(_) | Defines::SharedSetter => {
+                                Err(CompileError::new(ErrorKind::SharedOutsideComponent { name: id }, offset))
+                            }
                             _ => Err(CompileError::new(ErrorKind::HelperAsValue { name: id }, offset)),
                         }
                     }

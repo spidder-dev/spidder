@@ -7,9 +7,19 @@ What changed in each release of spidder on
 ## Unreleased
 
 Helper functions are plain Python now: they can branch, loop, catch errors
-and build up lists and dicts of their own.
+and build up lists and dicts of their own. And state can be shared across
+components, from the top of a file.
 
 ### Added
+
+- **Shared state.** `cart, set_cart = state([])` at the top of a file is
+  one value the whole app shares. Any component, in any file, imports it
+  (`from store import cart, set_cart`), shows it and sets it; setting it
+  writes only the places that show it, on every page, and it keeps its
+  value while pages change. A component's own `state()` with the same name
+  hides it, as in Python. A helper or constant cannot read or set it (it
+  would not update what shows it), and says to pass the value in.
+  `spidder explain` lists it under each component that reads it.
 
 - **Statements in helpers.** `if`/`elif`/`else`, `for` (with `for i, x in
   ...`), `while`, `break`, `continue`, `pass`, any number of `return`s (a

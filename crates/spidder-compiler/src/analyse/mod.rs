@@ -150,48 +150,95 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
         signatures[index].single = renders_one_element(&signatures, index, &mut Vec::new());
     }
 
-    // Constants and helper signatures, top to bottom: as in Python, a
-    // constant or a default can only use what is defined above it.
-    let later: Vec<String> = tops.iter().map(|top| top.name().to_string()).collect();
-    let mut constants: Vec<Option<Expr>> = Vec::new();
-    for (index, top) in tops.iter().enumerate() {
-        let name = top.name().to_string();
-        if let Some(taken) = reserved(&name) {
-            return Err(CompileError::new(ErrorKind::ReservedName { name, taken }, top.at()));
+    // Constants, shared state and helper signatures, top to bottom: as in
+    // Python, a constant or a default can only use what is defined above it.
+    // Shared state defines two names, its value and its setter.
+    let later: Vec<String> = tops.iter().flat_map(|top| top.names()).map(str::to_string).collect();
+    // For each top-level definition: its value (a constant's, or shared
+    // state's initial value), and where its first signature is.
+    let mut values: Vec<Option<Expr>> = Vec::new();
+    let mut first: Vec<usize> = Vec::new();
+    let mut defined = 0;
+    for top in &tops {
+        for name in top.names() {
+            if let Some(taken) = reserved(name) {
+                return Err(CompileError::new(ErrorKind::ReservedName { name: name.to_string(), taken }, top.at()));
+            }
+            if signatures.iter().any(|existing| existing.name == name) {
+                return Err(CompileError::new(ErrorKind::DuplicateComponent { name: name.to_string() }, top.at()));
+            }
         }
-        if signatures.iter().any(|existing| existing.name == name) {
-            return Err(CompileError::new(ErrorKind::DuplicateComponent { name }, top.at()));
-        }
+        let rest = &later[defined..];
         let above = |err: CompileError| match &err.kind {
-            ErrorKind::UnknownName { name } if later[index..].contains(name) => CompileError::new(
+            ErrorKind::UnknownName { name } if rest.contains(name) => CompileError::new(
                 ErrorKind::UsedBeforeDefined { name: name.clone() },
                 err.offset,
             ),
             _ => err,
         };
+        let signature = |name: &str, defines| Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            returns: None,
+            single: false,
+            defines,
+        };
         let mut analyser = Analyser::new(&signatures);
         analyser.library = &library;
-        let signature = match top {
-            Top::Constant { value, .. } => {
+        let (value, made) = match top {
+            Top::Constant { name, value, .. } => {
                 let value = analyser.expr(value).map_err(above)?;
                 let kind = analyser.kind(&value);
-                constants.push(Some(value));
-                Signature {
-                    name,
-                    params: Vec::new(),
-                    returns: None,
-                    single: false,
-                    defines: Defines::Constant(kind),
-                }
+                (Some(value), vec![signature(name, Defines::Constant(kind))])
             }
             Top::Function(func) => {
-                constants.push(None);
                 let params = helper_params(func, &analyser).map_err(above)?;
-                Signature { name, params, returns: None, single: false, defines: Defines::Function }
+                let name = func.name.to_string();
+                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Function }])
+            }
+            Top::Shared { name, setter, call, at } => {
+                if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
+                    let found = call.arguments.args.len() + call.arguments.keywords.len();
+                    return Err(CompileError::new(ErrorKind::StateArity { found }, *at));
+                }
+                let initial = analyser.expr(&call.arguments.args[0]).map_err(above)?;
+                // `None` at first says nothing about later values.
+                let kind = if initial == Expr::None { Kind::Unknown } else { analyser.kind(&initial) };
+                (
+                    Some(initial),
+                    vec![signature(name, Defines::SharedValue(kind)), signature(setter, Defines::SharedSetter)],
+                )
             }
         };
-        signatures.push(signature);
+        defined += made.len();
+        values.push(value);
+        first.push(signatures.len());
+        signatures.extend(made);
     }
+
+    // Shared state, from this file or imported: every component sees it, as
+    // a signal of its own would be seen. A component's own names come later
+    // in its list, so they shadow these, as in Python.
+    let shared: Vec<Signal> = signatures
+        .iter()
+        .filter_map(|signature| match signature.defines {
+            Defines::SharedValue(kind) => Some(Signal {
+                name: signature.name.clone(),
+                setter: String::new(),
+                origin: Origin::Shared,
+                initial: stand_in(kind),
+                at: 0,
+            }),
+            Defines::SharedSetter => Some(Signal {
+                name: String::new(),
+                setter: signature.name.clone(),
+                origin: Origin::Shared,
+                initial: Expr::None,
+                at: 0,
+            }),
+            _ => None,
+        })
+        .collect();
 
     // Names imported from a file that was not given to us: calling one as a
     // component is an error that says where it should come from.
@@ -213,24 +260,28 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
             let mut analyser = Analyser::new(&signatures);
             analyser.unresolved = &unresolved;
             analyser.library = &library;
+            analyser.signals = shared.clone();
             analyser.component(func, signature)
         })
         .collect::<Result<_, _>>()?;
-    let helpers = &signatures[imported_count + functions.len()..];
     let mut definitions = Vec::new();
-    for ((top, constant), signature) in tops.iter().zip(constants).zip(helpers) {
-        definitions.push(match (top, constant) {
+    for ((top, value), at) in tops.iter().zip(values).zip(first) {
+        match (top, value) {
             (Top::Constant { .. }, Some(value)) => {
-                Definition::Constant { name: signature.name.clone(), value }
+                definitions.push(Definition::Constant { name: signatures[at].name.clone(), value });
             }
             (Top::Function(func), _) => {
                 let mut analyser = Analyser::new(&signatures);
                 analyser.unresolved = &unresolved;
                 analyser.library = &library;
-                analyser.helper(func, signature)?
+                definitions.push(analyser.helper(func, &signatures[at])?);
             }
-            _ => unreachable!("a constant always has its value"),
-        });
+            (Top::Shared { name, setter, .. }, Some(initial)) => {
+                definitions.push(Definition::SharedValue { name: name.clone(), initial });
+                definitions.push(Definition::SharedSetter { name: setter.clone(), value: name.clone() });
+            }
+            _ => unreachable!("a constant and shared state always have a value"),
+        }
     }
 
     // One import per module, for the code generator.
@@ -245,6 +296,18 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
 
     let own = signatures.split_off(imported_count);
     Ok(Analysis { ir: ModuleIR { imports, definitions, components }, signatures: own })
+}
+
+/// A value of `kind`, standing in for shared state's initial value in a
+/// component's analysis, where only its kind matters: the value itself is
+/// made once, by the file that defines it.
+fn stand_in(kind: Kind) -> Expr {
+    match kind {
+        Kind::Scalar => Expr::Num("0".to_string()),
+        Kind::List => Expr::List(Vec::new()),
+        Kind::Dict => Expr::Dict(Vec::new()),
+        Kind::Unknown => Expr::None,
+    }
 }
 
 /// Whether the component at `index` renders exactly one element, so it can be

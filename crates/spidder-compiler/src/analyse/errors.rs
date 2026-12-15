@@ -50,11 +50,15 @@ impl<'a> Analyser<'a> {
             PyExpr::Name(name) => name.id.to_string(),
             _ => "value".to_string(),
         };
+        // Shared state's setter is a signal of its own, so a value without
+        // one here falls back to the usual name.
         let setter = self
             .signals
             .iter()
+            .rev()
             .find(|signal| signal.name == target)
             .map(|signal| signal.setter.clone())
+            .filter(|setter| !setter.is_empty())
             .unwrap_or_else(|| format!("set_{target}"));
         let hint = match method {
             "append" => format!("`{setter}({target} + [item])`"),
@@ -81,6 +85,15 @@ impl<'a> Analyser<'a> {
             // `str(cell(row))`: what a builder builds goes in the view, not in a value.
             PyExpr::Name(name) if self.builder_prop(name.id.as_str()).is_some() => {
                 CompileError::new(ErrorKind::BuilderAsValue { name: name.id.to_string() }, offset)
+            }
+            // `set_cart(...)` in a helper: only a component sets shared state.
+            PyExpr::Name(name)
+                if self.local(name.id.as_str()).is_none()
+                    && self
+                        .definition(name.id.as_str())
+                        .is_some_and(|definition| matches!(definition.defines, Defines::SharedSetter)) =>
+            {
+                CompileError::new(ErrorKind::SharedOutsideComponent { name: name.id.to_string() }, offset)
             }
             PyExpr::Name(name) => {
                 CompileError::new(ErrorKind::UnsupportedCall { name: name.id.to_string() }, offset)

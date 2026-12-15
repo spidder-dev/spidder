@@ -71,7 +71,8 @@ impl<'a> Analyser<'a> {
                 if self.local(name).is_some() {
                     return Kind::Unknown;
                 }
-                match self.signals.iter().find(|signal| &signal.name == name) {
+                // The last of a name: a component's own shadows shared state.
+                match self.signals.iter().rev().find(|signal| &signal.name == name) {
                     // `None` initially says nothing about later values.
                     Some(signal) if signal.initial == Expr::None => Kind::Unknown,
                     Some(signal) => self.kind(&signal.initial),

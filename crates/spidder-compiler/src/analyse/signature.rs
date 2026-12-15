@@ -26,6 +26,11 @@ pub(super) enum Defines {
     Function,
     /// `NAME = value`, of this kind.
     Constant(Kind),
+    /// `cart` of `cart, set_cart = state([])` at the top of a file: a live
+    /// value every component shares, of this kind.
+    SharedValue(Kind),
+    /// `set_cart`, which sets it.
+    SharedSetter,
 }
 
 impl Signature {
@@ -316,19 +321,29 @@ pub(super) fn component_function(stmt: &Stmt) -> Result<Option<&ast::StmtFunctio
 pub(super) enum Top<'s> {
     Constant { name: String, value: &'s PyExpr, at: TextSize },
     Function(&'s ast::StmtFunctionDef),
+    /// `cart, set_cart = state([])`: shared state, `call` being `state(...)`.
+    Shared { name: String, setter: String, call: &'s ast::ExprCall, at: TextSize },
 }
 
 impl Top<'_> {
     pub(super) fn name(&self) -> &str {
         match self {
-            Top::Constant { name, .. } => name,
+            Top::Constant { name, .. } | Top::Shared { name, .. } => name,
             Top::Function(func) => func.name.as_str(),
+        }
+    }
+
+    /// Every name it defines: shared state defines two.
+    pub(super) fn names(&self) -> Vec<&str> {
+        match self {
+            Top::Shared { name, setter, .. } => vec![name, setter],
+            other => vec![other.name()],
         }
     }
 
     pub(super) fn at(&self) -> TextSize {
         match self {
-            Top::Constant { at, .. } => *at,
+            Top::Constant { at, .. } | Top::Shared { at, .. } => *at,
             Top::Function(func) => func.name.range().start(),
         }
     }
@@ -344,6 +359,15 @@ pub(super) fn top_definition(stmt: &Stmt) -> Result<Option<Top<'_>>, CompileErro
     let dunder = |name: &str| name.starts_with("__") && name.ends_with("__");
     match stmt {
         Stmt::FunctionDef(func) if func.decorator_list.is_empty() => Ok(Some(Top::Function(func))),
+        // `cart, set_cart = state([])`: state every component shares.
+        Stmt::Assign(assign) if is_state_call(&assign.value) => {
+            let at = assign.range().start();
+            let binding = || CompileError::new(ErrorKind::StateBinding, at);
+            let [PyExpr::Tuple(target)] = assign.targets.as_slice() else { return Err(binding()) };
+            let [PyExpr::Name(value), PyExpr::Name(setter)] = target.elts.as_slice() else { return Err(binding()) };
+            let PyExpr::Call(call) = assign.value.as_ref() else { return Err(binding()) };
+            Ok(Some(Top::Shared { name: value.id.to_string(), setter: setter.id.to_string(), call, at }))
+        }
         Stmt::Assign(assign) => {
             let [target] = assign.targets.as_slice() else {
                 return Err(CompileError::new(

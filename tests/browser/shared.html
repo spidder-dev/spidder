@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Shared state</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // State shared across components (tests/fixtures/shared.py): one cart,
+  // made in parts/store.py, read and set from different pages, kept while
+  // pages change and components come and go. With `?release`, the release
+  // bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "shared.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const testPage = location.pathname + location.search;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  // Links are followed by the router; the browser is kept on this page.
+  addEventListener("click", (event) => event.preventDefault());
+
+  try {
+    const app = document.getElementById("app");
+    const $ = (selector) => app.querySelector(selector);
+    const text = (selector) => $(selector)?.textContent;
+    const click = async (selector) => {
+      $(selector).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      await settle();
+    };
+    // Count every write to the badge and the greeting, from here on.
+    const writes = { badge: 0, who: 0 };
+    const watch = (name) =>
+      new MutationObserver((records) => (writes[name] += records.length)).observe($("." + name), {
+        characterData: true,
+        childList: true,
+        subtree: true,
+      });
+
+    history.replaceState(null, "", "/");
+    const unmount = mount(module.App, app);
+    await settle();
+    watch("badge");
+    watch("who");
+    check(text(".badge") === "0 in cart" && text(".count") === "0", "every component starts with the shared value");
+
+    await click(".add-tea");
+    check(text(".badge") === "1 in cart" && text(".count") === "1", "setting it on one page updates every component that shows it");
+    check(writes.badge === 1 && writes.who === 0, `one write to the badge, none to what does not read the cart (${JSON.stringify(writes)})`);
+
+    await click(".to-checkout");
+    check(text(".checkout") === "Checkout" && !$(".shop"), "the router moved to the checkout page");
+    check(text(".items") === "tea", "the cart is still there on another page, which never set it");
+
+    await click(".clear");
+    check(text(".items") === "empty" && text(".badge") === "0 in cart", "set on the second page, it updates the first page's badge too");
+
+    await click(".to-shop");
+    await click(".add-cake");
+    await click(".toggle");
+    check($(".count") === null, "a component can leave the page");
+    await click(".add-tea");
+    await click(".toggle");
+    check(text(".count") === "2", "and comes back showing the value as it is now, not as it was");
+
+    await click(".login");
+    check(text(".who") === "Hi ada", "a second shared value, set and shown");
+    check(text(".local") === "local guest", "a component's own state of the same name is its own, as in Python");
+
+    unmount();
+    check(app.childNodes.length === 0, "unmounting takes the app away");
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+
+  history.replaceState(null, "", testPage);
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>
