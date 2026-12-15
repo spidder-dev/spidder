@@ -112,7 +112,7 @@ CI also builds the wheel, installs it, and makes and builds a new app with it.
 **The docs quote real compiler output.** If your change alters code that a page in `docs/` quotes, CI fails until the quotes are refreshed:
 
 ```sh
-python3 tools/sync-doc-snippets.py docs/PHASE-4.md     # refresh one doc
+python3 tools/sync-doc-snippets.py docs/CONCEPTS.md    # refresh one doc
 ```
 
 ## What happens after merging

@@ -4,7 +4,7 @@ checks every line against what CPython prints for the same code, before
 and after each button (tools/python-oracle.py runs this file in CPython).
 
 JavaScript has one number type, so whole-valued floats would show as `4`,
-not `4.0`: the values here avoid them (docs/PHASE-8.md, "Numbers").
+not `4.0`: the values here avoid them.
 """
 
 from parts.fmt import SEP, money

@@ -1111,43 +1111,15 @@ Written for someone joining the project: assumes Python, not Rust.
 - [docs/CONCEPTS.md](docs/CONCEPTS.md) — the vocabulary: which words we kept
   from React, which are ours (build, live value, wire, no reruns), and what we
   leave out on purpose.
-- [docs/PHASE-0.md](docs/PHASE-0.md) — the compiler spike: what was built, how
-  each stage works, and what it does not prove. Start here.
-- [docs/PHASE-1.md](docs/PHASE-1.md) — conditional rendering and keyed lists:
-  the ownership model, the list-update algorithm, Python semantics, and how the
-  tests were checked by breaking the code on purpose.
-- [docs/PHASE-2.md](docs/PHASE-2.md) — components, props and dynamic
-  attributes: why props are getters, how `children` and callbacks work, and
-  what a call is checked against.
-- [docs/PHASE-3.md](docs/PHASE-3.md) — release builds and components across
-  files: tree-shaking, why the minifier cannot break code, and how imports
-  are resolved and checked.
-- [docs/PHASE-4.md](docs/PHASE-4.md) — forms and the component library: event
-  values instead of event objects, and `spidder.ui`, written in spidder.
-- [docs/PHASE-5.md](docs/PHASE-5.md) — installing spidder: the package,
-  `spidder new` / `dev` / `build`, Tailwind with nothing to set up, and how
-  to publish.
-- [docs/PHASE-6.md](docs/PHASE-6.md) — lifetime and data: `on_mount`,
-  `on_cleanup`, timers that stop themselves, and `fetch` that refetches with
-  no dependency list.
-- [docs/PHASE-7.md](docs/PHASE-7.md) — sending data: `post`, `put`,
-  `patch`, `delete`, headers and credentials, and `spidder dev --api` for your
-  own backend.
-- [docs/PHASE-8.md](docs/PHASE-8.md) — everyday Python: arithmetic,
-  builtins, methods, slices, unpacking, format specs, constants and helpers,
-  and how each is checked against CPython itself.
-- [docs/PHASE-9.md](docs/PHASE-9.md) — computed values: `total = sum(...)`
-  in a component, recalculated once and before anything that shows it.
-- [docs/PHASE-10.md](docs/PHASE-10.md) — `Dialog`, `Menu` and `Table`:
-  focus, keyboard and sorting, and the four compiler additions they needed.
+- [spidder.in/docs](https://spidder.in/docs) and
+  [spidder.in/learn](https://spidder.in/learn) — how to use spidder, for
+  people building apps with it.
 
-All are also PDFs in `docs/`. Code listings in the docs are quoted from real
-compiler output, and `./tools/build-pdf.sh` refuses to build if they are out
-of date. To refresh them after a change:
+Code listings in `docs/` are quoted from real compiler output. CI fails if
+one is out of date; to refresh it after a change:
 
 ```sh
-python3 tools/sync-doc-snippets.py docs/PHASE-4.md   # refresh quoted code
-./tools/build-pdf.sh                                 # rebuild the PDFs
+python3 tools/sync-doc-snippets.py docs/CONCEPTS.md   # refresh quoted code
 ```
 
 ## Changes
@@ -1177,7 +1149,7 @@ cargo run --bin spidder -- examples/dashboard.py --release   # three files, one 
 cargo run --bin spidder -- dev examples/gallery.py    # the component library
 python3 -m http.server -d dist                    # then open localhost:8000
 tools/sync-components.sh                          # a new copy of spidder.ui from spidder-dev/components
-python3 tools/sync-doc-snippets.py docs/PHASE-1.md --check   # docs quote the real output
+python3 tools/sync-doc-snippets.py docs/CONCEPTS.md --check  # docs quote the real output
 npm ci --prefix bench && node bench/build.mjs && node bench/run.mjs   # benchmarks: bench/README.md
 ```
 
@@ -1206,8 +1178,7 @@ with no `vX.Y.Z` tag. It checks every file states the same version, builds
 wheels for Linux, macOS and Windows, tests them, and publishes to PyPI with
 trusted publishing (no stored token). Then it creates the tag and the GitHub
 release, with the CHANGELOG section as the notes. A merge that leaves the
-version alone publishes nothing. See
-[docs/PHASE-5.md §7](docs/PHASE-5.md).
+version alone publishes nothing.
 
 ## Contributing
 
