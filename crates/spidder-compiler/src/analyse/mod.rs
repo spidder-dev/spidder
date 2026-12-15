@@ -24,6 +24,7 @@ use crate::ir::{
     RequestOptions, Send, Signal, Use,
 };
 
+mod builtins;
 mod component;
 mod component_call;
 mod errors;

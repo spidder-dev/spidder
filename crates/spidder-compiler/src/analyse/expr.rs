@@ -54,6 +54,18 @@ pub(super) fn is_scalar_literal(expr: &Expr) -> bool {
     matches!(expr, Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None)
 }
 
+impl Analyser<'_> {
+    /// Whether a call's name is the file's own: a local, a prop, or a
+    /// function or constant the file defines or imports.
+    pub(super) fn shadowed(&self, call: &ast::ExprCall) -> bool {
+        let PyExpr::Name(name) = call.func.as_ref() else { return false };
+        let id = name.id.as_str();
+        self.local(id).is_some()
+            || self.current.is_some_and(|current| current.param(id).is_some())
+            || self.definition(id).is_some()
+    }
+}
+
 /// The arithmetic operator a Python operator is, other than `+`.
 pub(super) fn arith_op(op: ast::Operator) -> Option<ArithOp> {
     Some(match op {
@@ -437,6 +449,16 @@ impl<'a> Analyser<'a> {
                 Ok(Expr::Helper { name: function.name.clone(), args })
             }
 
+            // `map(str, items)`, `filter(None, items)`, `isinstance(x, int)`:
+            // Python's, unless the file named something else so.
+            PyExpr::Call(call) if special_builtin(call).is_some() && !self.shadowed(call) => {
+                match special_builtin(call).expect("checked") {
+                    "map" => self.map_or_filter(call, false),
+                    "filter" => self.map_or_filter(call, true),
+                    _ => self.isinstance(call),
+                }
+            }
+
             // `money(total)`: a helper defined at the top of a file.
             PyExpr::Call(call) if self.helper_of(call).is_some() => {
                 let helper = self.helper_of(call).expect("checked");
@@ -475,6 +497,12 @@ impl<'a> Analyser<'a> {
                     ));
                 }
                 let arg = self.expr(&call.arguments.args[0])?;
+                // `list(map(...))`, `list([x for x in ...])`: the list is new
+                // already, and nothing else holds it, so copying it again
+                // changes nothing.
+                if func == Builtin::List && matches!(arg, Expr::Comprehension { .. } | Expr::List(_) | Expr::ListConcat(_)) {
+                    return Ok(arg);
+                }
                 Ok(Expr::Builtin { func, arg: Box::new(arg) })
             }
 
