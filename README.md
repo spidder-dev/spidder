@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
-    <img alt="spidder" src=".github/assets/logo-light.svg" width="400">
+    <source media="(prefers-color-scheme: dark)" srcset="https://spidder.in/readme/logo-dark.svg">
+    <img alt="spidder" src="https://spidder.in/readme/logo-light.svg" width="400">
   </picture>
 </p>
 
@@ -98,7 +98,7 @@ const unmount = mount(Counter, document.getElementById("app"));
 ## How it works
 
 <p align="center">
-  <img alt="How spidder works. At build time, the spidder command compiles app.py in four stages: parse, analyse (where every decision is made), the IR, and codegen to JavaScript; spidder explain reads the same IR, spidder dev serves the result with live reload, and spidder build writes one minified bundle with Tailwind CSS. In the browser, the component body runs once and wires each live value to the node that shows it, so a click updates the signal, re-runs its one effect, and writes exactly one text node." src=".github/assets/how-it-works.svg" width="900">
+  <img alt="How spidder works. At build time, the spidder command compiles app.py in four stages: parse, analyse (where every decision is made), the IR, and codegen to JavaScript; spidder explain reads the same IR, spidder dev serves the result with live reload, and spidder build writes one minified bundle with Tailwind CSS. In the browser, the component body runs once and wires each live value to the node that shows it, so a click updates the signal, re-runs its one effect, and writes exactly one text node." src="https://spidder.in/readme/how-it-works.svg" width="900">
 </p>
 
 The compiler works out at build time which DOM node each value feeds. When a
@@ -1100,10 +1100,13 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 258 Rust tests
+cargo test                                        # 290 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1225 checks in Chrome, both builds
+./tests/run-browser.sh                            # 1299 checks in Chrome, both builds, and the lines below
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
+node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
+python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
+node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release
 python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
