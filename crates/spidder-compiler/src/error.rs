@@ -20,16 +20,25 @@ impl CompileError {
         Self { kind, offset }
     }
 
-    /// Resolve this error to a 1-based line and column in `source`.
+    /// Resolve this error to a 1-based line and column in `source`. The
+    /// column counts characters, not bytes, so it is right after an `é`.
     pub fn line_col(&self, source: &str) -> (usize, usize) {
-        let offset = usize::from(self.offset).min(source.len());
-        let consumed = &source[..offset];
-        let line = consumed.matches('\n').count() + 1;
-        let column = match consumed.rfind('\n') {
-            Some(index) => offset - index,
-            None => offset + 1,
-        };
-        (line, column)
+        line_col(source, usize::from(self.offset))
+    }
+
+    /// What kind of error this is, as a name that stays the same when the
+    /// message is reworded: `unknown-name` for `ErrorKind::UnknownName`.
+    pub fn code(&self) -> String {
+        let debug = format!("{:?}", self.kind);
+        let variant = debug.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default();
+        let mut code = String::new();
+        for c in variant.chars() {
+            if c.is_ascii_uppercase() && !code.is_empty() {
+                code.push('-');
+            }
+            code.push(c.to_ascii_lowercase());
+        }
+        code
     }
 
     /// Render a human-readable report with the offending line underlined.
@@ -44,6 +53,18 @@ impl CompileError {
             caret = " ".repeat(column.saturating_sub(1)),
         )
     }
+}
+
+/// The 1-based line and character column of byte `offset` in `source`.
+pub fn line_col(source: &str, offset: usize) -> (usize, usize) {
+    let mut offset = offset.min(source.len());
+    while !source.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    let consumed = &source[..offset];
+    let line = consumed.matches('\n').count() + 1;
+    let line_start = consumed.rfind('\n').map_or(0, |index| index + 1);
+    (line, consumed[line_start..].chars().count() + 1)
 }
 
 /// What went wrong.

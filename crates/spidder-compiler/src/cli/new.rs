@@ -214,7 +214,7 @@ requires-python = ">=3.10"
 dependencies = ["spidder"]
 
 [tool.spidder]
-# The file `spidder dev` and `spidder build` start from.
+# The file `spidder dev`, `spidder check` and `spidder build` start from.
 entry = "app.py"
 # spidder.ui's accent colour, near-black unless set: a Tailwind colour such
 # as "blue-600", or a CSS colour such as #2563eb in quotes.

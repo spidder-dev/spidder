@@ -24,6 +24,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use crate::analyse::{self, Analysis, Imported};
+use crate::check::Problem;
 use crate::error::{CompileError, ErrorKind};
 use crate::ir::{Arg, ComponentIR, Expr, ModuleIR, Node};
 use crate::sourcemap::{self, Source};
@@ -48,6 +49,14 @@ pub struct Project {
     /// The app's JavaScript files that `@js` functions name, to copy into
     /// the output beside the compiled modules.
     pub scripts: Vec<Script>,
+}
+
+/// What `Project::check` found.
+pub struct Checked {
+    /// The project files it read, as shown in problems.
+    pub files: Vec<PathBuf>,
+    /// Every error and warning, in the order found.
+    pub problems: Vec<Problem>,
 }
 
 /// One loaded and analysed file.
@@ -78,14 +87,13 @@ impl Project {
     /// Load `entry`, compiling `spidder.ui` from `library`.
     pub fn load_with(entry: &Path, library: &Library) -> Result<Project, String> {
         let root = entry.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut loader = Loader {
-            root,
-            modules: Vec::new(),
-            by_path: HashMap::new(),
-            stack: Vec::new(),
-            library: library.clone(),
-        };
-        loader.load(entry)?;
+        let mut loader = Loader::new(root, library);
+        // The first error, as it was found: in a file it imports before
+        // the file itself.
+        let result = loader.load(entry);
+        if let Some(problem) = loader.problems.first().or(result.as_ref().err().and_then(|problems| problems.first())) {
+            return Err(problem.report().to_string());
+        }
         // Imported files may hold only helpers and constants; the file that
         // is compiled must have a component to mount.
         let entry_module = loader.modules.last().expect("the entry is always loaded");
@@ -93,8 +101,39 @@ impl Project {
             return Err(CompileError::new(ErrorKind::NoComponent, 0.into())
                 .report(&entry_module.source, &entry.display().to_string()));
         }
-        let scripts = scripts::collect(&loader.modules)?;
+        let scripts = scripts::collect(&loader.modules).map_err(|problem| problem.report().to_string())?;
         Ok(Project { modules: loader.modules, scripts })
+    }
+
+    /// Check `file` and what it imports, as `spidder check` does: every
+    /// error found, not just the first, and the warnings for every file
+    /// that compiled. `root` is the folder imports start from, the folder
+    /// of the app's entry file. Unlike `load_with`, `file` need not have a
+    /// component: it can be a file of helpers that the app imports.
+    /// With `mounted`, `file` is the app's entry and must have a component.
+    pub fn check(file: &Path, root: &Path, library: &Library, mounted: bool) -> Checked {
+        let mut loader = Loader::new(root.to_path_buf(), library);
+        let loaded = loader.load(file);
+        let mut problems = std::mem::take(&mut loader.problems);
+        problems.extend(match loaded {
+            Ok(_) if !problems.is_empty() => Vec::new(),
+            Ok(index) => {
+                let module = &loader.modules[index];
+                let unmountable = (mounted && module.analysis.ir.components.is_empty()).then(|| {
+                    let error = CompileError::new(ErrorKind::NoComponent, 0.into());
+                    Problem::error(&error, &module.source, &file.display().to_string())
+                });
+                unmountable.into_iter().chain(scripts::collect(&loader.modules).err().map(|problem| *problem)).collect()
+            }
+            Err(stopped) => stopped,
+        });
+        for module in loader.modules.iter().filter(|module| !module.library) {
+            let shown = module.path.display().to_string();
+            for warning in crate::lint::warnings(&module.analysis.ir) {
+                problems.push(Problem::warning(&warning, &module.source, &shown));
+            }
+        }
+        Checked { files: loader.read, problems }
     }
 
     /// The file that was asked for.

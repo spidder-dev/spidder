@@ -61,6 +61,7 @@ pip install spidder
 spidder new myapp
 cd myapp
 spidder dev                    # http://127.0.0.1:8000, live reload
+spidder check                  # every error and warning, without building
 spidder build                  # dist/: index.html, one bundle, Tailwind CSS
 ```
 
@@ -925,6 +926,55 @@ host = "github"
 GitHub Pages serves `404.html` with the status 404: people see the right
 page, but a search engine sees a missing one. `spidder dev` serves an app
 with pages at every path, always from the root.
+
+## Checking an app
+
+`spidder check` reports every error and warning in the app, and in every
+file it imports, without building anything. A build stops at the first
+error; a check carries on and reports an error in each component and
+helper function, and goes on to check the files that import one with an
+error. It writes nothing and does not run Tailwind, so it takes a fraction
+of a second: quick enough for a pre-commit hook or CI.
+
+```text
+$ spidder check
+error: `coutn` is not defined in this component
+  --> app.py:7:22
+  |
+7 |     return button(f"{coutn}", on_click=lambda: set_count(count + 1))
+  |                      ^
+
+error: unsupported expression in a view: a generator expression (use a list comprehension)
+  --> parts.py:4:16
+  |
+4 |     return sum(item for item in items)
+  |                ^
+
+Checked 2 files: 2 errors.
+```
+
+It exits with 1 if it finds an error, and 0 if there are none, even with
+warnings. Name files to check only those, and what they import:
+`spidder check components/card.py`. A file is checked as part of the app
+whose `pyproject.toml` is above it, so its imports mean what they mean when
+the app is built. A file that nothing imports is not built, and is checked
+only if you name it.
+
+Some errors stop a file's check: a syntax error, an import or signature that
+is wrong, or a constant at the top of the file. What comes after them would
+be checked against something wrong, so it is not checked until they are
+fixed.
+
+`spidder check --json` prints the same as one line of JSON, for editors and
+scripts. Each problem has a `severity` (`error` or `warning`), a `file`, a
+`line` and `column` where it starts and an `end_line` and `end_column` where
+it ends, a `code` that names the kind of problem and stays the same when its
+message is reworded (`unknown-name`), and the `message`. Lines and columns
+count from 1, and columns count characters.
+
+```json
+{"version":1,"files":["app.py","parts.py"],"problems":[{"severity":"error","file":"app.py","line":7,"column":22,"end_line":7,"end_column":27,"code":"unknown-name","message":"`coutn` is not defined in this component"}, ...]}
+```
 
 ## Errors point at your Python
 

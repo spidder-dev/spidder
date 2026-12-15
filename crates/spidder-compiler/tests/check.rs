@@ -1,0 +1,182 @@
+//! `spidder check`: every error and warning, as text and as JSON.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+fn spidder(dir: &Path, args: &[&str]) -> Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_spidder"))
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("run spidder")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).to_string()
+}
+
+/// A folder holding `files`, emptied first.
+fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("spidder-check-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (path, text) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+const PYPROJECT: &str = "[project]\nname = \"x\"\n\n[tool.spidder]\nentry = \"app.py\"\n";
+
+/// Two components with an error each, and an imported file with an error
+/// in a helper: a build stops at the first, a check finds all three.
+const APP: &str = r#"from spidder import component, state, div, p, button
+from parts import Card, total
+
+@component
+def Counter():
+    count, set_count = state(0)
+    return button(f"{coutn}", on_click=lambda: set_count(count + 1))
+
+@component
+def App():
+    return div(Counter(), Card(titel="x"), p(f"{total([1, 2])}"))
+"#;
+
+const PARTS: &str = r#"from spidder import component, div
+
+def total(items: list) -> int:
+    return sum(item for item in items)
+
+@component
+def Card(title: str):
+    return div(title)
+"#;
+
+#[test]
+fn every_error_is_reported_and_a_build_still_stops_at_the_first() {
+    let dir = project("all", &[("pyproject.toml", PYPROJECT), ("app.py", APP), ("parts.py", PARTS)]);
+    let output = spidder(&dir, &["check"]);
+    let text = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    // By file, then by line.
+    let found: Vec<&str> = text.lines().filter(|line| line.starts_with("  --> ")).collect();
+    assert_eq!(found, ["  --> app.py:7:22", "  --> app.py:11:32", "  --> parts.py:4:16"], "{text}");
+    assert!(text.contains("error: `coutn` is not defined in this component"), "{text}");
+    assert!(text.contains("error: `Card()` has no parameter `titel` (it takes: title)"), "{text}");
+    assert!(text.ends_with("Checked 2 files: 3 errors.\n"), "{text}");
+
+    // The build reports the first error it meets, in the imported file, as before.
+    let build = spidder(&dir, &["app.py"]);
+    let errors = String::from_utf8_lossy(&build.stderr);
+    assert_eq!(errors.matches("error:").count(), 1, "{errors}");
+    assert!(errors.contains("--> parts.py:4:16"), "{errors}");
+}
+
+#[test]
+fn json_gives_each_problem_its_span_and_code() {
+    let dir = project("json", &[("pyproject.toml", PYPROJECT), ("app.py", APP), ("parts.py", PARTS)]);
+    let output = spidder(&dir, &["check", "--json"]);
+    let json = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{json}");
+    assert!(json.starts_with(r#"{"version":1,"files":["app.py","parts.py"],"problems":[{"severity":"error","#), "{json}");
+    assert!(
+        json.contains(
+            r#""file":"app.py","line":7,"column":22,"end_line":7,"end_column":27,"code":"unknown-name","message":"`coutn` is not defined in this component"}"#
+        ),
+        "{json}"
+    );
+    // The span covers the name it points at, here the misspelled parameter.
+    assert!(json.contains(r#""line":11,"column":32,"end_line":11,"end_column":37,"code":"unknown-prop""#), "{json}");
+    assert_eq!(json.lines().count(), 1, "one line: {json}");
+}
+
+#[test]
+fn a_clean_app_passes_and_a_warning_does_not_fail() {
+    let clean = r#"from spidder import component, div
+
+@component
+def App():
+    return div("hi")
+"#;
+    let dir = project("clean", &[("pyproject.toml", PYPROJECT), ("app.py", clean)]);
+    let output = spidder(&dir, &["check"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(stdout(&output), "Checked 1 file: no problems.\n");
+
+    let warned = r#"from spidder import component, div
+
+@component
+def App(tone: str = "red"):
+    return div("hi", className=f"bg-{tone}-100")
+"#;
+    let dir = project("warned", &[("app.py", warned)]);
+    let output = spidder(&dir, &["check", "--json"]);
+    let json = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{json}");
+    assert!(json.contains(r#""severity":"warning","file":"app.py","line":5,"#), "{json}");
+    assert!(json.contains(r#""code":"assembled-class-name""#), "{json}");
+}
+
+#[test]
+fn a_new_project_checks_clean() {
+    let dir = project("new", &[]);
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(spidder(&dir, &["new", "myapp"]).status.success());
+    let output = spidder(&dir.join("myapp"), &["check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    assert!(stdout(&output).ends_with(": no problems.\n"), "{}", stdout(&output));
+}
+
+#[test]
+fn a_file_the_app_imports_is_checked_from_the_apps_folder() {
+    // `from parts.card` means `<app folder>/parts/card.py` in every file,
+    // and a file of helpers needs no component of its own.
+    let card = "from spidder import component, div\nfrom parts.text import shout\n\n@component\ndef Card(title: str):\n    return div(shout(title))\n";
+    let text = "def shout(text: str) -> str:\n    return text.upper() + \"!\"\n";
+    let app = "from spidder import component, div\nfrom parts.card import Card\n\n@component\ndef App():\n    return div(Card(\"hi\"))\n";
+    let dir = project(
+        "nested",
+        &[("pyproject.toml", PYPROJECT), ("app.py", app), ("parts/card.py", card), ("parts/text.py", text)],
+    );
+    let output = spidder(&dir, &["check", "parts/card.py", "parts/text.py"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    assert_eq!(stdout(&output), "Checked 2 files: no problems.\n");
+
+    // From inside the folder too.
+    let output = spidder(&dir.join("parts"), &["check", "card.py"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+
+    // The entry file must have a component to show.
+    let dir = project("entry", &[("pyproject.toml", PYPROJECT), ("app.py", text)]);
+    let output = spidder(&dir, &["check"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains("no `@component`"), "{}", stdout(&output));
+}
+
+#[test]
+fn a_file_two_named_files_import_is_reported_once() {
+    let dir = project("twice", &[("pyproject.toml", PYPROJECT), ("app.py", APP), ("parts.py", PARTS)]);
+    let output = spidder(&dir, &["check", "app.py", "parts.py"]);
+    let text = stdout(&output);
+    assert_eq!(text.matches("--> parts.py:4:16").count(), 1, "{text}");
+    assert!(text.ends_with("Checked 2 files: 3 errors.\n"), "{text}");
+}
+
+#[test]
+fn syntax_errors_and_mistakes_in_the_command() {
+    let dir = project("syntax", &[("app.py", "from spidder import component\n\n@component\ndef App(:\n")]);
+    let output = spidder(&dir, &["check", "--json"]);
+    let json = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{json}");
+    assert!(json.contains(r#""line":4,"#) && json.contains(r#""code":"syntax""#), "{json}");
+
+    let output = spidder(&dir, &["check", "missing.py"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot find missing.py"));
+
+    let output = spidder(&dir, &["check", "--strict"]);
+    assert_eq!(output.status.code(), Some(2));
+}

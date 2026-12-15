@@ -114,4 +114,4 @@ jobs:
           spidder --version | grep "spidder-ui [0-9]"
           python -c "from spidder.ui import Button"
           spidder new smoke
-          cd smoke && spidder build --no-css && test -f dist/index.html
+          cd smoke && spidder check && spidder build --no-css && test -f dist/index.html

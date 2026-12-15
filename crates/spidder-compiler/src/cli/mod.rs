@@ -5,13 +5,15 @@
 //! spidder dev              serve with live reload
 //! spidder build            dist/: index.html, one bundle, Tailwind CSS
 //! spidder explain          what each value updates
+//! spidder check            every error and warning, without building
 //! ```
 //!
-//! `dev`, `build` and `explain` start from the file named by `entry` under
+//! `dev`, `build`, `explain` and `check` start from the file named by `entry` under
 //! `[tool.spidder]` in `pyproject.toml`, else `app.py`, unless given one.
 //! `spidder app.py [--release]`, the original form, still compiles one file.
 
 mod build;
+mod check;
 mod dev;
 mod new;
 mod tailwind;
@@ -45,6 +47,9 @@ const USAGE: &str = "usage:
                                                 surge) for an app with pages, and
                                                 --source-map to map errors to Python
   spidder explain [app.py]                      show what each value updates
+  spidder check [FILE.py ...] [--json]          every error and warning in the app (or
+                                                in these files) and what they import,
+                                                without building; --json for editors
   spidder <app.py> [--out-dir DIR] [--release]  compile one file (the original form)
   spidder runtime [--out-dir DIR] [--release]   write the runtime alone
   spidder --version";
@@ -72,6 +77,7 @@ pub fn main() -> ExitCode {
         Some("dev") => dev_command(&args[1..]),
         Some("build") => production_command(&args[1..]),
         Some("explain") => explain_command(&args[1..]),
+        Some("check") => check::command(&args[1..]),
         Some("runtime") => runtime_command(&args[1..]),
         Some(_) => build_command(&args),
     }
@@ -85,7 +91,12 @@ fn default_entry() -> PathBuf {
 
 /// A string setting under `[tool.spidder]` in the `pyproject.toml` here.
 fn setting(key: &str) -> Option<String> {
-    let text = std::fs::read_to_string("pyproject.toml").ok()?;
+    setting_in(Path::new("pyproject.toml"), key)
+}
+
+/// A string setting under `[tool.spidder]` in the `pyproject` file.
+fn setting_in(pyproject: &Path, key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(pyproject).ok()?;
     let mut in_section = false;
     for line in text.lines() {
         let line = line.trim();
