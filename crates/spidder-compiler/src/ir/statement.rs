@@ -28,6 +28,8 @@ pub enum Statement {
     Continue,
     /// `return value`; falling off the end returns `None`, as in Python.
     Return(Expr),
+    /// `log_event(name)`: a JavaScript function called for what it does.
+    Call(Expr),
     /// A change to a list or dict this function made itself, `target`
     /// being the read of its name.
     Change { target: Expr, change: Change },

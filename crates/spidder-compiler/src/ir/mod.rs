@@ -150,6 +150,10 @@ pub enum Definition {
     SharedValue { name: String, initial: Expr },
     /// ... and `set_cart`, which sets it.
     SharedSetter { name: String, value: String },
+    /// `@js("./chart.js") def draw_chart(el, points): ...`: the JavaScript
+    /// function `export` from `module`, called here `name`. `module` is a
+    /// path relative to this file (`./chart.js`) or a URL.
+    Js { name: String, module: String, export: String, at: u32 },
 }
 
 impl Definition {
@@ -158,7 +162,8 @@ impl Definition {
             Definition::Constant { name, .. }
             | Definition::Function { name, .. }
             | Definition::SharedValue { name, .. }
-            | Definition::SharedSetter { name, .. } => name,
+            | Definition::SharedSetter { name, .. }
+            | Definition::Js { name, .. } => name,
         }
     }
 }

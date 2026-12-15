@@ -88,6 +88,19 @@ fn emit_definition(definition: &Definition, export: &str, out: &mut String) {
         Definition::SharedValue { name, initial } => {
             out.push_str(&format!("{export}const {} = __rt.signal({});\n", js_ident(name), js(initial)));
         }
+        // `@js`: the JavaScript function, imported under its Python name
+        // and exported for other files. A release bundle imports it at its
+        // top instead (see `bundle::Module::scripts`).
+        Definition::Js { name, module, export: js_export, .. } => {
+            if !export.is_empty() {
+                let imported = if is_js_identifier(js_export) { js_export.clone() } else { js_string(js_export) };
+                out.push_str(&format!(
+                    "import {{ {imported} as {local} }} from {from};\nexport {{ {local} }};\n",
+                    local = js_ident(name),
+                    from = js_string(module),
+                ));
+            }
+        }
         Definition::SharedSetter { name, value } => {
             out.push_str(&format!("{export}const {} = (v) => {}.set(v);\n", js_ident(name), js_ident(value)));
         }
@@ -115,6 +128,13 @@ fn emit_definition(definition: &Definition, export: &str, out: &mut String) {
             out.push_str("}\n");
         }
     }
+}
+
+/// Whether `name` can be written bare in an import: `drawChart`, `default`.
+fn is_js_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_' || first == '$')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
 }
 
 /// Emit the component functions alone, without imports or `export`, for a

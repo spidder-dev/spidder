@@ -267,6 +267,7 @@ impl<'a> Analyser<'a> {
         let mut class_name = None;
         let mut attrs = Vec::new();
         let mut handlers = Vec::new();
+        let mut uses = Vec::new();
         let mut children = Vec::new();
         let mut key = None;
         // `input(type="file")`: what it holds is picked by a person, never set.
@@ -325,6 +326,8 @@ impl<'a> Analyser<'a> {
                         ));
                     }
                 },
+                // `use=lambda el: draw_chart(el, points)`: JavaScript given the element.
+                "use" => uses.push(self.element_use(&keyword.value)?),
                 handler if handler.starts_with("on_") => {
                     handlers.push(self.handler(handler, &tag, &keyword.value)?);
                 }
@@ -358,7 +361,7 @@ impl<'a> Analyser<'a> {
             }
         }
 
-        Ok((Node::Element { at: offset.to_u32(), tag, class_name, attrs, handlers, children }, key))
+        Ok((Node::Element { at: offset.to_u32(), tag, class_name, attrs, handlers, uses, children }, key))
     }
 
     /// Whether a conditional's branch is a plain value that renders as text.
@@ -374,4 +377,23 @@ impl<'a> Analyser<'a> {
         }
     }
 
+}
+
+impl<'a> Analyser<'a> {
+    /// `use=lambda el: draw_chart(el, points)`: a lambda of one name, the
+    /// element, whose body is a value: a call to JavaScript, or a helper.
+    fn element_use(&self, value: &PyExpr) -> Result<Use, CompileError> {
+        let offset = value.range().start();
+        let wrong = || CompileError::new(ErrorKind::UseValue, offset);
+        let PyExpr::Lambda(lambda) = value else { return Err(wrong()) };
+        let params = lambda.parameters.as_deref().ok_or_else(wrong)?;
+        let [param] = params.args.as_slice() else { return Err(wrong()) };
+        if !params.posonlyargs.is_empty() || !params.kwonlyargs.is_empty() || params.vararg.is_some() || params.kwarg.is_some() {
+            return Err(wrong());
+        }
+        let PyExpr::Call(_) = lambda.body.as_ref() else { return Err(wrong()) };
+        let param = param.parameter.name.to_string();
+        let body = self.with_local(&param, LocalKind::Value).expr(&lambda.body)?;
+        Ok(Use { param, body, at: offset.to_u32() })
+    }
 }

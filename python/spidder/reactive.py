@@ -320,3 +320,33 @@ def location() -> tuple[str, dict]:
     button, and only what reads them is written.
     """
     raise _declaration_only("location")
+
+
+def js(module: str, *, name: str | None = None) -> Callable[[F], F]:
+    """Declare a JavaScript function, for what spidder cannot do itself::
+
+        @js("./chart.js")
+        def draw_chart(element, points: list): ...
+
+    ``module`` is a JavaScript file beside this one (``"./chart.js"``),
+    copied into the build with the app's files it imports, or a URL
+    (``"https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/+esm"``).
+    ``name`` is the function's name there when it differs, or
+    ``"default"`` for a default export. The body stays ``...``: calls are
+    checked against these parameters, and the JavaScript runs.
+
+    Call it in a view, a handler, ``on_mount`` or a helper. To draw into an
+    element, give it the element with ``use=``::
+
+        div(className="h-64", use=lambda el: draw_chart(el, points))
+
+    which runs once the element is on the page, again when ``points``
+    changes, and calls a function it returns before each run and when the
+    element leaves. A setter can be passed in, so JavaScript can set state:
+    ``locate(set_place)``.
+    """
+
+    def declare(function: F) -> F:
+        return function
+
+    return declare

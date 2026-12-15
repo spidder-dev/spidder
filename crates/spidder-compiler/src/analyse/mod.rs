@@ -21,7 +21,7 @@ use crate::error::{CompileError, ErrorKind};
 use crate::ir::{
     Action, Arg, ArithOp, Definition, Builder, Builtin, Callback, Choice, CompareOp, ComponentIR, DictEntry, Expr, Fetch, Handler, Index,
     Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Origin, Prop, PropRole,
-    RequestOptions, Send, Signal,
+    RequestOptions, Send, Signal, Use,
 };
 
 mod component;
@@ -196,6 +196,14 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
                 let name = func.name.to_string();
                 (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Function }])
             }
+            Top::Js { func, .. } => {
+                let params = helper_params(func, &analyser).map_err(above)?;
+                let name = func.name.to_string();
+                // `-> list` says what it returns, so `+` and `if` on its
+                // result follow Python without asking at run time.
+                let kind = func.returns.as_deref().map_or(Kind::Unknown, annotation_kind);
+                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Js(kind) }])
+            }
             Top::Shared { name, setter, call, at } => {
                 if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
                     let found = call.arguments.args.len() + call.arguments.keywords.len();
@@ -275,6 +283,14 @@ pub fn analyse_module(source: &str, imported: &[Imported]) -> Result<Analysis, C
                 analyser.unresolved = &unresolved;
                 analyser.library = &library;
                 definitions.push(analyser.helper(func, &signatures[at])?);
+            }
+            (Top::Js { func, module, export }, _) => {
+                definitions.push(Definition::Js {
+                    name: func.name.to_string(),
+                    module: module.clone(),
+                    export: export.clone(),
+                    at: func.range().start().to_u32(),
+                });
             }
             (Top::Shared { name, setter, .. }, Some(initial)) => {
                 definitions.push(Definition::SharedValue { name: name.clone(), initial });

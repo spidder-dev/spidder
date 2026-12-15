@@ -50,6 +50,17 @@ pub fn compile_release(source: &str) -> Result<String, CompileError> {
         code: codegen::emit_bundled(&module),
         exports: module.components.iter().map(|c| codegen::js_name(&c.name)).collect(),
         imports: Vec::new(),
+        // One file, at the top of the output: its `@js` paths hold as written.
+        scripts: module
+            .definitions
+            .iter()
+            .filter_map(|definition| match definition {
+                ir::Definition::Js { name, module, export, .. } => {
+                    Some((module.clone(), export.clone(), codegen::js_name(name)))
+                }
+                _ => None,
+            })
+            .collect(),
     };
     Ok(bundle::release(RUNTIME_JS, &[bundled]))
 }

@@ -104,6 +104,11 @@ impl<'a> Analyser<'a> {
                 Some(Signature { defines: Defines::Constant(kind), .. }) => *kind,
                 _ => Kind::Unknown,
             },
+            // A JavaScript function's `->` annotation says what it returns.
+            Expr::Helper { name, .. } if self.local(name).is_none() => match self.definition(name) {
+                Some(Signature { defines: Defines::Js(kind), .. }) => *kind,
+                _ => Kind::Unknown,
+            },
             Expr::VarRead(_)
             | Expr::Index { .. }
             | Expr::Logical { .. }

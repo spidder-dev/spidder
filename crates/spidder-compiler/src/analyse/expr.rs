@@ -430,6 +430,13 @@ impl<'a> Analyser<'a> {
                 Ok(Expr::Call { function: function.to_string(), args })
             }
 
+            // `format_date(ts)`: a JavaScript function declared with `@js`.
+            PyExpr::Call(call) if self.js_of(call).is_some() => {
+                let function = self.js_of(call).expect("checked");
+                let args = self.js_args(call, function)?.into_iter().map(Some).collect();
+                Ok(Expr::Helper { name: function.name.clone(), args })
+            }
+
             // `money(total)`: a helper defined at the top of a file.
             PyExpr::Call(call) if self.helper_of(call).is_some() => {
                 let helper = self.helper_of(call).expect("checked");

@@ -246,7 +246,7 @@ impl<'a> Explainer<'a> {
 
     fn node(&mut self, node: &Node, context: &Context) {
         match node {
-            Node::Element { at, tag, class_name, attrs, handlers, children } => {
+            Node::Element { at, tag, class_name, attrs, handlers, uses, children } => {
                 let line = self.line(*at);
                 let mut dynamic = false;
                 if let Some(class) = class_name.as_ref().filter(|class| class.is_dynamic()) {
@@ -259,6 +259,11 @@ impl<'a> Explainer<'a> {
                 }
                 for handler in handlers {
                     self.handler_reads(&handler.callback, context);
+                }
+                // `use=`: the JavaScript runs again when what it reads changes.
+                for given in uses.iter().filter(|given| given.body.is_dynamic()) {
+                    dynamic = true;
+                    self.wire(&given.body, format!("the JavaScript `use=` gives <{tag}>"), line, context);
                 }
                 if !dynamic {
                     self.static_elements += 1;

@@ -13,7 +13,7 @@ pub(super) const NATIVE_KEYS: &[&str] = &["input", "textarea", "select", "button
 /// Emit construction code for one node, returning the JS variable holding it.
 pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
     match node {
-        Node::Element { tag, class_name, attrs, handlers, children, .. } => {
+        Node::Element { tag, class_name, attrs, handlers, uses, children, .. } => {
             let var = next_var(counter, "el");
             let svg = SVG_TAGS.contains(&tag.as_str());
             if svg {
@@ -128,6 +128,15 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
             }
             for (name, value) in attrs.iter().filter(|(name, _)| after_children(name)) {
                 emit_attr(&var, name, value, out);
+            }
+            // JavaScript given the element, with its children, once it is
+            // on the page (see `__rt.use`).
+            for given in uses {
+                out.push_str(&format!(
+                    "  __rt.use({var}, ({}) => {});\n",
+                    js_ident(&given.param),
+                    js(&given.body),
+                ));
             }
             var
         }

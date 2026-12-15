@@ -959,6 +959,38 @@ export function onMount(fn) {
   });
 }
 
+/**
+ * `use=lambda el: draw_chart(el, points)`: give `element` to JavaScript
+ * once it is on the page. `fn(element)` runs in an effect, so it runs
+ * again when what it read changes (`points`). If it returns a function,
+ * that is called before the next run and when the element leaves the page,
+ * so a chart or a map can take itself down.
+ */
+export function use(element, fn) {
+  let cleanup = null;
+  const clean = () => {
+    const done = cleanup;
+    cleanup = null;
+    if (typeof done === "function") untrack(done);
+  };
+  const owner = OWNER;
+  const alive = lifetime(clean);
+  queueMicrotask(() => {
+    if (!alive()) return;
+    // Made under the component, so it stops when the component leaves.
+    const previous = OWNER;
+    OWNER = owner;
+    try {
+      effect(() => {
+        clean();
+        cleanup = fn(element);
+      });
+    } finally {
+      OWNER = previous;
+    }
+  });
+}
+
 /** Run `fn` when the component being built leaves the page. */
 export function onCleanup(fn) {
   if (OWNER) OWNER.push(() => untrack(fn));

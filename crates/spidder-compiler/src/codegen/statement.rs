@@ -44,6 +44,7 @@ fn emit_statement(statement: &Statement, depth: usize, errors: &mut Vec<String>,
         Statement::Break => out.push_str(&format!("{pad}break;\n")),
         Statement::Continue => out.push_str(&format!("{pad}continue;\n")),
         Statement::Return(value) => out.push_str(&format!("{pad}return {};\n", js(value))),
+        Statement::Call(call) => out.push_str(&format!("{pad}{};\n", js(call))),
         Statement::Change { target, change } => {
             let target = js(target);
             let line = match change {

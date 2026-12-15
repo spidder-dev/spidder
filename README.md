@@ -671,6 +671,45 @@ Only a component reads or sets it. A helper function cannot (it would not
 update what shows it): pass the value in, `total(cart)`, and set it in the
 component's handler.
 
+## Calling JavaScript
+
+When spidder lacks something (a chart, a map, a payment form, a browser API),
+declare the JavaScript function with `@js` and call it like a helper:
+
+```python
+from spidder import js
+
+@js("./chart.js", name="drawChart")         # a file beside this one
+def draw_chart(element, points: list): ...
+
+@js("https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/+esm", name="default")
+def confetti(): ...
+
+@component
+def Sales(points: list):
+    return div(
+        div(className="h-64", use=lambda el: draw_chart(el, points)),
+        button("Celebrate", on_click=lambda: confetti()),
+    )
+```
+
+- **`use=lambda el: ...`** gives the element to JavaScript once it is on
+  the page, and again when what it reads changes (`points`). If the
+  JavaScript returns a function, spidder calls it before the next run and
+  when the element leaves the page, so a chart or a map can take itself down.
+- **Anywhere a helper goes:** in a view (`p(format_date(ts))`), a handler,
+  `on_mount`, or a helper's own lines. Calls are checked against the
+  parameters you wrote, and a default written in Python is passed along.
+  `-> str` (or `list`, `dict`, ...) tells the compiler what comes back.
+- **JavaScript can set state:** pass it a setter, `locate(set_place)`, and
+  it can call it whenever its answer is ready.
+- **Where the JavaScript comes from:** a file beside the Python file
+  (`./chart.js`), which `spidder dev` serves and `spidder build` copies, with
+  the app's own files it imports; or a URL, which the browser imports. A
+  bare package name (`"chart.js"`) needs a bundler, so it is an error that
+  suggests a CDN URL. `name=` is the function's name in JavaScript when it
+  differs, or `"default"`.
+
 ## Pages
 
 `Router` shows the page for the URL's path, from a table of paths and the
@@ -861,7 +900,8 @@ string and dict methods, computed values, constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
-state shared across components (`state()` at the top of a file),
+state shared across components (`state()` at the top of a file), calling
+JavaScript (`@js` functions and `use=` on elements),
 event values and forms, the `spidder.ui` component library, lifetime
 functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, `post`,
 `put`, `patch` and `delete`, file uploads with progress, pages with `Router` and `navigate`, and `on_*`

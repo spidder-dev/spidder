@@ -175,6 +175,11 @@ impl<'a> Analyser<'a> {
         if callee.id.as_str() == "navigate" {
             return scope.navigate(call);
         }
+        // `copy_text(text)`: a JavaScript function declared with `@js`.
+        if let Some(function) = scope.js_of(call) {
+            let args = scope.js_args(call, function)?;
+            return Ok(Action::Call { callback: function.name.clone(), args });
+        }
         if !call.arguments.keywords.is_empty() {
             return Err(unsupported());
         }
