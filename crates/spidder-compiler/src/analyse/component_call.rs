@@ -273,7 +273,7 @@ impl<'a> Analyser<'a> {
 
     fn choice(&self, expr: &PyExpr) -> Result<Choice, CompileError> {
         match expr {
-            PyExpr::NoneLiteral(_) => Ok(Choice::Nothing),
+            _ if super::view::renders_nothing(expr) => Ok(Choice::Nothing),
             PyExpr::If(cond) => Ok(Choice::When {
                 test: self.condition(&cond.test)?,
                 then: Box::new(self.choice(&cond.body)?),

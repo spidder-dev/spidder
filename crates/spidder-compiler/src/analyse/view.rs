@@ -60,12 +60,12 @@ impl<'a> Analyser<'a> {
         matches!(call.func.as_ref(), PyExpr::Name(name) if self.builder_prop(name.id.as_str()).is_some())
     }
 
-    /// Analyse one branch of a conditional. `None` means "render nothing".
+    /// Analyse one branch of a conditional. `None` or `[]` means "render nothing".
     pub(super) fn branch(&self, expr: &PyExpr) -> Result<Option<Box<Node>>, CompileError> {
-        match expr {
-            PyExpr::NoneLiteral(_) => Ok(None),
-            other => Ok(Some(Box::new(self.node(other)?))),
+        if renders_nothing(expr) {
+            return Ok(None);
         }
+        Ok(Some(Box::new(self.node(expr)?)))
     }
 
     /// Analyse `[row for var in source if cond]` in child position.
@@ -375,11 +375,14 @@ impl<'a> Analyser<'a> {
     /// Whether a conditional's branch is a plain value that renders as text.
     ///
     /// Excludes element and component calls, nested conditionals, lists,
-    /// `children`, and `None` — a `None` branch means "render nothing", which
+    /// `children`, and `None` or `[]` — a branch that renders nothing, which
     /// a text node cannot express.
     pub(super) fn is_text_value(&self, expr: &PyExpr) -> bool {
+        if renders_nothing(expr) {
+            return false;
+        }
         match expr {
-            PyExpr::Call(_) | PyExpr::If(_) | PyExpr::NoneLiteral(_) | PyExpr::ListComp(_) => false,
+            PyExpr::Call(_) | PyExpr::If(_) | PyExpr::ListComp(_) => false,
             PyExpr::Name(name) => !self.is_slot(name.id.as_str()),
             _ => true,
         }
@@ -417,4 +420,14 @@ fn is_script_url(url: &str) -> bool {
         .take(11)
         .collect();
     cleaned.eq_ignore_ascii_case("javascript:")
+}
+
+/// A branch that renders nothing: `None`, or `[]`, no children, as in
+/// `[li(t) for t in todos] if todos else []`.
+pub(super) fn renders_nothing(expr: &PyExpr) -> bool {
+    match expr {
+        PyExpr::NoneLiteral(_) => true,
+        PyExpr::List(list) => list.elts.is_empty(),
+        _ => false,
+    }
 }

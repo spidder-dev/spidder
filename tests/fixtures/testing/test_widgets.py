@@ -150,6 +150,8 @@ def test_shows_loading_then_the_answer():
     screen = render(RemoteTodos())
     assert screen.has(text="Loading...")
     assert screen.find(text="No todos").tag == "p"
+    # `... if todos else []` shows no rows, not the text "[]".
+    assert screen.find(css="ul").text == ""
 
 
 def test_shows_what_the_server_could_not_do():
