@@ -33,6 +33,17 @@ request it does not answer fails the test::
         mock_fetch("/api/todos", json=[{"id": 1, "text": "Milk"}])
         screen = render(TodoList())
         assert screen.has(text="Milk")
+
+``calls()`` is a callback that keeps what it is called with, to check what a
+component tells its parent, and ``wait(seconds)`` moves the page's clock on at
+once, to test ``after`` and ``every``::
+
+    def test_saves_the_name():
+        saved = calls()
+        screen = render(NameForm(on_save=saved))
+        fill(screen.find(label="Name"), "Ada")
+        click(screen.find(role="button", name="Save"))
+        assert saved.calls == [["Ada"]]
 """
 
 from __future__ import annotations
@@ -122,6 +133,17 @@ class FetchMock:
     """Each request it answered, first to last."""
 
 
+class Calls:
+    """What ``calls()`` gives: a callback that keeps what it is called with."""
+
+    calls: List[List[Any]]
+    """The arguments of each call, first to last: ``[["Ada"]]`` after one
+    call with ``"Ada"``, ``[[]]`` after one call with none."""
+
+    def __call__(self, *args: Any) -> None:
+        raise _declaration_only("calls")
+
+
 def render(view: Any, *, url: str = "/") -> Screen:
     """Put a component on a fresh page: ``render(Counter(start=1))``.
 
@@ -140,6 +162,25 @@ def mock_fetch(url: str, *, json: Any = None, text: str = None, status: int = 20
     matches answers, so mocking again changes the answer. Set it before the
     app fetches: a request no mock answers fails the test."""
     raise _declaration_only("mock_fetch")
+
+
+def calls() -> Calls:
+    """A callback to give a component, in place of the parent's:
+    ``saved = calls()``, then ``render(NameForm(on_save=saved))``.
+
+    It keeps the arguments of each call, in ``saved.calls``, and does nothing
+    else."""
+    raise _declaration_only("calls")
+
+
+def wait(seconds: float) -> None:
+    """Let ``seconds`` pass on the page's clock, at once: ``wait(3)``.
+
+    Each ``after`` and ``every`` due by then runs, in order, and the page
+    settles after each, so a message that goes after 3 seconds has gone, and
+    ``every(1, ...)`` has run three times. A ``mock_fetch(delay=)`` answer
+    due by then arrives. The test takes no longer."""
+    raise _declaration_only("wait")
 
 
 def click(element: Element) -> None:
@@ -192,8 +233,11 @@ __all__ = [
     "pick",
     "submit",
     "mock_fetch",
+    "calls",
+    "wait",
     "Screen",
     "Element",
     "FetchMock",
     "FetchRequest",
+    "Calls",
 ]

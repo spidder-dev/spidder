@@ -55,10 +55,14 @@ pub(super) const TESTING: &[Testing] = &[
     testing("pick", "pick", 2, usize::MAX, &["type"], true),
     // Sets up an answer: nothing on the page to wait for.
     testing("mock_fetch", "mockFetch", 1, 1, &["json", "text", "status", "method", "delay"], false),
+    // A callback that keeps what it is called with: `saved = calls()`.
+    testing("calls", "calls", 0, 0, &[], false),
+    // Moves the page's clock on, firing its `after` and `every` on the way.
+    testing("wait", "wait", 1, 1, &[], true),
 ];
 
 /// The classes of `spidder.testing`, imported only for type hints.
-pub(super) const TYPES: &[&str] = &["Screen", "Element", "FetchMock", "FetchRequest"];
+pub(super) const TYPES: &[&str] = &["Screen", "Element", "FetchMock", "FetchRequest", "Calls"];
 
 /// What `find`, `find_all` and `has` look for.
 const FIND_OPTIONS: &[&str] = &["text", "role", "name", "label", "css"];
@@ -166,6 +170,22 @@ impl<'a> Analyser<'a> {
         self.in_test = true;
         let (locals, body) = self.helper_body(func, &[])?;
         Ok(Definition::Test { name: func.name.to_string(), locals, body, at: at.to_u32() })
+    }
+
+    /// The names a test body sets to `calls()` and to nothing else: they
+    /// are callbacks too, so `Saver(on_save=saved)` takes one.
+    pub(super) fn recorders(&self, body: &[Stmt]) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut other = Vec::new();
+        for stmt in body {
+            let Stmt::Assign(assign) = stmt else { continue };
+            let [PyExpr::Name(target)] = assign.targets.as_slice() else { continue };
+            let is_calls = matches!(assign.value.as_ref(), PyExpr::Call(call)
+                if self.testing_of(call).is_some_and(|testing| testing.python == "calls"));
+            if is_calls { &mut found } else { &mut other }.push(target.id.to_string());
+        }
+        found.retain(|name| !other.contains(name));
+        found
     }
 
     /// The `spidder.testing` function a call is to, by the name this file

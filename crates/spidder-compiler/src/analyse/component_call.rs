@@ -165,6 +165,15 @@ impl<'a> Analyser<'a> {
                     }
                     Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
                 }
+                // `Saver(on_save=saved)`, in a test: `saved = calls()` keeps
+                // what it is called with, however many values that is.
+                PyExpr::Name(name) if matches!(self.local(name.id.as_str()), Some(LocalKind::Recorder)) => {
+                    Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
+                }
+                _ if self.in_test => Err(CompileError::new(
+                    ErrorKind::CallbackExpectedInTest { name: param.name.clone() },
+                    offset,
+                )),
                 _ => Err(CompileError::new(
                     ErrorKind::CallbackExpected { name: param.name.clone() },
                     offset,

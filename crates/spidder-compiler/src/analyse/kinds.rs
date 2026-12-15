@@ -48,6 +48,9 @@ pub(super) enum LocalKind {
     /// One name of `for i, todo in ...` in a list row: position `.1` of the
     /// row's item, `.0`, which is reactive.
     RowPart(String, usize),
+    /// A test's `saved = calls()`: a value that is also a callback, so it
+    /// can be given to a component's callback prop.
+    Recorder,
 }
 
 impl<'a> Analyser<'a> {

@@ -65,7 +65,7 @@ function nextTask() {
  * response, its body, what the app does with it, which may fetch again),
  * so this waits while they go on, a task at a time. A `delay=` answer is
  * not waited for: it stands for a slow server, and `find` waits for what
- * it brings. */
+ * it brings, or `wait` brings it at once. */
 async function settle() {
   // Once an answer has moved, a few quiet tasks in a row: the app's own
   // reading of it (an upload's, made by the runtime) may take one.
@@ -410,7 +410,8 @@ export async function find(target, options) {
         `find(${described(options)}) found ${found.length} elements: ${found.slice(0, 5).map(foundOne).map(repr).join(", ")}${found.length > 5 ? ", ..." : ""}. Say which, or use find_all()`,
       );
     }
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The real clock: a find waits in real time, whatever `wait` does.
+    await new Promise((resolve) => REAL.setTimeout(resolve, 10));
     await settle();
   }
 }
@@ -448,6 +449,10 @@ export function read(target, name) {
   if (target instanceof FetchRequest) {
     if (FETCH_REQUEST.includes(name)) return target[name];
     throw failure("AttributeError", `a request has no attribute '${name}'. It has ${FETCH_REQUEST.join(", ")}`);
+  }
+  if (typeof target === "function" && target[RECORDED]) {
+    if (name === "calls") return target[RECORDED].map((args) => [...args]);
+    throw failure("AttributeError", `a calls() has no attribute '${name}'. It has calls, the arguments of each call`);
   }
   if (!(target instanceof Found)) return rt.pyAttr(target, name);
   const el = target[ELEMENT];
@@ -763,7 +768,8 @@ async function mockedFetch(input, init = {}) {
     ACTIVITY++;
     ANSWERING++;
   }
-  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay * 1000));
+  // The page's clock, so `wait(delay)` brings the answer.
+  if (delay > 0) await new Promise((resolve) => window.setTimeout(resolve, delay * 1000));
   if (waited) ANSWERING--;
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const json = "json" in options;
@@ -847,11 +853,114 @@ class MockedRequest {
   }
 }
 
-/** In the test's page only: no request leaves it. */
+// --- Callbacks and the clock -------------------------------------------------
+
+const RECORDED = Symbol("recorded");
+
+/** `on_save = calls()`: a callback to give a component, which records the
+ * arguments of each call, so a test can check what the component passed:
+ * `on_save.calls == [["Ada"]]`. */
+export function calls() {
+  const recorded = [];
+  const callback = (...args) => {
+    recorded.push(args);
+    ACTIVITY++;
+  };
+  callback[RECORDED] = recorded;
+  return callback;
+}
+
+/** The test page's clock, which `after` and `every` read through
+ * `setTimeout` and `setInterval`. It keeps time with the real one, and
+ * `wait(seconds)` moves it on at once: what was due by then runs, in
+ * order, as if the time had passed. */
+const REAL = {
+  setTimeout: window.setTimeout.bind(window),
+  clearTimeout: window.clearTimeout.bind(window),
+};
+const TIMERS = new Map();
+let NEXT_TIMER = 1;
+/** How far `wait()` has moved the clock past the real one, in ms. */
+let SKIPPED = 0;
+const now = () => performance.now() + SKIPPED;
+/** Most timers one `wait()` runs: an `every(0, ...)` would never end. */
+const MOST_FIRED = 10_000;
+
+function schedule(fn, ms, args, repeats) {
+  const id = NEXT_TIMER++;
+  const delay = Math.max(0, Number(ms) || 0);
+  // Browsers run an interval at most every 4 ms, so a wait ends.
+  const timer = { fn, args, every: repeats ? Math.max(delay, 4) : null, due: now() + delay, real: 0 };
+  TIMERS.set(id, timer);
+  arm(id, timer);
+  return id;
+}
+
+/** The real timer that runs it when its time comes, if no `wait` does. */
+function arm(id, timer) {
+  REAL.clearTimeout(timer.real);
+  timer.real = REAL.setTimeout(() => fire(id), Math.max(0, timer.due - now()));
+}
+
+function fire(id) {
+  const timer = TIMERS.get(id);
+  if (!timer) return;
+  if (timer.every === null) {
+    TIMERS.delete(id);
+    REAL.clearTimeout(timer.real);
+  } else {
+    timer.due += timer.every;
+    arm(id, timer);
+  }
+  if (typeof timer.fn === "function") timer.fn(...timer.args);
+}
+
+function clear(id) {
+  const timer = TIMERS.get(id);
+  if (!timer) return;
+  REAL.clearTimeout(timer.real);
+  TIMERS.delete(id);
+}
+
+/** `wait(3)`: three seconds pass on the page's clock, at once. Each timer
+ * due by then runs in turn, and the page settles after each, so a toast
+ * that goes after 3 seconds has gone, and `every(1, ...)` has run three
+ * times. A `mock_fetch(delay=)` answer is one of those timers, so
+ * `wait(2)` brings a two-second answer. */
+export async function wait(seconds) {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
+    throw failure("ValueError", `wait() takes a number of seconds, 0 or more, not ${rt.pyFormat(seconds, "", true)}`);
+  }
+  await settle();
+  const until = now() + seconds * 1000;
+  for (let fired = 0; ; fired++) {
+    let next = null;
+    for (const [id, timer] of TIMERS) {
+      if (timer.due <= until && (next === null || timer.due < TIMERS.get(next).due)) next = id;
+    }
+    if (next === null) break;
+    if (fired === MOST_FIRED) {
+      throw failure("RuntimeError", `wait(${rt.pyFormat(seconds, "", true)}) ran ${MOST_FIRED.toLocaleString("en")} timers and more were due: wait less, or run the every() less often`);
+    }
+    SKIPPED += Math.max(0, TIMERS.get(next).due - now());
+    fire(next);
+    await settle();
+  }
+  SKIPPED += Math.max(0, until - now());
+  // What is still to come, from the clock's new time.
+  for (const [id, timer] of TIMERS) arm(id, timer);
+}
+
+/** In the test's page only: no request leaves it, and the clock is the
+ * test's, for `wait`. */
 function standIn() {
   window.fetch = mockedFetch;
   window.XMLHttpRequest = MockedRequest;
   window.Response = CountedResponse;
+  window.setTimeout = (fn, ms, ...args) => schedule(fn, ms, args, false);
+  window.setInterval = (fn, ms, ...args) => schedule(fn, ms, args, true);
+  window.clearTimeout = clear;
+  window.clearInterval = clear;
 }
 
 /** `[item.text for item in items if ...]` where the item or the test
