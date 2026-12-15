@@ -167,7 +167,9 @@ fn new_command(args: &[String]) -> ExitCode {
     let dir = Path::new(folder);
     match new::create(dir) {
         Ok(()) => {
-            println!("Created {folder}/. Next:\n\n  cd {folder}\n  spidder dev\n");
+            println!(
+                "Created {folder}/. Next:\n\n  cd {folder}\n  spidder dev     see it in your browser, with live reload\n  spidder test    run its tests, in tests/test_counter.py\n"
+            );
             ExitCode::SUCCESS
         }
         Err(err) => {

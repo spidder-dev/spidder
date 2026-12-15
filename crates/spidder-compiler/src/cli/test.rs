@@ -36,6 +36,24 @@ use crate::analyse;
 use crate::check::json_string;
 use crate::project::Project;
 
+/// Where there are no test files: what one is, a test to start from, and
+/// where to read more. The test is of the counter `spidder new` makes;
+/// tests/test_command.rs runs it in a new project.
+const NO_TEST_FILES: &str = r#"no tests found. A test file is named test_*.py or *_test.py and imports spidder.testing, such as:
+
+    # tests/test_counter.py
+    from spidder.testing import click, render
+
+    from components.counter import Counter
+
+
+    def test_counts_clicks():
+        screen = render(Counter())
+        click(screen.find(role="button", name="Click me"))
+        assert screen.has(text="1")
+
+How to write tests: https://spidder.in/docs/testing"#;
+
 /// The page the browser opens, which runs the tests.
 const PAGE: &str = include_str!("test.html");
 /// The page each test runs in, at `/__spidder/frame.html`.
@@ -86,7 +104,7 @@ pub fn command(args: &[String]) -> ExitCode {
     };
     if suite.tests.is_empty() {
         let message = match (&options.keyword, files.is_empty()) {
-            (_, true) => "no tests found: a test file is named test_*.py or *_test.py and imports spidder.testing",
+            (_, true) => NO_TEST_FILES,
             (Some(_), false) => "no tests match -k",
             (None, false) => "no tests found: a test is a function named test_... in a test file",
         };
