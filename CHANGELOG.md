@@ -4,6 +4,13 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+- The browser tests run in Firefox and WebKit (Safari's engine) as well as
+  Chrome, on every pull request: the same 1,299 checks against the
+  development build and the release bundles. `./tests/run-browser.sh firefox`
+  or `webkit` runs them locally.
+
 ## 0.9.0
 
 The release that removes the walls a real app hits in its first week.

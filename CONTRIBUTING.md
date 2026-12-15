@@ -40,7 +40,7 @@ You need:
 
 - **Rust 1.98 or newer**, from [rustup](https://rustup.rs);
 - **Python 3.10 or newer**;
-- **Node.js** (CI uses 24) and **Google Chrome or Chromium**, for the browser tests.
+- **Node.js** (CI uses 24) and **Google Chrome or Chromium**, for the browser tests. To run them in Firefox and WebKit too, `npm ci --prefix tests` and `npx --prefix tests playwright install firefox webkit` (WebKit may ask for system libraries: `sudo npx --prefix tests playwright install-deps webkit`).
 
 ```sh
 git clone https://github.com/spidder-dev/spidder
@@ -100,6 +100,7 @@ These are what CI runs on every pull request:
 cargo clippy --all-targets -- -D warnings      # any warning fails
 cargo test                                     # the Rust tests
 ./tests/run-browser.sh                         # every page in tests/browser, in Chrome, dev and release builds
+./tests/run-browser.sh firefox                 # the same pages in Firefox; `webkit` for Safari's engine
 node tests/surgical-dom.mjs                    # one DOM write per update (after run-browser.sh)
 pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
 ```
