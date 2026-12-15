@@ -81,9 +81,13 @@ cached), so there is nothing to install, and later builds work offline.
 In VS Code, install the [spidder extension](https://marketplace.visualstudio.com/items?itemName=spidder.spidder)
 (`code --install-extension spidder.spidder`; for Cursor and VSCodium it is on
 [Open VSX](https://open-vsx.org/extension/spidder/spidder)): it underlines
-spidder's errors each time you save, shows your app beside the code as you
-work, runs your tests from the editor, makes new apps, and runs `spidder dev`,
-`build` and `explain` from the Command Palette.
+spidder's errors each time you save, with a quick fix for a misspelled name,
+shows above each value what it updates on the page, completes Tailwind
+classes in `className`, shows your app beside the code as you work, runs
+your tests from the editor, makes new apps, and runs `spidder dev`, `build`
+and `explain` from the Command Palette. The
+[guide to the extension](https://spidder.in/docs/vscode) shows how to use
+each.
 
 To build the package from this repository instead:
 
@@ -965,6 +969,7 @@ error: `coutn` is not defined in this component
   |
 7 |     return button(f"{coutn}", on_click=lambda: set_count(count + 1))
   |                      ^
+  = help: did you mean `count`?
 
 error: unsupported expression in a view: a generator expression (use a list comprehension)
   --> parts.py:4:16
@@ -975,8 +980,10 @@ error: unsupported expression in a view: a generator expression (use a list comp
 Checked 2 files: 2 errors.
 ```
 
-It exits with 1 if it finds an error, and 0 if there are none, even with
-warnings. Name files to check only those, and what they import:
+A name that looks misspelled ends with the one in scope it is closest to,
+as `coutn` does here, and so does a prop, an element, a component, a setter
+or an import. It exits with 1 if it finds an error, and 0 if there are none,
+even with warnings. Name files to check only those, and what they import:
 `spidder check components/card.py`. A file is checked as part of the app
 whose `pyproject.toml` is above it, so its imports mean what they mean when
 the app is built. A file that nothing imports is not built, and is checked
@@ -990,9 +997,12 @@ fixed.
 In VS Code, the
 [spidder extension](https://marketplace.visualstudio.com/items?itemName=spidder.spidder)
 runs `spidder check` when you open or save a file of the app, and underlines
-each problem where it is. It checks the file as saved, not yet as you type.
-It is on [Open VSX](https://open-vsx.org/extension/spidder/spidder) too, and
-its code is at [spidder-dev/vscode](https://github.com/spidder-dev/vscode).
+each problem where it is. A misspelled name has a quick fix: press `Ctrl+.`
+(`Cmd+.` on a Mac) on it and choose Change to `count`. It checks the file as
+saved, not yet as you type. It is on
+[Open VSX](https://open-vsx.org/extension/spidder/spidder) too, its code is
+at [spidder-dev/vscode](https://github.com/spidder-dev/vscode), and
+[its guide](https://spidder.in/docs/vscode) covers every feature.
 
 `spidder check --json` prints the same as one line of JSON, for editors and
 scripts. Each problem has a `severity` (`error` or `warning`), a `file`, a
