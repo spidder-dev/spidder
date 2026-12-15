@@ -48,6 +48,11 @@ jobs:
           node-version: 24
       - run: ./tests/run-browser.sh
       - run: node tests/surgical-dom.mjs
+      # Nothing stays in memory after components are removed, and the check
+      # still catches a leak planted on purpose.
+      - run: npm ci --prefix tests
+      - run: node tests/leaks.mjs
+      - run: node tests/leaks.mjs --plant
       # Code quoted in docs/ is the real output; a change to the output
       # without a resync fails here. Fix: python3 tools/sync-doc-snippets.py <doc>
       - name: Docs quote the code as it is
