@@ -1755,10 +1755,35 @@ fn map_filter_and_isinstance_errors() {
     rejects(&with("list(map(print, xs))"), "`map()` takes a lambda, a builtin such as `str`", 2);
     rejects(&with("list(map(lambda a, b: a, xs))"), "`map()` takes a lambda of one argument", 2);
     rejects(&with("list(map(str, xs, xs))"), "`map()` takes a function and one list here", 2);
-    rejects(&with("isinstance(xs, set)"), "`isinstance()` checks str, int, float, bool, list and dict", 2);
+    rejects(&with("isinstance(xs, set)"), "`isinstance()` checks str, int, float, bool, list, tuple and dict", 2);
     rejects("def two(a, b):\n    return a\n\ndef f(xs):\n    return list(map(two, xs))\n\n@component\ndef E():\n    return p(str(f([1])))\n", "must take one argument", 5);
     // The names are Python's, so a helper cannot take them.
     rejects("def map(f, xs):\n    return xs\n\n@component\ndef E():\n    return p(\"x\")\n", "cannot be named `map`: that name is a Python builtin", 1);
+}
+
+// --- Tuples ------------------------------------------------------------------
+
+#[test]
+fn tuples_are_marked_arrays() {
+    let source = "def bounds(xs):\n    return min(xs), max(xs)\n\ndef f(point: tuple, n):\n    low, high = bounds([1])\n    moved = point + (1,)\n    return [moved, tuple(), n < 0, point < moved]\n\n@component\ndef E():\n    return p(str(f((1, 2), 3)))\n";
+    let js = compile(source).expect("compiles");
+    assert!(js.contains("return __rt.tuple([__rt.pyMin(xs), __rt.pyMax(xs)]);"), "{js}");
+    assert!(js.contains("[low, high] = __rt.pyUnpack(bounds([1]), 2);"), "{js}");
+    // A tuple joins only tuples, and stays one.
+    assert!(js.contains("moved = __rt.pyAdd(point, __rt.tuple([1]));"), "{js}");
+    assert!(js.contains("__rt.tuple([])"), "{js}");
+    // `<` is JavaScript's with a number on one side, Python's otherwise.
+    assert!(js.contains("(n < 0)"), "{js}");
+    assert!(js.contains("__rt.pyLt(point, moved)"), "{js}");
+}
+
+#[test]
+fn tuple_errors() {
+    let with = |body: &str| format!("def f(xs: list):\n    return {body}\n\n@component\ndef E():\n    return p(str(f([1])))\n");
+    rejects(&with("(1, 2) + [3]"), "can only concatenate a list to a list, and a tuple to a tuple", 2);
+    rejects(&with("(*xs, 1)"), "`*` in a tuple", 2);
+    // A tuple is not a list this function made: it cannot change.
+    rejects("def f():\n    t = (1, 2)\n    t[0] = 5\n    return t\n\n@component\ndef E():\n    return p(str(f()))\n", "which this function did not make", 3);
 }
 
 // --- Computed values (Phase 9) ----------------------------------------------

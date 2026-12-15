@@ -322,6 +322,7 @@ fn stand_in(kind: Kind) -> Expr {
     match kind {
         Kind::Scalar => Expr::Num("0".to_string()),
         Kind::List => Expr::List(Vec::new()),
+        Kind::Tuple => Expr::Call { function: "tuple".into(), args: vec![Expr::List(Vec::new())] },
         Kind::Dict => Expr::Dict(Vec::new()),
         Kind::Unknown => Expr::None,
     }

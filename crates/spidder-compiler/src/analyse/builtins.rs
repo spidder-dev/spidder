@@ -4,7 +4,7 @@
 use super::*;
 
 /// The types `isinstance` can check, by their Python names.
-pub(super) const TYPES: &[&str] = &["str", "int", "float", "bool", "list", "dict"];
+pub(super) const TYPES: &[&str] = &["str", "int", "float", "bool", "list", "tuple", "dict"];
 
 impl<'a> Analyser<'a> {
     /// `map(f, items)` or `filter(f, items)`, as a list comprehension:
@@ -146,7 +146,7 @@ impl<'a> Analyser<'a> {
             .into_iter()
             .map(|name| match name {
                 PyExpr::Name(name) if TYPES.contains(&name.id.as_str()) => Ok(Expr::Str(name.id.to_string())),
-                _ => Err(bad("checks str, int, float, bool, list and dict, or a tuple of them: `(int, float)`")),
+                _ => Err(bad("checks str, int, float, bool, list, tuple and dict, or a tuple of them: `(int, float)`")),
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Expr::Call { function: "pyIsinstance".into(), args: vec![self.expr(value)?, Expr::List(names)] })

@@ -18,6 +18,7 @@ pub(super) fn join_kinds(a: Kind, b: Kind) -> Kind {
 pub(super) enum Kind {
     Scalar,
     List,
+    Tuple,
     Dict,
     Unknown,
 }
@@ -28,6 +29,7 @@ impl Kind {
         match self {
             Kind::Scalar => "a str, number, bool or None",
             Kind::List => "a list",
+            Kind::Tuple => "a tuple",
             Kind::Dict => "a dict",
             Kind::Unknown => "a value",
         }
@@ -81,8 +83,11 @@ impl<'a> Analyser<'a> {
             }
             Expr::PropRead(name) => self.prop(name).map_or(Kind::Unknown, |prop| prop.kind),
             Expr::Arith { op: ArithOp::Mul, left, right } => {
-                if self.kind(left) == Kind::List || self.kind(right) == Kind::List {
+                let (left, right) = (self.kind(left), self.kind(right));
+                if left == Kind::List || right == Kind::List {
                     Kind::List
+                } else if left == Kind::Tuple || right == Kind::Tuple {
+                    Kind::Tuple
                 } else {
                     Kind::Scalar
                 }
@@ -91,6 +96,7 @@ impl<'a> Analyser<'a> {
             Expr::Call { function, .. } => call_kind(function),
             Expr::Slice { base, .. } => match self.kind(base) {
                 Kind::List => Kind::List,
+                Kind::Tuple => Kind::Tuple,
                 Kind::Scalar => Kind::Scalar,
                 _ => Kind::Unknown,
             },
@@ -134,7 +140,7 @@ impl<'a> Analyser<'a> {
     /// Ensure a comprehension source is a list, converting strings and dicts
     /// the way Python iterates them.
     pub(super) fn iterable(&self, source: Expr) -> Expr {
-        if self.kind(&source) == Kind::List {
+        if matches!(self.kind(&source), Kind::List | Kind::Tuple) {
             source
         } else {
             Expr::Builtin { func: Builtin::List, arg: Box::new(source) }

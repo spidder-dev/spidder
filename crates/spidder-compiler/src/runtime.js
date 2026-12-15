@@ -1419,11 +1419,27 @@ function longestIncreasing(values) {
 const isDict = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+// A Python tuple is an array marked with this, and frozen: it cannot change.
+const TUPLE = Symbol("tuple");
+
+/** Python's `(a, b)`: `items`, marked as a tuple and frozen. */
+export function tuple(items) {
+  items[TUPLE] = true;
+  return Object.freeze(items);
+}
+
+const isTuple = (value) => Array.isArray(value) && value[TUPLE] === true;
+
+/** Python `tuple(x)`: the items of an iterable, as a tuple. */
+export function pyTuple(value = []) {
+  return tuple([...toList(value)]);
+}
+
 const typeName = (value) =>
   value === null || value === undefined
     ? "NoneType"
     : Array.isArray(value)
-      ? "list"
+      ? isTuple(value) ? "tuple" : "list"
       : isDict(value)
         ? "dict"
         : { string: "str", number: "int", boolean: "bool" }[typeof value] ?? typeof value;
@@ -1445,11 +1461,11 @@ export function or(value, rest) {
   return truthy(value) ? value : rest();
 }
 
-/** Python `==`: lists and dicts compare by value, not by reference. */
+/** Python `==`: lists, tuples and dicts compare by value, not by reference. A tuple never equals a list. */
 export function eq(a, b) {
   if (a === b) return true;
   if (Array.isArray(a)) {
-    return Array.isArray(b) && a.length === b.length && a.every((x, i) => eq(x, b[i]));
+    return Array.isArray(b) && isTuple(a) === isTuple(b) && a.length === b.length && a.every((x, i) => eq(x, b[i]));
   }
   if (isDict(a)) {
     if (!isDict(b) || a[FILE] !== b[FILE]) return false;
@@ -1534,6 +1550,8 @@ function repr(value) {
     if (quote === "'") body = body.replace(/'/g, "\\'");
     return quote + body + quote;
   }
+  // `(1, 2)`, and `(1,)` for one item, as Python writes them.
+  if (isTuple(value)) return "(" + value.map(repr).join(", ") + (value.length === 1 ? ",)" : ")");
   if (Array.isArray(value)) return "[" + value.map(repr).join(", ") + "]";
   if (isDict(value)) {
     return "{" + Object.entries(value).map(([k, v]) => `${repr(k)}: ${repr(v)}`).join(", ") + "}";
@@ -1577,9 +1595,11 @@ function operands(symbol, a, b) {
 export function pyAdd(a, b) {
   if (isNum(a) && isNum(b)) return Number(a) + Number(b);
   if (typeof a === "string" && typeof b === "string") return a + b;
-  if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];
+  if (Array.isArray(a) && Array.isArray(b) && isTuple(a) === isTuple(b)) {
+    return isTuple(a) ? tuple([...a, ...b]) : [...a, ...b];
+  }
   if (typeof a === "string" || Array.isArray(a)) {
-    const kind = typeof a === "string" ? "str" : "list";
+    const kind = typeOf(a);
     throw pyError("TypeError", `can only concatenate ${kind} (not "${typeOf(b)}") to ${kind}`);
   }
   throw pyError("TypeError", `unsupported operand type(s) for +: '${typeOf(a)}' and '${typeOf(b)}'`);
@@ -1603,7 +1623,7 @@ export function pyMul(a, b) {
     if (typeof sequence === "string") return sequence.repeat(count);
     const out = [];
     for (let i = 0; i < count; i++) out.push(...sequence);
-    return out;
+    return isTuple(sequence) ? tuple(out) : out;
   }
   throw pyError(
     "TypeError",
@@ -1693,21 +1713,21 @@ export function pyRange(start, stop, step = 1) {
 /** Python `enumerate()`, as a list of `[index, item]` pairs. */
 export function pyEnumerate(iterable, start = 0) {
   start = integer(start);
-  return toList(iterable).map((item, i) => [start + i, item]);
+  return toList(iterable).map((item, i) => tuple([start + i, item]));
 }
 
 /** Python `zip()`, as a list; it stops at the shortest input. */
 export function pyZip(...iterables) {
   const lists = iterables.map(toList);
   const length = Math.min(...lists.map((items) => items.length));
-  return Array.from({ length }, (_, i) => lists.map((items) => items[i]));
+  return Array.from({ length }, (_, i) => tuple(lists.map((items) => items[i])));
 }
 
 /** Python ordering for `<`: numbers, strings, and lists item by item. */
 function compare(a, b) {
   if (isNum(a) && isNum(b)) return Number(a) - Number(b);
   if (typeof a === "string" && typeof b === "string") return a < b ? -1 : a > b ? 1 : 0;
-  if (Array.isArray(a) && Array.isArray(b)) {
+  if (Array.isArray(a) && Array.isArray(b) && isTuple(a) === isTuple(b)) {
     for (let i = 0; i < Math.min(a.length, b.length); i++) {
       if (!eq(a[i], b[i])) return compare(a[i], b[i]);
     }
@@ -1717,6 +1737,20 @@ function compare(a, b) {
     "TypeError",
     `'<' not supported between instances of '${typeOf(a)}' and '${typeOf(b)}'`,
   );
+}
+
+/** Python `a < b` and the rest, for values the compiler cannot type. */
+export function pyLt(a, b) {
+  return compare(a, b) < 0;
+}
+export function pyLe(a, b) {
+  return compare(a, b) <= 0;
+}
+export function pyGt(a, b) {
+  return compare(a, b) > 0;
+}
+export function pyGe(a, b) {
+  return compare(a, b) >= 0;
 }
 
 function extreme(name, args, better) {
@@ -2053,7 +2087,7 @@ export function pyValues(dict) {
 
 /** `dict.items()`, as a list of `[key, value]` pairs. */
 export function pyItems(dict) {
-  return Object.entries(receiver(dict, "dict", "items"));
+  return Object.entries(receiver(dict, "dict", "items")).map(tuple);
 }
 
 // --- urllib.parse ------------------------------------------------------------
@@ -2171,7 +2205,9 @@ export function pyIsinstance(value, types) {
       case "str":
         return typeof value === "string";
       case "list":
-        return Array.isArray(value);
+        return Array.isArray(value) && !isTuple(value);
+      case "tuple":
+        return isTuple(value);
       case "dict":
         return isDict(value);
       default:
@@ -2264,12 +2300,15 @@ export function pySetAt(base, index, value) {
     base[index] = value;
     return;
   }
-  if (typeof base === "string") throw pyError("TypeError", "'str' object does not support item assignment");
+  if (typeof base === "string" || isTuple(base)) {
+    throw pyError("TypeError", `'${typeOf(base)}' object does not support item assignment`);
+  }
   base[position(base, index, "list assignment index out of range")] = value;
 }
 
 /** `del items[i]` or `del d[key]`. */
 export function pyDelAt(base, index) {
+  if (isTuple(base)) throw pyError("TypeError", "'tuple' object doesn't support item deletion");
   if (isDict(base)) {
     if (!Object.hasOwn(base, index)) throw pyError("KeyError", repr(index));
     delete base[index];
@@ -2358,11 +2397,11 @@ export function pySlice(base, start, stop, step) {
   const items = typeof base === "string" ? [...base] : base;
   if (step === 1) {
     const part = items.slice(from, Math.max(from, to));
-    return typeof base === "string" ? part.join("") : part;
+    return typeof base === "string" ? part.join("") : isTuple(base) ? tuple(part) : part;
   }
   const out = [];
   for (let i = from; step > 0 ? i < to : i > to; i += step) out.push(items[i]);
-  return typeof base === "string" ? out.join("") : out;
+  return typeof base === "string" ? out.join("") : isTuple(base) ? tuple(out) : out;
 }
 
 function group(digits) {
