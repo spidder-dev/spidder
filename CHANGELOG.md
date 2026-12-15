@@ -13,6 +13,13 @@ app can call JavaScript.
 
 ### Added
 
+- **`spidder dev` works offline.** It loaded Tailwind's in-browser compiler
+  from a CDN on every page load, so it needed the internet. That compiler
+  (`@tailwindcss/browser` 4.3.5, the version builds use, MIT) now ships
+  inside spidder and the dev server serves it: the dev page loads nothing
+  from the network. `spidder build` still downloads Tailwind's standalone
+  program on its first run and works offline after; its error when that
+  fails now mentions `SPIDDER_TAILWIND`.
 - **Source maps.** `spidder dev` writes a map beside each compiled file, so
   the browser's developer tools show an error, or a breakpoint, at the line
   in your Python file. Statements in helpers, elements, computed values,

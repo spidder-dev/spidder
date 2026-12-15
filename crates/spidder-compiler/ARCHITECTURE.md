@@ -107,6 +107,7 @@ Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
 | `lint.rs` | Warnings for code that runs but probably not as meant (class names Tailwind cannot see) |
 | `error.rs` | Every compile error, its message and its hint |
 | `cli/` | The `spidder` command: `new`, `dev` (live-reload server), `build`, `explain`, and Tailwind |
+| `../vendor/` | Files from other projects shipped as they are: Tailwind's in-browser compiler, which `spidder dev` serves (see its README for where each comes from) |
 | `bin/` | The two programs, `spidder` and `spidderc`, both one line into `cli/` |
 | `runtime.js` | The JavaScript the compiled code calls: signals, effects, lists, Python's rules |
 

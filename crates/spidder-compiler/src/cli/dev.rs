@@ -200,6 +200,9 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             respond(&mut stream, "200 OK", "text/html; charset=utf-8", &page)
         }
         "/runtime.js" => respond(&mut stream, "200 OK", JS, crate::RUNTIME_JS),
+        // Tailwind's in-browser compiler, the version production builds
+        // use, shipped inside spidder: the dev page needs no network.
+        "/__spidder/tailwind.js" => respond(&mut stream, "200 OK", JS, super::tailwind::BROWSER_JS),
         "/__events" => {
             let since = query
                 .split('&')
@@ -479,7 +482,7 @@ fn page(build: &Build) -> String {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>spidder dev</title>
-    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@{tailwind}"></script>
+    <script src="/__spidder/tailwind.js"></script>
     <style type="text/tailwindcss">
 {theme}    </style>
   </head>
@@ -493,8 +496,6 @@ fn page(build: &Build) -> String {
 </html>
 "#,
         version = build.version,
-        // The Tailwind production builds use, and spidder.ui's animations.
-        tailwind = super::tailwind::VERSION,
         // A bad `accent` setting is reported by `spidder build`; here the
         // page keeps the default rather than failing to load.
         theme = super::tailwind::theme().unwrap_or_else(|_| super::tailwind::THEME.to_string()),
@@ -526,10 +527,14 @@ mod tests {
     #[test]
     fn the_dev_page_uses_the_tailwind_production_builds_use() {
         let html = page(&Build { version: 1, outcome: Err("broken".into()) });
-        // Tailwind v4, pinned, as `spidder build` uses: the old CDN is v3,
-        // which lacks classes the library uses (`bg-linear-to-b`, say).
-        assert!(html.contains(&format!("@tailwindcss/browser@{}", super::super::tailwind::VERSION)), "{html}");
-        assert!(!html.contains("cdn.tailwindcss.com"), "{html}");
+        // Tailwind from the dev server itself: nothing from the network.
+        assert!(html.contains("<script src=\"/__spidder/tailwind.js\"></script>"), "{html}");
+        assert!(!html.contains("https://"), "{html}");
+        // The served compiler is the version `spidder build` uses: Tailwind
+        // v4, which has classes the library uses (`bg-linear-to-b`, say).
+        let tailwind = super::super::tailwind::BROWSER_JS;
+        let version = super::super::tailwind::VERSION;
+        assert!(tailwind[..200].contains(&format!("=\"{version}\";")), "the vendored Tailwind is not {version}");
         // And spidder.ui's animations, as production gets them.
         assert!(html.contains("<style type=\"text/tailwindcss\">"), "{html}");
         assert!(html.contains("@keyframes spidder-dots"), "{html}");
