@@ -4,12 +4,17 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.9.0
 
-Helper functions are plain Python now: they can branch, loop, catch errors
-and build up lists and dicts of their own. State can be shared across
-components, from the top of a file. And when spidder lacks something, an
-app can call JavaScript.
+The release that removes the walls a real app hits in its first week.
+Helper functions are plain Python now: they branch, loop, catch errors and
+build up lists, dicts and sets of their own. State can be shared across
+components from the top of a file. When spidder lacks something, an app can
+call JavaScript, and hand it an element to draw in. Tuples, sets and
+`@dataclass` records work as Python's do. Errors in the running app point
+at the Python line, and `spidder dev` works offline. Each piece of Python
+behaviour here is checked against CPython itself (336 helper calls).
+No change to `spidder.ui`: spidder-ui 0.3.1 is current.
 
 ### Added
 
