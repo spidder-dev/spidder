@@ -52,6 +52,8 @@ struct Shared {
     public: PathBuf,
     /// The backend that `/api/` requests go to.
     api: Option<String>,
+    /// Host names answered besides localhost's (`--allow-host`).
+    allow_hosts: Vec<String>,
 }
 
 pub struct Options {
@@ -63,6 +65,9 @@ pub struct Options {
     /// `http://127.0.0.1:5000`, so the app can call its own API without the
     /// browser's cross-origin rules getting in the way.
     pub api: Option<String>,
+    /// More host names to answer, for a forwarded address (a Codespace, a
+    /// tunnel). Localhost's are always answered.
+    pub allow_hosts: Vec<String>,
 }
 
 /// Run the server until the process is stopped.
@@ -78,6 +83,7 @@ pub fn serve(options: Options) -> Result<(), String> {
         changed: Condvar::new(),
         public: options.input.parent().unwrap_or(Path::new("")).join("public"),
         api: options.api.clone(),
+        allow_hosts: options.allow_hosts.clone(),
     });
 
     // Printed before serving, so a test or a script can read the port.
@@ -186,6 +192,22 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let target = parts.next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
 
+    // DNS rebinding: a website can point its own name at 127.0.0.1, and
+    // its pages could then read this server's answers (the app's code, its
+    // files, the API behind --api). A browser always says which name it
+    // asked for, so only localhost's names are answered.
+    if let Some(host) = header(&headers, "host")
+        && !host_allowed(host, &shared.allow_hosts)
+    {
+        let name = host_name(host);
+        let message = format!(
+            "spidder dev answers requests for localhost only, and this one was for `{host}`. \
+             That keeps other websites from reading your app. If you opened it through a \
+             forwarded address (a Codespace, a tunnel), run: spidder dev --allow-host {name}\n"
+        );
+        return respond(&mut stream, "403 Forbidden", "text/plain; charset=utf-8", &message);
+    }
+
     // The app's own API, on the developer's backend.
     if let Some(api) = &shared.api
         && (path == "/api" || path.starts_with("/api/"))
@@ -247,6 +269,35 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
 }
 
 const JS: &str = "text/javascript; charset=utf-8";
+
+/// A request header's value, by name in any case.
+fn header<'a>(headers: &'a [String], name: &str) -> Option<&'a str> {
+    headers.iter().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.trim().eq_ignore_ascii_case(name).then(|| value.trim())
+    })
+}
+
+/// A `Host` header's name, without its port: `localhost:8000` is
+/// `localhost`, `[::1]:8000` is `[::1]`.
+fn host_name(host: &str) -> &str {
+    if host.starts_with('[') {
+        return host.split_inclusive(']').next().unwrap_or(host);
+    }
+    host.split(':').next().unwrap_or(host)
+}
+
+/// Whether `host` names this machine, or a name the developer allowed.
+fn host_allowed(host: &str, allowed: &[String]) -> bool {
+    let name = host_name(host).to_ascii_lowercase();
+    let name = name.strip_suffix('.').unwrap_or(&name);
+    // `*.localhost` is this machine too: browsers never look it up.
+    name == "localhost"
+        || name.ends_with(".localhost")
+        || name == "127.0.0.1"
+        || name == "[::1]"
+        || allowed.iter().any(|allowed| allowed.eq_ignore_ascii_case(name))
+}
 
 /// Forward one request to the backend at `api` and copy its answer back.
 ///
@@ -509,6 +560,19 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_localhost_names_are_answered() {
+        for host in ["localhost", "localhost:8000", "LOCALHOST:8000", "127.0.0.1:8000", "[::1]:8000", "app.localhost:8000", "localhost.:8000"] {
+            assert!(host_allowed(host, &[]), "{host}");
+        }
+        for host in ["evil.example:8000", "127.0.0.1.evil.example", "localhost.evil.example", "localhostx:8000", "[::2]:8000", ""] {
+            assert!(!host_allowed(host, &[]), "{host}");
+        }
+        let allowed = ["abc-8000.app.github.dev".to_string()];
+        assert!(host_allowed("abc-8000.app.github.dev", &allowed));
+        assert!(!host_allowed("xyz-8000.app.github.dev", &allowed));
+    }
 
     #[test]
     fn the_dev_page_shows_errors_the_app_raises() {

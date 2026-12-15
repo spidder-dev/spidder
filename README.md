@@ -557,6 +557,13 @@ memory, which is fine for development; uploads in production go straight
 to your server. Put `api = "..."` under
 `[tool.spidder]` in `pyproject.toml` to make it the default.
 
+`spidder dev` answers only requests for localhost (`localhost`,
+`127.0.0.1`, `[::1]`), so other websites can't read your app. Opened through
+a forwarded address, such as a Codespace or a tunnel, it says so and names
+the fix: `spidder dev --allow-host abc-8000.app.github.dev`. What spidder
+protects against, and what stays your app's job, is in
+[SECURITY.md](SECURITY.md).
+
 ## The component library
 
 ```python

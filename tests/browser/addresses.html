@@ -1,0 +1,93 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder: addresses a user typed</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/addresses.py: a typed address goes into a link's
+  // href and into navigate(). A `javascript:` address, however it is
+  // spelled, never reaches the page and never runs. With `?release`, the
+  // release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "addresses.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { App } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  // An attack would set this; nothing may.
+  window.ran = 0;
+  // navigate() refusing throws inside the click handler: count it, and keep
+  // the browser from reporting it as a failure of this page.
+  let refused = 0;
+  addEventListener("error", (event) => {
+    if (String(event.message).includes("navigate() refused a javascript: address")) {
+      refused++;
+      event.preventDefault();
+    }
+  });
+  // Quiet the runtime's console error for each address it leaves off.
+  const consoleError = console.error;
+  let leftOff = 0;
+  console.error = (message, ...rest) => {
+    if (String(message).startsWith("spidder left out a javascript: address")) leftOff++;
+    else consoleError(message, ...rest);
+  };
+
+  try {
+    const app = document.getElementById("app");
+    const $ = (selector) => app.querySelector(selector);
+    const unmount = mount(App, app);
+    const type = async (text) => {
+      $(".box").value = text;
+      $(".box").dispatchEvent(new Event("input", { bubbles: true }));
+      await settle();
+    };
+
+    check($(".link").getAttribute("href") === "/people", `an app path is written (${$(".link").getAttribute("href")})`);
+    await type("https://example.com/a?b=1");
+    check($(".link").getAttribute("href") === "https://example.com/a?b=1", "another site's address is written as typed");
+
+    // The spellings a browser still reads as javascript:.
+    const attacks = [
+      "javascript:window.ran++",
+      "JavaScript:window.ran++",
+      "  javascript:window.ran++",
+      "\u0001javascript:window.ran++",
+      "java\tscript:window.ran++",
+      "java\nscript:window.ran++",
+      "javascript\r:window.ran++",
+    ];
+    for (const attack of attacks) {
+      const shown = JSON.stringify(attack);
+      await type(attack);
+      check(!$(".link").hasAttribute("href"), `${shown}: the link has no href`);
+      $(".link").click();
+      await settle();
+      const before = refused;
+      $(".go").click();
+      await settle();
+      check(refused === before + 1, `${shown}: navigate() refused it`);
+    }
+    check(window.ran === 0, `no attack ran (${window.ran})`);
+    check(leftOff === attacks.length, `each one left off was reported in the console (${leftOff})`);
+
+    // An address that only mentions javascript is an ordinary one.
+    await type("/docs/javascript:intro");
+    check($(".link").getAttribute("href") === "/docs/javascript:intro", "a path that only contains javascript: is written");
+
+    unmount();
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+  console.error = consoleError;
+
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

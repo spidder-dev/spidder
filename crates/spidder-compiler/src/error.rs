@@ -372,6 +372,12 @@ pub enum ErrorKind {
     )]
     ModalAttr,
 
+    #[error(
+        "a `javascript:` address runs code when it is followed, so spidder doesn't write one. \
+         To run code when a link is clicked, use `on_click=`"
+    )]
+    ScriptUrl,
+
     #[error("`{component}()` has no parameter `{name}` (it takes: {params})")]
     UnknownProp { component: String, name: String, params: String },
 

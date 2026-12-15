@@ -350,7 +350,15 @@ impl<'a> Analyser<'a> {
                     } else {
                         attr.trim_end_matches('_').replace('_', "-")
                     };
-                    attrs.push((rendered, self.expr(&keyword.value)?));
+                    let value = self.expr(&keyword.value)?;
+                    // A literal one; one worked out while the app runs is
+                    // left off by the runtime's `appUrl`.
+                    if matches!(attr, "href" | "src")
+                        && matches!(&value, Expr::Str(text) if is_script_url(text))
+                    {
+                        return Err(CompileError::new(ErrorKind::ScriptUrl, keyword.range().start()));
+                    }
+                    attrs.push((rendered, value));
                 }
                 _ => {
                     return Err(CompileError::new(
@@ -396,4 +404,17 @@ impl<'a> Analyser<'a> {
         let body = self.with_local(&param, LocalKind::Value).expr(&lambda.body)?;
         Ok(Use { param, body, at: offset.to_u32() })
     }
+}
+
+/// Whether a browser would treat `url` as a `javascript:` address: it ignores
+/// leading spaces and control characters, and tabs and line breaks anywhere.
+/// The runtime's `isScriptUrl` is the same test.
+fn is_script_url(url: &str) -> bool {
+    let cleaned: String = url
+        .trim_start_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .take(11)
+        .collect();
+    cleaned.eq_ignore_ascii_case("javascript:")
 }
