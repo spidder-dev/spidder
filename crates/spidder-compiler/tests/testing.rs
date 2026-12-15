@@ -338,6 +338,20 @@ fn only_a_name_set_to_calls_is_a_callback() {
 }
 
 #[test]
+fn a_change_in_place_in_a_test_says_what_a_test_does_instead() {
+    // A test has no setter to suggest: a callback's calls are what it wants.
+    let message = error(&format!(
+        "{NAME_FORM}\n{}",
+        "def test_x():\n    saved = []\n    render(NameForm(on_save=lambda name: saved.append(name), on_cancel=lambda: None))\n"
+    ));
+    assert!(message.contains("not in a lambda or an expression"), "{message}");
+    assert!(message.contains("`saved = calls()`, then read `saved.calls`"), "{message}");
+    assert!(!message.contains("set_saved"), "{message}");
+    // As a line of its own, a list the test made can change.
+    js("def test_x():\n    names = []\n    names.append(\"a\")\n    assert names == [\"a\"]\n");
+}
+
+#[test]
 fn render_checks_props_as_an_app_does() {
     let message = error(&with_counter("def test_x():\n    render(Counter(begin=1))\n"));
     assert!(message.contains("begin"), "{message}");

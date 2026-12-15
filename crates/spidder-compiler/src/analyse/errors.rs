@@ -50,6 +50,14 @@ impl<'a> Analyser<'a> {
             PyExpr::Name(name) => name.id.to_string(),
             _ => "value".to_string(),
         };
+        // A test changes a list it made as a line of its own; in a lambda,
+        // what it wants is most likely a callback's calls.
+        if self.in_test {
+            return Some(CompileError::new(
+                ErrorKind::MutationInTest { target, method: method.to_string() },
+                call.range().start(),
+            ));
+        }
         // Shared state's setter is a signal of its own, so a value without
         // one here falls back to the usual name.
         let setter = self
