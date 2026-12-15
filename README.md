@@ -62,11 +62,12 @@ spidder new myapp
 cd myapp
 spidder dev                    # http://127.0.0.1:8000, live reload
 spidder check                  # every error and warning, without building
+spidder test                   # the tests in tests/, in a browser on this machine
 spidder build                  # dist/: index.html, one bundle, Tailwind CSS
 ```
 
-`spidder new` makes a small project (`app.py`, `components/`, `public/`,
-`pyproject.toml`), with no `node_modules` and no config to learn. Its `app.py`
+`spidder new` makes a small project (`app.py`, `components/`, `tests/`,
+`public/`, `pyproject.toml`), with no `node_modules` and no config to learn. Its `app.py`
 is a welcome page in spidder's colours, written in spidder: a counter
 component of your own (`components/counter.py`) running beside its code, and
 links to the docs. Change it, or replace it with your app. `spidder dev`
@@ -986,6 +987,86 @@ count from 1, and columns count characters.
 ```json
 {"version":1,"files":["app.py","parts.py"],"problems":[{"severity":"error","file":"app.py","line":7,"column":22,"end_line":7,"end_column":27,"code":"unknown-name","message":"`coutn` is not defined in this component"}, ...]}
 ```
+
+## Testing
+
+Tests are Python too. A file named `test_*.py` (or `*_test.py`) that imports
+`spidder.testing` holds tests: each function named `test_...` puts a
+component on a page, acts on it as a person would, and asserts what the page
+shows. `spidder new` makes `tests/test_counter.py` to start from.
+
+```python
+from spidder.testing import render, click
+from components.counter import Counter
+
+
+def test_counts_each_click():
+    screen = render(Counter())
+    button = screen.find(role="button", name="Click me")
+    click(button)
+    click(button)
+    assert screen.find(text="2").tag == "p"
+```
+
+`spidder test` runs them in a browser already on your machine, headless:
+Chrome, Chromium, Edge or Firefox, the first it finds. Nothing is
+downloaded. It prints a dot for each test that passes, and for each that
+fails, the line it failed on and why:
+
+```text
+$ spidder test
+spidder test: 3 tests in 1 file, in Chrome (headless)
+
+tests/test_counter.py ..F
+
+FAILED tests/test_counter.py::test_fails_on_purpose
+tests/test_counter.py:20
+    assert screen.find(css="p").text == "5"
+AssertionError: assert '1' == '5'
+
+1 failed, 2 passed in 0.26s
+```
+
+- **Finding elements** is by what a person sees: `find(text="Save")`,
+  `find(role="button", name="Save")`, or `find(label="Email")` for the field a
+  label names, with `find(css=".total")` when nothing else fits. `find`
+  waits up to a second for exactly one match. If it finds none, or several,
+  the test fails with what the page does show. `find_all` gives every
+  match, and `has` says whether there is one.
+- **An element** has `text`, `value`, `checked`, `disabled`, `tag`,
+  `classes`, `focused` and `visible`, `attr("href")` for any attribute, and
+  `find` to look inside it.
+- **Acting:** `click`, `fill(field, "text")`, `choose(select, "Large")`,
+  `check(box)` and `check(box, False)`, `press(field, "Enter")`, and
+  `submit(form)`, on a form or anything in one. Each waits for the page to
+  update. An error in the app, such as a ZeroDivisionError as the page
+  updates after a click, fails the test at the line that caused it.
+- **`assert`** shows both sides of a comparison that fails.
+- **Each test starts fresh:** it runs in a page of its own, so state, shared
+  state included, is new in every test.
+- **Shared steps:** other functions in a test file can find, act and
+  `assert` too, so tests share steps: `add_todo(screen, "Milk")`.
+
+A test imports what it tests from the project's folder (`components.counter`),
+or from beside it, as pytest does. Test files that do not import
+`spidder.testing`, such as a backend's pytest tests, are left alone.
+
+| Command | Runs |
+|---|---|
+| `spidder test` | every test file under this folder |
+| `spidder test tests/test_cart.py` | these files, or the test files in these folders |
+| `spidder test -k "cart and not empty"` | the tests whose file or name matches, with `and`, `or` and `not`, as pytest's `-k` |
+| `spidder test --open` | in your own browser: each failing test's page stays on show, and reloading compiles and runs them again |
+| `spidder test --json` | the same, with the results as one line of JSON |
+| `spidder test --browser firefox` | in Firefox (or `chrome`, `chromium`, `edge`); `SPIDDER_BROWSER` names any other program |
+
+It exits with 0 when every test passes, 1 when one fails, 2 when the tests
+could not run (a test file that does not compile, no browser), and 5 when it
+finds no tests, as pytest does.
+
+Not yet: a test cannot stand in for `fetch`, or start an app with pages at a
+given path. The page has no Tailwind CSS, so a class such as `hidden` does
+not hide an element from `visible`.
 
 ## Errors point at your Python
 

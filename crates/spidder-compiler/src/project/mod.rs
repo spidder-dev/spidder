@@ -84,6 +84,21 @@ impl Project {
         Project::load_with(entry, &Library::built_in())
     }
 
+    /// Load the test file `file` in the project at `root`, for `spidder
+    /// test`. `from x import Y` finds `x.py` beside the test, else in the
+    /// root, as pytest does; each file's JavaScript goes where it sits
+    /// under the root.
+    pub fn load_test(file: &Path, root: &Path, library: &Library) -> Result<Project, String> {
+        let mut loader = Loader::new(root.to_path_buf(), library);
+        loader.search_beside(file);
+        let result = loader.load(file);
+        if let Some(problem) = loader.problems.first().or(result.as_ref().err().and_then(|problems| problems.first())) {
+            return Err(problem.report().to_string());
+        }
+        let scripts = scripts::collect(&loader.modules).map_err(|problem| problem.report().to_string())?;
+        Ok(Project { modules: loader.modules, scripts })
+    }
+
     /// Load `entry`, compiling `spidder.ui` from `library`.
     pub fn load_with(entry: &Path, library: &Library) -> Result<Project, String> {
         let root = entry.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -113,6 +128,10 @@ impl Project {
     /// With `mounted`, `file` is the app's entry and must have a component.
     pub fn check(file: &Path, root: &Path, library: &Library, mounted: bool) -> Checked {
         let mut loader = Loader::new(root.to_path_buf(), library);
+        // A test finds what it imports as `spidder test` finds it.
+        if file.file_name().is_some_and(|name| analyse::is_test_file(&name.to_string_lossy())) {
+            loader.search_beside(file);
+        }
         let loaded = loader.load(file);
         let mut problems = std::mem::take(&mut loader.problems);
         problems.extend(match loaded {

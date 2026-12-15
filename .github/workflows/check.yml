@@ -93,6 +93,28 @@ jobs:
           persist-credentials: false
       - run: pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
 
+  # `spidder test` finds the browser each system installs and runs a new
+  # project's tests in it: Chrome is on GitHub's Windows and macOS runners,
+  # as on most machines. (Linux runs it in the wheel job below.)
+  test-command:
+    name: spidder test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo build --locked --bin spidder
+      - shell: bash
+        run: |
+          ./target/debug/spidder new smoke
+          cd smoke && ../target/debug/spidder test
+
   # The package builds, installs, and makes and builds a new app, as the
   # release workflow checks for each platform.
   wheel:
@@ -115,3 +137,5 @@ jobs:
           python -c "from spidder.ui import Button"
           spidder new smoke
           cd smoke && spidder check && spidder build --no-css && test -f dist/index.html
+          # The new project's tests, in the runner's Chrome.
+          spidder test

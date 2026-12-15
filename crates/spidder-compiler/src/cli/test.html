@@ -1,0 +1,107 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder test</title>
+<style>
+  body { margin: 0; padding: 24px; font: 14px/1.5 system-ui, sans-serif; color: #18181b; background: #fafafa; }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  #summary { margin: 0 0 16px; color: #52525b; }
+  ol { margin: 0; padding: 0; list-style: none; }
+  li { padding: 8px 12px; border-top: 1px solid #e4e4e7; background: #fff; }
+  .name { font-family: ui-monospace, monospace; }
+  .passed::before { content: "✓ "; color: #15803d; }
+  .failed::before { content: "✗ "; color: #b91c1c; }
+  .where { margin: 6px 0 0; color: #52525b; font-family: ui-monospace, monospace; white-space: pre-wrap; }
+  .error { margin: 2px 0 0; color: #b91c1c; font-family: ui-monospace, monospace; white-space: pre-wrap; }
+  /* Each test's page: rendered while it runs, so what is hidden and what
+     has the focus are as a person would see them. */
+  iframe { display: block; width: 100%; max-width: 800px; height: 400px; margin-top: 8px; border: 1px solid #e4e4e7; background: #fff; }
+</style>
+<h1>spidder test</h1>
+<p id="summary">Running...</p>
+<ol id="results"></ol>
+<script type="module">
+  // Written in by `spidder test`: the tests, in order, and whether a
+  // failing test's page stays on show (`--open`).
+  const TESTS = /*TESTS*/[];
+  const KEEP = /*KEEP*/false;
+  // Which time the page opened, sent with what it posts.
+  const RUN = /*RUN*/0;
+  // Longer than any test should take: `find` gives up after a second.
+  const LIMIT = 30000;
+
+  const post = (path, fields) => fetch(path, { method: "POST", body: new URLSearchParams(fields) });
+
+  /** Run one test in a page of its own, and give what it reported. */
+  function runInFrame(test, row) {
+    return new Promise((resolve) => {
+      const frame = document.createElement("iframe");
+      frame.title = test.name;
+      let timer;
+      const finish = (result) => {
+        removeEventListener("message", onMessage);
+        clearTimeout(timer);
+        resolve([result, frame]);
+      };
+      const onMessage = (event) => {
+        if (event.source === frame.contentWindow) finish(event.data);
+      };
+      timer = setTimeout(
+        () => finish({ passed: false, error: "TimeoutError", message: `the test took longer than ${LIMIT / 1000} s`, at: null, ms: LIMIT }),
+        LIMIT,
+      );
+      addEventListener("message", onMessage);
+      // A file that fails as it loads, before any test runs, fails each test.
+      frame.srcdoc = `<!doctype html><meta charset="utf-8" /><body><script type="module">
+        import { run } from "/testing.js";
+        let result;
+        try {
+          result = await run(await import(${JSON.stringify("/" + test.module)}), ${JSON.stringify(test.name)});
+        } catch (error) {
+          result = { passed: false, error: error?.name || "Error", message: String(error?.message ?? error), at: null, ms: 0 };
+        }
+        parent.postMessage(result, "*");
+      <\/script>`;
+      row.append(frame);
+    });
+  }
+
+  let failed = 0;
+  for (const [index, test] of TESTS.entries()) {
+    const row = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = `${test.path}::${test.name}`;
+    row.append(name);
+    document.getElementById("results").append(row);
+    const [result, frame] = await runInFrame(test, row);
+    if (!result.passed) failed++;
+    // The answer is where the test failed, as `file:line` and the line.
+    const answer = await post("/__spidder/result", {
+      run: RUN,
+      index,
+      passed: result.passed ? "1" : "0",
+      error: result.error ?? "",
+      message: result.message ?? "",
+      at: result.at ?? "",
+      ms: result.ms ?? 0,
+    });
+    name.classList.add(result.passed ? "passed" : "failed");
+    if (!result.passed) {
+      const where = document.createElement("p");
+      where.className = "where";
+      where.textContent = await answer.text();
+      const error = document.createElement("p");
+      error.className = "error";
+      error.textContent = `${result.error}: ${result.message}`;
+      frame.before(where, error);
+    }
+    // In `--open`, a failing test's page stays, to look at.
+    if (!KEEP || result.passed) frame.remove();
+  }
+  await post("/__spidder/done", { run: RUN });
+  // Headless, the window closes, and Firefox quits by itself with it.
+  if (!KEEP) close();
+  const passed = TESTS.length - failed;
+  document.getElementById("summary").textContent =
+    `${failed ? `${failed} failed, ` : ""}${passed} passed` + (KEEP ? ". Reload to compile and run again." : "");
+</script>

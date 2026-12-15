@@ -7,6 +7,8 @@
 //! │   └── counter.py      a component of your own, imported by app.py
 //! ├── public/             images, a favicon: copied into the build as they are
 //! │   └── spidder-logo.svg
+//! ├── tests/
+//! │   └── test_counter.py the counter's tests: `spidder test` runs them
 //! ├── pyproject.toml      the project's name, and which file is the app
 //! └── .gitignore
 //! ```
@@ -26,9 +28,10 @@ pub fn create(dir: &Path) -> Result<(), String> {
         .filter(|name| !name.is_empty())
         .ok_or_else(|| format!("cannot use {} as a project name", dir.display()))?;
 
-    let files: [(&str, String); 5] = [
+    let files: [(&str, String); 6] = [
         ("app.py", APP.to_string()),
         ("components/counter.py", COUNTER.to_string()),
+        ("tests/test_counter.py", TEST_COUNTER.to_string()),
         ("pyproject.toml", PYPROJECT.replace("{name}", &package_name(&name))),
         (".gitignore", GITIGNORE.to_string()),
         ("public/spidder-logo.svg", LOGO.to_string()),
@@ -205,6 +208,25 @@ def Counter():
             ),
         ],
     )
+"#;
+
+/// The counter's tests: the first thing `spidder test` runs.
+const TEST_COUNTER: &str = r#"from spidder.testing import click, render
+
+from components.counter import Counter
+
+
+def test_starts_at_zero():
+    screen = render(Counter())
+    assert screen.has(text="0")
+
+
+def test_counts_each_click():
+    screen = render(Counter())
+    button = screen.find(role="button", name="Click me")
+    click(button)
+    click(button)
+    assert screen.find(text="2").tag == "p"
 "#;
 
 const PYPROJECT: &str = r#"[project]

@@ -6,17 +6,20 @@
 //! spidder build            dist/: index.html, one bundle, Tailwind CSS
 //! spidder explain          what each value updates
 //! spidder check            every error and warning, without building
+//! spidder test             the tests, in a browser on this machine
 //! ```
 //!
 //! `dev`, `build`, `explain` and `check` start from the file named by `entry` under
 //! `[tool.spidder]` in `pyproject.toml`, else `app.py`, unless given one.
 //! `spidder app.py [--release]`, the original form, still compiles one file.
 
+mod browser;
 mod build;
 mod check;
 mod dev;
 mod new;
 mod tailwind;
+mod test;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -50,6 +53,12 @@ const USAGE: &str = "usage:
   spidder check [FILE.py ...] [--json]          every error and warning in the app (or
                                                 in these files) and what they import,
                                                 without building; --json for editors
+  spidder test [PATH ...] [-k EXPRESSION] [--open | --json] [--browser NAME]
+                                                run the tests (test_*.py files that
+                                                import spidder.testing) in Chrome,
+                                                Chromium, Edge or Firefox, headless;
+                                                -k picks tests by name, --open runs
+                                                them in your own browser
   spidder <app.py> [--out-dir DIR] [--release]  compile one file (the original form)
   spidder runtime [--out-dir DIR] [--release]   write the runtime alone
   spidder --version";
@@ -78,6 +87,7 @@ pub fn main() -> ExitCode {
         Some("build") => production_command(&args[1..]),
         Some("explain") => explain_command(&args[1..]),
         Some("check") => check::command(&args[1..]),
+        Some("test") => test::command(&args[1..]),
         Some("runtime") => runtime_command(&args[1..]),
         Some(_) => build_command(&args),
     }

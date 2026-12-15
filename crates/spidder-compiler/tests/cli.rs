@@ -51,7 +51,9 @@ fn new_makes_a_project_that_builds() {
     assert!(made.status.success(), "{}", text(&made.stderr));
     assert!(text(&made.stdout).contains("cd my app"), "{}", text(&made.stdout));
     let project = dir.join("my app");
-    for file in ["app.py", "components/counter.py", "pyproject.toml", ".gitignore", "public/spidder-logo.svg"] {
+    for file in
+        ["app.py", "components/counter.py", "tests/test_counter.py", "pyproject.toml", ".gitignore", "public/spidder-logo.svg"]
+    {
         assert!(project.join(file).is_file(), "{file} is created");
     }
     let pyproject = std::fs::read_to_string(project.join("pyproject.toml")).unwrap();
