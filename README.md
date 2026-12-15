@@ -373,11 +373,40 @@ def Cart():
 The places that show it are written only when the result is different, and
 `spidder explain` shows the chain: `items → total → text in <p>`.
 
-A helper's body holds assignments and a final `return`. Calls to it are
+A helper is plain Python, run each time it is called: `if`/`elif`/`else`,
+`for` and `while` with `break` and `continue`, `try`/`except`/`finally`,
+`raise`, any number of `return`s, `x += 1`, and `a, b = b, a + b`:
+
+```python
+def summary(orders):
+    counts = {}
+    total = 0
+    for order in orders:
+        if order["status"] == "cancelled":
+            continue
+        counts[order["status"]] = counts.get(order["status"], 0) + 1
+        try:
+            total += float(order["amount"])
+        except ValueError:
+            pass
+    return {"counts": counts, "total": total}
+```
+
+It may change a list or dict **it made itself** (`append`, `extend`,
+`insert`, `pop`, `remove`, `clear`, `update`, `xs[i] = v`, `del d[k]`). One
+it was given belongs to the caller, perhaps a component's live value, so
+changing it is a compile error that says to change a copy:
+`mine = list(items)`. Errors are Python's: `except LookupError` catches a
+`KeyError`, reading a local before it is set raises `UnboundLocalError`, and
+`except ValueError as e` gives the message as `e`. Calls to a helper are
 checked like component calls, and a live value passed to it stays live:
-`p(money(price))` updates when `price` changes. One difference from Python:
-JavaScript has one number type, so a whole-valued float shows as `4`, not
-`4.0`; format it (`f"{x:.1f}"`) when the decimal point matters.
+`p(money(price))` updates when `price` changes.
+
+Every helper in [tests/fixtures/parts/logic.py](tests/fixtures/parts/logic.py)
+is run in CPython and compiled by spidder, and the answers must match, errors
+included (`tests/helpers.mjs`). One difference from Python: JavaScript has
+one number type, so a whole-valued float shows as `4`, not `4.0`; format it
+(`f"{x:.1f}"`) when the decimal point matters.
 
 ## Lifetime and data
 
@@ -792,7 +821,8 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, computed values, constants and helper functions,
+string and dict methods, computed values, constants, helper functions with
+`if`, loops, `try`/`except` and changes to their own lists and dicts,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
 event values and forms, the `spidder.ui` component library, lifetime

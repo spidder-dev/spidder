@@ -1,0 +1,19 @@
+"""Helpers with statements, from parts/logic.py.
+
+Compiling this compiles parts/logic.py too; tests/helpers.mjs then checks
+every helper there against CPython. The page shows a few, so the release
+bundle keeps the runtime they need.
+"""
+
+from parts.logic import fib, finally_runs, grade, word_counts
+from spidder import component, li, ul
+
+
+@component
+def Logic():
+    return ul(
+        li(grade(80), className="grade"),
+        li(str(fib(7)), className="fib"),
+        li(str(word_counts("a b a")), className="counts"),
+        li(str(finally_runs(True)), className="finally"),
+    )

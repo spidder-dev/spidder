@@ -117,7 +117,8 @@ can hold assignments and must end in `return`; to choose a value, use
 export const SEP = " · ";
 
 export function money(amount, places = 2) {
-  let rounded = __rt.pyRound(amount, places);
+  let rounded;
+  rounded = __rt.pyRound(amount, places);
   return ("$" + __rt.str((__rt.pyFormat(rounded, ",.2f", false))));
 }
 ```

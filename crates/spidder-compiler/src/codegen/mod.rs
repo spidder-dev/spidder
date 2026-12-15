@@ -29,6 +29,7 @@ use crate::ir::{
 };
 
 mod expr;
+mod statement;
 mod view;
 
 pub use expr::js_name;
@@ -82,7 +83,7 @@ fn emit_definition(definition: &Definition, export: &str, out: &mut String) {
         Definition::Constant { name, value } => {
             out.push_str(&format!("{export}const {} = {};\n", js_ident(name), js(value)));
         }
-        Definition::Function { name, params, body, result } => {
+        Definition::Function { name, params, locals, body } => {
             let params: Vec<String> = params
                 .iter()
                 .map(|(param, default)| match default {
@@ -93,17 +94,17 @@ fn emit_definition(definition: &Definition, export: &str, out: &mut String) {
                 })
                 .collect();
             out.push_str(&format!("{export}function {}({}) {{\n", js_ident(name), params.join(", ")));
-            let mut declared: Vec<&str> = Vec::new();
-            for (target, value) in body {
-                let fresh = !declared.contains(&target.as_str())
-                    && !params.iter().any(|param| param.split(' ').next() == Some(&js_ident(target)));
-                if fresh {
-                    declared.push(target);
-                }
-                let keyword = if fresh { "let " } else { "" };
-                out.push_str(&format!("  {keyword}{} = {};\n", js_ident(target), js(value)));
+            // Every local at the top, unset: a Python local belongs to the
+            // whole function, and reading one before it is set raises.
+            if !locals.is_empty() {
+                let locals: Vec<String> = locals.iter().map(|local| js_ident(local)).collect();
+                out.push_str(&format!("  let {};\n", locals.join(", ")));
             }
-            out.push_str(&format!("  return {};\n}}\n", js(result)));
+            statement::emit_statements(body, 1, &mut Vec::new(), out);
+            if statement::falls_through(body) {
+                out.push_str("  return null;\n");
+            }
+            out.push_str("}\n");
         }
     }
 }
