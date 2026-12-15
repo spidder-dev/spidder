@@ -197,7 +197,10 @@ impl<'a> Analyser<'a> {
                             _ => Err(CompileError::new(ErrorKind::HelperAsValue { name: id }, offset)),
                         }
                     }
-                    None => Err(CompileError::new(ErrorKind::UnknownName { name: id }, offset)),
+                    None => {
+                        let suggestion = crate::error::closest(&id, self.names_in_scope());
+                        Err(CompileError::new(ErrorKind::UnknownName { name: id }, offset).suggest(suggestion))
+                    }
                 }
             }
 

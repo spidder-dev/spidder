@@ -183,6 +183,7 @@ impl<'a> Analyser<'a> {
         if !call.arguments.keywords.is_empty() {
             return Err(unsupported());
         }
+        let callee_at = callee.range().start();
         let callee = callee.id.to_string();
         let args = call
             .arguments
@@ -217,7 +218,11 @@ impl<'a> Analyser<'a> {
             let [arg] = <[Expr; 1]>::try_from(args).map_err(|_| unsupported())?;
             return Ok(Action::Set { setter: callee, arg });
         }
-        Err(CompileError::new(ErrorKind::UnknownSetter { setter: callee }, offset))
+        // At the name, so a misspelling can be replaced: `set_cuont`.
+        let mut known: Vec<&str> = scope.signals.iter().map(|signal| signal.setter.as_str()).collect();
+        known.extend(scope.functions.iter().map(|(name, _)| name.as_str()));
+        let suggestion = crate::error::closest(&callee, known);
+        Err(CompileError::new(ErrorKind::UnknownSetter { setter: callee }, callee_at).suggest(suggestion))
     }
 
     /// `upload.cancel()`, with no arguments, on a function from `post`,

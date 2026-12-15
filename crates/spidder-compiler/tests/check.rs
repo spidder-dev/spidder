@@ -84,7 +84,7 @@ fn json_gives_each_problem_its_span_and_code() {
     assert!(json.starts_with(r#"{"version":1,"files":["app.py","parts.py"],"problems":[{"severity":"error","#), "{json}");
     assert!(
         json.contains(
-            r#""file":"app.py","line":7,"column":22,"end_line":7,"end_column":27,"code":"unknown-name","message":"`coutn` is not defined in this component"}"#
+            r#""file":"app.py","line":7,"column":22,"end_line":7,"end_column":27,"code":"unknown-name","message":"`coutn` is not defined in this component","suggestion":"count"}"#
         ),
         "{json}"
     );
@@ -179,4 +179,47 @@ fn syntax_errors_and_mistakes_in_the_command() {
 
     let output = spidder(&dir, &["check", "--strict"]);
     assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn a_misspelling_comes_with_what_it_is_closest_to() {
+    let card = "from spidder import component, div\n\n\n@component\ndef Card(title: str):\n    return div(title)\n";
+    let head = "from spidder import component, state, div, button, p\nfrom card import Card\n\n\n@component\ndef App():\n    count, set_count = state(0)\n";
+    // (the line, what is misspelled, what is suggested)
+    let cases = [
+        ("    return p(f\"{coutn}\")", "coutn", Some("count")),
+        ("    return Card(titel=\"x\")", "titel", Some("title")),
+        ("    return buton(\"x\")", "buton", Some("button")),
+        ("    return Crad(\"x\")", "Crad", Some("Card")),
+        ("    return button(\"+\", on_click=lambda: set_cuont(count + 1))", "set_cuont", Some("set_count")),
+        // Too far from anything, or more likely a missing import.
+        ("    return p(totl)", "totl", None),
+        ("    return Table(\"x\")", "Table", None),
+    ];
+    for (index, (line, wrong, right)) in cases.into_iter().enumerate() {
+        let app = format!("{head}{line}\n");
+        let dir = project(&format!("suggest-{index}"), &[("pyproject.toml", PYPROJECT), ("app.py", &app), ("card.py", card)]);
+        let json = stdout(&spidder(&dir, &["check", "--json"]));
+        // The span is the misspelled name, so an editor can replace it.
+        let column = line.find(wrong).unwrap() + 1;
+        let place = format!(r#""line":8,"column":{column},"end_line":8,"end_column":{}"#, column + wrong.len());
+        assert!(json.contains(&place), "{wrong}: {place} in {json}");
+        let suggestion = match right {
+            Some(right) => format!(r#","suggestion":"{right}"}}"#),
+            None => r#","suggestion":null}"#.to_string(),
+        };
+        assert!(json.contains(&suggestion), "{wrong}: {json}");
+        // `spidder check` and `spidder build` say it too.
+        let report = String::from_utf8_lossy(&spidder(&dir, &["check"]).stderr).to_string()
+            + &stdout(&spidder(&dir, &["check"]));
+        match right {
+            Some(right) => assert!(report.contains(&format!("= help: did you mean `{right}`?")), "{report}"),
+            None => assert!(!report.contains("help:"), "{report}"),
+        }
+    }
+    // An import of a name its module does not define.
+    let dir = project("suggest-import", &[("pyproject.toml", PYPROJECT), ("app.py", "from card import Crad\n"), ("card.py", card)]);
+    let json = stdout(&spidder(&dir, &["check", "--json"]));
+    assert!(json.contains(r#""line":1,"column":18,"end_line":1,"end_column":22,"code":"no-such-component""#), "{json}");
+    assert!(json.contains(r#","suggestion":"Card"}"#), "{json}");
 }

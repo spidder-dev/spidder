@@ -49,6 +49,9 @@ pub struct Problem {
     /// A stable name for the kind of problem: `unknown-name`.
     pub code: String,
     pub message: String,
+    /// What to write in place of the span, when the problem looks like a
+    /// misspelling: `count` for `coutn`.
+    pub suggestion: Option<String>,
     /// What `spidder build` prints for it.
     report: String,
 }
@@ -62,6 +65,7 @@ impl Problem {
             span: Some(span(source, usize::from(error.offset))),
             code: error.code(),
             message: error.kind.to_string(),
+            suggestion: error.suggestion.clone(),
             report: error.report(source, file),
         }
     }
@@ -74,6 +78,7 @@ impl Problem {
             span: Some(span(source, warning.at as usize)),
             code: warning.code.to_string(),
             message: warning.message.clone(),
+            suggestion: None,
             report: warning.report(source, file),
         }
     }
@@ -89,6 +94,7 @@ impl Problem {
             span: None,
             code: code.to_string(),
             message,
+            suggestion: None,
             report,
         }
     }
@@ -99,13 +105,14 @@ impl Problem {
     }
 
     /// One JSON object: `severity`, `file`, `line`, `column`, `end_line`,
-    /// `end_column`, `code` and `message`. A problem with no place has
-    /// `null` for the place; one with no file, `null` for `file` too.
+    /// `end_column`, `code`, `message` and `suggestion`. A problem with no
+    /// place has `null` for the place; one with no file, `null` for `file`
+    /// too. `suggestion` is what to write in place of the span, or `null`.
     pub fn to_json(&self) -> String {
         let number = |n: Option<usize>| n.map_or("null".to_string(), |n| n.to_string());
         let span = self.span.as_ref();
         format!(
-            r#"{{"severity":"{}","file":{},"line":{},"column":{},"end_line":{},"end_column":{},"code":{},"message":{}}}"#,
+            r#"{{"severity":"{}","file":{},"line":{},"column":{},"end_line":{},"end_column":{},"code":{},"message":{},"suggestion":{}}}"#,
             self.severity.name(),
             self.file.as_deref().map_or("null".to_string(), json_string),
             number(span.map(|s| s.line)),
@@ -114,6 +121,7 @@ impl Problem {
             number(span.map(|s| s.end_column)),
             json_string(&self.code),
             json_string(&self.message),
+            self.suggestion.as_deref().map_or("null".to_string(), json_string),
         )
     }
 
@@ -220,7 +228,7 @@ mod tests {
         let problem = Problem::general("import-cycle", None, "error: a → \"b\"".into());
         assert_eq!(
             problem.to_json(),
-            r#"{"severity":"error","file":null,"line":null,"column":null,"end_line":null,"end_column":null,"code":"import-cycle","message":"a → \"b\""}"#
+            r#"{"severity":"error","file":null,"line":null,"column":null,"end_line":null,"end_column":null,"code":"import-cycle","message":"a → \"b\"","suggestion":null}"#
         );
     }
 }

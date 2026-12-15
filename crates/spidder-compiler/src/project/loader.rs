@@ -111,14 +111,18 @@ impl Loader {
                     self.stack.pop();
                     let found: Vec<&str> =
                         dep.analysis.signatures.iter().map(|signature| signature.name()).collect();
-                    return Err(report(CompileError::new(
-                        ErrorKind::NoSuchComponent {
-                            module: line.module.clone(),
-                            name: name.name.clone(),
-                            found: found.join(", "),
-                        },
-                        name.at.into(),
-                    )));
+                    let suggestion = crate::error::closest(&name.name, found.iter().copied());
+                    return Err(report(
+                        CompileError::new(
+                            ErrorKind::NoSuchComponent {
+                                module: line.module.clone(),
+                                name: name.name.clone(),
+                                found: found.join(", "),
+                            },
+                            name.at.into(),
+                        )
+                        .suggest(suggestion),
+                    ));
                 };
                 imported.push(Imported {
                     module: line.module.clone(),

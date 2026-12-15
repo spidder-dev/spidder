@@ -191,10 +191,15 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 if !testing::TESTING.iter().any(|testing| testing.python == name.name) {
                     let supported: Vec<String> =
                         testing::TESTING.iter().map(|testing| format!("`{}`", testing.python)).collect();
+                    let suggestion = crate::error::closest(
+                        &name.name,
+                        testing::TESTING.iter().map(|testing| testing.python).chain(testing::TYPES.iter().copied()),
+                    );
                     return Err(CompileError::new(
                         ErrorKind::UnknownTestingName { name: name.name, supported: supported.join(", ") },
                         TextSize::new(name.at),
-                    ));
+                    )
+                    .suggest(suggestion));
                 }
                 testing.push((name.local, name.name));
             }
@@ -208,6 +213,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
             for name in line.names {
                 if !DATACLASSES.contains(&name.name.as_str()) {
                     let supported: Vec<String> = DATACLASSES.iter().map(|name| format!("`{name}`")).collect();
+                    let suggestion = crate::error::closest(&name.name, DATACLASSES.iter().copied());
                     return Err(CompileError::new(
                         ErrorKind::UnsupportedLibraryName {
                             module: line.module.clone(),
@@ -215,7 +221,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                             supported: supported.join(", "),
                         },
                         TextSize::new(name.at),
-                    ));
+                    )
+                    .suggest(suggestion));
                 }
                 dataclasses.push((name.local, name.name));
             }
@@ -231,6 +238,10 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                     .filter(|function| function.module == line.module)
                     .map(|function| format!("`{}`", function.name))
                     .collect();
+                let suggestion = crate::error::closest(
+                    &name.name,
+                    LIBRARY.iter().filter(|function| function.module == line.module).map(|function| function.name),
+                );
                 return Err(CompileError::new(
                     ErrorKind::UnsupportedLibraryName {
                         module: line.module.clone(),
@@ -238,7 +249,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                         supported: supported.join(", "),
                     },
                     TextSize::new(name.at),
-                ));
+                )
+                .suggest(suggestion));
             };
             library.push((name.local, index));
         }
@@ -673,6 +685,27 @@ impl<'a> Analyser<'a> {
 
     fn local(&self, name: &str) -> Option<LocalKind> {
         self.locals.iter().rev().find(|(local, _)| local == name).map(|(_, kind)| kind.clone())
+    }
+
+    /// Every name a value can be read by here, nearest first: loop
+    /// variables, props, state and its setters, functions the body
+    /// defined, then what the file defines or imports. For suggesting one
+    /// in place of a name that is not defined.
+    fn names_in_scope(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = self.locals.iter().rev().map(|(name, _)| name.as_str()).collect();
+        if let Some(current) = self.current {
+            names.extend(current.params.iter().map(|param| param.name.as_str()));
+        }
+        for signal in &self.signals {
+            names.push(signal.name.as_str());
+            names.push(signal.setter.as_str());
+        }
+        names.extend(self.functions.iter().map(|(name, _)| name.as_str()));
+        names.extend(self.components.iter().filter(|signature| !signature.is_component()).map(Signature::name));
+        names.extend(self.library.iter().map(|(name, _)| name.as_str()));
+        names.extend(self.dataclasses.iter().map(|(name, _)| name.as_str()));
+        names.extend(self.testing.iter().map(|(name, _)| name.as_str()));
+        names
     }
 
 }

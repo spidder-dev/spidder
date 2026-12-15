@@ -258,10 +258,22 @@ impl<'a> Analyser<'a> {
             return Err(self.call_error(call));
         }
         if !ELEMENTS.contains(&tag.as_str()) {
+            // A capitalised name is a component's, perhaps misspelled; a
+            // lower-case one, an element's. `Table` is not taken for
+            // `table`: it is more likely a component not imported.
+            let suggestion = if tag.starts_with(char::is_uppercase) {
+                crate::error::closest(
+                    &tag,
+                    self.components.iter().filter(|signature| signature.is_component()).map(Signature::name),
+                )
+            } else {
+                crate::error::closest(&tag, ELEMENTS.iter().copied())
+            };
             return Err(CompileError::new(
                 ErrorKind::UnknownElement { tag, supported: ELEMENTS.join(", ") },
                 offset,
-            ));
+            )
+            .suggest(suggestion));
         }
 
         let mut class_name = None;
