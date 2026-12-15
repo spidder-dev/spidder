@@ -56,6 +56,7 @@ pub(super) const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
     ("bool", "truthy", 0, 1),
     ("any", "pyAny", 1, 1),
     ("all", "pyAll", 1, 1),
+    ("tuple", "pyTuple", 0, 1),
     // Not Python builtins: imported from spidder. `merge_classes` is for
     // `className=` props, `preview` shows a picked file in an `img`.
     ("merge_classes", "mergeClasses", 1, 2),
@@ -140,8 +141,11 @@ pub(super) fn call_kind(function: &str) -> Kind {
         }
         "pyMin" | "pyMax" | "pyGet" => Kind::Unknown,
         "sorted" => Kind::List,
+        // `(a, b)` and `tuple(...)`.
+        "tuple" | "pyTuple" => Kind::Tuple,
         // `isinstance(...)` is True or False.
         "pyIsinstance" => Kind::Scalar,
+        "pyLt" | "pyLe" | "pyGt" | "pyGe" => Kind::Scalar,
         _ => Kind::Scalar,
     }
 }

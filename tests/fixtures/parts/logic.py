@@ -452,6 +452,66 @@ def kinds(values):
     return out
 
 
+# --- Tuples -----------------------------------------------------------------
+
+
+def tuple_basics():
+    t = (1, "a")
+    u = t + (2.5,)
+    return [str(t), str(u), str((1,)), str(()), len(u), u[1], str(u[1:]), str(u[::-1]), str(t * 2),
+            "a" in t, t == (1, "a"), str(tuple([1, 2])), str(tuple("ab")), str(tuple())]
+
+
+def tuple_is_not_list(values):
+    return [tuple(values) == list(values), tuple(values) == tuple(values), list(values) == list(values)]
+
+
+def tuple_order(a, b):
+    return [tuple(a) < tuple(b), tuple(a) <= tuple(b), tuple(a) == tuple(b)]
+
+
+def tuple_against_list(values):
+    return tuple(values) < list(values)
+
+
+def join_tuple(a, b):
+    return str(tuple(a) + b)
+
+
+def from_builtins(text):
+    return [str(list(enumerate(text))), str(list(zip(text, [1, 2]))), str(list({"a": 1, "b": 2}.items()))]
+
+
+def swapped(pairs):
+    out = []
+    for a, b in pairs:
+        out.append((b, a))
+    return str(out)
+
+
+def bounds(numbers):
+    return min(numbers), max(numbers)
+
+
+def spread(numbers):
+    low, high = bounds(numbers)
+    return high - low
+
+
+def nested():
+    point = (1, 2)
+    return str({"point": point, "points": [point, (3, 4)]})
+
+
+def order(a, b):
+    return [a < b, a <= b, a > b, a >= b]
+
+
+def tuple_kinds(values):
+    return [isinstance(tuple(values), tuple), isinstance(tuple(values), list), isinstance(list(values), tuple),
+            str(sorted(tuple(values)))]
+
+
 # --- Scope ------------------------------------------------------------------
 
 

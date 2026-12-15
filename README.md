@@ -354,7 +354,8 @@ def Invoice():
 | Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
 | Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted`; `sorted(xs, key=lambda x: x["age"], reverse=True)` |
 | Functions as arguments | `map(str, xs)`, `map(str.upper, words)`, `filter(lambda x: x > 0, xs)`, `filter(None, xs)`, with a lambda, a builtin, a `str` method, a helper or a `@js` function; they give lists |
-| Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list dict` |
+| Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list tuple dict` |
+| Tuples | `(x, y)`, `(item,)`, `return low, high`, `tuple(xs)`; they print, compare and join as Python's do, `enumerate`, `zip` and `.items()` give them, and they cannot change |
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |

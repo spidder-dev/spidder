@@ -314,6 +314,18 @@ impl<'a> Analyser<'a> {
                 list.elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?,
             )),
 
+            // `(x, y)`, `(item,)`, `()`, and `return a, b`: a tuple.
+            PyExpr::Tuple(tuple) => {
+                if let Some(starred) = tuple.elts.iter().find(|elt| matches!(elt, PyExpr::Starred(_))) {
+                    return Err(CompileError::new(
+                        ErrorKind::UnsupportedExpr { found: "`*` in a tuple: build it with `+`" },
+                        starred.range().start(),
+                    ));
+                }
+                let items = tuple.elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?;
+                Ok(Expr::Call { function: "tuple".into(), args: vec![Expr::List(items)] })
+            }
+
             PyExpr::Dict(dict) => {
                 let mut entries = Vec::new();
                 for item in &dict.items {
@@ -429,12 +441,13 @@ impl<'a> Analyser<'a> {
                         offset,
                     ));
                 }
-                // `str()`, `int()`, `float()`, `bool()` with nothing are constants.
+                // `str()`, `int()`, `float()`, `bool()`, `tuple()` with nothing are constants.
                 if given == 0 {
                     return Ok(match python {
                         "str" => Expr::Str(String::new()),
                         "int" => Expr::Num("0".into()),
                         "float" => Expr::Num("0.0".into()),
+                        "tuple" => Expr::Call { function: "tuple".into(), args: vec![Expr::List(Vec::new())] },
                         _ => Expr::Bool(false),
                     });
                 }
@@ -641,6 +654,15 @@ impl<'a> Analyser<'a> {
     /// Decide what `+` means from the operands' kinds, as Python would.
     pub(super) fn addition(&self, parts: Vec<Expr>, offset: TextSize) -> Result<Expr, CompileError> {
         let kinds: Vec<Kind> = parts.iter().map(|part| self.kind(part)).collect();
+        // `point + (z,)`: a tuple joins only tuples, as in Python, and stays one.
+        if kinds.contains(&Kind::Tuple) {
+            if kinds.iter().any(|kind| matches!(kind, Kind::Scalar | Kind::Dict | Kind::List)) {
+                return Err(CompileError::new(ErrorKind::MixedConcat, offset));
+            }
+            let mut parts = parts.into_iter();
+            let first = parts.next().expect("`+` has two sides");
+            return Ok(parts.fold(first, |sum, part| Expr::Call { function: "pyAdd".into(), args: vec![sum, part] }));
+        }
         if kinds.contains(&Kind::List) {
             // `todos + [new]`. Python rejects `[1] + "a"`, and so do we.
             if kinds.iter().any(|kind| matches!(kind, Kind::Scalar | Kind::Dict)) {
@@ -685,6 +707,24 @@ impl<'a> Analyser<'a> {
                     (false, false) => CompareOp::DeepEq,
                     (false, true) => CompareOp::DeepNotEq,
                 }
+            }
+            // `<` and the rest: JavaScript's when one side is known to be a
+            // number or a string. Otherwise Python's, at run time: JavaScript
+            // compares two lists as text, so `[10] < [9]` would be true, and
+            // never raises for kinds Python cannot order.
+            ast::CmpOp::Lt | ast::CmpOp::LtE | ast::CmpOp::Gt | ast::CmpOp::GtE
+                if !(is_scalar_literal(&left)
+                    || is_scalar_literal(&right)
+                    || self.kind(&left) == Kind::Scalar
+                    || self.kind(&right) == Kind::Scalar) =>
+            {
+                let function = match op {
+                    ast::CmpOp::Lt => "pyLt",
+                    ast::CmpOp::LtE => "pyLe",
+                    ast::CmpOp::Gt => "pyGt",
+                    _ => "pyGe",
+                };
+                return Expr::Call { function: function.into(), args: vec![left, right] };
             }
             ast::CmpOp::Lt => CompareOp::Lt,
             ast::CmpOp::LtE => CompareOp::LtE,

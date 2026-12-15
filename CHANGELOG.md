@@ -13,6 +13,13 @@ app can call JavaScript.
 
 ### Added
 
+- **Tuples.** `(x, y)`, `(item,)`, `()`, `return low, high` and
+  `tuple(items)`. They print as Python's (`(1, 2)`, `(1,)`), a tuple never
+  equals a list, `+` joins a tuple only to a tuple, `*` and slices keep
+  one, and they cannot be changed. `enumerate`, `zip` and `.items()` now
+  give tuples, as in Python, so `str(list(enumerate("ab")))` is
+  `[(0, 'a'), (1, 'b')]`. `isinstance(x, tuple)` checks for one, and a
+  prop annotated `tuple` is one.
 - **`map`, `filter` and `isinstance`.** `map(str, items)`,
   `map(str.upper, words)`, `filter(lambda x: x > 0, items)` and
   `filter(None, items)` take a lambda, a builtin, a `str` method, a helper
@@ -65,6 +72,12 @@ app can call JavaScript.
 
 ### Changed
 
+- **`<`, `<=`, `>` and `>=` follow Python when neither side's kind is
+  known.** They compiled to JavaScript's, which compares two lists as text:
+  `[10] < [9]` was true, and comparing a list with a string did not raise.
+  With neither side known to be a number or a string, they now compare as
+  Python does, item by item, raising `TypeError` where Python does.
+  `count < 10` and `name > "m"` still compile to JavaScript's.
 - **`+` follows Python when neither side's kind is known.** `a + b` on two
   values the compiler cannot type, such as a helper's parameters, used
   JavaScript's `+`, which turns two lists into a string. It now joins lists,

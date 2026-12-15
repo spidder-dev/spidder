@@ -282,7 +282,7 @@ pub enum ErrorKind {
     #[error("unsupported comprehension: {found}")]
     ComprehensionShape { found: &'static str },
 
-    #[error("can only concatenate a list to a list (Python raises TypeError here too)")]
+    #[error("can only concatenate a list to a list, and a tuple to a tuple (Python raises TypeError here too)")]
     MixedConcat,
 
     #[error("unsupported index: {found}. Use a literal, e.g. `item[\"name\"]` or `items[0]`")]
