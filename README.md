@@ -999,10 +999,40 @@ In VS Code, the
 runs `spidder check` when you open or save a file of the app, and underlines
 each problem where it is. A misspelled name has a quick fix: press `Ctrl+.`
 (`Cmd+.` on a Mac) on it and choose Change to `count`. It checks the file as
-saved, not yet as you type. It is on
+saved, for now; other editors can check as you type with `spidder lsp`,
+below. It is on
 [Open VSX](https://open-vsx.org/extension/spidder/spidder) too, its code is
 at [spidder-dev/vscode](https://github.com/spidder-dev/vscode), and
 [its guide](https://spidder.in/docs/vscode) covers every feature.
+
+### In your editor
+
+`spidder lsp` is a language server: an editor starts it, and it shows the
+problems `spidder check` finds as you type, before you save, with the fix
+for a misspelled name. It reads the text in the editor, not the file on
+disk, and checks the whole app that the file belongs to, so an edit to
+`components/card.py` that breaks `app.py` is shown in `app.py`. It checks
+about 150 ms after you stop typing, and a check of an app of 40 files
+takes about 15 ms.
+
+In Neovim 0.11 or later, add this to `init.lua`:
+
+```lua
+vim.lsp.config("spidder", {
+  cmd = { "spidder", "lsp" },
+  filetypes = { "python" },
+  root_markers = { "pyproject.toml" },
+})
+vim.lsp.enable("spidder")
+```
+
+In another editor, add a language server for Python files whose command is
+`spidder lsp`, talking on stdin and stdout. It can run beside the Python
+language server you already use: spidder reports only spidder's problems.
+`spidder` must be on the editor's `PATH`, so start the editor from the
+project's virtual environment, or give the full path to `spidder` in
+`.venv/bin` (`.venv\Scripts` on Windows). The server logs one line per
+check, with how long it took, to the editor's language server log.
 
 `spidder check --json` prints the same as one line of JSON, for editors and
 scripts. Each problem has a `severity` (`error` or `warning`), a `file`, a
@@ -1323,7 +1353,7 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 343 Rust tests
+cargo test                                        # 359 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 ./tests/run-browser.sh                            # 1425 checks in Chrome, both builds, and the lines below
 ./tests/run-browser.sh firefox                    # the same 1425 in Firefox (and `webkit`: Safari's engine)

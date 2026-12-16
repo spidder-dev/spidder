@@ -4,6 +4,22 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.14.0
+
+Errors as you type, in any editor: `spidder lsp` is a language server.
+No app code needs to change: `pip install -U spidder`.
+
+### Added
+
+- **`spidder lsp`** is a language server, on stdin and stdout, for any
+  editor that can start one, such as Neovim. It shows the problems
+  `spidder check` finds while you type, before you save, about 150 ms
+  after you stop typing, and offers the fix for a misspelled name ("Change to `count`"). For each open file it
+  checks the app the file belongs to, so an edit in one file that breaks
+  another shows in the other. A check of an app of 40 files takes about
+  15 ms. The README's "In your editor" says how to set it up. The VS Code
+  extension will use it in its next version.
+
 ## 0.13.0
 
 For editors: `spidder explain --json` says what each value updates, and a
