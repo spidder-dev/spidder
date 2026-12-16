@@ -111,7 +111,7 @@ const unmount = mount(Counter, document.getElementById("app"));
 ## How it works
 
 <p align="center">
-  <img alt="How spidder works. At build time, the spidder command compiles app.py in four stages: parse, analyse (where every decision is made), the IR, and codegen to JavaScript; spidder explain reads the same IR, spidder dev serves the result with live reload, and spidder build writes one minified bundle with Tailwind CSS. In the browser, the component body runs once and wires each live value to the node that shows it, so a click updates the signal, re-runs its one effect, and writes exactly one text node." src="https://spidder.in/readme/how-it-works.svg" width="900">
+  <img alt="How spidder works. At build time, the spidder command compiles app.py in four stages: parse, analyse (where every decision is made), the IR, and codegen to JavaScript; spidder explain reads the same IR, spidder dev serves the result with live reload, and spidder build writes one minified bundle with Tailwind CSS. In the browser, the component body runs once and wires each live value to the node that shows it, so a click updates the signal, re-runs its one effect, and writes exactly one text node." src="https://raw.githubusercontent.com/spidder-dev/spidder/main/.github/assets/how-it-works-animated.svg" width="900">
 </p>
 
 The compiler works out at build time which DOM node each value feeds. When a
