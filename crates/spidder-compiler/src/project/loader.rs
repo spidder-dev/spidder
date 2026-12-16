@@ -3,7 +3,7 @@
 
 use super::*;
 
-pub(super) struct Loader {
+pub(super) struct Loader<'a> {
     pub(super) root: PathBuf,
     /// Where `from x import Y` looks for `x.py`, first to last: the root,
     /// and for a test, the test's own folder first, as pytest does.
@@ -20,10 +20,12 @@ pub(super) struct Loader {
     /// Errors in component and helper bodies. A file with them is still
     /// loaded, with every signature, so the files importing it are checked.
     pub(super) problems: Vec<Problem>,
+    /// Files open in an editor, read instead of what is saved.
+    unsaved: &'a Unsaved,
 }
 
-impl Loader {
-    pub(super) fn new(root: PathBuf, library: &Library) -> Loader {
+impl<'a> Loader<'a> {
+    pub(super) fn new(root: PathBuf, library: &Library, unsaved: &'a Unsaved) -> Loader<'a> {
         Loader {
             search: vec![root.clone()],
             root,
@@ -33,7 +35,22 @@ impl Loader {
             library: library.clone(),
             read: Vec::new(),
             problems: Vec::new(),
+            unsaved,
         }
+    }
+
+    /// `path` with links and `..` resolved. A file open in an editor but
+    /// not saved yet has no path on disk, so its folder is resolved instead.
+    fn canonical(&self, path: &Path) -> std::io::Result<PathBuf> {
+        std::fs::canonicalize(path).or_else(|err| match unsaved_key(path) {
+            Some(key) if self.unsaved.files.contains_key(&key) => Ok(key),
+            _ => Err(err),
+        })
+    }
+
+    /// Whether `file` is saved, or open in an editor.
+    fn exists(&self, file: &Path) -> bool {
+        file.is_file() || (!self.unsaved.files.is_empty() && self.canonical(file).is_ok())
     }
 
     /// Look for `from x import Y` beside `test` first, then in the root,
@@ -53,7 +70,7 @@ impl Loader {
         let unreadable = |err: std::io::Error| {
             vec![Problem::general("unreadable-file", Some(&display), format!("error: cannot read {display}: {err}"))]
         };
-        let canonical = std::fs::canonicalize(path).map_err(unreadable)?;
+        let canonical = self.canonical(path).map_err(unreadable)?;
         if let Some(index) = self.by_path.get(&canonical) {
             return Ok(*index);
         }
@@ -74,7 +91,10 @@ impl Loader {
             )]);
         }
 
-        let source = std::fs::read_to_string(path).map_err(unreadable)?;
+        let source = match self.unsaved.files.get(&canonical) {
+            Some(text) => text.clone(),
+            None => std::fs::read_to_string(path).map_err(unreadable)?,
+        };
         self.read.push(path.to_path_buf());
         let report = |err: CompileError| vec![Problem::error(&err, &source, &display)];
         let lines = analyse::import_lines(&source).map_err(report)?;
@@ -192,14 +212,14 @@ impl Loader {
         }
         let file_name = format!("{}.py", name.replace('.', "/"));
         if level == 0 {
-            return self.search.iter().map(|base| base.join(&file_name)).find(|file| file.is_file());
+            return self.search.iter().map(|base| base.join(&file_name)).find(|file| self.exists(file));
         }
         let mut base = importer.parent().map(Path::to_path_buf).unwrap_or_default();
         for _ in 1..level {
             base = base.parent().map(Path::to_path_buf).unwrap_or_default();
         }
         let file = base.join(file_name);
-        file.is_file().then_some(file)
+        self.exists(&file).then_some(file)
     }
 
     /// Where a file's JavaScript goes, mirroring its place under the root.
@@ -210,7 +230,8 @@ impl Loader {
             &self.root
         })
         .map_err(|err| format!("error: cannot read {}: {err}", self.root.display()))?;
-        let file = std::fs::canonicalize(path)
+        let file = self
+            .canonical(path)
             .map_err(|err| format!("error: cannot read {}: {err}", path.display()))?;
         let inside = file.strip_prefix(&root).map_err(|_| {
             format!(
