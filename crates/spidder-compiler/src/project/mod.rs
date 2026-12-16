@@ -87,7 +87,7 @@ impl Unsaved {
 
 /// The key a file is known by in `Unsaved`, the same however its path is
 /// written: canonical if it is saved, else its canonical folder and its name.
-fn unsaved_key(path: &Path) -> Option<PathBuf> {
+pub(crate) fn unsaved_key(path: &Path) -> Option<PathBuf> {
     if let Ok(canonical) = std::fs::canonicalize(path) {
         return Some(canonical);
     }

@@ -6,6 +6,7 @@
 //! spidder build            dist/: index.html, one bundle, Tailwind CSS
 //! spidder explain          what each value updates
 //! spidder check            every error and warning, without building
+//! spidder lsp              errors as you type, for any editor
 //! spidder test             the tests, in a browser on this machine
 //! ```
 //!
@@ -17,6 +18,7 @@ mod browser;
 mod build;
 mod check;
 mod dev;
+mod lsp;
 mod new;
 mod tailwind;
 mod test;
@@ -54,6 +56,9 @@ const USAGE: &str = "usage:
   spidder check [FILE.py ...] [--json]          every error and warning in the app (or
                                                 in these files) and what they import,
                                                 without building; --json for editors
+  spidder lsp                                   a language server on stdin and stdout:
+                                                errors as you type and quick fixes, for
+                                                any editor
   spidder test [PATH ...] [-k EXPRESSION] [--open | --json] [--browser NAME]
                                                 run the tests (test_*.py files that
                                                 import spidder.testing) in Chrome,
@@ -88,6 +93,7 @@ pub fn main() -> ExitCode {
         Some("build") => production_command(&args[1..]),
         Some("explain") => explain_command(&args[1..]),
         Some("check") => check::command(&args[1..]),
+        Some("lsp") => lsp::command(&args[1..]),
         Some("test") => test::command(&args[1..]),
         Some("runtime") => runtime_command(&args[1..]),
         Some(_) => build_command(&args),
