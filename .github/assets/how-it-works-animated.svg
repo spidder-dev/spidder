@@ -1,0 +1,454 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1284" width="1280" height="1284" role="img" aria-label="Animated diagram. How spidder works: pip install spidder gives the compiler, written in Rust and built in advance for each platform; at build time, the spidder command compiles app.py through parse, analyse, IR and codegen into JavaScript; in the browser, the component body runs once and each change writes exactly one DOM node.">
+  <title>How spidder works</title>
+  <defs>
+    <style>
+      .sans { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+      .h1 { font-size: 34px; font-weight: 700; fill: #F4F4F5; letter-spacing: -0.5px; }
+      .sub { font-size: 17px; fill: #A1A1AA; }
+      .eyebrow { font-size: 13px; font-weight: 700; fill: #E40C1C; letter-spacing: 2.5px; }
+      .title { font-size: 17px; font-weight: 700; fill: #F4F4F5; }
+      .label { font-size: 12px; font-weight: 700; fill: #71717A; letter-spacing: 1.5px; }
+      .body { font-size: 14px; fill: #A1A1AA; }
+      .small { font-size: 12.5px; fill: #A1A1AA; }
+      .code { font-size: 13.5px; fill: #D4D4D8; }
+      .kw { fill: #E40C1C; }
+      .fn { fill: #F4F4F5; font-weight: 700; }
+      .str { fill: #A1A1AA; }
+      .card { fill: #141417; stroke: #2A2A30; stroke-width: 1.2; }
+      .panel { fill: #0F0F12; stroke: #222227; stroke-width: 1.2; }
+      .hot { fill: #1A0A0C; stroke: #E40C1C; stroke-width: 1.6; }
+      .line { stroke: #52525B; stroke-width: 1.8; fill: none; }
+      .wire { stroke: #E40C1C; stroke-width: 2.2; fill: none; }
+
+      #scan,#bar-fill{transform-box:fill-box}
+      #bar-fill{transform-origin:left center}
+@keyframes k0{0.000%{opacity:0}0.025%{opacity:0}0.938%{opacity:1}7.812%{opacity:1}8.750%{opacity:0}100.000%{opacity:0}}
+@keyframes k1{0.000%{opacity:0}8.750%{opacity:0}9.687%{opacity:1}42.188%{opacity:1}43.125%{opacity:0}100.000%{opacity:0}}
+@keyframes k2{0.000%{opacity:0}43.125%{opacity:0}44.063%{opacity:1}57.188%{opacity:1}58.125%{opacity:0}100.000%{opacity:0}}
+@keyframes k3{0.000%{opacity:0}58.125%{opacity:0}59.063%{opacity:1}95.938%{opacity:1}96.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k4{0.000%{opacity:0}0.938%{opacity:0}2.188%{opacity:1}5.625%{opacity:1}6.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k5{0.000%{transform:translate(342.0px,181.0px)}3.438%{transform:translate(342.0px,181.0px)}5.312%{transform:translate(378.0px,181.0px)}100.000%{transform:translate(378.0px,181.0px)}}
+@keyframes k6{0.000%{opacity:0}3.063%{opacity:0}3.438%{opacity:1}5.062%{opacity:1}5.687%{opacity:0}100.000%{opacity:0}}
+@keyframes k7{0.000%{opacity:0}5.000%{opacity:0}6.250%{opacity:1}10.625%{opacity:1}11.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k8{0.000%{transform:translate(506.0px,226.0px)}7.187%{transform:translate(506.0px,226.0px)}9.688%{transform:translate(506.0px,336.0px)}100.000%{transform:translate(506.0px,336.0px)}}
+@keyframes k9{0.000%{opacity:0}6.812%{opacity:0}7.187%{opacity:1}9.438%{opacity:1}10.062%{opacity:0}100.000%{opacity:0}}
+@keyframes k10{0.000%{opacity:0}8.750%{opacity:0}10.000%{opacity:1}15.000%{opacity:1}16.250%{opacity:0}100.000%{opacity:0}}
+@keyframes k11{0.000%{transform:translate(0px,252px)}9.062%{transform:translate(0px,252px)}14.062%{transform:translate(0px,378px)}100.000%{transform:translate(0px,378px)}}
+@keyframes k12{0.000%{opacity:0}8.750%{opacity:0}9.375%{opacity:1}13.438%{opacity:1}14.062%{opacity:0}100.000%{opacity:0}}
+@keyframes k13{0.000%{transform:translate(386.0px,302.0px)}12.812%{transform:translate(386.0px,302.0px)}14.375%{transform:translate(420.0px,302.0px)}100.000%{transform:translate(420.0px,302.0px)}}
+@keyframes k14{0.000%{opacity:0}12.437%{opacity:0}12.812%{opacity:1}14.125%{opacity:1}14.750%{opacity:0}100.000%{opacity:0}}
+@keyframes k15{0.000%{opacity:0}10.000%{opacity:0}11.250%{opacity:1}16.875%{opacity:1}18.125%{opacity:0}100.000%{opacity:0}}
+@keyframes k16{0.000%{transform:translate(590.0px,302.0px)}15.313%{transform:translate(590.0px,302.0px)}16.875%{transform:translate(626.0px,302.0px)}100.000%{transform:translate(626.0px,302.0px)}}
+@keyframes k17{0.000%{opacity:0}14.938%{opacity:0}15.313%{opacity:1}16.625%{opacity:1}17.250%{opacity:0}100.000%{opacity:0}}
+@keyframes k18{0.000%{opacity:0}16.250%{opacity:0}17.500%{opacity:1}35.625%{opacity:1}36.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k19{0.000%{opacity:0}16.562%{opacity:0}17.812%{opacity:1}35.625%{opacity:1}36.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k20{0.000%{transform:scaleX(0)}17.188%{transform:scaleX(0)}20.625%{transform:scaleX(0.25)}27.812%{transform:scaleX(0.5)}31.250%{transform:scaleX(0.75)}34.688%{transform:scaleX(1)}100.000%{transform:scaleX(1)}}
+@keyframes k21{0.000%{opacity:0}16.875%{opacity:0}18.125%{opacity:1}20.625%{opacity:1}21.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k22{0.000%{opacity:0}20.625%{opacity:0}21.875%{opacity:1}27.812%{opacity:1}29.063%{opacity:0}100.000%{opacity:0}}
+@keyframes k23{0.000%{transform:translate(330.0px,430.0px)}20.000%{transform:translate(330.0px,430.0px)}20.115%{transform:translate(330.0px,414.0px)}23.882%{transform:translate(853.0px,414.0px)}24.062%{transform:translate(853.0px,389.0px)}100.000%{transform:translate(853.0px,389.0px)}}
+@keyframes k24{0.000%{opacity:0}19.625%{opacity:0}20.000%{opacity:1}23.812%{opacity:1}24.438%{opacity:0}100.000%{opacity:0}}
+@keyframes k25{0.000%{opacity:0}21.562%{opacity:0}22.813%{opacity:1}29.375%{opacity:1}30.625%{opacity:0}100.000%{opacity:0}}
+@keyframes k26{0.000%{opacity:0}23.438%{opacity:0}24.688%{opacity:1}29.375%{opacity:1}30.625%{opacity:0}100.000%{opacity:0}}
+@keyframes k27{0.000%{opacity:0}27.812%{opacity:0}29.063%{opacity:1}31.250%{opacity:1}32.500%{opacity:0}100.000%{opacity:0}}
+@keyframes k28{0.000%{opacity:0}31.250%{opacity:0}32.500%{opacity:1}35.000%{opacity:1}36.250%{opacity:0}100.000%{opacity:0}}
+@keyframes k29{0.000%{transform:translate(997.0px,384.0px)}29.375%{transform:translate(997.0px,384.0px)}31.080%{transform:translate(997.0px,486.0px)}32.500%{transform:translate(912.0px,486.0px)}100.000%{transform:translate(912.0px,486.0px)}}
+@keyframes k30{0.000%{opacity:0}29.000%{opacity:0}29.375%{opacity:1}32.250%{opacity:1}32.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k31{0.000%{opacity:0}32.188%{opacity:0}33.438%{opacity:1}39.375%{opacity:1}40.625%{opacity:0}100.000%{opacity:0}}
+@keyframes k32{0.000%{transform:translate(1137.0px,384.0px)}34.688%{transform:translate(1137.0px,384.0px)}36.251%{transform:translate(1137.0px,560.0px)}39.510%{transform:translate(770.0px,560.0px)}39.688%{transform:translate(770.0px,580.0px)}100.000%{transform:translate(770.0px,580.0px)}}
+@keyframes k33{0.000%{opacity:0}34.312%{opacity:0}34.688%{opacity:1}39.438%{opacity:1}40.062%{opacity:0}100.000%{opacity:0}}
+@keyframes k34{0.000%{transform:translate(1137.0px,384.0px)}34.688%{transform:translate(1137.0px,384.0px)}36.828%{transform:translate(1137.0px,560.0px)}37.569%{transform:translate(1076.0px,560.0px)}37.812%{transform:translate(1076.0px,580.0px)}100.000%{transform:translate(1076.0px,580.0px)}}
+@keyframes k35{0.000%{opacity:0}34.312%{opacity:0}34.688%{opacity:1}37.562%{opacity:1}38.188%{opacity:0}100.000%{opacity:0}}
+@keyframes k36{0.000%{opacity:0}37.812%{opacity:0}39.062%{opacity:1}43.438%{opacity:1}44.688%{opacity:0}100.000%{opacity:0}}
+@keyframes k37{0.000%{opacity:0}39.375%{opacity:0}40.625%{opacity:1}43.438%{opacity:1}44.688%{opacity:0}100.000%{opacity:0}}
+@keyframes k38{0.000%{opacity:0}38.750%{opacity:0}40.000%{opacity:1}44.375%{opacity:1}45.625%{opacity:0}100.000%{opacity:0}}
+@keyframes k39{0.000%{transform:translate(640.0px,702.0px)}42.500%{transform:translate(640.0px,702.0px)}44.375%{transform:translate(640.0px,735.0px)}100.000%{transform:translate(640.0px,735.0px)}}
+@keyframes k40{0.000%{opacity:0}42.125%{opacity:0}42.500%{opacity:1}44.125%{opacity:1}44.750%{opacity:0}100.000%{opacity:0}}
+@keyframes k41{0.000%{opacity:0}44.375%{opacity:0}45.625%{opacity:1}53.125%{opacity:1}54.375%{opacity:0}100.000%{opacity:0}}
+@keyframes k42{0.000%{transform:translate(374.0px,927.0px)}46.875%{transform:translate(374.0px,927.0px)}48.750%{transform:translate(407.0px,927.0px)}100.000%{transform:translate(407.0px,927.0px)}}
+@keyframes k43{0.000%{opacity:0}46.500%{opacity:0}46.875%{opacity:1}48.500%{opacity:1}49.125%{opacity:0}100.000%{opacity:0}}
+@keyframes k44{0.000%{opacity:0}48.750%{opacity:0}50.000%{opacity:1}55.625%{opacity:1}56.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k45{0.000%{opacity:0.1}49.062%{opacity:0.1}50.312%{opacity:1}97.188%{opacity:1}99.063%{opacity:0.1}100.000%{opacity:0.1}}
+@keyframes k46{0.000%{opacity:0.1}50.312%{opacity:0.1}51.562%{opacity:1}97.188%{opacity:1}99.063%{opacity:0.1}100.000%{opacity:0.1}}
+@keyframes k47{0.000%{opacity:0.1}51.562%{opacity:0.1}52.812%{opacity:1}97.188%{opacity:1}99.063%{opacity:0.1}100.000%{opacity:0.1}}
+@keyframes k48{0.000%{opacity:0.1}52.812%{opacity:0.1}54.062%{opacity:1}97.188%{opacity:1}99.063%{opacity:0.1}100.000%{opacity:0.1}}
+@keyframes k49{0.000%{opacity:0}53.750%{opacity:0}55.312%{opacity:1}97.188%{opacity:1}98.750%{opacity:0}100.000%{opacity:0}}
+@keyframes k50{0.000%{opacity:0}53.750%{opacity:0}55.312%{opacity:1}97.188%{opacity:1}98.750%{opacity:0}100.000%{opacity:0}}
+@keyframes k51{0.000%{stroke-dashoffset:80}55.312%{stroke-dashoffset:80}57.188%{stroke-dashoffset:0}100.000%{stroke-dashoffset:0}}
+@keyframes k52{0.000%{opacity:0}55.000%{opacity:0}55.625%{opacity:1}97.188%{opacity:1}97.812%{opacity:0}100.000%{opacity:0}}
+@keyframes k53{0.000%{opacity:0}56.875%{opacity:0}57.812%{opacity:1}97.188%{opacity:1}98.125%{opacity:0}100.000%{opacity:0}}
+@keyframes k54{0.000%{transform:scale(0.5)}59.938%{transform:scale(0.5)}60.000%{transform:scale(0.5)}63.125%{transform:scale(2.4)}63.188%{transform:scale(0.5)}72.438%{transform:scale(0.5)}72.500%{transform:scale(0.5)}75.625%{transform:scale(2.4)}75.688%{transform:scale(0.5)}84.938%{transform:scale(0.5)}85.000%{transform:scale(0.5)}88.125%{transform:scale(2.4)}88.188%{transform:scale(0.5)}100.000%{transform:scale(0.5)}}
+@keyframes k55{0.000%{opacity:0}59.938%{opacity:0}60.000%{opacity:0.8}63.125%{opacity:0}72.438%{opacity:0}72.500%{opacity:0.8}75.625%{opacity:0}84.938%{opacity:0}85.000%{opacity:0.8}88.125%{opacity:0}100.000%{opacity:0}}
+@keyframes k56{0.000%{opacity:0}60.000%{opacity:0}60.500%{opacity:1}61.125%{opacity:1}61.625%{opacity:0}72.500%{opacity:0}73.000%{opacity:1}73.625%{opacity:1}74.125%{opacity:0}85.000%{opacity:0}85.500%{opacity:1}86.125%{opacity:1}86.625%{opacity:0}100.000%{opacity:0}}
+@keyframes k57{0.000%{transform:translate(596.0px,972.0px)}60.625%{transform:translate(596.0px,972.0px)}61.004%{transform:translate(620.5px,971.8px)}61.360%{transform:translate(643.5px,971.1px)}61.689%{transform:translate(664.8px,969.8px)}61.988%{transform:translate(684.0px,967.8px)}62.254%{transform:translate(701.0px,965.0px)}62.485%{transform:translate(715.4px,961.2px)}62.681%{transform:translate(727.1px,956.3px)}62.844%{transform:translate(735.8px,950.2px)}62.985%{transform:translate(741.2px,942.8px)}63.125%{transform:translate(743.0px,934.0px)}100.000%{transform:translate(743.0px,934.0px)}}
+@keyframes k58{0.000%{opacity:0}60.250%{opacity:0}60.625%{opacity:1}62.875%{opacity:1}63.500%{opacity:0}100.000%{opacity:0}}
+@keyframes k59{0.000%{transform:translate(678.0px,910.0px)}65.000%{transform:translate(678.0px,910.0px)}66.562%{transform:translate(606.0px,910.0px)}100.000%{transform:translate(606.0px,910.0px)}}
+@keyframes k60{0.000%{opacity:0}64.625%{opacity:0}65.000%{opacity:1}66.313%{opacity:1}66.938%{opacity:0}100.000%{opacity:0}}
+@keyframes k61{0.000%{transform:translate(596.0px,972.0px)}73.125%{transform:translate(596.0px,972.0px)}73.504%{transform:translate(620.5px,971.8px)}73.860%{transform:translate(643.5px,971.1px)}74.189%{transform:translate(664.8px,969.8px)}74.488%{transform:translate(684.0px,967.8px)}74.754%{transform:translate(701.0px,965.0px)}74.985%{transform:translate(715.4px,961.2px)}75.181%{transform:translate(727.1px,956.3px)}75.344%{transform:translate(735.8px,950.2px)}75.485%{transform:translate(741.2px,942.8px)}75.625%{transform:translate(743.0px,934.0px)}100.000%{transform:translate(743.0px,934.0px)}}
+@keyframes k62{0.000%{opacity:0}72.750%{opacity:0}73.125%{opacity:1}75.375%{opacity:1}76.000%{opacity:0}100.000%{opacity:0}}
+@keyframes k63{0.000%{transform:translate(678.0px,910.0px)}77.500%{transform:translate(678.0px,910.0px)}79.062%{transform:translate(606.0px,910.0px)}100.000%{transform:translate(606.0px,910.0px)}}
+@keyframes k64{0.000%{opacity:0}77.125%{opacity:0}77.500%{opacity:1}78.813%{opacity:1}79.438%{opacity:0}100.000%{opacity:0}}
+@keyframes k65{0.000%{transform:translate(596.0px,972.0px)}85.625%{transform:translate(596.0px,972.0px)}86.004%{transform:translate(620.5px,971.8px)}86.360%{transform:translate(643.5px,971.1px)}86.689%{transform:translate(664.8px,969.8px)}86.988%{transform:translate(684.0px,967.8px)}87.254%{transform:translate(701.0px,965.0px)}87.485%{transform:translate(715.4px,961.2px)}87.681%{transform:translate(727.1px,956.3px)}87.844%{transform:translate(735.8px,950.2px)}87.985%{transform:translate(741.2px,942.8px)}88.125%{transform:translate(743.0px,934.0px)}100.000%{transform:translate(743.0px,934.0px)}}
+@keyframes k66{0.000%{opacity:0}85.250%{opacity:0}85.625%{opacity:1}87.875%{opacity:1}88.500%{opacity:0}100.000%{opacity:0}}
+@keyframes k67{0.000%{transform:translate(678.0px,910.0px)}90.000%{transform:translate(678.0px,910.0px)}91.562%{transform:translate(606.0px,910.0px)}100.000%{transform:translate(606.0px,910.0px)}}
+@keyframes k68{0.000%{opacity:0}89.625%{opacity:0}90.000%{opacity:1}91.313%{opacity:1}91.938%{opacity:0}100.000%{opacity:0}}
+@keyframes k69{0.000%{opacity:0}63.125%{opacity:0}63.875%{opacity:1}64.375%{opacity:1}65.125%{opacity:0}75.625%{opacity:0}76.375%{opacity:1}76.875%{opacity:1}77.625%{opacity:0}88.125%{opacity:0}88.875%{opacity:1}89.375%{opacity:1}90.125%{opacity:0}100.000%{opacity:0}}
+@keyframes k70{0.000%{opacity:0}66.562%{opacity:0}67.312%{opacity:1}68.125%{opacity:1}68.875%{opacity:0}79.062%{opacity:0}79.812%{opacity:1}80.625%{opacity:1}81.375%{opacity:0}91.562%{opacity:0}92.312%{opacity:1}93.125%{opacity:1}93.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k71{0.000%{opacity:0}66.500%{opacity:0}66.875%{opacity:1}70.000%{opacity:1}71.875%{opacity:0}79.000%{opacity:0}79.375%{opacity:1}82.500%{opacity:1}84.375%{opacity:0}91.500%{opacity:0}91.875%{opacity:1}95.000%{opacity:1}96.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k72{0.000%{transform:translate(0px,3px)}66.500%{transform:translate(0px,3px)}66.875%{transform:translate(0px,3px)}71.875%{transform:translate(0px,-7px)}71.938%{transform:translate(0px,3px)}79.000%{transform:translate(0px,3px)}79.375%{transform:translate(0px,3px)}84.375%{transform:translate(0px,-7px)}84.438%{transform:translate(0px,3px)}91.500%{transform:translate(0px,3px)}91.875%{transform:translate(0px,3px)}96.875%{transform:translate(0px,-7px)}96.938%{transform:translate(0px,3px)}100.000%{transform:translate(0px,3px)}}
+@keyframes k73{0.000%{opacity:0}62.812%{opacity:0}63.562%{opacity:1}66.250%{opacity:1}67.000%{opacity:0}75.312%{opacity:0}76.062%{opacity:1}78.750%{opacity:1}79.500%{opacity:0}87.812%{opacity:0}88.562%{opacity:1}91.250%{opacity:1}92.000%{opacity:0}100.000%{opacity:0}}
+@keyframes k74{0.000%{opacity:0}64.688%{opacity:0}65.438%{opacity:1}68.125%{opacity:1}68.875%{opacity:0}77.188%{opacity:0}77.938%{opacity:1}80.625%{opacity:1}81.375%{opacity:0}89.688%{opacity:0}90.438%{opacity:1}93.125%{opacity:1}93.875%{opacity:0}100.000%{opacity:0}}
+@keyframes k75{0.000%{opacity:0}66.562%{opacity:0}67.312%{opacity:1}71.250%{opacity:1}72.000%{opacity:0}79.062%{opacity:0}79.812%{opacity:1}83.750%{opacity:1}84.500%{opacity:0}91.562%{opacity:0}92.312%{opacity:1}96.250%{opacity:1}97.000%{opacity:0}100.000%{opacity:0}}
+@keyframes k76{0.000%{opacity:0}53.688%{opacity:0}53.750%{opacity:1}63.062%{opacity:1}63.188%{opacity:0}100.000%{opacity:0}}
+@keyframes k77{0.000%{opacity:0}49.000%{opacity:0}49.062%{opacity:1}66.500%{opacity:1}66.625%{opacity:0}100.000%{opacity:0}}
+@keyframes k78{0.000%{opacity:0}63.062%{opacity:0}63.125%{opacity:1}75.562%{opacity:1}75.688%{opacity:0}100.000%{opacity:0}}
+@keyframes k79{0.000%{opacity:0}66.500%{opacity:0}66.562%{opacity:1}79.000%{opacity:1}79.125%{opacity:0}100.000%{opacity:0}}
+@keyframes k80{0.000%{opacity:0}75.562%{opacity:0}75.625%{opacity:1}88.062%{opacity:1}88.188%{opacity:0}100.000%{opacity:0}}
+@keyframes k81{0.000%{opacity:0}79.000%{opacity:0}79.062%{opacity:1}91.500%{opacity:1}91.625%{opacity:0}100.000%{opacity:0}}
+@keyframes k82{0.000%{opacity:0}88.062%{opacity:0}88.125%{opacity:1}97.125%{opacity:1}99.000%{opacity:0}100.000%{opacity:0}}
+@keyframes k83{0.000%{opacity:0}91.500%{opacity:0}91.562%{opacity:1}97.125%{opacity:1}99.000%{opacity:0}100.000%{opacity:0}}
+#ph0{animation:k0 16s linear infinite}
+#ph1{animation:k1 16s linear infinite}
+#ph2{animation:k2 16s linear infinite}
+#ph3{animation:k3 16s linear infinite}
+#g-pip{animation:k4 16s linear infinite}
+#d-install{animation:k5 16s linear infinite,k6 16s linear infinite}
+#g-rust{animation:k7 16s linear infinite}
+#d-runas{animation:k8 16s linear infinite,k9 16s linear infinite}
+#g-app{animation:k10 16s linear infinite}
+#scan{animation:k11 16s linear infinite,k12 16s linear infinite}
+#d-app{animation:k13 16s linear infinite,k14 16s linear infinite}
+#g-cmd{animation:k15 16s linear infinite}
+#d-cmd{animation:k16 16s linear infinite,k17 16s linear infinite}
+#g-box{animation:k18 16s linear infinite}
+#bar{animation:k19 16s linear infinite}
+#bar-fill{animation:k20 16s linear infinite}
+#g-parse{animation:k21 16s linear infinite}
+#g-analyse{animation:k22 16s linear infinite}
+#d-also{animation:k23 16s linear infinite,k24 16s linear infinite}
+#hl-state{animation:k25 16s linear infinite}
+#hl-h1{animation:k26 16s linear infinite}
+#g-ir{animation:k27 16s linear infinite}
+#g-codegen{animation:k28 16s linear infinite}
+#d-explain{animation:k29 16s linear infinite,k30 16s linear infinite}
+#g-explain{animation:k31 16s linear infinite}
+#d-dev{animation:k32 16s linear infinite,k33 16s linear infinite}
+#d-build{animation:k34 16s linear infinite,k35 16s linear infinite}
+#g-build{animation:k36 16s linear infinite}
+#g-dev{animation:k37 16s linear infinite}
+#g-stmt{animation:k38 16s linear infinite}
+#d-down{animation:k39 16s linear infinite,k40 16s linear infinite}
+#g-once{animation:k41 16s linear infinite}
+#d-mount{animation:k42 16s linear infinite,k43 16s linear infinite}
+#g-page{animation:k44 16s linear infinite}
+#dom-div{animation:k45 16s linear infinite}
+#dom-h1{animation:k46 16s linear infinite}
+#dom-txt{animation:k47 16s linear infinite}
+#dom-btn{animation:k48 16s linear infinite}
+#chip{animation:k49 16s linear infinite}
+#tap-path{animation:k50 16s linear infinite}
+#wire-line{animation:k51 16s linear infinite}
+#wire{animation:k52 16s linear infinite}
+#wire-tip{animation:k53 16s linear infinite}
+#ripple{animation:k54 16s linear infinite,k55 16s linear infinite}
+#btn-flash{animation:k56 16s linear infinite}
+#d-tap0{animation:k57 16s linear infinite,k58 16s linear infinite}
+#d-wire0{animation:k59 16s linear infinite,k60 16s linear infinite}
+#d-tap1{animation:k61 16s linear infinite,k62 16s linear infinite}
+#d-wire1{animation:k63 16s linear infinite,k64 16s linear infinite}
+#d-tap2{animation:k65 16s linear infinite,k66 16s linear infinite}
+#d-wire2{animation:k67 16s linear infinite,k68 16s linear infinite}
+#chip-flash{animation:k69 16s linear infinite}
+#txt-flash{animation:k70 16s linear infinite}
+#write{animation:k71 16s linear infinite,k72 16s linear infinite}
+#step0{animation:k73 16s linear infinite}
+#step1{animation:k74 16s linear infinite}
+#step2{animation:k75 16s linear infinite}
+#c0{animation:k76 16s linear infinite}
+#v0{animation:k77 16s linear infinite}
+#c1{animation:k78 16s linear infinite}
+#v1{animation:k79 16s linear infinite}
+#c2{animation:k80 16s linear infinite}
+#v2{animation:k81 16s linear infinite}
+#c3{animation:k82 16s linear infinite}
+#v3{animation:k83 16s linear infinite}
+      @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#52525B"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#E40C1C"/>
+    </marker>
+    <radialGradient id="glow" cx="50%" cy="0%" r="70%">
+      <stop offset="0%" stop-color="#E40C1C" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#E40C1C" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#1C1C21"/>
+    </pattern>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="1284" rx="28" fill="#0B0B0D"/>
+  <rect width="1280" height="1284" rx="28" fill="url(#dots)"/>
+  <rect width="1280" height="420" rx="28" fill="url(#glow)"/>
+
+  <!-- Heading -->
+  <text x="64" y="78" class="sans h1">How spidder works</text>
+  <text x="64" y="110" class="sans sub">Python in, surgical JavaScript out. A compiler written in Rust decides everything at build time; the browser only runs the result.</text>
+
+  <!-- ============ INSTALL ============ -->
+  <rect x="40" y="138" width="300" height="86" rx="16" class="card"/>
+  <text x="62" y="166" class="sans label">ONCE · INSTALL</text>
+  <text x="62" y="196" class="mono title">pip install spidder</text>
+  <text x="62" y="214" class="sans small">no Rust, Node or npm needed</text>
+
+  <path d="M340 181H374" class="line" marker-end="url(#arrow)"/>
+
+  <rect x="380" y="138" width="500" height="86" rx="16" class="hot"/>
+  <text x="402" y="166" class="sans eyebrow" style="font-size:12px;letter-spacing:1.5px">THE COMPILER, BUILT FROM RUST</text>
+  <text x="402" y="194" class="sans title">A native program for your machine</text>
+  <text x="402" y="214" class="sans small">compiled in advance for Linux, macOS and Windows, inside the wheel</text>
+
+  <text x="900" y="188" class="sans title" style="fill:#52525B">+</text>
+
+  <rect x="926" y="138" width="314" height="86" rx="16" class="card"/>
+  <text x="948" y="166" class="sans label">A PYTHON PACKAGE</text>
+  <text x="948" y="194" class="mono title" style="font-size:15px">from spidder import …</text>
+  <text x="948" y="214" class="sans small">names your editor checks; never run</text>
+
+  <g transform="translate(0,104)">
+  <!-- ============ BUILD TIME ============ -->
+  <rect x="40" y="140" width="1200" height="560" rx="22" class="panel"/>
+  <text x="72" y="180" class="sans eyebrow">BUILD TIME · ON YOUR MACHINE</text>
+
+  <!-- app.py -->
+  <rect x="72" y="204" width="312" height="196" rx="14" class="card"/>
+  <path d="M72 218a14 14 0 0 1 14-14h284a14 14 0 0 1 14 14v22H72z" fill="#1B1B20"/>
+  <circle cx="92" cy="222" r="4.5" fill="#3F3F46"/>
+  <circle cx="108" cy="222" r="4.5" fill="#3F3F46"/>
+  <circle cx="124" cy="222" r="4.5" fill="#3F3F46"/>
+  <text x="228" y="227" class="mono small" text-anchor="middle">app.py</text>
+  <text x="90" y="266" class="mono code"><tspan class="kw">@component</tspan></text>
+  <text x="90" y="287" class="mono code"><tspan class="kw">def</tspan> <tspan class="fn">Counter</tspan>():</text>
+  <text x="122" y="308" class="mono code">count, set_count = state(0)</text>
+  <text x="122" y="329" class="mono code"><tspan class="kw">return</tspan> div(children=[</text>
+  <text x="155" y="350" class="mono code">h1(f<tspan class="str">"Clicks: {count}"</tspan>),</text>
+  <text x="155" y="371" class="mono code">button(<tspan class="str">"+1"</tspan>, on_click=…),</text>
+  <text x="122" y="392" class="mono code">])</text>
+
+  <!-- arrow app.py -> CLI -->
+  <path d="M384 302H418" class="line" marker-end="url(#arrow)"/>
+
+  <!-- spidder command -->
+  <rect x="424" y="236" width="164" height="132" rx="14" class="card"/>
+  <text x="506" y="266" class="sans label" text-anchor="middle">THE COMMAND</text>
+  <text x="506" y="296" class="mono title" text-anchor="middle">spidder dev</text>
+  <text x="506" y="320" class="mono title" text-anchor="middle">spidder build</text>
+  <text x="506" y="347" class="sans small" text-anchor="middle">the compiler's own</text>
+  <text x="506" y="362" class="sans small" text-anchor="middle">command line</text>
+
+  <!-- arrow CLI -> compiler -->
+  <path d="M588 302H622" class="line" marker-end="url(#arrow)"/>
+
+  <!-- the compiler -->
+  <rect x="628" y="204" width="584" height="196" rx="16" fill="none" stroke="#2A2A30" stroke-width="1.2" stroke-dasharray="5 5"/>
+  <text x="648" y="228" class="sans label">THE COMPILER · <tspan style="fill:#E40C1C">WRITTEN IN RUST</tspan></text>
+  <text x="1192" y="228" class="mono small" text-anchor="end" style="fill:#71717A">crates/spidder-compiler</text>
+
+  <rect x="648" y="244" width="122" height="138" rx="12" class="card"/>
+  <text x="709" y="272" class="sans label" text-anchor="middle">1 · PARSE</text>
+  <text x="709" y="300" class="sans title" text-anchor="middle">Syntax tree</text>
+  <text x="709" y="328" class="sans small" text-anchor="middle">ruff's Python</text>
+  <text x="709" y="345" class="sans small" text-anchor="middle">parser, off the</text>
+  <text x="709" y="362" class="sans small" text-anchor="middle">shelf</text>
+
+  <path d="M770 313H784" class="line" marker-end="url(#arrow)"/>
+
+  <rect x="788" y="244" width="130" height="138" rx="12" class="hot"/>
+  <text x="853" y="272" class="sans eyebrow" text-anchor="middle" style="font-size:12px;letter-spacing:1.5px">2 · ANALYSE</text>
+  <text x="853" y="300" class="sans title" text-anchor="middle">Decides all</text>
+  <text x="853" y="328" class="sans small" text-anchor="middle">types, Python's</text>
+  <text x="853" y="345" class="sans small" text-anchor="middle">rules, and every</text>
+  <text x="853" y="362" class="sans small" text-anchor="middle">wire to the DOM</text>
+
+  <path d="M918 313H932" class="line" marker-end="url(#arrow)"/>
+
+  <rect x="936" y="244" width="122" height="138" rx="12" class="card"/>
+  <text x="997" y="272" class="sans label" text-anchor="middle">3 · IR</text>
+  <text x="997" y="300" class="sans title" text-anchor="middle">The contract</text>
+  <text x="997" y="328" class="sans small" text-anchor="middle">each component,</text>
+  <text x="997" y="345" class="sans small" text-anchor="middle">as plain data</text>
+
+  <path d="M1058 313H1072" class="line" marker-end="url(#arrow)"/>
+
+  <rect x="1076" y="244" width="122" height="138" rx="12" class="card"/>
+  <text x="1137" y="272" class="sans label" text-anchor="middle">4 · CODEGEN</text>
+  <text x="1137" y="300" class="sans title" text-anchor="middle">JavaScript</text>
+  <text x="1137" y="328" class="sans small" text-anchor="middle">spells the</text>
+  <text x="1137" y="345" class="sans small" text-anchor="middle">decisions out,</text>
+  <text x="1137" y="362" class="sans small" text-anchor="middle">readable</text>
+
+  <!-- inputs into analyse -->
+  <rect x="72" y="430" width="516" height="112" rx="14" class="card"/>
+  <text x="92" y="458" class="sans label">ALSO READ</text>
+  <text x="92" y="486" class="sans body"><tspan class="mono" style="fill:#F4F4F5">from parts import Card</tspan>  imported files, each once,</text>
+  <text x="92" y="506" class="sans body">dependencies first, every call checked</text>
+  <text x="92" y="530" class="sans body"><tspan class="mono" style="fill:#F4F4F5">spidder.ui</tspan>  the component library, compiled with your app</text>
+  <path d="M330 430V414H853V388" class="line" marker-end="url(#arrow)"/>
+
+  <!-- explain + lint read the IR -->
+  <rect x="628" y="430" width="276" height="112" rx="14" class="card"/>
+  <text x="648" y="458" class="sans label">READ OFF THE SAME IR</text>
+  <text x="648" y="486" class="mono title" style="font-size:15px">spidder explain</text>
+  <text x="648" y="506" class="sans body">prints every wire</text>
+  <text x="648" y="530" class="sans body">lint flags classes Tailwind can't see</text>
+  <path d="M997 382V486H910" class="line" marker-end="url(#arrow)"/>
+
+  <!-- outputs -->
+  <path d="M1137 382V560" class="line"/>
+  <path d="M770 560H1137" class="line"/>
+  <path d="M770 560V578" class="line" marker-end="url(#arrow)"/>
+  <path d="M1076 560V578" class="line" marker-end="url(#arrow)"/>
+
+  <rect x="628" y="584" width="284" height="96" rx="14" class="card"/>
+  <text x="648" y="612" class="mono title" style="font-size:15px">spidder dev</text>
+  <text x="648" y="638" class="sans body">modules + runtime.js on 127.0.0.1,</text>
+  <text x="648" y="660" class="sans body">recompiled and reloaded on save</text>
+
+  <rect x="928" y="584" width="284" height="96" rx="14" class="card"/>
+  <text x="948" y="612" class="mono title" style="font-size:15px">spidder build → dist/</text>
+  <text x="948" y="638" class="sans body">one minified app.js with only the</text>
+  <text x="948" y="660" class="sans body">runtime it uses, Tailwind CSS, html</text>
+
+  <!-- statement -->
+  <rect x="72" y="566" width="516" height="118" rx="14" fill="#160B0D" stroke="#3A1418" stroke-width="1.2"/>
+  <rect x="72" y="566" width="5" height="118" rx="2.5" fill="#E40C1C"/>
+  <text x="98" y="598" class="sans title">No Python runs in the browser.</text>
+  <text x="98" y="624" class="sans body">The compiler works out, ahead of time, which DOM node</text>
+  <text x="98" y="646" class="sans body">each value writes. Code it can't compile is an error with</text>
+  <text x="98" y="668" class="sans body">its file, line and a suggested fix, before anything ships.</text>
+
+  <!-- connector between the panels -->
+  <path d="M640 700V732" class="line" marker-end="url(#arrow)"/>
+
+  <!-- ============ RUN TIME ============ -->
+  <rect x="40" y="738" width="1200" height="350" rx="22" class="panel"/>
+  <text x="72" y="778" class="sans eyebrow">RUN TIME · IN THE BROWSER</text>
+
+  <!-- step 1: built once -->
+  <rect x="72" y="802" width="300" height="250" rx="14" class="card"/>
+  <text x="92" y="832" class="sans label">ONCE, ON MOUNT</text>
+  <text x="92" y="862" class="sans title">The body runs once</text>
+  <text x="92" y="890" class="sans body">It builds the real DOM nodes and</text>
+  <text x="92" y="911" class="sans body">wires each live value to the nodes</text>
+  <text x="92" y="932" class="sans body">that show it. It never runs again.</text>
+  <text x="92" y="972" class="mono small" style="fill:#71717A">mount(Counter, el)</text>
+  <text x="92" y="994" class="sans small">No virtual DOM is built,</text>
+  <text x="92" y="1012" class="sans small">so there's nothing to compare.</text>
+
+  <path d="M372 927H404" class="line" marker-end="url(#arrow)"/>
+
+  <!-- the DOM -->
+  <rect x="410" y="802" width="420" height="250" rx="14" class="card"/>
+  <text x="430" y="832" class="sans label">THE PAGE</text>
+  <g id="dom-div"><text x="440" y="876" class="mono code" style="fill:#71717A">&lt;div&gt;</text>
+  <path d="M452 886V990" stroke="#2A2A30" stroke-width="1.5"/></g>
+  <g id="dom-h1"><text x="472" y="914" class="mono code" style="fill:#71717A">&lt;h1&gt;</text></g>
+  <g id="dom-txt">
+    <rect x="513" y="895" width="88" height="27" rx="7" fill="#2A0D11" stroke="#E40C1C" stroke-width="1.6"/>
+    <rect id="txt-flash" x="513" y="895" width="88" height="27" rx="7" fill="#E40C1C" fill-opacity="0.55" opacity="0"/>
+    <text id="v0" x="557" y="914" class="mono code" text-anchor="middle" opacity="0" style="fill:#F4F4F5;font-weight:700">Clicks: 0</text><text id="v1" x="557" y="914" class="mono code" text-anchor="middle" opacity="0" style="fill:#F4F4F5;font-weight:700">Clicks: 1</text><text id="v2" x="557" y="914" class="mono code" text-anchor="middle" opacity="0" style="fill:#F4F4F5;font-weight:700">Clicks: 2</text><text id="v3" x="557" y="914" class="mono code" text-anchor="middle" opacity="1" style="fill:#F4F4F5;font-weight:700">Clicks: 3</text>
+  </g>
+  <g id="write" opacity="0"><text x="557" y="884" class="sans" font-size="12" font-weight="700" text-anchor="middle" fill="#FF4D5A">1 write</text></g>
+  <g id="dom-btn"><text x="472" y="978" class="mono code" style="fill:#71717A">&lt;button&gt;</text>
+    <rect x="552" y="958" width="44" height="28" rx="8" fill="#F4F4F5"/>
+    <rect id="btn-flash" x="552" y="958" width="44" height="28" rx="8" fill="#E40C1C" opacity="0"/>
+    <text x="574" y="977" class="mono code" text-anchor="middle" style="fill:#0B0B0D;font-weight:700">+1</text></g>
+  <circle id="ripple" cx="574" cy="972" r="14" fill="none" stroke="#E40C1C" stroke-width="2" opacity="0"
+    style="transform-box:fill-box;transform-origin:center"/>
+  <text x="440" y="1032" class="sans small">Static parts are built once and never touched again.</text>
+
+  <!-- signal chip -->
+  <g id="chip">
+    <rect x="680" y="890" width="126" height="40" rx="20" fill="#1A0A0C" stroke="#E40C1C" stroke-width="1.6"/>
+    <rect id="chip-flash" x="680" y="890" width="126" height="40" rx="20" fill="#E40C1C" fill-opacity="0.5" opacity="0"/>
+    <text id="c0" x="743" y="915" class="mono code" text-anchor="middle" opacity="0" style="fill:#F4F4F5">count = 0</text><text id="c1" x="743" y="915" class="mono code" text-anchor="middle" opacity="0" style="fill:#F4F4F5">count = 1</text><text id="c2" x="743" y="915" class="mono code" text-anchor="middle" opacity="0" style="fill:#F4F4F5">count = 2</text><text id="c3" x="743" y="915" class="mono code" text-anchor="middle" opacity="1" style="fill:#F4F4F5">count = 3</text>
+  </g>
+  <!-- the one wire from the signal to its text node -->
+  <g id="wire">
+    <path id="wire-line" d="M680 910H608" class="wire" stroke-dasharray="80" stroke-dashoffset="0"/>
+    <g id="wire-tip"><path d="M602 910l9-5v10z" fill="#E40C1C"/>
+    <text x="642" y="896" class="sans small" text-anchor="middle" style="fill:#E40C1C">one wire</text></g>
+  </g>
+  <!-- a click goes to the setter -->
+  <g id="tap-path"><path d="M596 972C680 972 743 966 743 938" class="line" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+  <text x="620" y="1000" class="mono small">set_count(count + 1)</text></g>
+
+  <path d="M830 927H862" class="line" marker-end="url(#arrow)"/>
+
+  <!-- step 3: on a change -->
+  <rect x="868" y="802" width="344" height="250" rx="14" class="hot"/>
+  <text x="888" y="832" class="sans eyebrow" style="font-size:12px;letter-spacing:1.5px">ON EVERY CLICK</text>
+  <text x="888" y="862" class="sans title">One write. Nothing re-runs.</text>
+<rect id="step0" x="884" y="882" width="318" height="28" rx="14" fill="#E40C1C" fill-opacity="0.16" stroke="#E40C1C" stroke-opacity="0.6" opacity="0"/><rect id="step1" x="884" y="920" width="318" height="28" rx="14" fill="#E40C1C" fill-opacity="0.16" stroke="#E40C1C" stroke-opacity="0.6" opacity="0"/><rect id="step2" x="884" y="958" width="318" height="28" rx="14" fill="#E40C1C" fill-opacity="0.16" stroke="#E40C1C" stroke-opacity="0.6" opacity="0"/>
+  <circle cx="900" cy="896" r="11" fill="#E40C1C"/>
+  <text x="900" y="900.5" class="sans" font-size="12" font-weight="700" text-anchor="middle" style="fill:#0B0B0D">1</text>
+  <text x="920" y="901" class="sans body"><tspan class="mono" style="fill:#F4F4F5">set_count</tspan> updates the signal</text>
+  <circle cx="900" cy="934" r="11" fill="#E40C1C"/>
+  <text x="900" y="938.5" class="sans" font-size="12" font-weight="700" text-anchor="middle" style="fill:#0B0B0D">2</text>
+  <text x="920" y="939" class="sans body">its one effect re-runs</text>
+  <circle cx="900" cy="972" r="11" fill="#E40C1C"/>
+  <text x="900" y="976.5" class="sans" font-size="12" font-weight="700" text-anchor="middle" style="fill:#0B0B0D">3</text>
+  <text x="920" y="977" class="sans body">it writes exactly one text node</text>
+  <text x="888" y="1020" class="sans small">No diffing, no re-render, no Python</text>
+  <text x="888" y="1038" class="sans small">interpreter: the work was done at build time.</text>
+
+<g id="g-app" opacity="0"><rect x="69" y="201" width="318" height="202" rx="17" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="72" y="204" width="312" height="196" rx="14" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<rect id="scan" x="80" y="0" width="296" height="20" rx="5" fill="#E40C1C" fill-opacity="0.16" opacity="0"/>
+<g id="d-app" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="g-cmd" opacity="0"><rect x="421" y="233" width="170" height="138" rx="17" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="424" y="236" width="164" height="132" rx="14" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="d-cmd" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<rect id="g-box" x="628" y="204" width="584" height="196" rx="16" fill="none" stroke="#E40C1C" stroke-width="1.6" stroke-dasharray="5 5" opacity="0"/>
+<g id="bar" opacity="0"><rect x="648" y="389" width="550" height="3" rx="1.5" fill="#26262B"/><rect id="bar-fill" x="648" y="389" width="550" height="3" rx="1.5" fill="#E40C1C"/></g>
+<g id="g-parse" opacity="0"><rect x="645" y="241" width="128" height="144" rx="15" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="648" y="244" width="122" height="138" rx="12" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="g-analyse" opacity="0"><rect x="785" y="241" width="136" height="144" rx="15" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="788" y="244" width="130" height="138" rx="12" fill="#E40C1C" fill-opacity="0.13" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="d-also" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<rect id="hl-state" x="116" y="294" width="236" height="20" rx="5" fill="#E40C1C" fill-opacity="0.22" stroke="#E40C1C" stroke-width="1.2" opacity="0"/>
+<rect id="hl-h1" x="150" y="336" width="208" height="20" rx="5" fill="#E40C1C" fill-opacity="0.22" stroke="#E40C1C" stroke-width="1.2" opacity="0"/>
+<g id="g-ir" opacity="0"><rect x="933" y="241" width="128" height="144" rx="15" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="936" y="244" width="122" height="138" rx="12" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="g-codegen" opacity="0"><rect x="1073" y="241" width="128" height="144" rx="15" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="1076" y="244" width="122" height="138" rx="12" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="d-explain" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="g-explain" opacity="0"><rect x="625" y="427" width="282" height="118" rx="17" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="628" y="430" width="276" height="112" rx="14" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="d-dev" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="d-build" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="g-build" opacity="0"><rect x="925" y="581" width="290" height="102" rx="17" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="928" y="584" width="284" height="96" rx="14" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="g-dev" opacity="0"><rect x="625" y="581" width="290" height="102" rx="17" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="628" y="584" width="284" height="96" rx="14" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="g-stmt" opacity="0"><rect x="69" y="563" width="522" height="124" rx="17" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="72" y="566" width="516" height="118" rx="14" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="d-down" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="g-once" opacity="0"><rect x="69" y="799" width="306" height="256" rx="17" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="72" y="802" width="300" height="250" rx="14" fill="#E40C1C" fill-opacity="0.13" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="d-mount" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="g-page" opacity="0"><rect x="407" y="799" width="426" height="256" rx="17" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="410" y="802" width="420" height="250" rx="14" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="d-tap0" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="d-wire0" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="d-tap1" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="d-wire1" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="d-tap2" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="d-wire2" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+  <!-- footer -->
+  <text x="640" y="1136" class="sans small" text-anchor="middle" style="fill:#71717A">The model Solid.js and Leptos use, reached from Python.  ·  spidder.in</text>
+  </g>
+
+  <!-- the installed compiler is the command you run -->
+  <path d="M506 224V334" class="wire" marker-end="url(#arrow-red)"/>
+  <text x="518" y="292" class="sans small" style="fill:#E40C1C">you run it as</text>
+<rect x="826" y="50" width="96" height="30" rx="15" fill="#141417" stroke="#2A2A30" stroke-width="1.2"/><text x="874" y="70" class="sans" font-size="13" font-weight="700" text-anchor="middle" fill="#71717A">Install</text><g id="ph0" opacity="0"><rect x="826" y="50" width="96" height="30" rx="15" fill="#E40C1C"/><text x="874" y="70" class="sans" font-size="13" font-weight="700" text-anchor="middle" fill="#FFFFFF">Install</text></g>
+<rect x="932" y="50" width="96" height="30" rx="15" fill="#141417" stroke="#2A2A30" stroke-width="1.2"/><text x="980" y="70" class="sans" font-size="13" font-weight="700" text-anchor="middle" fill="#71717A">Compile</text><g id="ph1" opacity="0"><rect x="932" y="50" width="96" height="30" rx="15" fill="#E40C1C"/><text x="980" y="70" class="sans" font-size="13" font-weight="700" text-anchor="middle" fill="#FFFFFF">Compile</text></g>
+<rect x="1038" y="50" width="96" height="30" rx="15" fill="#141417" stroke="#2A2A30" stroke-width="1.2"/><text x="1086" y="70" class="sans" font-size="13" font-weight="700" text-anchor="middle" fill="#71717A">Mount</text><g id="ph2" opacity="0"><rect x="1038" y="50" width="96" height="30" rx="15" fill="#E40C1C"/><text x="1086" y="70" class="sans" font-size="13" font-weight="700" text-anchor="middle" fill="#FFFFFF">Mount</text></g>
+<rect x="1144" y="50" width="96" height="30" rx="15" fill="#141417" stroke="#2A2A30" stroke-width="1.2"/><text x="1192" y="70" class="sans" font-size="13" font-weight="700" text-anchor="middle" fill="#71717A">Update</text><g id="ph3" opacity="0"><rect x="1144" y="50" width="96" height="30" rx="15" fill="#E40C1C"/><text x="1192" y="70" class="sans" font-size="13" font-weight="700" text-anchor="middle" fill="#FFFFFF">Update</text></g>
+<g id="g-pip" opacity="0"><rect x="37" y="135" width="306" height="92" rx="19" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="40" y="138" width="300" height="86" rx="16" fill="#E40C1C" fill-opacity="0.07" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="d-install" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+<g id="g-rust" opacity="0"><rect x="377" y="135" width="506" height="92" rx="19" fill="none" stroke="#E40C1C" stroke-opacity="0.28" stroke-width="5"/><rect x="380" y="138" width="500" height="86" rx="16" fill="#E40C1C" fill-opacity="0.13" stroke="#E40C1C" stroke-width="2"/></g>
+<g id="d-runas" opacity="0"><circle r="10" fill="#E40C1C" fill-opacity="0.25"/><circle r="4.5" fill="#FF4D5A"/></g>
+</svg>
