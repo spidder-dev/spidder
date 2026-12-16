@@ -59,6 +59,42 @@ pub struct Checked {
     pub problems: Vec<Problem>,
 }
 
+/// The text of files open in an editor, which may differ from what is
+/// saved. `spidder lsp` checks what the developer sees, not the disk: a
+/// file here is read from here, and every other file from the disk. A file
+/// here need not be saved at all, if its folder is.
+#[derive(Clone, Debug, Default)]
+pub struct Unsaved {
+    /// Canonical path to text: see `unsaved_key`.
+    files: HashMap<PathBuf, String>,
+}
+
+impl Unsaved {
+    /// Read `path` as `text`, until it is removed.
+    pub fn set(&mut self, path: &Path, text: String) {
+        self.files.insert(unsaved_key(path).unwrap_or_else(|| path.to_path_buf()), text);
+    }
+
+    /// Read `path` from the disk again.
+    pub fn remove(&mut self, path: &Path) {
+        self.files.remove(&unsaved_key(path).unwrap_or_else(|| path.to_path_buf()));
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+}
+
+/// The key a file is known by in `Unsaved`, the same however its path is
+/// written: canonical if it is saved, else its canonical folder and its name.
+fn unsaved_key(path: &Path) -> Option<PathBuf> {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return Some(canonical);
+    }
+    let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    Some(std::fs::canonicalize(folder).ok()?.join(path.file_name()?))
+}
+
 /// One loaded and analysed file.
 pub struct Module {
     /// The source path, as given or joined from the entry's folder.
@@ -89,7 +125,8 @@ impl Project {
     /// root, as pytest does; each file's JavaScript goes where it sits
     /// under the root.
     pub fn load_test(file: &Path, root: &Path, library: &Library) -> Result<Project, String> {
-        let mut loader = Loader::new(root.to_path_buf(), library);
+        let saved = Unsaved::default();
+        let mut loader = Loader::new(root.to_path_buf(), library, &saved);
         loader.search_beside(file);
         let result = loader.load(file);
         if let Some(problem) = loader.problems.first().or(result.as_ref().err().and_then(|problems| problems.first())) {
@@ -102,7 +139,8 @@ impl Project {
     /// Load `entry`, compiling `spidder.ui` from `library`.
     pub fn load_with(entry: &Path, library: &Library) -> Result<Project, String> {
         let root = entry.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut loader = Loader::new(root, library);
+        let saved = Unsaved::default();
+        let mut loader = Loader::new(root, library, &saved);
         // The first error, as it was found: in a file it imports before
         // the file itself.
         let result = loader.load(entry);
@@ -127,7 +165,13 @@ impl Project {
     /// component: it can be a file of helpers that the app imports.
     /// With `mounted`, `file` is the app's entry and must have a component.
     pub fn check(file: &Path, root: &Path, library: &Library, mounted: bool) -> Checked {
-        let mut loader = Loader::new(root.to_path_buf(), library);
+        Project::check_unsaved(file, root, library, mounted, &Unsaved::default())
+    }
+
+    /// Check as `check` does, reading the files in `unsaved` from there
+    /// rather than from the disk, for an editor checking as you type.
+    pub fn check_unsaved(file: &Path, root: &Path, library: &Library, mounted: bool, unsaved: &Unsaved) -> Checked {
+        let mut loader = Loader::new(root.to_path_buf(), library, unsaved);
         // A test finds what it imports as `spidder test` finds it.
         if file.file_name().is_some_and(|name| analyse::is_test_file(&name.to_string_lossy())) {
             loader.search_beside(file);
