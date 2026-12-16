@@ -119,7 +119,18 @@ fn as_json(files: &[PathBuf], problems: &[Problem]) -> String {
 fn project_of(file: &Path) -> (PathBuf, Option<PathBuf>) {
     let own_folder = file.parent().map(Path::to_path_buf).unwrap_or_default();
     let Ok(absolute) = std::fs::canonicalize(file) else { return (own_folder, None) };
-    for folder in absolute.ancestors().skip(1) {
+    match app_of(&absolute) {
+        Some((root, entry)) => (shown(&root), Some(entry)),
+        None => (own_folder, None),
+    }
+}
+
+/// The app the file at the canonical path `file` belongs to, as
+/// `project_of` finds it: the folder its imports start from and its entry
+/// file, both absolute. `spidder lsp` uses it for a file that may not be
+/// saved yet, so `file` need not exist.
+pub(crate) fn app_of(file: &Path) -> Option<(PathBuf, PathBuf)> {
+    for folder in file.ancestors().skip(1) {
         let pyproject = folder.join("pyproject.toml");
         let is_app = std::fs::read_to_string(&pyproject)
             .is_ok_and(|text| text.lines().any(|line| line.trim() == "[tool.spidder]"));
@@ -129,12 +140,9 @@ fn project_of(file: &Path) -> (PathBuf, Option<PathBuf>) {
         let entry = folder.join(super::setting_in(&pyproject, "entry").unwrap_or_else(|| "app.py".into()));
         let root = entry.parent().map(Path::to_path_buf).unwrap_or_else(|| folder.to_path_buf());
         let root = std::fs::canonicalize(&root).unwrap_or(root);
-        if absolute.starts_with(&root) {
-            return (shown(&root), Some(entry));
-        }
-        break;
+        return file.starts_with(&root).then_some((root, entry));
     }
-    (own_folder, None)
+    None
 }
 
 /// `path` from the current folder, so problems name files as you would.
