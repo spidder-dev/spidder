@@ -4,7 +4,29 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## 0.14.0
+## 0.15.0
+
+Breakpoints on your Python stop where the code runs. No app code needs to
+change: `pip install -U spidder`.
+
+### Changed
+
+- **A breakpoint in a lambda stops when the lambda runs.** On a line such
+  as `button("+", on_click=lambda: set_count(count + 1))`, a breakpoint
+  stopped once, when the page was built, and never on the click; a lambda
+  passed to a component had no place in the source map at all. Now each
+  stops every time it is called. So does a computed value's line, such as
+  `twice = doubled(count)`, each time it is worked out again, and the line
+  of `on_mount`, `on_cleanup`, `every` and `after`, when it runs rather than
+  when it is set up. Errors still point at the same lines. This is how VS
+  Code's JavaScript debugger places a breakpoint; the VS Code extension's
+  next version adds spidder: Debug app, which opens the app under it.
+- **State shows its value in a debugger**: `count` reads
+  `Signal {value: 3, ...}`, not `{get: ƒ, set: ƒ}`. Signals are now a
+  class, which also saves two functions per signal: on the benchmark's
+  table, the JavaScript heap with 1,000 rows went from 2.56 MB to 2.47 MB,
+  and its timings did not change beyond the noise of the runs.
+
 
 Errors as you type, in any editor: `spidder lsp` is a language server.
 No app code needs to change: `pip install -U spidder`.
