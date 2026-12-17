@@ -312,7 +312,7 @@ impl<'a> Analyser<'a> {
                                 return Err(CompileError::new(ErrorKind::ThenExpected, at));
                             }
                             let (params, action) = self.lambda("then", lambda)?;
-                            Callback::Lambda { params, action }
+                            Callback::Lambda { params, action, at: lambda.body.range().start().to_u32() }
                         }
                         // `then=set_user`: the setter gets the server's answer.
                         PyExpr::Name(callee)

@@ -223,10 +223,11 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
         out.push_str(&crate::sourcemap::marker(sig.at));
         // `total = sum(...)`: recalculated when what it reads changes.
         if sig.origin == Origin::Computed {
+            // A breakpoint on its line stops each time it is worked out.
             out.push_str(&format!(
                 "  const {} = __rt.computed(() => {});\n",
                 js_ident(&sig.name),
-                js(&sig.initial),
+                view::stop_in(sig.at, &js(&sig.initial)),
             ));
             continue;
         }
@@ -293,7 +294,8 @@ fn emit_component(ir: &ComponentIR, export: &str, out: &mut String) {
     }
     for item in &ir.lifecycle {
         out.push_str(&crate::sourcemap::marker(item.at));
-        let action = action_js(&item.action);
+        // A breakpoint on its line stops when it runs, not when it is set up.
+        let action = view::stop_in(item.at, &action_js(&item.action));
         let line = match &item.kind {
             LifecycleKind::Mount => format!("__rt.onMount(() => {action})"),
             LifecycleKind::Cleanup => format!("__rt.onCleanup(() => {action})"),

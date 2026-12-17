@@ -1200,14 +1200,32 @@ finds no tests, as pytest does.
 Not yet: the page has no Tailwind CSS, so a class such as `hidden` does not
 hide an element from `visible`.
 
-## Errors point at your Python
+## Errors and breakpoints point at your Python
 
 `spidder dev` writes a source map beside each compiled file, so when the
-running app raises an error, or you set a breakpoint, the browser's
-developer tools show the line in your `.py` file, not the JavaScript
-spidder wrote. Each statement of a helper, each element, computed value and
-lifetime function is mapped to its line; the code that writes an element's
-text or listens to its events maps to the element.
+running app raises an error, the browser's developer tools show the line
+in your `.py` file, not the JavaScript spidder wrote. A breakpoint works the
+same way: set it on a line of your `.py` file in VS Code's JavaScript
+debugger, and the app stops there.
+
+Where a breakpoint on a line stops:
+
+- **A statement in a helper function**: each time it runs.
+- **An element**: when it is built.
+- **A lambda**, such as `on_click=lambda: set_count(count + 1)` or one
+  passed to a component: each time it is called, not when the element is
+  built, even on the element's own line.
+- **A computed value**, such as `twice = doubled(count)`: when it is first
+  worked out, and again each time what it reads changes.
+- **A lifetime function** (`on_mount`, `on_cleanup`, `every`, `after`):
+  when it runs, not when it is set up.
+
+Paused there, the variables are your Python names. A value made with
+`state()` shows as `Signal {value: 3, ...}`: its `value` is what it holds
+now. The code that writes an element's text runs on the element's line,
+so a breakpoint there stops when the element is built, not each time the
+text changes: to stop on a change, put the breakpoint on the lambda or the
+computed value that makes it.
 
 `spidder build --source-map` does the same for a release build: it writes
 `app.js.map` beside the bundle. It is off by default, because the map holds
@@ -1353,7 +1371,7 @@ What each release added is in [CHANGELOG.md](CHANGELOG.md).
 ## Development
 
 ```sh
-cargo test                                        # 359 Rust tests
+cargo test                                        # 360 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 ./tests/run-browser.sh                            # 1425 checks in Chrome, both builds, and the lines below
 ./tests/run-browser.sh firefox                    # the same 1425 in Firefox (and `webkit`: Safari's engine)
@@ -1366,6 +1384,7 @@ python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 node tests/leaks.mjs                              # nothing stays in memory (after run-browser.sh)
 node tests/leaks.mjs --plant                      # and a leak planted on purpose is caught
+node tests/breakpoints.mjs                        # breakpoints on Python lines stop where they should
 cargo run --bin spidder -- examples/tasks.py      # compile an example
 cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload
 cargo run --bin spidder -- explain examples/tasks.py   # print its wires

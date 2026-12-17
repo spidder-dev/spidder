@@ -248,7 +248,7 @@ impl<'a> Explainer<'a> {
         // What lifetime functions read counts like a handler's reads, and a
         // fetch's URL is a wire: it makes the request again.
         for item in &self.component.lifecycle {
-            self.handler_reads(&Callback::Lambda { params: Vec::new(), action: item.action.clone() }, &Context::default());
+            self.handler_reads(&Callback::Lambda { params: Vec::new(), action: item.action.clone(), at: 0 }, &Context::default());
         }
         for fetch in &self.component.fetches {
             let at = self.place(fetch.at);
@@ -265,6 +265,7 @@ impl<'a> Explainer<'a> {
             let read = Callback::Lambda {
                 params: Vec::new(),
                 action: crate::ir::Action::Call { callback: send.function.clone(), args: action },
+                at: 0,
             };
             self.handler_reads(&read, &Context::default());
             if let Some(then) = &send.then {
@@ -318,7 +319,7 @@ impl<'a> Explainer<'a> {
     }
 
     fn handler_reads(&mut self, callback: &Callback, context: &Context) {
-        let Callback::Lambda { params, action } = callback else { return };
+        let Callback::Lambda { params, action, .. } = callback else { return };
         let args: Vec<&Expr> = action.exprs();
         let mut read = Vec::new();
         for arg in args {

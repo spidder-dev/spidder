@@ -20,8 +20,9 @@ pub struct Handler {
 /// A function value: an element's handler, or a callback prop's argument.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Callback {
-    /// `lambda a, b: action`.
-    Lambda { params: Vec<String>, action: Action },
+    /// `lambda a, b: action`. `at` is the byte offset of its body: a
+    /// breakpoint on that line stops when the lambda runs.
+    Lambda { params: Vec<String>, action: Action, at: u32 },
     /// A callback prop passed on unchanged, e.g. `on_click=on_save`.
     Forward(String),
 }
