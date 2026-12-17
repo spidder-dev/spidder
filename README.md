@@ -1329,7 +1329,8 @@ Known gaps worth knowing about:
 - **Light minification.** Release bundles drop comments and indentation but
   do not rename variables, by choice: that keeps the minifier unable to
   change meaning.
-- **Imports stay within the entry file's folder.**
+- **Imports from outside the entry file's folder** need the folder named
+  in `[tool.spidder] paths` (see [Several files](#several-files)).
 - **Python's standard library:** only `quote`, `quote_plus` and
   `urlencode` from `urllib.parse`. `import math` and other modules aren't
   compiled.
