@@ -233,6 +233,33 @@ fn an_edit_to_one_file_shows_in_the_file_importing_it() {
 }
 
 #[test]
+fn an_edit_in_a_shared_folder_shows_in_the_apps_that_import_it() {
+    let dir = app("shared", &[("app/app.py", APP), ("shared/parts.py", PARTS)]);
+    // The app is app/, beside shared/, not the folder holding both.
+    std::fs::rename(dir.join("pyproject.toml"), dir.join("app/pyproject.toml")).unwrap();
+    std::fs::write(dir.join("app/pyproject.toml"), "[tool.spidder]\npaths = [\"../shared\"]\n").unwrap();
+    let (app, parts) = (dir.join("app/app.py"), dir.join("shared/parts.py"));
+    let (mut editor, _) = Editor::start(json!({}));
+    // The app is checked once, with a typo to know when, and closed.
+    let typo = APP.replace("f\"{count}\"", "f\"{coutn}\"");
+    editor.open(&app, &typo);
+    assert_eq!(editor.diagnostics(&app)[0]["code"], "unknown-name");
+    editor.change(&app, APP);
+    assert_eq!(editor.diagnostics(&app), Vec::<Value>::new());
+    editor.notify("textDocument/didClose", json!({ "textDocument": { "uri": uri(&app) } }));
+
+    // parts.py is in no app, but the app that read it is checked with it.
+    editor.open(&parts, PARTS);
+    editor.change(&parts, &PARTS.replace("def Card", "def Panel"));
+    let shown = editor.diagnostics(&app);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!(shown[0]["code"], "no-such-component");
+    editor.change(&parts, PARTS);
+    assert_eq!(editor.diagnostics(&app), Vec::<Value>::new());
+    editor.stop();
+}
+
+#[test]
 fn characters_are_counted_as_spidder_counts_them_if_the_editor_agrees() {
     let dir = app("utf32", &[("app.py", APP), ("parts.py", PARTS)]);
     let file = dir.join("app.py");

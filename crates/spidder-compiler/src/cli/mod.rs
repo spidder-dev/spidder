@@ -111,6 +111,56 @@ fn setting(key: &str) -> Option<String> {
     setting_in(Path::new("pyproject.toml"), key)
 }
 
+/// A list of strings under `[tool.spidder]` in the `pyproject` file, as
+/// `paths = ["../shared", "../lib"]`, on one line or several. A single
+/// string counts as a list of one.
+pub(crate) fn setting_list_in(pyproject: &Path, key: &str) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(pyproject).ok()?;
+    let mut in_section = false;
+    let mut lines = text.lines().map(without_comment);
+    while let Some(line) = lines.next() {
+        if line.starts_with('[') {
+            in_section = line == "[tool.spidder]";
+            continue;
+        }
+        let Some(value) = line.strip_prefix(key).map(str::trim_start).filter(|_| in_section) else { continue };
+        let Some(value) = value.strip_prefix('=') else { continue };
+        let mut value = value.trim().to_string();
+        while value.starts_with('[') && !value.contains(']') {
+            let Some(more) = lines.next() else { break };
+            value.push_str(&more);
+        }
+        return Some(quoted_strings(&value));
+    }
+    None
+}
+
+/// A TOML line, trimmed, without its `#` comment.
+fn without_comment(line: &str) -> String {
+    let mut quote = None;
+    for (at, c) in line.char_indices() {
+        match (c, quote) {
+            ('"' | '\'', None) => quote = Some(c),
+            (c, Some(open)) if c == open => quote = None,
+            ('#', None) => return line[..at].trim().to_string(),
+            _ => {}
+        }
+    }
+    line.trim().to_string()
+}
+
+/// The quoted strings in a TOML value.
+fn quoted_strings(value: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c == '"' || c == '\'' {
+            found.push(chars.by_ref().take_while(|next| *next != c).collect());
+        }
+    }
+    found
+}
+
 /// A string setting under `[tool.spidder]` in the `pyproject` file.
 fn setting_in(pyproject: &Path, key: &str) -> Option<String> {
     let text = std::fs::read_to_string(pyproject).ok()?;
