@@ -99,15 +99,14 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                     ""
                 };
                 let body = match &handler.callback {
-                    Callback::Lambda { params, action } => match params.as_slice() {
-                        [param] => format!(
-                            "{{ {prevent}const {} = {value}; {}; }}",
-                            js_ident(param),
-                            action_js(action)
-                        ),
-                        _ if prevent.is_empty() => action_js(action),
-                        _ => format!("{{ {prevent}{}; }}", action_js(action)),
-                    },
+                    Callback::Lambda { params, action, at } => {
+                        let action = stop_in(*at, &action_js(action));
+                        match params.as_slice() {
+                            [param] => format!("{{ {prevent}const {} = {value}; {action}; }}", js_ident(param)),
+                            _ if prevent.is_empty() => action,
+                            _ => format!("{{ {prevent}{action}; }}"),
+                        }
+                    }
                     // A callback prop may be None (`on_close=None`), which
                     // means "no handler", as it would for the element.
                     Callback::Forward(name) => {
@@ -356,12 +355,18 @@ pub(super) fn options_js(options: &crate::ir::RequestOptions) -> Option<String> 
     (!fields.is_empty()).then(|| format!("{{ {} }}", fields.join(", ")))
 }
 
+/// `code`, run later than the line around it (a handler's body, say), marked
+/// so that a breakpoint on the Python line at `at` stops when it runs.
+pub(super) fn stop_in(at: u32, code: &str) -> String {
+    format!("{}{code}{}", crate::sourcemap::breakpoint(at), crate::sourcemap::resume())
+}
+
 /// A callback passed to a component, as a JavaScript function.
 pub(super) fn callback_js(callback: &Callback) -> String {
     match callback {
-        Callback::Lambda { params, action } => {
+        Callback::Lambda { params, action, at } => {
             let params: Vec<String> = params.iter().map(|param| js_ident(param)).collect();
-            format!("({}) => {}", params.join(", "), action_js(action))
+            format!("({}) => {}", params.join(", "), stop_in(*at, &action_js(action)))
         }
         Callback::Forward(name) => js_ident(name),
     }

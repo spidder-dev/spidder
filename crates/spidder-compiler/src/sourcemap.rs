@@ -10,6 +10,13 @@
 //! element, write its text and listen to its events all map to the line
 //! that wrote the element.
 //!
+//! A breakpoint on a line goes to the earliest JavaScript mapped to the
+//! line's first column that has any (so VS Code's debugger chooses), and
+//! that is where the element is built. Code that runs later for the same
+//! line, such as a handler's body, is marked with `breakpoint`: mapped to
+//! the line's start, so a breakpoint there stops when that code runs, and
+//! followed by `resume`, so what comes after maps where it did.
+//!
 //! The map holds the Python itself (`sourcesContent`), so tools show it
 //! without fetching the `.py` file.
 
@@ -25,6 +32,20 @@ pub fn marker(offset: u32) -> String {
 /// `/*@2:120*/`, for a bundle that holds several files.
 pub fn tag_file(code: &str, file: usize) -> String {
     code.replace(OPEN, &format!("{OPEN}{file}:"))
+}
+
+/// A marker for code that a breakpoint on the line of `offset` should stop
+/// in, written just before that code, in the middle of a line. Unlike
+/// `marker` it changes only the code up to the next marker: end that code
+/// with `resume`.
+pub fn breakpoint(offset: u32) -> String {
+    format!("{OPEN}^{offset}*/")
+}
+
+/// After the code a `breakpoint` marker starts: back to where the line
+/// mapped before it.
+pub fn resume() -> String {
+    format!("{OPEN}$*/")
 }
 
 /// `code` without its markers.
@@ -79,14 +100,28 @@ pub fn extract(code: &str, file: &str, sources: &[Source]) -> (String, String) {
             let end = rest[start..].find("*/").map_or(rest.len(), |end| start + end);
             let inner = &rest[start + OPEN.len()..end];
             rest = &rest[(end + 2).min(rest.len())..];
-            let (source, offset) = match inner.split_once(':') {
-                Some((source, offset)) => (source.parse().unwrap_or(0), offset.parse().unwrap_or(0)),
-                None => (0, inner.parse().unwrap_or(0)),
+            let (source, inner) = match inner.split_once(':') {
+                Some((source, inner)) => (source.parse().unwrap_or(0), inner),
+                None => (0, inner),
             };
-            let Some(lines) = starts.get(source) else { continue };
-            let place = place_of(lines, sources[source].text, offset);
-            let place = (source, place.0, place.1);
-            current = Some(place);
+            let place = if inner == "$" {
+                let Some(place) = current else { continue };
+                place
+            } else {
+                let (point, offset) = match inner.strip_prefix('^') {
+                    Some(offset) => (true, offset),
+                    None => (false, inner),
+                };
+                let Some(lines) = starts.get(source) else { continue };
+                let (line, column) = place_of(lines, sources[source].text, offset.parse().unwrap_or(0));
+                if point {
+                    // The line's start: where a breakpoint on it goes.
+                    (source, line, 0)
+                } else {
+                    current = Some((source, line, column));
+                    (source, line, column)
+                }
+            };
             if empty {
                 continue;
             }
@@ -193,6 +228,28 @@ mod tests {
         // Line 0 -> app.py line 1; line 1 -> line 2, column 4; line 2 carries on.
         assert!(map.contains("\"mappings\":\"AACA;AACI;AAAA;\""), "{map}");
         assert!(map.contains("\"sourcesContent\":[\"x = 1\\ndef f():\\n    return 2\\n\"]"), "{map}");
+    }
+
+    #[test]
+    fn a_breakpoint_marker_claims_its_line_until_resume() {
+        let python = "x = 1\nbutton(on_click=lambda: go())\n";
+        let at_button = python.find("button").unwrap() as u32;
+        let at_go = python.find("go()").unwrap() as u32;
+        let code = format!(
+            "{}const b = 1;\nb.on(() => {}go(){});\nb.done();\n",
+            marker(at_button),
+            breakpoint(at_go),
+            resume()
+        );
+        let (clean, map) = extract(&code, "app.js", &[Source { name: "app.py".into(), text: python }]);
+        assert_eq!(clean, "const b = 1;\nb.on(() => go());\nb.done();\n");
+        assert_eq!(strip(&code), clean);
+        // Line 1: the button, then `go()` at the line's start (column 0),
+        // then the button again; line 2 carries the button on.
+        assert!(map.contains("\"mappings\":\"AACA;AAAA,WAAA,IAAA;AAAA;\""), "{map}");
+        // The same in a release bundle, where each marker names its file.
+        let (_, tagged) = extract(&tag_file(&code, 0), "app.js", &[Source { name: "app.py".into(), text: python }]);
+        assert_eq!(tagged, map);
     }
 
     #[test]

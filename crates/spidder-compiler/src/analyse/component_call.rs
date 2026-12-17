@@ -127,7 +127,8 @@ impl<'a> Analyser<'a> {
                         ));
                     }
                     let (params, action) = self.lambda(&param.name, lambda)?;
-                    Ok(Arg::Callback(Callback::Lambda { params, action }))
+                    let at = lambda.body.range().start().to_u32();
+                    Ok(Arg::Callback(Callback::Lambda { params, action, at }))
                 }
                 PyExpr::Name(name)
                     if self.prop(name.id.as_str())

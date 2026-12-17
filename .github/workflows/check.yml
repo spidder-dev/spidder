@@ -53,6 +53,8 @@ jobs:
       - run: npm ci --prefix tests
       - run: node tests/leaks.mjs
       - run: node tests/leaks.mjs --plant
+      # A breakpoint on a line of Python stops where a debugger's user expects.
+      - run: node tests/breakpoints.mjs
       # Code quoted in docs/ is the real output; a change to the output
       # without a resync fails here. Fix: python3 tools/sync-doc-snippets.py <doc>
       - name: Docs quote the code as it is

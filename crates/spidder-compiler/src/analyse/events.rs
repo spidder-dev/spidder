@@ -36,7 +36,8 @@ impl<'a> Analyser<'a> {
                 }
                 let (params, action) = self.lambda(name, lambda)?;
                 let gives = !params.is_empty();
-                (Callback::Lambda { params, action }, gives)
+                let at = lambda.body.range().start().to_u32();
+                (Callback::Lambda { params, action, at }, gives)
             }
             PyExpr::Name(callee)
                 if self.prop(callee.id.as_str())
@@ -74,7 +75,10 @@ impl<'a> Analyser<'a> {
             }
             // `on_click=upload.cancel`.
             PyExpr::Attribute(attr) => match self.cancel(attr, true) {
-                Some(action) => (Callback::Lambda { params: Vec::new(), action }, false),
+                Some(action) => {
+                    let at = attr.range().start().to_u32();
+                    (Callback::Lambda { params: Vec::new(), action, at }, false)
+                }
                 None => {
                     return Err(CompileError::new(
                         ErrorKind::UnsupportedHandler { name: name.to_string() },

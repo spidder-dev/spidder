@@ -37,27 +37,53 @@ let flushing = false;
 /** How many effects and computed values have been made: each node's `order`. */
 let CREATED = 0;
 
+/**
+ * A reactive value. A class, not a closure, so that a debugger shows what it
+ * holds: `count` in a paused component reads `Signal {value: 3, ...}`.
+ */
+class Signal {
+  constructor(value) {
+    this.value = value;
+    this.subscribers = new Set();
+  }
+
+  get() {
+    // Reading inside an effect is what wires the dependency. This is why
+    // there are no dependency arrays.
+    if (CURRENT) {
+      this.subscribers.add(CURRENT);
+      CURRENT.sources.add(this.subscribers);
+    }
+    return this.value;
+  }
+
+  set(next) {
+    if (Object.is(this.value, next)) return; // Equal values change nothing.
+    this.value = next;
+    for (const sub of this.subscribers) schedule(sub);
+  }
+}
+
 /** Create a reactive value. */
 export function signal(initial) {
-  let value = initial;
-  const subscribers = new Set();
+  return new Signal(initial);
+}
 
-  return {
-    get() {
-      // Reading inside an effect is what wires the dependency. This is why
-      // there are no dependency arrays.
-      if (CURRENT) {
-        subscribers.add(CURRENT);
-        CURRENT.sources.add(subscribers);
-      }
-      return value;
-    },
-    set(next) {
-      if (Object.is(value, next)) return; // Equal values change nothing.
-      value = next;
-      for (const sub of subscribers) schedule(sub);
-    },
-  };
+/**
+ * A computed value as its readers see it: a signal that the calculation
+ * sets, and that raises the calculation's error, if it failed, when read.
+ */
+class Computed extends Signal {
+  constructor() {
+    super(undefined);
+    this.failure = null;
+  }
+
+  get() {
+    const current = super.get();
+    if (this.failure) throw this.failure;
+    return current;
+  }
 }
 
 /** Run `fn` now, and again whenever a signal it read changes. */
@@ -80,23 +106,22 @@ export function effect(fn) {
  * as `undefined` or `NaN`. It recovers when a later calculation succeeds.
  */
 export function computed(fn) {
-  const value = signal(undefined);
+  const value = new Computed();
   let last;
   let first = true;
-  let failure = null;
   const node = {
     fn() {
       let next;
       try {
         next = fn();
       } catch (error) {
-        failure = error;
+        value.failure = error;
         first = true;
         // A new object each time, so whatever reads the value runs, and fails too.
         value.set({});
         throw error;
       }
-      failure = null;
+      value.failure = null;
       // A list or dict that comes out equal changes nothing either.
       if (first || !eq(last, next)) value.set(next);
       first = false;
@@ -109,13 +134,7 @@ export function computed(fn) {
   };
   if (OWNER) OWNER.push(() => dispose(node));
   run(node);
-  return {
-    get() {
-      const current = value.get();
-      if (failure) throw failure;
-      return current;
-    },
-  };
+  return value;
 }
 
 /** Run `fn` without subscribing the current effect to anything it reads. */
@@ -424,13 +443,13 @@ function urlSignals() {
 
 /** `path, query = location()`: the first name. */
 export function urlPath() {
-  return { get: urlSignals().get };
+  return urlSignals();
 }
 
 /** `path, query = location()`: the second name. */
 export function urlQuery() {
   urlSignals();
-  return { get: QUERY.get };
+  return QUERY;
 }
 
 /**

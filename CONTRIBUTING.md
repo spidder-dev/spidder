@@ -104,6 +104,7 @@ cargo test                                     # the Rust tests
 node tests/surgical-dom.mjs                    # one DOM write per update (after run-browser.sh)
 node tests/leaks.mjs                           # nothing stays in memory after components go (after run-browser.sh)
 node tests/leaks.mjs --plant                   # a planted leak is caught, so the check above can fail
+node tests/breakpoints.mjs                     # a breakpoint on a Python line stops where it should (after cargo build)
 pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
 ```
 
