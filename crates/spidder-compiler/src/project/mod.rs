@@ -237,7 +237,7 @@ impl Project {
                     let (_, index) = module.deps.iter().find(|(dep, _)| dep == spec).expect("resolved");
                     relative(here, &self.modules[*index].out)
                 };
-                let marked = codegen::emit_with(&module.analysis.ir, &runtime, &path_of);
+                let marked = codegen::emit_dev(&module.analysis.ir, &runtime, &path_of);
                 // A source map beside each module, back to its own Python.
                 let name = |extension: &str| {
                     module.out.with_extension(extension).file_name().unwrap_or_default().to_string_lossy().to_string()
