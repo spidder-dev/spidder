@@ -81,11 +81,12 @@ cached), so there is nothing to install, and later builds work offline.
 In VS Code, install the [spidder extension](https://marketplace.visualstudio.com/items?itemName=spidder.spidder)
 (`code --install-extension spidder.spidder`; for Cursor and VSCodium it is on
 [Open VSX](https://open-vsx.org/extension/spidder/spidder)): it underlines
-spidder's errors each time you save, with a quick fix for a misspelled name,
+spidder's errors as you type, with a quick fix for a misspelled name,
 shows above each value what it updates on the page, completes Tailwind
-classes in `className`, shows your app beside the code as you work, runs
-your tests from the editor, makes new apps, and runs `spidder dev`, `build`
-and `explain` from the Command Palette. The
+classes in `className`, shows your app beside the code as you work, stops
+at breakpoints on your Python, runs your tests from the editor, makes new
+apps, and runs `spidder dev`, `build` and `explain` from the Command
+Palette. The
 [guide to the extension](https://spidder.in/docs/vscode) shows how to use
 each.
 
@@ -996,11 +997,9 @@ fixed.
 
 In VS Code, the
 [spidder extension](https://marketplace.visualstudio.com/items?itemName=spidder.spidder)
-runs `spidder check` when you open or save a file of the app, and underlines
-each problem where it is. A misspelled name has a quick fix: press `Ctrl+.`
-(`Cmd+.` on a Mac) on it and choose Change to `count`. It checks the file as
-saved, for now; other editors can check as you type with `spidder lsp`,
-below. It is on
+underlines each problem where it is as you type, with `spidder lsp` (below),
+before you save. A misspelled name has a quick fix: press `Ctrl+.`
+(`Cmd+.` on a Mac) on it and choose Change to `count`. It is on
 [Open VSX](https://open-vsx.org/extension/spidder/spidder) too, its code is
 at [spidder-dev/vscode](https://github.com/spidder-dev/vscode), and
 [its guide](https://spidder.in/docs/vscode) covers every feature.
@@ -1206,7 +1205,10 @@ hide an element from `visible`.
 running app raises an error, the browser's developer tools show the line
 in your `.py` file, not the JavaScript spidder wrote. A breakpoint works the
 same way: set it on a line of your `.py` file in VS Code's JavaScript
-debugger, and the app stops there.
+debugger, and the app stops there. With the
+[spidder extension](https://marketplace.visualstudio.com/items?itemName=spidder.spidder)
+(0.5.0 or later), run spidder: Debug app: it serves the app and opens it
+in Chrome under the debugger.
 
 Where a breakpoint on a line stops:
 
