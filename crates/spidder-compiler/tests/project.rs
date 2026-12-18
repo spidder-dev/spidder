@@ -403,3 +403,43 @@ fn source_maps_point_back_at_the_python() {
     // Without a map, the release is what it always was.
     assert_eq!(project.release(), bundle);
 }
+
+#[test]
+fn a_release_split_by_page_puts_each_page_in_a_file_of_its_own() {
+    let card = "@component\ndef Card(title: str):\n    return div(h2(title))\n";
+    let dir = folder("split", &[
+        ("ui.py", card),
+        ("pages/home.py", "from ui import Card\n\n@component\ndef Home():\n    return div(Card(\"Home\"))\n"),
+        ("pages/about.py", "from ui import Card\n\n@component\ndef Team():\n    return p(\"Us\")\n\n@component\ndef About():\n    return div(Card(\"About\"), Team())\n"),
+        ("pages/help.py", "@component\ndef Help():\n    return p(\"Help\")\n"),
+        (
+            "app.py",
+            "from pages.home import Home\nfrom pages.about import About\nfrom pages.help import Help\n\n\
+             @component\ndef App():\n    return div(Help(), Router({\"/\": Home, \"/about\": About, \"/help\": Help}))\n",
+        ),
+    ]);
+    let project = load(&dir, "app.py").expect("loads");
+    let (main, pages) = project.release_split("app.js").expect("splits");
+    let files: Vec<&str> = pages.iter().map(|(file, _)| file.as_str()).collect();
+    // Help is shown outside the Router too, so it stays in the main bundle.
+    assert_eq!(files, ["_pages/Home.js", "_pages/About.js"]);
+    assert!(main.contains(r#"__rt.lazy("./_pages/About.js",(__m)=>__m.About())"#), "{main}");
+    assert!(main.contains("function Card(") && main.contains("function Help("), "{main}");
+    assert!(!main.contains("function Team(") && !main.contains("function About("), "{main}");
+    let about = &pages[1].1;
+    assert!(about.contains(r#"import{__m_ui,__rt}from"../app.js";"#), "{about}");
+    assert!(about.contains("function Team(") && about.contains("export{__x_About as About};"), "{about}");
+    // The main bundle answers every runtime call the pages make.
+    assert!(main.contains("function lazy("), "{main}");
+}
+
+#[test]
+fn a_one_file_app_is_not_split() {
+    let dir = folder("split-one", &[(
+        "app.py",
+        "@component\ndef Home():\n    return p(\"Home\")\n\n@component\ndef App():\n    return Router({\"/\": Home})\n",
+    )]);
+    let project = load(&dir, "app.py").expect("loads");
+    // Each component of the file compiled is exported, so none can wait.
+    assert!(project.release_split("app.js").is_none());
+}
