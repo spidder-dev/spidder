@@ -49,6 +49,28 @@ pub fn import_lines(source: &str) -> Result<Vec<ImportLine>, CompileError> {
     Ok(lines)
 }
 
+/// Every top-level `import math` or `import math as m` of a module of
+/// Python's standard library that spidder compiles: (the name this file
+/// reaches it by, the module). `import urllib.parse` is reached as
+/// `urllib.parse`. `dataclasses` is not one: its names are imported.
+pub(super) fn library_modules(source: &str) -> Result<Vec<(String, String)>, CompileError> {
+    let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
+        CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
+    })?;
+    let mut modules = Vec::new();
+    for stmt in parsed.suite() {
+        let Stmt::Import(import) = stmt else { continue };
+        for alias in &import.names {
+            let module = alias.name.to_string();
+            if module != "dataclasses" && is_library_module(&module) {
+                let local = alias.asname.as_ref().map_or_else(|| module.clone(), |name| name.to_string());
+                modules.push((local, module));
+            }
+        }
+    }
+    Ok(modules)
+}
+
 /// A component defined in another file, as this file imports it.
 #[derive(Clone)]
 pub struct Imported {

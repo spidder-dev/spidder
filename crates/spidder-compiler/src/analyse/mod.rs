@@ -122,6 +122,8 @@ struct FirstPass<'s> {
     signatures: Vec<Signature>,
     imported_count: usize,
     library: Vec<(String, usize)>,
+    constants: Vec<(String, usize)>,
+    modules: Vec<(String, String)>,
     dataclasses: Vec<(String, String)>,
     /// Names imported from `spidder.testing`: (local name, name there).
     testing: Vec<(String, String)>,
@@ -175,6 +177,9 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
     // `from urllib.parse import quote`: Python's own functions, by the names
     // this file gives them.
     let mut library: Vec<(String, usize)> = Vec::new();
+    let mut constants: Vec<(String, usize)> = Vec::new();
+    // `import math`: its functions and values, as `math.sqrt(x)` and `math.pi`.
+    let modules = library_modules(source)?;
     let mut dataclasses: Vec<(String, String)> = Vec::new();
     let mut testing: Vec<(String, String)> = Vec::new();
     for line in import_lines(source)? {
@@ -229,30 +234,19 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
             continue;
         }
         for name in line.names {
-            let found = LIBRARY
+            let function = LIBRARY
                 .iter()
                 .position(|function| function.module == line.module && function.name == name.name);
-            let Some(index) = found else {
-                let supported: Vec<String> = LIBRARY
-                    .iter()
-                    .filter(|function| function.module == line.module)
-                    .map(|function| format!("`{}`", function.name))
-                    .collect();
-                let suggestion = crate::error::closest(
-                    &name.name,
-                    LIBRARY.iter().filter(|function| function.module == line.module).map(|function| function.name),
-                );
-                return Err(CompileError::new(
-                    ErrorKind::UnsupportedLibraryName {
-                        module: line.module.clone(),
-                        name: name.name,
-                        supported: supported.join(", "),
-                    },
-                    TextSize::new(name.at),
-                )
-                .suggest(suggestion));
-            };
-            library.push((name.local, index));
+            let constant = LIBRARY_CONSTANTS
+                .iter()
+                .position(|constant| constant.module == line.module && constant.name == name.name);
+            match (function, constant) {
+                (Some(index), _) => library.push((name.local, index)),
+                (None, Some(index)) => constants.push((name.local, index)),
+                (None, None) => {
+                    return Err(unsupported_library_name(&line.module, &name.name, TextSize::new(name.at)));
+                }
+            }
         }
     }
 
@@ -309,6 +303,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         };
         let mut analyser = Analyser::new(&signatures);
         analyser.library = &library;
+        analyser.constants = &constants;
+        analyser.modules = &modules;
         analyser.dataclasses = &dataclasses;
         analyser.testing = &testing;
         analyser.test_file = tests;
@@ -428,6 +424,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         signatures,
         imported_count,
         library,
+        constants,
+        modules,
         dataclasses,
         testing,
         tests,
@@ -437,6 +435,22 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         shared,
         unresolved,
     })
+}
+
+/// `name` is not one spidder compiles from the standard-library `module`:
+/// an error listing what it does compile, with the closest as a suggestion.
+pub(super) fn unsupported_library_name(module: &str, name: &str, at: TextSize) -> CompileError {
+    let supported: Vec<String> = library_names(module).map(|name| format!("`{name}`")).collect();
+    let suggestion = crate::error::closest(name, library_names(module));
+    CompileError::new(
+        ErrorKind::UnsupportedLibraryName {
+            module: module.to_string(),
+            name: name.to_string(),
+            supported: supported.join(", "),
+        },
+        at,
+    )
+    .suggest(suggestion)
 }
 
 impl FirstPass<'_> {
@@ -449,6 +463,8 @@ impl FirstPass<'_> {
             mut signatures,
             imported_count,
             library,
+            constants,
+            modules,
             dataclasses,
             testing,
             tests,
@@ -463,6 +479,8 @@ impl FirstPass<'_> {
             let mut analyser = Analyser::new(&signatures);
             analyser.unresolved = &unresolved;
             analyser.library = &library;
+            analyser.constants = &constants;
+            analyser.modules = &modules;
             analyser.dataclasses = &dataclasses;
             analyser.testing = &testing;
             analyser.test_file = tests;
@@ -588,6 +606,12 @@ struct Analyser<'a> {
     /// Functions imported from Python's standard library: (local name,
     /// index in `LIBRARY`).
     library: &'a [(String, usize)],
+    /// Values imported from Python's standard library, as `from math import
+    /// pi`: (local name, index in `LIBRARY_CONSTANTS`).
+    constants: &'a [(String, usize)],
+    /// Modules of Python's standard library imported whole, as `import
+    /// math`: (the name this file reaches it by, the module).
+    modules: &'a [(String, String)],
     /// Names imported from `dataclasses`: (local name, name there).
     dataclasses: &'a [(String, String)],
     /// Functions the body defines, callable from handlers, with the most
@@ -617,6 +641,8 @@ impl<'a> Analyser<'a> {
             locals: Vec::new(),
             unresolved: &[],
             library: &[],
+            constants: &[],
+            modules: &[],
             dataclasses: &[],
             functions: Vec::new(),
             senders: Vec::new(),
@@ -703,6 +729,8 @@ impl<'a> Analyser<'a> {
         names.extend(self.functions.iter().map(|(name, _)| name.as_str()));
         names.extend(self.components.iter().filter(|signature| !signature.is_component()).map(Signature::name));
         names.extend(self.library.iter().map(|(name, _)| name.as_str()));
+        names.extend(self.constants.iter().map(|(name, _)| name.as_str()));
+        names.extend(self.modules.iter().map(|(name, _)| name.as_str()));
         names.extend(self.dataclasses.iter().map(|(name, _)| name.as_str()));
         names.extend(self.testing.iter().map(|(name, _)| name.as_str()));
         names

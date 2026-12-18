@@ -1858,6 +1858,8 @@ export function str(value) {
   if (value === false) return "False";
   if (value === null || value === undefined) return "None";
   if (Array.isArray(value) || isDict(value) || isSet(value) || isRecord(value)) return repr(value);
+  // `inf` and `nan`, as Python writes them, not `Infinity` and `NaN`.
+  if (typeof value === "number" && !Number.isFinite(value)) return value > 0 ? "inf" : value < 0 ? "-inf" : "nan";
   return String(value);
 }
 
@@ -2596,6 +2598,333 @@ export function pyUrlencode(query, doseq = false, safe = "") {
     for (const item of items) out.push(k + "=" + encode(item));
   }
   return out.join("&");
+}
+
+// --- math --------------------------------------------------------------------
+//
+// `import math`, as CPython's mathmodule.c does it: the same answers, and the
+// same errors with the same messages. Numbers are JavaScript's: whole floats
+// are indistinguishable from ints, and ints past 2**53 are not exact.
+
+/** A float as Python's `repr()` writes it, for messages: `-1.0`, `1e-05`, `inf`. */
+function mathFloatText(x) {
+  if (Number.isNaN(x)) return "nan";
+  if (!Number.isFinite(x)) return x > 0 ? "inf" : "-inf";
+  if (x === 0) return Object.is(x, -0) ? "-0.0" : "0.0";
+  const [mantissa, power] = x.toExponential().split("e");
+  const exponent = Number(power);
+  if (exponent < -4 || exponent >= 16) {
+    return `${mantissa}e${exponent < 0 ? "-" : "+"}${String(Math.abs(exponent)).padStart(2, "0")}`;
+  }
+  const text = String(x);
+  return text.includes(".") ? text : text + ".0";
+}
+
+/** A math function's number: an int, float or bool, else Python's TypeError. */
+function mathReal(value) {
+  if (!isNum(value)) throw pyError("TypeError", `must be real number, not ${typeOf(value)}`);
+  return Number(value);
+}
+
+/** A whole number from a float, as `floor()` and friends give one. */
+function mathWhole(x) {
+  if (Number.isNaN(x)) throw pyError("ValueError", "cannot convert float NaN to integer");
+  if (!Number.isFinite(x)) throw pyError("OverflowError", "cannot convert float infinity to integer");
+  return x || 0;
+}
+
+/** A result that overflowed from finite arguments: Python's OverflowError. */
+function mathRanged(result, ...args) {
+  if (!Number.isFinite(result) && !Number.isNaN(result) && args.every(Number.isFinite)) {
+    throw pyError("OverflowError", "math range error");
+  }
+  return result;
+}
+
+const mathDomain = () => pyError("ValueError", "math domain error");
+
+/** `math.ceil()`. */
+export function pyMathCeil(x) {
+  return mathWhole(Math.ceil(mathReal(x)));
+}
+
+/** `math.floor()`. */
+export function pyMathFloor(x) {
+  return mathWhole(Math.floor(mathReal(x)));
+}
+
+/** `math.trunc()`. */
+export function pyMathTrunc(x) {
+  if (!isNum(x)) throw pyError("TypeError", `type ${typeOf(x)} doesn't define __trunc__ method`);
+  return mathWhole(Math.trunc(Number(x)));
+}
+
+/** `math.fabs()`. */
+export function pyMathFabs(x) {
+  return Math.abs(mathReal(x));
+}
+
+/** `math.copysign()`. */
+export function pyMathCopysign(x, y) {
+  const [magnitude, sign] = [Math.abs(mathReal(x)), mathReal(y)];
+  return sign < 0 || Object.is(sign, -0) ? -magnitude : magnitude;
+}
+
+/** `math.fmod()`: C's remainder, with the sign of `x`, unlike `%`. */
+export function pyMathFmod(x, y) {
+  [x, y] = [mathReal(x), mathReal(y)];
+  if ((!Number.isFinite(x) && !Number.isNaN(x) && Number.isFinite(y)) || (y === 0 && !Number.isNaN(x))) {
+    throw mathDomain();
+  }
+  return x % y;
+}
+
+/** `math.isfinite()`, `math.isinf()`, `math.isnan()`. */
+export function pyMathIsfinite(x) {
+  return Number.isFinite(mathReal(x));
+}
+export function pyMathIsinf(x) {
+  x = mathReal(x);
+  return !Number.isFinite(x) && !Number.isNaN(x);
+}
+export function pyMathIsnan(x) {
+  return Number.isNaN(mathReal(x));
+}
+
+/** `math.isclose(a, b, *, rel_tol=1e-09, abs_tol=0.0)`. */
+export function pyMathIsclose(a, b, relTol = 1e-9, absTol = 0) {
+  [a, b, relTol, absTol] = [mathReal(a), mathReal(b), mathReal(relTol), mathReal(absTol)];
+  if (relTol < 0 || absTol < 0) throw pyError("ValueError", "tolerances must be non-negative");
+  if (a === b) return true;
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  const diff = Math.abs(b - a);
+  return diff <= Math.abs(relTol * b) || diff <= Math.abs(relTol * a) || diff <= absTol;
+}
+
+/** `math.gcd(*integers)`. */
+export function pyMathGcd(...numbers) {
+  let result = 0;
+  for (const number of numbers) {
+    let [a, b] = [Math.abs(result), Math.abs(integer(number))];
+    while (b) [a, b] = [b, a % b];
+    result = a;
+  }
+  return result;
+}
+
+/** `math.lcm(*integers)`. */
+export function pyMathLcm(...numbers) {
+  let result = 1;
+  for (const number of numbers) {
+    const n = Math.abs(integer(number));
+    result = result === 0 || n === 0 ? 0 : (result / pyMathGcd(result, n)) * n;
+  }
+  return result;
+}
+
+/** `math.factorial()`. */
+export function pyMathFactorial(n) {
+  n = integer(n);
+  if (n < 0) throw pyError("ValueError", "factorial() not defined for negative values");
+  let result = 1;
+  for (let i = 2; i <= n; i++) result *= i;
+  return result;
+}
+
+/** `math.comb()`. */
+export function pyMathComb(n, k) {
+  [n, k] = [integer(n), integer(k)];
+  if (n < 0) throw pyError("ValueError", "n must be a non-negative integer");
+  if (k < 0) throw pyError("ValueError", "k must be a non-negative integer");
+  if (k > n) return 0;
+  k = Math.min(k, n - k);
+  let result = 1;
+  // Each step's result is itself a binomial coefficient, so the division is exact.
+  for (let i = 1; i <= k; i++) result = (result * (n - k + i)) / i;
+  return result;
+}
+
+/** `math.perm(n, k=None)`. */
+export function pyMathPerm(n, k = null) {
+  if (k === null) return pyMathFactorial(n);
+  [n, k] = [integer(n), integer(k)];
+  if (n < 0) throw pyError("ValueError", "n must be a non-negative integer");
+  if (k < 0) throw pyError("ValueError", "k must be a non-negative integer");
+  if (k > n) return 0;
+  let result = 1;
+  for (let i = n - k + 1; i <= n; i++) result *= i;
+  return result;
+}
+
+/** `math.isqrt()`: the largest whole number whose square is at most `n`. */
+export function pyMathIsqrt(n) {
+  n = integer(n);
+  if (n < 0) throw pyError("ValueError", "isqrt() argument must be nonnegative");
+  let root = Math.floor(Math.sqrt(n));
+  while (root * root > n) root--;
+  while ((root + 1) * (root + 1) <= n) root++;
+  return root;
+}
+
+/** `math.prod(iterable, *, start=1)`: Python's `*` along it. */
+export function pyMathProd(iterable, start = 1) {
+  let result = start;
+  for (const item of toList(iterable)) result = pyMul(result, item);
+  return result;
+}
+
+/** `math.hypot(*coordinates)`. */
+export function pyMathHypot(...coordinates) {
+  const values = coordinates.map(mathReal);
+  if (values.some((x) => !Number.isFinite(x) && !Number.isNaN(x))) return Infinity;
+  return Math.hypot(...values);
+}
+
+/** `math.dist(p, q)`: the distance between two points. */
+export function pyMathDist(p, q) {
+  const [a, b] = [[...toList(p)], [...toList(q)]];
+  if (a.length !== b.length) {
+    throw pyError("ValueError", "both points must have the same number of dimensions");
+  }
+  return pyMathHypot(...a.map((x, i) => mathReal(x) - mathReal(b[i])));
+}
+
+/** `math.sqrt()`. */
+export function pyMathSqrt(x) {
+  x = mathReal(x);
+  if (x < 0) throw pyError("ValueError", `expected a nonnegative input, got ${mathFloatText(x)}`);
+  return Math.sqrt(x);
+}
+
+/** `math.cbrt()`. */
+export function pyMathCbrt(x) {
+  return Math.cbrt(mathReal(x));
+}
+
+/** `math.exp()`, `math.exp2()`, `math.expm1()`. */
+export function pyMathExp(x) {
+  x = mathReal(x);
+  return mathRanged(Math.exp(x), x);
+}
+export function pyMathExp2(x) {
+  x = mathReal(x);
+  return mathRanged(2 ** x, x);
+}
+export function pyMathExpm1(x) {
+  x = mathReal(x);
+  return mathRanged(Math.expm1(x), x);
+}
+
+/** A logarithm's argument: positive, else Python's ValueError. */
+function mathPositive(x) {
+  x = mathReal(x);
+  if (x <= 0) throw pyError("ValueError", "expected a positive input");
+  return x;
+}
+
+/** `math.log(x, base=e)`. */
+export function pyMathLog(x, base = null) {
+  const number = Math.log(mathPositive(x));
+  if (base === null) return number;
+  const divisor = Math.log(mathPositive(base));
+  if (divisor === 0) throw pyError("ZeroDivisionError", "division by zero");
+  return number / divisor;
+}
+
+/** `math.log2()`, `math.log10()`, `math.log1p()`. */
+export function pyMathLog2(x) {
+  return Math.log2(mathPositive(x));
+}
+export function pyMathLog10(x) {
+  return Math.log10(mathPositive(x));
+}
+export function pyMathLog1p(x) {
+  x = mathReal(x);
+  if (x <= -1) throw pyError("ValueError", `expected argument value > -1, got ${mathFloatText(x)}`);
+  return Math.log1p(x);
+}
+
+/** `math.pow()`: always a float, with C's special cases, unlike `**`. */
+export function pyMathPow(x, y) {
+  [x, y] = [mathReal(x), mathReal(y)];
+  if (y === 0 || x === 1 || (x === -1 && !Number.isFinite(y) && !Number.isNaN(y))) return 1;
+  if (Number.isFinite(x) && Number.isFinite(y)) {
+    if ((x === 0 && y < 0) || (x < 0 && !Number.isInteger(y))) throw mathDomain();
+  }
+  return mathRanged(x ** y, x, y);
+}
+
+/** A trigonometric function's argument: finite, else Python's ValueError. */
+function mathFinite(x) {
+  x = mathReal(x);
+  if (!Number.isFinite(x) && !Number.isNaN(x)) {
+    throw pyError("ValueError", `expected a finite input, got ${mathFloatText(x)}`);
+  }
+  return x;
+}
+
+/** An inverse sine or cosine's argument: from -1 to 1. */
+function mathUnit(x) {
+  x = mathReal(x);
+  if (Math.abs(x) > 1) {
+    throw pyError("ValueError", `expected a number in range from -1 up to 1, got ${mathFloatText(x)}`);
+  }
+  return x;
+}
+
+/** `math.sin()` and the rest of the trigonometric and hyperbolic functions. */
+export function pyMathSin(x) {
+  return Math.sin(mathFinite(x));
+}
+export function pyMathCos(x) {
+  return Math.cos(mathFinite(x));
+}
+export function pyMathTan(x) {
+  return Math.tan(mathFinite(x));
+}
+export function pyMathAsin(x) {
+  return Math.asin(mathUnit(x));
+}
+export function pyMathAcos(x) {
+  return Math.acos(mathUnit(x));
+}
+export function pyMathAtan(x) {
+  return Math.atan(mathReal(x));
+}
+export function pyMathAtan2(y, x) {
+  return Math.atan2(mathReal(y), mathReal(x));
+}
+export function pyMathSinh(x) {
+  x = mathReal(x);
+  return mathRanged(Math.sinh(x), x);
+}
+export function pyMathCosh(x) {
+  x = mathReal(x);
+  return mathRanged(Math.cosh(x), x);
+}
+export function pyMathTanh(x) {
+  return Math.tanh(mathReal(x));
+}
+export function pyMathAsinh(x) {
+  return Math.asinh(mathReal(x));
+}
+export function pyMathAcosh(x) {
+  x = mathReal(x);
+  if (x < 1) throw pyError("ValueError", `expected argument value not less than 1, got ${mathFloatText(x)}`);
+  return Math.acosh(x);
+}
+export function pyMathAtanh(x) {
+  x = mathReal(x);
+  if (Math.abs(x) >= 1) throw pyError("ValueError", `expected a number between -1 and 1, got ${mathFloatText(x)}`);
+  return Math.atanh(x);
+}
+
+/** `math.degrees()` and `math.radians()`, with CPython's constants. */
+export function pyMathDegrees(x) {
+  return mathReal(x) * (180 / Math.PI);
+}
+export function pyMathRadians(x) {
+  return mathReal(x) * (Math.PI / 180);
 }
 
 // --- Statements in helper functions ----------------------------------------
