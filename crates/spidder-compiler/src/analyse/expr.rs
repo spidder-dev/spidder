@@ -648,6 +648,18 @@ impl<'a> Analyser<'a> {
         self.library.iter().find(|(local, _)| local == id).map(|(_, index)| *index)
     }
 
+    /// The standard-library function a call is to, by either spelling:
+    /// `sqrt(x)` after `from math import sqrt`, or `math.sqrt(x)` after
+    /// `import math`.
+    pub(super) fn library_function(&self, call: &ast::ExprCall) -> Option<&'static LibraryFunction> {
+        if let Some(index) = self.library_of(call) {
+            return Some(&LIBRARY[index]);
+        }
+        let PyExpr::Attribute(attribute) = call.func.as_ref() else { return None };
+        let module = self.module_of(&attribute.value)?;
+        LIBRARY.iter().find(|function| function.module == module && function.name == attribute.attr.as_str())
+    }
+
     /// The standard-library module `expr` names, if the file imported it
     /// whole under that name and nothing here hides it: `math` after
     /// `import math`, `m` after `import math as m`.
@@ -671,6 +683,16 @@ impl<'a> Analyser<'a> {
         let problem = |problem: String| {
             CompileError::new(ErrorKind::LibraryCall { function: function.name.to_string(), problem }, offset)
         };
+        // `shuffle(items)` changes the list itself: a helper does it, on a
+        // list of its own, as a line of its own (`statements.rs`).
+        if function.runtime == "pyRandomShuffle" {
+            return Err(problem(
+                "changes a list in place, so here it would change a value without the page knowing. \
+                 For a shuffled copy, use `sample(items, len(items))`; to shuffle a list in place, \
+                 do it in a helper, on a list the helper made, as a line of its own"
+                    .into(),
+            ));
+        }
         // `gcd(12, 18, 24)`: any number, by position.
         if function.variadic {
             if !call.arguments.keywords.is_empty() {

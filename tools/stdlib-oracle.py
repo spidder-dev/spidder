@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Write the answers spidder's compiled math helpers must give, from CPython.
+"""Write the answers spidder's standard-library helpers must give, from CPython.
 
-Runs every case below on tests/fixtures/parts/maths.py in CPython, and writes
-what each returned, or the exception it raised and its message.
-tests/maths.mjs then runs the same calls on what spidder compiled.
+Runs every case below on its module's helpers (tests/fixtures/parts/maths.py
+for math, randoms.py for random) in CPython, and writes what each returned,
+or the exception it raised and its message. tests/stdlib.mjs then runs the
+same calls on what spidder compiled.
 
-    python3 tools/maths-oracle.py          # rewrite the answers
-    python3 tools/maths-oracle.py --check  # fail if they are out of date
+    python3 tools/stdlib-oracle.py          # rewrite the answers
+    python3 tools/stdlib-oracle.py --check  # fail if they are out of date
 
 JSON has no inf or nan: in arguments and answers they are {"float": "inf"}.
 """
@@ -18,13 +19,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "tests" / "fixtures" / "parts" / "maths.py"
-OUT = ROOT / "tests" / "fixtures" / "data" / "maths-oracle.json"
+PARTS = ROOT / "tests" / "fixtures" / "parts"
+OUT = ROOT / "tests" / "fixtures" / "data" / "stdlib-oracle.json"
 
 INF, NINF, NAN = {"float": "inf"}, {"float": "-inf"}, {"float": "nan"}
 
-# (function, arguments).
-CASES = [
+# For math: (function, arguments).
+MATH = [
     ("constants", []), ("shown", [INF]), ("shown", [NINF]), ("shown", [NAN]), ("shown", [1.5]),
     ("in_list", [INF]), ("in_list", [NAN]),
     ("ceil", [2.1]), ("ceil", [-0.5]), ("ceil", [3]), ("ceil", [True]), ("ceil", [INF]), ("ceil", [NAN]),
@@ -80,6 +81,39 @@ CASES = [
     ("disc", [2]), ("disc", [0.5]), ("disc", ["a"]), ("shadowed", [1]),
 ]
 
+# For random: each helper seeds first, so the answers are CPython's numbers.
+BIG = 2**40 + 5
+RANDOM = [
+    ("floats", [0, 3]), ("floats", [1, 3]), ("floats", [42, 5]), ("floats", [-7, 2]), ("floats", [BIG, 2]),
+    ("floats", [True, 2]), ("floats", [12345678901234, 2]), ("floats", [4294967295, 1]), ("floats", [4294967296, 1]),
+    ("floats", [2.0, 1]), ("floats", [2.5, 1]), ("floats", ["a", 1]),
+    ("words", [5]), ("words", [99]),
+    ("bits", [3, 0]), ("bits", [3, 1]), ("bits", [3, 31]), ("bits", [3, 32]), ("bits", [3, 33]), ("bits", [3, 53]),
+    ("bits", [3, -1]), ("bits", [3, 1.5]),
+    ("ints", [1, 1, 6]), ("ints", [2, -10, 10]), ("ints", [3, 5, 5]), ("ints", [4, 0, 2**40]), ("ints", [5, 6, 1]),
+    ("ints", [6, 1.5, 3]), ("ints", [7, 1, "6"]),
+    ("below", [1, 10]), ("below", [2, 1]), ("below", [3, 1000003]), ("below", [4, 0]), ("below", [5, -5]), ("below", [6, 1.5]),
+    ("stepped", [1, 0, 100, 7]), ("stepped", [2, 10, 0, -3]), ("stepped", [3, 3, 10, 1]), ("stepped", [4, 3, 3, 1]),
+    ("stepped", [5, 0, 10, 0]), ("stepped", [6, 0, 10, -1]), ("stepped", [7, 0, 10, 2.5]),
+    ("step_without_stop", [1, 10, 2]),
+    ("picks", [1, ["a", "b", "c"]]), ("picks", [2, "xyz"]), ("picks", [3, []]), ("picks", [4, {"a": 1}]), ("picks", [5, 5]),
+    ("shuffled", [1, [1, 2, 3, 4, 5, 6, 7, 8]]), ("shuffled", [2, []]), ("shuffled", [3, ["a"]]), ("shuffled", [4, "abc"]),
+    ("sampled", [1, ["a", "b", "c", "d", "e"], 3]), ("sampled", [2, list(range(100)), 10]), ("sampled", [3, "abcdefgh", 8]),
+    ("sampled", [4, [1, 2], 0]), ("sampled", [5, [1, 2], 3]), ("sampled", [6, [1, 2], -1]), ("sampled", [7, [1, 2], 1.5]),
+    ("sampled", [8, [1, 2], "1"]), ("sampled", [9, list(range(30)), 6]),
+    ("sampled_counts", [1, ["x", "y"], [3, 1], 4]), ("sampled_counts", [2, ["x", "y"], [1], 1]),
+    ("sampled_counts", [3, ["x"], [1.5], 1]), ("sampled_counts", [4, ["x"], [-1], 1]), ("sampled_counts", [5, ["x", "y"], [50, 50], 6]),
+    ("sampled_range", [1, 1000000, 5]), ("sampled_range", [2, 10, 10]),
+    ("chosen", [1, ["a", "b", "c"], 5]), ("chosen", [2, "xy", 3]), ("chosen", [3, [], 1]), ("chosen", [4, ["a"], 0]),
+    ("weighted", [1, ["a", "b", "c"], [1, 2, 7], 8]), ("weighted", [2, ["a", "b"], [0.5, 0.25], 4]), ("weighted", [3, ["a"], [0], 1]),
+    ("weighted", [4, ["a", "b"], [1], 1]), ("weighted", [5, ["a"], [{"float": "inf"}], 1]), ("weighted", [6, [], [], 1]),
+    ("cumulative", [1, ["a", "b", "c"], [1, 3, 10], 6]), ("both_weights", [1]), ("weights_as_k", [1]),
+    ("uniforms", [1, 0, 10]), ("uniforms", [2, -1.5, 1.5]), ("uniforms", [3, 5, 5]), ("uniforms", [4, "a", "b"]),
+    ("reseeded", [11]), ("dice", [7]), ("dice", [8]),
+]
+
+MODULES = {"maths": MATH, "randoms": RANDOM}
+
 
 def decode(value):
     if isinstance(value, dict) and set(value) == {"float"}:
@@ -98,19 +132,22 @@ def encode(value):
 
 
 def answers():
-    spec = importlib.util.spec_from_file_location("maths", SOURCE)
-    maths = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(maths)
-    out = []
-    for name, args in CASES:
-        case = {"call": name, "args": args}
-        try:
-            case["ok"] = encode(getattr(maths, name)(*decode(json.loads(json.dumps(args)))))
-        except Exception as error:  # noqa: BLE001 - the exception is the answer
-            case["error"] = type(error).__name__
-            case["message"] = str(error)
-        out.append(case)
-    return {"python": sys.version.split()[0], "cases": out}
+    modules = {}
+    for module, cases in MODULES.items():
+        spec = importlib.util.spec_from_file_location(module, PARTS / f"{module}.py")
+        helpers = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helpers)
+        out = []
+        for name, args in cases:
+            case = {"call": name, "args": args}
+            try:
+                case["ok"] = encode(getattr(helpers, name)(*decode(json.loads(json.dumps(args)))))
+            except Exception as error:  # noqa: BLE001 - the exception is the answer
+                case["error"] = type(error).__name__
+                case["message"] = str(error)
+            out.append(case)
+        modules[module] = out
+    return {"python": sys.version.split()[0], "modules": modules}
 
 
 def main():
@@ -120,10 +157,10 @@ def main():
         # The CPython version may differ; the answers may not.
         strip = lambda data: {**json.loads(data), "python": None}  # noqa: E731
         if not current or strip(current) != strip(text):
-            sys.exit(f"{OUT.relative_to(ROOT)} is out of date: run python3 tools/maths-oracle.py")
+            sys.exit(f"{OUT.relative_to(ROOT)} is out of date: run python3 tools/stdlib-oracle.py")
         return
     OUT.write_text(text)
-    print(f"wrote {len(CASES)} answers to {OUT.relative_to(ROOT)}")
+    print(f"wrote {sum(map(len, MODULES.values()))} answers to {OUT.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

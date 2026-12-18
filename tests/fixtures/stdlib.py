@@ -1,17 +1,19 @@
-"""Python's math module, from parts/maths.py.
+"""Python's standard library, from parts/maths.py and parts/randoms.py.
 
-Compiling this compiles parts/maths.py too; tests/maths.mjs then checks every
+Compiling this compiles those files too; tests/stdlib.mjs then checks every
 helper there against CPython.
 """
 
 from parts.maths import constants, disc, root
+from parts.randoms import dice
 from spidder import component, li, ul
 
 
 @component
-def Maths():
+def Stdlib():
     return ul(
         li(disc(2), className="disc"),
         li(str(root(2)), className="root"),
         li(str(constants()), className="constants"),
+        li(dice(7), className="dice"),
     )

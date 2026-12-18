@@ -393,7 +393,7 @@ def Invoice():
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
-| Standard library | `import math` (see [Python's `math`](#pythons-math)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
+| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
@@ -494,7 +494,7 @@ components, helpers and constants:
 
 Each gives CPython's answer and raises CPython's error, with its message:
 `math.sqrt(-1)` raises `ValueError: expected a nonnegative input, got
--1.0`. 250 calls are checked against CPython (`tests/maths.mjs`). Three
+-1.0`. 250 calls are checked against CPython (`tests/stdlib.mjs`). Three
 differences:
 
 - **A logarithm, root or sine may differ in its last binary digit.** The
@@ -512,6 +512,40 @@ An app that does not import `math` ships none of it, and one that does
 ships only the functions it calls. A function spidder does not compile yet,
 such as `math.fsum` or `math.gamma`, is a compile error that lists the ones
 it does.
+
+### Python's `random`
+
+```python
+import random
+from random import choice, randint
+
+def deal(cards):
+    mine = list(cards)
+    random.shuffle(mine)
+    return mine[:5]
+
+button("Roll", on_click=lambda: set_roll(randint(1, 6)))
+```
+
+`random`, `uniform`, `randint`, `randrange`, `choice`, `choices` (with
+`weights=`, `cum_weights=` and `k=`), `sample` (with `counts=`),
+`shuffle`, `seed` and `getrandbits` work, by either kind of import. They
+are CPython's own: the same generator (the Mersenne Twister), seeded the
+same way, and the same steps on top of it, so after `random.seed(42)`,
+`random.randint(1, 6)` gives what CPython gives, and so does every call
+after it. The errors are CPython's too. Unseeded, the numbers come from the
+browser's crypto randomness, as CPython's come from the system's. 88 calls
+are checked against CPython, value for value (`tests/stdlib.mjs`).
+
+- **`shuffle(x)` changes the list itself**, so a helper does it, on a list
+  it made, as a line of its own: `mine = list(cards)`, then
+  `random.shuffle(mine)`. On a component's value it is a compile error that
+  says so; `random.sample(items, len(items))` gives a shuffled copy.
+- **`seed()` takes an int or `None`.** CPython also takes text or a float
+  with a fractional part; spidder raises `TypeError` for those. Ints past
+  2\*\*53 are not exact, so they seed as their nearest float would.
+- **The generator is one for the whole page**, as CPython's is one for the
+  whole program: a seed in one helper changes what every later call gives.
 
 ## Lifetime and data
 
@@ -1416,7 +1450,7 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, `import math`, `@dataclass` records (fields, defaults, `replace`
+string and dict methods, `import math` and `random`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`; methods and inheritance not yet), computed values,
 constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
@@ -1449,10 +1483,10 @@ Known gaps worth knowing about:
   change meaning.
 - **Imports from outside the entry file's folder** need the folder named
   in `[tool.spidder] paths` (see [Several files](#several-files)).
-- **Python's standard library:** only `math` (most of it, see
-  [Python's `math`](#pythons-math)) and `quote`, `quote_plus` and
-  `urlencode` from `urllib.parse`. `random`, `json`, `datetime` and other
-  modules aren't compiled yet.
+- **Python's standard library:** only `math` and `random` (most of each,
+  see [Python's `math`](#pythons-math) and [`random`](#pythons-random))
+  and `quote`, `quote_plus` and `urlencode` from `urllib.parse`. `json`,
+  `datetime` and other modules aren't compiled yet.
 - **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
   with Tailwind's standalone program, which the first build downloads (about
   100 MB, checksum-verified, then cached); later builds work offline. Behind
@@ -1524,8 +1558,8 @@ cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
-node tests/maths.mjs                              # 250 math calls checked against CPython, messages too, both runtimes
-python3 tools/maths-oracle.py                     # refresh CPython's answers for them
+node tests/stdlib.mjs                             # 338 math and random calls checked against CPython, messages too, both runtimes
+python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release
 python3 tools/python-oracle.py                    # refresh CPython's answers
