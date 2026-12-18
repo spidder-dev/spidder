@@ -55,6 +55,7 @@ const DIFFERENT = {
   // A whole float is an int here, and ints past 2**53 are floats, as everywhere in spidder.
   "jsons dumped(1)": { ok: "1" },
   "jsons dumped(12345678901234567000)": { ok: "1.2345678901234567e+19" },
+  "dates make_date(2024,1,1)": { ok: "datetime.date(2024, 1, 1)" },
 };
 
 const runtimes = [["source", "crates/spidder-compiler/src/runtime.js"]];
@@ -95,6 +96,33 @@ for (const [label, path] of runtimes) {
   }
 }
 const compared = total;
+// Local time is the browser's, which differs from machine to machine, so it
+// is checked against the browser's own clock rather than CPython's answers.
+for (const [label, path] of runtimes) {
+  const rt = await import(dataUrl(read(path) + "\n// local time"));
+  const now = new Date();
+  const today = rt.pyDtToday();
+  const local = rt.pyDtDatetimeToday();
+  const stamp = 1706697000.25;
+  const back = rt.pyDtFromtimestamp(stamp);
+  const there = new Date(stamp * 1000);
+  const zone = rt.pyMethod(rt.pyDtDatetime(2024, 1, 31, 10, 30), "astimezone", [], {});
+  const checks = [
+    ["date.today() is the browser's date", today.year === now.getFullYear() && today.month === now.getMonth() + 1 && today.day === now.getDate()],
+    ["datetime.today() is naive, and the browser's hour", local.tzinfo === null && local.hour === new Date().getHours()],
+    ["datetime.now(timezone.utc) is aware, and UTC's hour", rt.pyDtNow(rt.pyDtUtc()).hour === new Date().getUTCHours()],
+    ["fromtimestamp() is the browser's local time", back.hour === there.getHours() && back.minute === there.getMinutes() && back.microsecond === 250000],
+    ["timestamp() of a naive datetime takes it as local time", rt.pyMethod(back, "timestamp", [], {}) === stamp],
+    ["astimezone() with no zone gives the browser's offset", zone.tzinfo.offset === -new Date(2024, 0, 31, 10, 30).getTimezoneOffset() * 60e6],
+  ];
+  for (const [what, ok] of checks) {
+    total++;
+    if (!ok) {
+      failed++;
+      console.log(`FAIL  [${label}] local time: ${what}`);
+    }
+  }
+}
 // Unseeded, as an app usually is, the numbers come from the browser's crypto
 // randomness: no two runs, or two pages, start the same.
 for (const [label, path] of runtimes) {
@@ -120,7 +148,7 @@ for (const [label, path] of runtimes) {
 console.log(
   `${total - failed}/${total} pass: ${compared} standard-library calls against CPython ${oracle.python} ` +
     `(${Object.keys(oracle.modules).join(", ")}; ${runtimes.map(([l]) => l).join(" and ")} runtime), ` +
-    `and ${total - compared} checks of unseeded random numbers` +
+    `and ${total - compared} checks of local time and unseeded random numbers` +
     (close.length ? `\n${close.length} in all but the last binary digit:\n  ${close.join("\n  ")}` : "") +
     (differ.length ? `\n${differ.length} different on purpose, as the README says:\n  ${differ.join("\n  ")}` : ""),
 );

@@ -2,7 +2,7 @@
 """Write the answers spidder's standard-library helpers must give, from CPython.
 
 Runs every case below on its module's helpers (tests/fixtures/parts/maths.py
-for math, randoms.py for random, jsons.py for json) in CPython, and writes what each returned,
+for math, randoms.py for random, jsons.py for json, dates.py for datetime) in CPython, and writes what each returned,
 or the exception it raised and its message. tests/stdlib.mjs then runs the
 same calls on what spidder compiled.
 
@@ -142,7 +142,58 @@ JSON = [
     ("settings", ['{"theme": "dark"}']), ("settings", ["not json"]), ("settings", ['{"size": 20, "theme": "blue"}']),
 ]
 
-MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON}
+# For datetime: dates are not JSON, so the helpers give repr() or str().
+DATES = [
+    ("make_date", [2024, 1, 31]), ("make_date", [2024, 2, 29]), ("make_date", [2023, 2, 29]), ("make_date", [2023, 2, 30]),
+    ("make_date", [0, 1, 1]), ("make_date", [10000, 1, 1]), ("make_date", [2024, 13, 1]), ("make_date", [2024, 1, 0]),
+    ("make_date", [2024.0, 1, 1]), ("make_date", ["2024", 1, 1]), ("make_date", [1, 1, 1]), ("make_date", [9999, 12, 31]),
+    ("make_moment", [2024, 1, 31, 10, 30, 0, 0]), ("make_moment", [2024, 1, 31, 10, 30, 0, 5]), ("make_moment", [2024, 1, 31, 0, 0, 7, 0]),
+    ("make_moment", [2024, 1, 1, 24, 0, 0, 0]), ("make_moment", [2024, 1, 1, 0, 60, 0, 0]), ("make_moment", [2024, 1, 1, 0, 0, 60, 0]),
+    ("make_moment", [2024, 1, 1, 0, 0, 0, 1000000]), ("make_moment", [2024, 1, 1, -1, 0, 0, 0]),
+    ("make_time", [10, 30, 0, 0]), ("make_time", [10, 30, 5, 7]), ("make_time", [0, 0, 0, 0]), ("make_time", [23, 59, 59, 999999]),
+    ("delta", [1, 7384, 5, 0, 0, 0, 0]), ("delta", [0, -1, 0, 0, 0, 0, 0]), ("delta", [0, 0, 0, 0, 0, -1, 0]), ("delta", [-2, 0, 0, 0, 0, 3, 0]),
+    ("delta", [0, 0, 0, 0, 0, 0, 0]), ("delta", [1, 1, 1, 1, 1, 1, 1]), ("delta", [1.5, 0, 0, 0, 0, 0, 0]), ("delta", [0, 0.0000015, 0, 0, 0, 0, 0]),
+    ("delta", [0, 0, 0.5, 0, 0, 0, 0]), ("delta", [0, 0, 1.5, 0, 0, 0, 0]), ("delta", [0, 0, 2.5, 0, 0, 0, 0]), ("delta", [0, 1.1, 0, 0, 0, 0, 0]),
+    ("delta", [999999999, 0, 0, 0, 0, 0, 0]), ("delta", [1000000000, 0, 0, 0, 0, 0, 0]), ("delta", [-999999999, 0, 0, 0, 0, 0, 0]),
+    ("delta", [0, 0, 0, 0, 0, 0, 2.25]), ("delta", ["1", 0, 0, 0, 0, 0, 0]), ("delta", [0, 0, 0, 0, 90.25, 0, 0]),
+    ("shown", [2024, 1, 31]), ("shown", [5, 6, 7]), ("shown", [2000, 2, 29]),
+    ("shown_moment", [2024, 1, 31, 10, 30, 0, 0]), ("shown_moment", [2024, 1, 31, 10, 30, 5, 123456]),
+    ("formatted", [2024, 1, 31, 13, 5, 9, 123, "%a %A %w %d %b %B %m %y %Y %j %U %W %c %x %X %% %G %V %u"]),
+    ("formatted", [2024, 1, 31, 13, 5, 9, 123, "%H %I %p %M %S %f %z %Z %e %D %T %F %R %r %h %C %g %k %l %n %t"]),
+    ("formatted", [2024, 12, 30, 0, 0, 0, 0, "%G-W%V-%u %U %W %j"]), ("formatted", [2021, 1, 3, 12, 0, 0, 0, "%G-W%V-%u %U %W %j %I %p"]),
+    ("formatted", [2020, 12, 31, 23, 59, 59, 999999, "%G-W%V-%u %U %W %j %l %p"]), ("formatted", [5, 1, 1, 0, 0, 0, 0, "%Y %y %G %C %F %c"]),
+    ("formatted", [2024, 1, 1, 0, 0, 0, 0, "%Q %"]), ("formatted", [2024, 1, 1, 0, 0, 0, 0, "100%% done, %%d"]),
+    ("formatted_aware", ["%z %Z %:z %c"]), ("formatted_date", [2024, 1, 31, "%H:%M %d/%m"]),
+    ("in_fstring", [2024, 1, 31]), ("bad_spec", []),
+    ("plus_days", [2024, 1, 31, 1]), ("plus_days", [2024, 2, 28, 1]), ("plus_days", [2023, 2, 28, 1]), ("plus_days", [2024, 12, 31, 1]),
+    ("plus_days", [2024, 3, 1, -1]), ("plus_days", [2024, 1, 1, 366]), ("plus_days", [9999, 12, 31, 1]), ("plus_days", [1, 1, 1, -1]),
+    ("days_between", ["2024-01-01", "2024-12-31"]), ("days_between", ["2024-03-01", "2024-02-01"]), ("days_between", ["1900-01-01", "2100-01-01"]),
+    ("arithmetic", []), ("operator_error", [1]), ("operator_error", [2]), ("operator_error", [3]), ("operator_error", [4]),
+    ("operator_error", [5]), ("operator_error", [6]), ("operator_error", [7]), ("operator_error", [8]), ("operator_error", [9]),
+    ("operator_error", [10]), ("operator_error", [11]),
+    ("equality", []), ("zones", []), ("bad_zone", [24]), ("bad_zone", [-25]),
+    ("from_iso", ["2024-01-31"]), ("from_iso", ["2024-01-31T10:30"]), ("from_iso", ["2024-01-31 10:30:05"]), ("from_iso", ["2024-01-31T10:30:05.123"]),
+    ("from_iso", ["2024-01-31T10:30:05.123456789"]), ("from_iso", ["2024-01-31T10:30:05,5"]), ("from_iso", ["2024-01-31T10:30Z"]),
+    ("from_iso", ["2024-01-31T10:30:05+05:30"]), ("from_iso", ["2024-01-31T10:30:05-08:00"]), ("from_iso", ["2024-01-31T10:30+0530"]),
+    ("from_iso", ["2024-01-31T10"]), ("from_iso", ["20240131T103005"]), ("from_iso", ["2024-01-31T24:00"]), ("from_iso", ["2024-W05-3T10:30"]),
+    ("from_iso", ["bad"]), ("from_iso", ["2024-01-31T25:00"]), ("from_iso", ["2024-1-31"]), ("from_iso", ["2024-01-31T"]),
+    ("from_iso_date", ["2024-01-31"]), ("from_iso_date", ["20240131"]), ("from_iso_date", ["2024-W05-3"]), ("from_iso_date", ["2024W053"]),
+    ("from_iso_date", ["2024-W05"]), ("from_iso_date", ["2020-W53-7"]), ("from_iso_date", ["2024-1-31"]), ("from_iso_date", ["2024-02-30"]),
+    ("from_iso_date", ["2024-01-31T10:30"]), ("from_iso_time", ["10:30"]), ("from_iso_time", ["10:30:05.5+05:30"]), ("from_iso_time", ["25:00"]),
+    ("parsed", ["31/01/2024 10:30", "%d/%m/%Y %H:%M"]), ("parsed", ["Jan 5 2024 3:04PM", "%b %d %Y %I:%M%p"]),
+    ("parsed", ["wednesday, 31 january 24", "%A, %d %B %y"]), ("parsed", ["2024-01-31T10:30:00+0530", "%Y-%m-%dT%H:%M:%S%z"]),
+    ("parsed", ["2024-01-31 10:30:00Z", "%Y-%m-%d %H:%M:%S%z"]), ("parsed", ["2024-01-31 10:30:00-08:00", "%Y-%m-%d %H:%M:%S%z"]),
+    ("parsed", ["2024 032", "%Y %j"]), ("parsed", ["12:30:45.5", "%H:%M:%S.%f"]), ("parsed", ["70", "%y"]), ("parsed", ["68", "%y"]),
+    ("parsed", ["2024", "%d"]), ("parsed", ["31/01/2024x", "%d/%m/%Y"]), ("parsed", ["31-01-2024", "%d/%m/%Y"]), ("parsed", ["30/02/2024", "%d/%m/%Y"]),
+    ("parsed", ["2024  01   31", "%Y %m %d"]), ("parsed", ["12 AM", "%I %p"]), ("parsed", ["12 PM", "%I %p"]), ("parsed", ["Wed Jan 31 10:30:00 2024", "%c"]),
+    ("parsed", ["01/31/24", "%x"]), ("parsed", ["1", "%Q"]), ("parsed", ["5%", "%d%%"]),
+    ("from_stamp", [0]), ("from_stamp", [1706697000]), ("from_stamp", [1706697000.5]), ("from_stamp", [-86400.25]),
+    ("from_ordinal", [1]), ("from_ordinal", [738916]), ("from_ordinal", [0]), ("from_ordinal", [3652059]),
+    ("replaced", [2024, 1, 15]), ("replaced", [2024, 1, 31]), ("combined", []), ("by_module", []),
+    ("countdown", ["2027-02-02", "2026-12-18"]), ("countdown", ["2027-02-02", "2027-03-01"]),
+]
+
+MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES}
 
 
 def decode(value):

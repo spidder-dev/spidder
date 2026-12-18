@@ -116,10 +116,17 @@ fn page_scope_name(id: &str) -> String {
 /// whose runtime calls the main bundle must answer. With `share`, it
 /// exports the runtime and each module's scope too, for the pages.
 fn main_bundle(runtime: &str, modules: &[Module], elsewhere: &[&Module], share: bool) -> String {
-    let declarations = declarations(runtime);
     let mut all: Vec<&Module> = modules.iter().collect();
     all.extend(elsewhere);
     let used = runtime_calls(&all);
+    let without_hooks;
+    let runtime = if used.iter().any(|name| name.starts_with(RECORD_LIBRARY)) {
+        runtime
+    } else {
+        without_hooks = without_record_hooks(runtime);
+        &without_hooks
+    };
+    let declarations = declarations(runtime);
     let kept = keep(&declarations, &used);
 
     let mut out = String::from("// Built by spidder (release). Do not edit.\n");
@@ -257,6 +264,18 @@ fn declarations(runtime: &str) -> Vec<Declaration> {
 }
 
 /// Runtime names the modules call, as `__rt.name`, in first-use order.
+/// The runtime functions that make a record of the standard library, such
+/// as a `datetime.date`, all named with this.
+const RECORD_LIBRARY: &str = "pyDt";
+
+/// The runtime without its lines marked `// record hook`: the checks in its
+/// core functions (`+`, `<`, `str()`) that hand a library record to its own
+/// hooks. An app that makes no such record never reaches them, so it ships
+/// the core functions as they are without them.
+fn without_record_hooks(runtime: &str) -> String {
+    runtime.lines().filter(|line| !line.trim_end().ends_with("// record hook")).map(|line| format!("{line}\n")).collect()
+}
+
 fn runtime_calls(modules: &[&Module]) -> Vec<String> {
     let mut used = Vec::new();
     for module in modules {

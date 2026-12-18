@@ -204,7 +204,8 @@ impl<'a> Analyser<'a> {
                     }
                     // `sqrt` given as a value, after `from math import sqrt`.
                     None if self.library.iter().any(|(local, _)| *local == id) => {
-                        Err(library_function_as_value(&id, offset))
+                        let (_, index) = self.library.iter().find(|(local, _)| *local == id).expect("checked");
+                        Err(library_function_as_value(&id, &LIBRARY[*index], offset))
                     }
                     None => {
                         let suggestion = crate::error::closest(&id, self.names_in_scope());
@@ -264,7 +265,8 @@ impl<'a> Analyser<'a> {
                             if spec.is_empty() && !repr {
                                 parts.push(value);
                             } else {
-                                if !spec.is_empty() && !valid_format_spec(&spec) {
+                                // `{day:%d %b}`: a date's own format, which the date reads at run time.
+                                if !spec.is_empty() && !valid_format_spec(&spec) && !spec.contains('%') {
                                     return Err(CompileError::new(
                                         ErrorKind::FormatSpec { spec },
                                         interpolation.range().start(),
@@ -442,6 +444,20 @@ impl<'a> Analyser<'a> {
                 }
                 let PyExpr::Attribute(attribute) = call.func.as_ref() else { unreachable!("checked") };
                 let method = attribute.attr.as_str();
+                // `date.today()`, `datetime.now(timezone.utc)`: a class method.
+                if let Some((module, class)) = self.library_class(&attribute.value) {
+                    let name = format!("{class}.{method}");
+                    if let Some(function) = LIBRARY.iter().find(|f| f.module == module && f.name == name) {
+                        return self.library_call(call, function);
+                    }
+                    if LIBRARY_CONSTANTS.iter().any(|c| c.module == module && c.name == name) {
+                        return Err(CompileError::new(
+                            ErrorKind::LibraryCall { function: name, problem: "is a value, not a function: leave out the `()`".into() },
+                            offset,
+                        ));
+                    }
+                    return Err(unsupported_library_name(module, &name, offset));
+                }
                 // `math.sqrt(x)`, after `import math`.
                 if let Some(module) = self.module_of(&attribute.value) {
                     let found = LIBRARY.iter().find(|function| function.module == module && function.name == method);
@@ -465,6 +481,12 @@ impl<'a> Analyser<'a> {
                         ErrorKind::LibraryModuleCall { module, name: method.to_string() },
                         offset,
                     ));
+                }
+                // `day.strftime("%d %b")`, `day.replace(day=1)`: a method of a library record.
+                // `.replace()` is a str's with two or three positional arguments, a date's otherwise.
+                let str_replace = method == "replace" && call.arguments.keywords.is_empty() && (2..=3).contains(&call.arguments.args.len());
+                if LIBRARY_METHODS.contains(&method) && !str_replace {
+                    return self.library_method(attribute, call);
                 }
                 let Some((_, function, fewest, most)) = METHODS.iter().find(|(name, ..)| *name == method) else {
                     let supported: Vec<&str> = METHODS.iter().map(|(name, ..)| *name).collect();
@@ -535,6 +557,18 @@ impl<'a> Analyser<'a> {
                 let function = self.dataclass_function(call).expect("checked");
                 self.dataclass_call(call, function)
             }
+            // `timezone.utc`; `date.today` given as a value.
+            PyExpr::Attribute(attribute) if self.library_class(&attribute.value).is_some() => {
+                let (module, class) = self.library_class(&attribute.value).expect("checked");
+                let name = format!("{class}.{}", attribute.attr);
+                if let Some(constant) = LIBRARY_CONSTANTS.iter().find(|c| c.module == module && c.name == name) {
+                    return constant_expr(constant, &name, offset);
+                }
+                if let Some(function) = LIBRARY.iter().find(|function| function.module == module && function.name == name) {
+                    return Err(library_function_as_value(&name, function, offset));
+                }
+                Err(unsupported_library_name(module, &name, offset))
+            }
             // `math.pi`, after `import math`.
             PyExpr::Attribute(attribute) if self.module_of(&attribute.value).is_some() => {
                 let module = self.module_of(&attribute.value).expect("checked");
@@ -542,8 +576,8 @@ impl<'a> Analyser<'a> {
                 if let Some(constant) = LIBRARY_CONSTANTS.iter().find(|c| c.module == module && c.name == name) {
                     return constant_expr(constant, &format!("{module}.{name}"), offset);
                 }
-                if LIBRARY.iter().any(|function| function.module == module && function.name == name) {
-                    return Err(library_function_as_value(&format!("{module}.{name}"), offset));
+                if let Some(function) = LIBRARY.iter().find(|function| function.module == module && function.name == name) {
+                    return Err(library_function_as_value(&format!("{module}.{name}"), function, offset));
                 }
                 Err(unsupported_library_name(&module, name, offset))
             }
@@ -658,6 +692,62 @@ impl<'a> Analyser<'a> {
         let PyExpr::Attribute(attribute) = call.func.as_ref() else { return None };
         let module = self.module_of(&attribute.value)?;
         LIBRARY.iter().find(|function| function.module == module && function.name == attribute.attr.as_str())
+    }
+
+    /// The standard-library class `expr` names, with its module: `date` after
+    /// `from datetime import date`, or `datetime.date` after `import datetime`.
+    pub(super) fn library_class(&self, expr: &PyExpr) -> Option<(&'static str, &'static str)> {
+        let is_class = |module: &str, name: &str| LIBRARY_CLASSES.iter().copied().find(|class| *class == (module, name));
+        match expr {
+            PyExpr::Name(name) => {
+                let id = name.id.as_str();
+                if self.local(id).is_some()
+                    || self.current.is_some_and(|current| current.param(id).is_some())
+                    || self.signals.iter().any(|signal| signal.name == id || signal.setter == id)
+                {
+                    return None;
+                }
+                let index = self.library.iter().find(|(local, _)| local == id)?.1;
+                is_class(LIBRARY[index].module, LIBRARY[index].name)
+            }
+            PyExpr::Attribute(attribute) => is_class(&self.module_of(&attribute.value)?, attribute.attr.as_str()),
+            _ => None,
+        }
+    }
+
+    /// `value.name(args, key=value)` on a library record, at run time: its
+    /// method if it has one by that name, else Python's AttributeError.
+    fn library_method(&self, attribute: &ast::ExprAttribute, call: &ast::ExprCall) -> Result<Expr, CompileError> {
+        let mut args = Vec::new();
+        for arg in call.arguments.args.iter() {
+            if matches!(arg, PyExpr::Starred(_)) {
+                return Err(CompileError::new(
+                    ErrorKind::LibraryCall {
+                        function: format!(".{}", attribute.attr),
+                        problem: "takes its arguments one by one here, not unpacked with `*`".into(),
+                    },
+                    arg.range().start(),
+                ));
+            }
+            args.push(self.expr(arg)?);
+        }
+        let mut named = Vec::new();
+        for keyword in call.arguments.keywords.iter() {
+            let Some(name) = &keyword.arg else {
+                return Err(CompileError::new(
+                    ErrorKind::LibraryCall {
+                        function: format!(".{}", attribute.attr),
+                        problem: "takes its arguments by name here, not unpacked with `**`".into(),
+                    },
+                    keyword.range().start(),
+                ));
+            };
+            named.push(DictEntry::Pair(name.to_string(), self.expr(&keyword.value)?));
+        }
+        Ok(Expr::Call {
+            function: "pyMethod".into(),
+            args: vec![self.expr(&attribute.value)?, Expr::Str(attribute.attr.to_string()), Expr::List(args), Expr::Dict(named)],
+        })
     }
 
     /// The standard-library module `expr` names, if the file imported it
@@ -857,7 +947,7 @@ impl<'a> Analyser<'a> {
         // string: JavaScript's `+` would turn two lists into a string, so
         // Python's `+` decides at run time.
         let unknown = !parts.iter().any(|part| matches!(part, Expr::Str(_)))
-            && kinds.iter().all(|kind| matches!(kind, Kind::Unknown | Kind::Dict));
+            && kinds.iter().any(|kind| matches!(kind, Kind::Unknown | Kind::Dict));
         if unknown {
             let mut parts = parts.into_iter();
             let first = parts.next().expect("`+` has two sides");
@@ -952,6 +1042,7 @@ fn constant_expr(constant: &LibraryConstant, name: &str, offset: TextSize) -> Re
         ConstantValue::Num(text) => Ok(Expr::Num(text.to_string())),
         // `inf` and `nan` are made as Python makes them, with `float()`.
         ConstantValue::Float(text) => Ok(Expr::Call { function: "pyFloat".into(), args: vec![Expr::Str(text.to_string())] }),
+        ConstantValue::Call(function) => Ok(Expr::Call { function: function.into(), args: Vec::new() }),
         ConstantValue::Error => Err(CompileError::new(
             ErrorKind::LibraryValue {
                 name: name.to_string(),
@@ -982,12 +1073,10 @@ impl Analyser<'_> {
 }
 
 /// A standard-library function used as a value, which spidder compiles only as a call.
-fn library_function_as_value(name: &str, offset: TextSize) -> CompileError {
+fn library_function_as_value(name: &str, function: &LibraryFunction, offset: TextSize) -> CompileError {
+    let lambda = if function.params.is_empty() && !function.variadic { format!("lambda: {name}()") } else { format!("lambda x: {name}(x)") };
     CompileError::new(
-        ErrorKind::LibraryValue {
-            name: name.to_string(),
-            problem: format!("can only be called here. To pass it on, wrap it in a lambda: `lambda x: {name}(x)`"),
-        },
+        ErrorKind::LibraryValue { name: name.to_string(), problem: format!("can only be called here. To pass it on, wrap it in a lambda: `{lambda}`") },
         offset,
     )
 }

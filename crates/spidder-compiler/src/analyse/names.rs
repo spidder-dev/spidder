@@ -232,6 +232,73 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
     )
     .positional(1),
     LibraryFunction::new("json", "loads", "pyJsonLoads", &[("s", None)]),
+    // `datetime`: its classes, then their class methods, by `class.method`.
+    LibraryFunction::new("datetime", "date", "pyDtDate", &[("year", None), ("month", None), ("day", None)]),
+    LibraryFunction::new(
+        "datetime",
+        "datetime",
+        "pyDtDatetime",
+        &[
+            ("year", None),
+            ("month", None),
+            ("day", None),
+            ("hour", Some(ParamDefault::Num("0"))),
+            ("minute", Some(ParamDefault::Num("0"))),
+            ("second", Some(ParamDefault::Num("0"))),
+            ("microsecond", Some(ParamDefault::Num("0"))),
+            ("tzinfo", Some(ParamDefault::None)),
+        ],
+    ),
+    LibraryFunction::new(
+        "datetime",
+        "time",
+        "pyDtTime",
+        &[
+            ("hour", Some(ParamDefault::Num("0"))),
+            ("minute", Some(ParamDefault::Num("0"))),
+            ("second", Some(ParamDefault::Num("0"))),
+            ("microsecond", Some(ParamDefault::Num("0"))),
+            ("tzinfo", Some(ParamDefault::None)),
+        ],
+    ),
+    LibraryFunction::new(
+        "datetime",
+        "timedelta",
+        "pyDtTimedelta",
+        &[
+            ("days", Some(ParamDefault::Num("0"))),
+            ("seconds", Some(ParamDefault::Num("0"))),
+            ("microseconds", Some(ParamDefault::Num("0"))),
+            ("milliseconds", Some(ParamDefault::Num("0"))),
+            ("minutes", Some(ParamDefault::Num("0"))),
+            ("hours", Some(ParamDefault::Num("0"))),
+            ("weeks", Some(ParamDefault::Num("0"))),
+        ],
+    ),
+    LibraryFunction::new("datetime", "timezone", "pyDtTimezone", &[("offset", None), ("name", Some(ParamDefault::None))]),
+    LibraryFunction::new("datetime", "date.today", "pyDtToday", &[]),
+    LibraryFunction::new("datetime", "date.fromisoformat", "pyDtDateFromisoformat", &[("date_string", None)]),
+    LibraryFunction::new("datetime", "date.fromtimestamp", "pyDtDateFromtimestamp", &[("timestamp", None)]),
+    LibraryFunction::new("datetime", "date.fromordinal", "pyDtFromordinal", &[("n", None)]),
+    LibraryFunction::new("datetime", "datetime.now", "pyDtNow", &[("tz", Some(ParamDefault::None))]),
+    LibraryFunction::new("datetime", "datetime.today", "pyDtDatetimeToday", &[]),
+    LibraryFunction::new("datetime", "datetime.fromisoformat", "pyDtFromisoformat", &[("date_string", None)]),
+    LibraryFunction::new("datetime", "datetime.fromtimestamp", "pyDtFromtimestamp", &[("timestamp", None), ("tz", Some(ParamDefault::None))]),
+    LibraryFunction::new("datetime", "datetime.strptime", "pyDtStrptime", &[("date_string", None), ("format", None)]),
+    LibraryFunction::new("datetime", "datetime.combine", "pyDtCombine", &[("date", None), ("time", None)]),
+    LibraryFunction::new("datetime", "time.fromisoformat", "pyDtTimeFromisoformat", &[("time_string", None)]),
+];
+
+/// The classes of the standard library that spidder compiles, whose class
+/// methods and values are reached through them: `date.today()`, `timezone.utc`.
+pub(super) const LIBRARY_CLASSES: &[(&str, &str)] =
+    &[("datetime", "date"), ("datetime", "datetime"), ("datetime", "time"), ("datetime", "timedelta"), ("datetime", "timezone")];
+
+/// Methods of the standard library's records, called through `pyMethod`:
+/// a date's `strftime`, a timedelta's `total_seconds`.
+pub(super) const LIBRARY_METHODS: &[&str] = &[
+    "isoformat", "strftime", "weekday", "isoweekday", "toordinal", "ctime", "replace", "date", "time", "timetz",
+    "timestamp", "utcoffset", "tzname", "dst", "astimezone", "total_seconds",
 ];
 
 /// A value from Python's standard library: `from math import pi`.
@@ -249,6 +316,8 @@ pub(super) enum ConstantValue {
     Float(&'static str),
     /// An exception type, named in `except`: `json.JSONDecodeError`.
     Error,
+    /// A value a runtime function gives: `timezone.utc`.
+    Call(&'static str),
 }
 
 pub(super) const LIBRARY_CONSTANTS: &[LibraryConstant] = &[
@@ -258,6 +327,10 @@ pub(super) const LIBRARY_CONSTANTS: &[LibraryConstant] = &[
     LibraryConstant { module: "math", name: "inf", value: ConstantValue::Float("inf") },
     LibraryConstant { module: "math", name: "nan", value: ConstantValue::Float("nan") },
     LibraryConstant { module: "json", name: "JSONDecodeError", value: ConstantValue::Error },
+    LibraryConstant { module: "datetime", name: "timezone.utc", value: ConstantValue::Call("pyDtUtc") },
+    LibraryConstant { module: "datetime", name: "UTC", value: ConstantValue::Call("pyDtUtc") },
+    LibraryConstant { module: "datetime", name: "MINYEAR", value: ConstantValue::Num("1") },
+    LibraryConstant { module: "datetime", name: "MAXYEAR", value: ConstantValue::Num("9999") },
 ];
 
 /// What a module of Python's standard library offers that spidder compiles:
@@ -334,6 +407,8 @@ pub(super) fn call_kind(function: &str) -> Kind {
         "pyRandomChoices" | "pyRandomSample" => Kind::List,
         // A JSON document is any kind of value.
         "pyJsonLoads" => Kind::Unknown,
+        // A date, a timedelta, or what one of their methods gives.
+        name if name.starts_with("pyDt") || name == "pyMethod" => Kind::Unknown,
         "pyAsdict" => Kind::Dict,
         _ => Kind::Scalar,
     }

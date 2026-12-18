@@ -142,7 +142,7 @@ commented, which is easiest to read in DevTools.
 | You want to | Change |
 |---|---|
 | Support another Python builtin or `str` method | A row in `FUNCTIONS` or `METHODS` in `analyse/names.rs`, its function in `runtime.js`, the list in its error in `error.rs`, and cases in `tests/python-semantics.mjs` |
-| Support a function or value of Python's standard library (`math.sqrt`, `math.pi`) | A row in `LIBRARY` or `LIBRARY_CONSTANTS` in `analyse/names.rs` and its function in `runtime.js` (a name no other runtime code uses as a word, or the release build keeps it everywhere); a helper in the module's file in `tests/fixtures/parts/` (`maths.py`, `randoms.py`, `jsons.py`) and its cases in `tools/stdlib-oracle.py` |
+| Support a function or value of Python's standard library (`math.sqrt`, `math.pi`) | A row in `LIBRARY` or `LIBRARY_CONSTANTS` in `analyse/names.rs` and its function in `runtime.js` (a name no other runtime code uses as a word, or the release build keeps it everywhere); a helper in the module's file in `tests/fixtures/parts/` (`maths.py`, `randoms.py`, `jsons.py`, `dates.py`) and its cases in `tools/stdlib-oracle.py` |
 | Support another HTML element | `ELEMENTS` in `analyse/names.rs` |
 | Pass a value to handlers of another event (`on_x=lambda v: ...`) | `VALUE_EVENTS` in `analyse/names.rs`, and `value` in `runtime.js`; any `on_<event>` without one already works |
 | Support a new kind of expression | A variant in `ir/expr.rs`, reading it in `analyse/expr.rs`, writing it in `codegen/expr.rs` |
