@@ -702,6 +702,29 @@ Constants and helper functions import the same way
 from, and checks each call against the real signature in the other file, so
 a wrong prop or argument is still a compile error with a line number.
 
+Imports start from the entry file's folder. To share files between apps,
+such as a folder of components two apps use, name the folder in the app's
+`pyproject.toml`, as you would add it to `sys.path`:
+
+```toml
+[tool.spidder]
+paths = ["../shared"]                  # from this file's folder
+```
+
+```python
+from cards import Card                 # ../shared/cards.py
+from ..shared.cards import Card        # the same file, relative
+```
+
+The app's own folder is searched first, then each path in order. A shared
+file builds like any other: into the bundle with `spidder build`, and to
+`_paths/shared/cards.js` with `spidder dev`, whose source map names the
+Python by its place on disk, as the shared folder is not served: a
+breakpoint in it stops there in VS Code. A file outside the app's folder
+that no path names is an error that says so. `spidder check` on a file in a
+shared folder checks it on its own, from its own folder; checking the app
+checks it with the app.
+
 ## Shared state
 
 `state()` at the top of a file is one value the whole app shares: a
@@ -1308,7 +1331,8 @@ Known gaps worth knowing about:
 - **Light minification.** Release bundles drop comments and indentation but
   do not rename variables, by choice: that keeps the minifier unable to
   change meaning.
-- **Imports stay within the entry file's folder.**
+- **Imports from outside the entry file's folder** need the folder named
+  in `[tool.spidder] paths` (see [Several files](#several-files)).
 - **Python's standard library:** only `quote`, `quote_plus` and
   `urlencode` from `urllib.parse`. `import math` and other modules aren't
   compiled.

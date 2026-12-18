@@ -403,3 +403,77 @@ fn source_maps_point_back_at_the_python() {
     // Without a map, the release is what it always was.
     assert_eq!(project.release(), bundle);
 }
+
+const CARD: &str = "@component\ndef Card(title: str):\n    return div(h2(title), className=\"card\")\n";
+
+#[test]
+fn folders_named_in_paths_are_searched_and_built_beside_the_app() {
+    let dir = folder("paths", &[
+        ("app/pyproject.toml", "[project]\nname = \"app\"\n\n[tool.spidder]\npaths = [\n  \"../shared\",  # cards and buttons\n  '../more', # \"quoted\" in a comment\n]\n"),
+        ("app/app.py", "from cards import Card\nfrom widgets.stat import Stat\n\n@component\ndef App():\n    return div(Card(\"a\"), Stat(1))\n"),
+        ("shared/cards.py", CARD),
+        // A file in a shared folder imports from its own folder, and from another.
+        ("more/widgets/stat.py", "from cards import Card\n\n@component\ndef Stat(n: int):\n    return Card(f\"{n}\")\n"),
+    ]);
+    let project = load(&dir, "app/app.py").expect("loads");
+    let outs: Vec<String> = project.modules.iter().map(|m| m.out.display().to_string()).collect();
+    assert_eq!(outs, ["_paths/shared/cards.js", "_paths/more/widgets/stat.js", "app.js"]);
+
+    let app = module(&project, "app.js");
+    assert!(app.contains(r#"import { Card } from "./_paths/shared/cards.js";"#), "{app}");
+    let stat = module(&project, "_paths/more/widgets/stat.js");
+    assert!(stat.contains(r#"import * as __rt from "../../../runtime.js";"#), "{stat}");
+    assert!(stat.contains(r#"import { Card } from "../../shared/cards.js";"#), "{stat}");
+
+    // The dev map names a shared file where it is on disk, as it is not
+    // served with the app; a release map names it by its place in the build.
+    let map = module(&project, "_paths/shared/cards.js.map");
+    let on_disk = std::fs::canonicalize(dir.join("shared/cards.py")).unwrap();
+    assert!(map.contains(&format!("\"sources\":[\"file://{}\"]", on_disk.display())), "{map}");
+    let (_, map) = project.release_with_map("app.js");
+    assert!(map.contains("\"_paths/shared/cards.py\""), "{map}");
+}
+
+#[test]
+fn a_relative_import_can_climb_into_a_folder_paths_names() {
+    let dir = folder("paths-relative", &[
+        ("app/pyproject.toml", "[tool.spidder]\npaths = [\"../shared\"]\n"),
+        ("app/app.py", "from ..shared.cards import Card\nfrom cards import Card as Same\n\n@component\ndef App():\n    return div(Card(\"a\"), Same(\"b\"))\n"),
+        ("shared/cards.py", CARD),
+    ]);
+    let project = load(&dir, "app/app.py").expect("loads");
+    // One file, however it is reached.
+    let outs: Vec<String> = project.modules.iter().map(|m| m.out.display().to_string()).collect();
+    assert_eq!(outs, ["_paths/shared/cards.js", "app.js"]);
+}
+
+#[test]
+fn folders_outside_the_app_need_paths() {
+    let dir = folder("paths-missing", &[
+        ("app/pyproject.toml", "[tool.spidder]\nentry = \"app.py\"\n"),
+        ("app/app.py", "from ..shared.cards import Card\n\n@component\ndef App():\n    return Card(\"a\")\n"),
+        ("shared/cards.py", CARD),
+    ]);
+    let report = load(&dir, "app/app.py").err().expect("rejects");
+    assert!(report.contains("is outside") && report.contains("paths = [\"../shared\"]"), "{report}");
+
+    let dir = folder("paths-wrong", &[
+        ("app/pyproject.toml", "[tool.spidder]\npaths = [\"../shraed\"]\n"),
+        ("app/app.py", "@component\ndef App():\n    return p(\"a\")\n"),
+    ]);
+    let report = load(&dir, "app/app.py").err().expect("rejects");
+    assert!(report.contains("paths names \"../shraed\", which is not a folder"), "{report}");
+}
+
+#[test]
+fn two_shared_folders_with_one_name_build_apart() {
+    let dir = folder("paths-same-name", &[
+        ("app/pyproject.toml", "[tool.spidder]\npaths = [\"../a/ui\", \"../b/ui\"]\n"),
+        ("app/app.py", "from cards import Card\nfrom buttons import Go\n\n@component\ndef App():\n    return div(Card(\"a\"), Go())\n"),
+        ("a/ui/cards.py", CARD),
+        ("b/ui/buttons.py", "@component\ndef Go():\n    return button(\"Go\")\n"),
+    ]);
+    let project = load(&dir, "app/app.py").expect("loads");
+    let outs: Vec<String> = project.modules.iter().map(|m| m.out.display().to_string()).collect();
+    assert_eq!(outs, ["_paths/ui/cards.js", "_paths/ui-2/buttons.js", "app.js"]);
+}

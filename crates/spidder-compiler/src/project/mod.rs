@@ -10,6 +10,10 @@
 //! | `from .ui import Badge` | `ui.py` beside the importing file |
 //! | `from ..ui import Badge` | `ui.py` one folder up |
 //!
+//! Then the folders `[tool.spidder] paths` names in the app's
+//! `pyproject.toml`, for files shared between apps. Their JavaScript goes
+//! under `_paths/<folder name>/` in a development build.
+//!
 //! `spidder.ui` (or `spidder_ui`), the component library, is spidder Python
 //! like any other file, compiled and checked with the app. It comes from the
 //! `spidder-ui` package installed beside the compiler, or from the compiler's
@@ -242,7 +246,10 @@ impl Project {
                 let name = |extension: &str| {
                     module.out.with_extension(extension).file_name().unwrap_or_default().to_string_lossy().to_string()
                 };
-                let source = Source { name: name("py"), text: &module.source };
+                // A file from a folder `paths` names is not served with the
+                // app, so its map names it where it is on disk.
+                let shared = module.out.starts_with(PATHS_OUT).then(|| file_url(&module.path)).flatten();
+                let source = Source { name: shared.unwrap_or_else(|| name("py")), text: &module.source };
                 let (code, map) = sourcemap::extract(&marked, &name("js"), &[source]);
                 let map_name = format!("{}.map", name("js"));
                 let code = format!("{code}//# sourceMappingURL={map_name}\n");

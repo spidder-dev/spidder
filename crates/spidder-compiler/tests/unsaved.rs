@@ -114,3 +114,18 @@ fn a_path_written_another_way_is_the_same_file() {
     unsaved.remove(&dir.join("parts.py"));
     assert!(unsaved.is_empty());
 }
+
+#[test]
+fn an_unsaved_edit_in_a_shared_folder_shows_in_the_app() {
+    let dir = folder("shared", &[
+        ("app/pyproject.toml", "[tool.spidder]\npaths = [\"../shared\"]\n"),
+        ("app/app.py", APP),
+        ("shared/parts.py", PARTS),
+    ]);
+    let app = dir.join("app");
+    assert_eq!(codes(&check(&app, &Unsaved::default())), Vec::<&str>::new());
+    let mut unsaved = Unsaved::default();
+    unsaved.set(&dir.join("shared/parts.py"), PARTS.replace("def Card", "def Panel"));
+    let problems = check(&app, &unsaved);
+    assert_eq!(codes(&problems), ["no-such-component"]);
+}
