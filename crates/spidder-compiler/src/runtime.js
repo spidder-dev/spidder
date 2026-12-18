@@ -3156,6 +3156,227 @@ export function pyRandomChoices(population, weights = null, cumWeights = null, k
   );
 }
 
+// --- json --------------------------------------------------------------------
+//
+// `import json`, as CPython's json package does it: `dumps` writes what
+// CPython writes, to the space, escape and digit, and `loads` reads what
+// CPython reads, with CPython's errors, line, column and character included.
+// JavaScript's JSON is not used: its spacing, escapes and errors differ.
+
+/** A JSON string, escaped as CPython escapes it: with `ensure_ascii`, all but printable ASCII. */
+function jsonString(text, ascii) {
+  let out = '"';
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    const code = text.charCodeAt(i);
+    if (char === '"' || char === "\\") out += "\\" + char;
+    else if (code === 10) out += "\\n";
+    else if (code === 13) out += "\\r";
+    else if (code === 9) out += "\\t";
+    else if (code === 8) out += "\\b";
+    else if (code === 12) out += "\\f";
+    // A character past U+FFFF is two UTF-16 units, each written as CPython writes the pair.
+    else if (code < 0x20 || (ascii && code > 0x7e)) out += "\\u" + code.toString(16).padStart(4, "0");
+    else out += char;
+  }
+  return out + '"';
+}
+
+/** A number as CPython's json writes it: an int's digits, or a float's `repr()`. */
+function jsonNumber(x, allowNan) {
+  if (!Number.isFinite(x)) {
+    if (!allowNan) {
+      throw pyError("ValueError", `Out of range float values are not JSON compliant: ${mathFloatText(x)}`);
+    }
+    return Number.isNaN(x) ? "NaN" : x > 0 ? "Infinity" : "-Infinity";
+  }
+  // Past 1e16, a whole number is a float approximation here; CPython writes floats so from there.
+  if (Number.isInteger(x) && Math.abs(x) < 1e16) return String(x);
+  return mathFloatText(x);
+}
+
+/** `json.dumps(obj, *, skipkeys=False, ensure_ascii=True, allow_nan=True, indent=None, separators=None, sort_keys=False)`. */
+export function pyJsonDumps(obj, skipkeys = false, ensureAscii = true, allowNan = true, indent = null, separators = null, sortKeys = false) {
+  if (indent !== null && !isNum(indent) && typeof indent !== "string") {
+    throw pyError("TypeError", `can't multiply sequence by non-int of type '${typeOf(indent)}'`);
+  }
+  if (isNum(indent) && !isInt(indent)) {
+    throw pyError("TypeError", `can't multiply sequence by non-int of type '${typeOf(indent)}'`);
+  }
+  const step = indent === null ? null : typeof indent === "string" ? indent : " ".repeat(Math.max(0, Number(indent)));
+  let [itemSeparator, keySeparator] = step === null ? [", ", ": "] : [",", ": "];
+  if (separators !== null) [itemSeparator, keySeparator] = [...toList(separators)];
+  const ascii = truthy(ensureAscii);
+  const nan = truthy(allowNan);
+  const open = new Set();
+  const write = (value, level) => {
+    if (typeof value === "string") return jsonString(value, ascii);
+    if (value === null || value === undefined) return "null";
+    if (value === true) return "true";
+    if (value === false) return "false";
+    if (typeof value === "number") return jsonNumber(value, nan);
+    const list = Array.isArray(value);
+    if (!list && !isDict(value)) {
+      throw pyError("TypeError", `Object of type ${typeOf(value)} is not JSON serializable`);
+    }
+    let entries = list ? value : Object.entries(value);
+    if (!entries.length) return list ? "[]" : "{}";
+    if (open.has(value)) throw pyError("ValueError", "Circular reference detected");
+    open.add(value);
+    if (!list && truthy(sortKeys)) entries = sorted(entries, (entry) => entry[0]);
+    const inner = step === null ? "" : "\n" + step.repeat(level + 1);
+    const parts = entries.map((entry) =>
+      list ? write(entry, level + 1) : jsonString(entry[0], ascii) + keySeparator + write(entry[1], level + 1),
+    );
+    open.delete(value);
+    const close = step === null ? "" : "\n" + step.repeat(level);
+    return (list ? "[" : "{") + inner + parts.join(itemSeparator + inner) + close + (list ? "]" : "}");
+  };
+  // `skipkeys`: every dict key is already a str in spidder, so there is never one to skip.
+  void skipkeys;
+  return write(obj, 0);
+}
+
+/** CPython's `JSONDecodeError`: a `ValueError` that says where, in characters, not UTF-16 units. */
+function jsonError(message, doc, at) {
+  const before = [...doc.slice(0, at)];
+  const pos = before.length;
+  const line = before.filter((char) => char === "\n").length + 1;
+  const column = pos - before.lastIndexOf("\n");
+  return pyError("JSONDecodeError", `${message}: line ${line} column ${column} (char ${pos})`);
+}
+
+const JSON_SPACE = " \t\n\r";
+const JSON_ESCAPES = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+const JSON_NUMBER = /(-?(?:0|[1-9][0-9]*))(\.[0-9]+)?([eE][-+]?[0-9]+)?/y;
+
+/** `json.loads(s)`: a JSON document as dicts, lists, strs, ints, floats, bools and None. */
+export function pyJsonLoads(doc) {
+  if (typeof doc !== "string") {
+    throw pyError("TypeError", `the JSON object must be str, bytes or bytearray, not ${typeOf(doc)}`);
+  }
+  if (doc.startsWith("﻿")) throw jsonError("Unexpected UTF-8 BOM (decode using utf-8-sig)", doc, 0);
+  const space = (at) => {
+    while (at < doc.length && JSON_SPACE.includes(doc[at])) at++;
+    return at;
+  };
+  const hex = (at) => {
+    const digits = doc.slice(at + 1, at + 5);
+    if (!/^[0-9A-Fa-f]{4}$/.test(digits)) throw jsonError("Invalid \\uXXXX escape", doc, at);
+    return parseInt(digits, 16);
+  };
+  const string = (end) => {
+    const begin = end - 1;
+    let out = "";
+    for (;;) {
+      let at = end;
+      while (at < doc.length && doc[at] !== '"' && doc[at] !== "\\" && doc.charCodeAt(at) >= 0x20) at++;
+      if (at >= doc.length) throw jsonError("Unterminated string starting at", doc, begin);
+      out += doc.slice(end, at);
+      const terminator = doc[at];
+      end = at + 1;
+      if (terminator === '"') return [out, end];
+      // CPython's C scanner, which it runs, words these two without the character.
+      if (terminator !== "\\") throw jsonError("Invalid control character at", doc, at);
+      if (end >= doc.length) throw jsonError("Unterminated string starting at", doc, begin);
+      const escape = doc[end];
+      if (escape !== "u") {
+        if (!Object.hasOwn(JSON_ESCAPES, escape)) throw jsonError("Invalid \\escape", doc, end - 1);
+        out += JSON_ESCAPES[escape];
+        end += 1;
+        continue;
+      }
+      let code = hex(end);
+      end += 5;
+      if (code >= 0xd800 && code <= 0xdbff && doc.slice(end, end + 2) === "\\u") {
+        const low = hex(end + 1);
+        if (low >= 0xdc00 && low <= 0xdfff) {
+          code = 0x10000 + (((code - 0xd800) << 10) | (low - 0xdc00));
+          end += 6;
+        }
+      }
+      out += String.fromCodePoint(code);
+    }
+  };
+  const expected = (at) => jsonError("Expecting value", doc, at);
+  const value = (at) => {
+    const char = doc[at];
+    if (char === undefined) throw expected(at);
+    if (char === '"') return string(at + 1);
+    if (char === "{") return object(at + 1);
+    if (char === "[") return array(at + 1);
+    if (doc.startsWith("null", at)) return [null, at + 4];
+    if (doc.startsWith("true", at)) return [true, at + 4];
+    if (doc.startsWith("false", at)) return [false, at + 5];
+    JSON_NUMBER.lastIndex = at;
+    const number = JSON_NUMBER.exec(doc);
+    if (number) return [Number(number[0]), JSON_NUMBER.lastIndex];
+    if (doc.startsWith("NaN", at)) return [NaN, at + 3];
+    if (doc.startsWith("Infinity", at)) return [Infinity, at + 8];
+    if (doc.startsWith("-Infinity", at)) return [-Infinity, at + 9];
+    throw expected(at);
+  };
+  const object = (end) => {
+    const dict = {};
+    let next = doc[end];
+    if (next !== '"') {
+      end = space(end);
+      next = doc[end];
+      if (next === "}") return [dict, end + 1];
+      if (next !== '"') throw jsonError("Expecting property name enclosed in double quotes", doc, end);
+    }
+    end += 1;
+    for (;;) {
+      let key;
+      [key, end] = string(end);
+      if (doc[end] !== ":") {
+        end = space(end);
+        if (doc[end] !== ":") throw jsonError("Expecting ':' delimiter", doc, end);
+      }
+      end = space(end + 1);
+      let item;
+      [item, end] = value(end);
+      // A key of `__proto__` is a key like any other, as in Python.
+      Object.defineProperty(dict, key, { value: item, writable: true, enumerable: true, configurable: true });
+      end = space(end);
+      next = doc[end] ?? "";
+      end += 1;
+      if (next === "}") return [dict, end];
+      if (next !== ",") throw jsonError("Expecting ',' delimiter", doc, end - 1);
+      const comma = end - 1;
+      end = space(end);
+      next = doc[end] ?? "";
+      end += 1;
+      if (next !== '"') {
+        if (next === "}") throw jsonError("Illegal trailing comma before end of object", doc, comma);
+        throw jsonError("Expecting property name enclosed in double quotes", doc, end - 1);
+      }
+    }
+  };
+  const array = (end) => {
+    const list = [];
+    end = space(end);
+    if (doc[end] === "]") return [list, end + 1];
+    for (;;) {
+      let item;
+      [item, end] = value(end);
+      list.push(item);
+      end = space(end);
+      const next = doc[end] ?? "";
+      end += 1;
+      if (next === "]") return [list, end];
+      if (next !== ",") throw jsonError("Expecting ',' delimiter", doc, end - 1);
+      const comma = end - 1;
+      end = space(end);
+      if (doc[end] === "]") throw jsonError("Illegal trailing comma before end of array", doc, comma);
+    }
+  };
+  const [result, end] = value(space(0));
+  const rest = space(end);
+  if (rest !== doc.length) throw jsonError("Extra data", doc, rest);
+  return result;
+}
+
 // --- Statements in helper functions ----------------------------------------
 //
 // A helper may change a list or dict it made itself (the compiler checks
@@ -3311,6 +3532,7 @@ export function pyRaise(name, message) {
 
 // Which error is a kind of which, for `except`: a KeyError is a LookupError.
 const PARENT_ERRORS = {
+  JSONDecodeError: "ValueError",
   ZeroDivisionError: "ArithmeticError",
   OverflowError: "ArithmeticError",
   KeyError: "LookupError",

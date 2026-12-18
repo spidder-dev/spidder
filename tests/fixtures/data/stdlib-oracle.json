@@ -3422,6 +3422,911 @@
     ],
     "ok": "\u2681 \u2682 \u2683, total 9"
    }
+  ],
+  "jsons": [
+   {
+    "call": "dumped",
+    "args": [
+     {
+      "name": "Ada",
+      "tags": [
+       "a",
+       "b"
+      ],
+      "n": 3,
+      "x": 2.5,
+      "ok": true,
+      "none": null,
+      "deep": {
+       "list": [
+        1,
+        [
+         2,
+         {}
+        ]
+       ],
+       "empty": []
+      }
+     }
+    ],
+    "ok": "{\"name\": \"Ada\", \"tags\": [\"a\", \"b\"], \"n\": 3, \"x\": 2.5, \"ok\": true, \"none\": null, \"deep\": {\"list\": [1, [2, {}]], \"empty\": []}}"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     "\u00e9\ud83d\ude00\u007f\u0000\u001f \" \\ / \b\f\n\r\t"
+    ],
+    "ok": "\"\\u00e9\\ud83d\\ude00\\u007f\\u0000\\u001f \\\" \\\\ / \\b\\f\\n\\r\\t\""
+   },
+   {
+    "call": "dumped",
+    "args": [
+     []
+    ],
+    "ok": "[]"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     {}
+    ],
+    "ok": "{}"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     0.1
+    ],
+    "ok": "0.1"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     1e-07
+    ],
+    "ok": "1e-07"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     123456.789
+    ],
+    "ok": "123456.789"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     -3
+    ],
+    "ok": "-3"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     1.5e+300
+    ],
+    "ok": "1.5e+300"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     {
+      "float": "inf"
+     }
+    ],
+    "ok": "Infinity"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     {
+      "float": "-inf"
+     }
+    ],
+    "ok": "-Infinity"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     {
+      "float": "nan"
+     }
+    ],
+    "ok": "NaN"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     null
+    ],
+    "ok": "null"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     true
+    ],
+    "ok": "true"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     "\ud83d"
+    ],
+    "ok": "\"\\ud83d\""
+   },
+   {
+    "call": "dumped",
+    "args": [
+     1.0
+    ],
+    "ok": "1.0"
+   },
+   {
+    "call": "dumped",
+    "args": [
+     12345678901234567890
+    ],
+    "ok": "12345678901234567890"
+   },
+   {
+    "call": "indented",
+    "args": [
+     {
+      "name": "Ada",
+      "tags": [
+       "a",
+       "b"
+      ],
+      "n": 3,
+      "x": 2.5,
+      "ok": true,
+      "none": null,
+      "deep": {
+       "list": [
+        1,
+        [
+         2,
+         {}
+        ]
+       ],
+       "empty": []
+      }
+     },
+     2
+    ],
+    "ok": "{\n  \"name\": \"Ada\",\n  \"tags\": [\n    \"a\",\n    \"b\"\n  ],\n  \"n\": 3,\n  \"x\": 2.5,\n  \"ok\": true,\n  \"none\": null,\n  \"deep\": {\n    \"list\": [\n      1,\n      [\n        2,\n        {}\n      ]\n    ],\n    \"empty\": []\n  }\n}"
+   },
+   {
+    "call": "indented",
+    "args": [
+     {
+      "name": "Ada",
+      "tags": [
+       "a",
+       "b"
+      ],
+      "n": 3,
+      "x": 2.5,
+      "ok": true,
+      "none": null,
+      "deep": {
+       "list": [
+        1,
+        [
+         2,
+         {}
+        ]
+       ],
+       "empty": []
+      }
+     },
+     0
+    ],
+    "ok": "{\n\"name\": \"Ada\",\n\"tags\": [\n\"a\",\n\"b\"\n],\n\"n\": 3,\n\"x\": 2.5,\n\"ok\": true,\n\"none\": null,\n\"deep\": {\n\"list\": [\n1,\n[\n2,\n{}\n]\n],\n\"empty\": []\n}\n}"
+   },
+   {
+    "call": "indented",
+    "args": [
+     [
+      1,
+      [
+       2
+      ]
+     ],
+     -1
+    ],
+    "ok": "[\n1,\n[\n2\n]\n]"
+   },
+   {
+    "call": "indented",
+    "args": [
+     [
+      1,
+      {
+       "a": []
+      }
+     ],
+     "--"
+    ],
+    "ok": "[\n--1,\n--{\n----\"a\": []\n--}\n]"
+   },
+   {
+    "call": "indented",
+    "args": [
+     [],
+     4
+    ],
+    "ok": "[]"
+   },
+   {
+    "call": "indented",
+    "args": [
+     {},
+     4
+    ],
+    "ok": "{}"
+   },
+   {
+    "call": "indented",
+    "args": [
+     [
+      1
+     ],
+     1.5
+    ],
+    "error": "TypeError",
+    "message": "can't multiply sequence by non-int of type 'float'"
+   },
+   {
+    "call": "indented",
+    "args": [
+     [
+      1
+     ],
+     true
+    ],
+    "ok": "[\n 1\n]"
+   },
+   {
+    "call": "sorted_keys",
+    "args": [
+     {
+      "b": 1,
+      "a": {
+       "d": 2,
+       "c": 3
+      },
+      "B": 0
+     }
+    ],
+    "ok": "{\"B\": 0, \"a\": {\"c\": 3, \"d\": 2}, \"b\": 1}"
+   },
+   {
+    "call": "compact",
+    "args": [
+     {
+      "name": "Ada",
+      "tags": [
+       "a",
+       "b"
+      ],
+      "n": 3,
+      "x": 2.5,
+      "ok": true,
+      "none": null,
+      "deep": {
+       "list": [
+        1,
+        [
+         2,
+         {}
+        ]
+       ],
+       "empty": []
+      }
+     }
+    ],
+    "ok": "{\"name\":\"Ada\",\"tags\":[\"a\",\"b\"],\"n\":3,\"x\":2.5,\"ok\":true,\"none\":null,\"deep\":{\"list\":[1,[2,{}]],\"empty\":[]}}"
+   },
+   {
+    "call": "unicode",
+    "args": [
+     {
+      "\u00e9": "\ud83d\ude00 \u007f \u0001"
+     }
+    ],
+    "ok": "{\"\u00e9\": \"\ud83d\ude00 \u007f \\u0001\"}"
+   },
+   {
+    "call": "strict",
+    "args": [
+     [
+      1,
+      2.5
+     ]
+    ],
+    "ok": "[1, 2.5]"
+   },
+   {
+    "call": "strict",
+    "args": [
+     [
+      {
+       "float": "inf"
+      }
+     ]
+    ],
+    "error": "ValueError",
+    "message": "Out of range float values are not JSON compliant: inf"
+   },
+   {
+    "call": "strict",
+    "args": [
+     {
+      "float": "-inf"
+     }
+    ],
+    "error": "ValueError",
+    "message": "Out of range float values are not JSON compliant: -inf"
+   },
+   {
+    "call": "strict",
+    "args": [
+     {
+      "float": "nan"
+     }
+    ],
+    "error": "ValueError",
+    "message": "Out of range float values are not JSON compliant: nan"
+   },
+   {
+    "call": "everything",
+    "args": [
+     {
+      "b": [
+       "\u00e9",
+       1
+      ],
+      "a": {}
+     }
+    ],
+    "ok": "{\n\t\"a\" = {},\n\t\"b\" = [\n\t\t\"\u00e9\",\n\t\t1\n\t]\n}"
+   },
+   {
+    "call": "tuples",
+    "args": [],
+    "ok": "[1, [2, [3]], []]"
+   },
+   {
+    "call": "a_set",
+    "args": [],
+    "error": "TypeError",
+    "message": "Object of type set is not JSON serializable"
+   },
+   {
+    "call": "a_record",
+    "args": [],
+    "error": "TypeError",
+    "message": "Object of type Point is not JSON serializable"
+   },
+   {
+    "call": "a_record_as_dict",
+    "args": [],
+    "error": "TypeError",
+    "message": "Object of type Point is not JSON serializable"
+   },
+   {
+    "call": "circular",
+    "args": [],
+    "error": "ValueError",
+    "message": "Circular reference detected"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{\"a\": [1, 2.5, null, true, false], \"b\": {\"c\": \"d\"}}"
+    ],
+    "ok": {
+     "a": [
+      1,
+      2.5,
+      null,
+      true,
+      false
+     ],
+     "b": {
+      "c": "d"
+     }
+    }
+   },
+   {
+    "call": "loaded",
+    "args": [
+     " \n\t {\"a\" : 1 } \r\n"
+    ],
+    "ok": {
+     "a": 1
+    }
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "[]"
+    ],
+    "ok": []
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{}"
+    ],
+    "ok": {}
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "\"\\u00e9\\ud83d\\ude00\\n\\/\""
+    ],
+    "ok": "\u00e9\ud83d\ude00\n/"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "\"\\ud83d\""
+    ],
+    "ok": "\ud83d"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "-0"
+    ],
+    "ok": 0
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "1E5"
+    ],
+    "ok": 100000.0
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "-1.5e-3"
+    ],
+    "ok": -0.0015
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "1e400"
+    ],
+    "ok": {
+     "float": "inf"
+    }
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "NaN"
+    ],
+    "ok": {
+     "float": "nan"
+    }
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "-Infinity"
+    ],
+    "ok": {
+     "float": "-inf"
+    }
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "Infinity"
+    ],
+    "ok": {
+     "float": "inf"
+    }
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{\"a\": 1, \"a\": 2}"
+    ],
+    "ok": {
+     "a": 2
+    }
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{\"__proto__\": 1}"
+    ],
+    "ok": {
+     "__proto__": 1
+    }
+   },
+   {
+    "call": "loaded",
+    "args": [
+     ""
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting value: line 1 column 1 (char 0)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "   "
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting value: line 1 column 4 (char 3)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "nul"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting value: line 1 column 1 (char 0)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "-"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting value: line 1 column 1 (char 0)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "01"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Extra data: line 1 column 2 (char 1)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "1."
+    ],
+    "error": "JSONDecodeError",
+    "message": "Extra data: line 1 column 2 (char 1)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     ".5"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting value: line 1 column 1 (char 0)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "[1,]"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Illegal trailing comma before end of array: line 1 column 3 (char 2)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{\"a\":1,}"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Illegal trailing comma before end of object: line 1 column 7 (char 6)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{\"a\" 1}"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting ':' delimiter: line 1 column 6 (char 5)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{a:1}"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{\"a\":}"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting value: line 1 column 6 (char 5)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "["
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting value: line 1 column 2 (char 1)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{\"a\":1"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting ',' delimiter: line 1 column 7 (char 6)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "[1 2]"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting ',' delimiter: line 1 column 4 (char 3)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "\"\t\""
+    ],
+    "error": "JSONDecodeError",
+    "message": "Invalid control character at: line 1 column 2 (char 1)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "\"abc"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Unterminated string starting at: line 1 column 1 (char 0)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "\"\\"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Unterminated string starting at: line 1 column 1 (char 0)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "\"\\x\""
+    ],
+    "error": "JSONDecodeError",
+    "message": "Invalid \\escape: line 1 column 2 (char 1)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "\"\\u00zz\""
+    ],
+    "error": "JSONDecodeError",
+    "message": "Invalid \\uXXXX escape: line 1 column 3 (char 2)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "\"\\ud83d\\u0041\""
+    ],
+    "ok": "\ud83dA"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "\ufeff[]"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "[1] [2]"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Extra data: line 1 column 5 (char 4)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "\ud83d\ude00 x"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting value: line 1 column 1 (char 0)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "[\"\ud83d\ude00\", 1,, 2]"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting value: line 1 column 9 (char 8)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "[\n  1,\n  2,,\n]"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting value: line 3 column 5 (char 11)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "{\n\"a\": 1\n\"b\": 2}"
+    ],
+    "error": "JSONDecodeError",
+    "message": "Expecting ',' delimiter: line 3 column 1 (char 9)"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     5
+    ],
+    "error": "TypeError",
+    "message": "the JSON object must be str, bytes or bytearray, not int"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     null
+    ],
+    "error": "TypeError",
+    "message": "the JSON object must be str, bytes or bytearray, not NoneType"
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "true "
+    ],
+    "ok": true
+   },
+   {
+    "call": "loaded",
+    "args": [
+     "[1, [2, [3, {\"x\": []}]]]"
+    ],
+    "ok": [
+     1,
+     [
+      2,
+      [
+       3,
+       {
+        "x": []
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "call": "loaded_as",
+    "args": [
+     "[1, \"two\"]"
+    ],
+    "ok": [
+     1,
+     "two"
+    ]
+   },
+   {
+    "call": "caught",
+    "args": [
+     "[1,"
+    ],
+    "ok": "caught: Expecting value: line 1 column 4 (char 3)"
+   },
+   {
+    "call": "caught",
+    "args": [
+     "[1]"
+    ],
+    "ok": [
+     1
+    ]
+   },
+   {
+    "call": "caught_by_module",
+    "args": [
+     "nope"
+    ],
+    "ok": "caught by json.JSONDecodeError"
+   },
+   {
+    "call": "caught_as_value_error",
+    "args": [
+     "{\"a\" 1}"
+    ],
+    "ok": "a ValueError: Expecting ':' delimiter: line 1 column 6 (char 5)"
+   },
+   {
+    "call": "round_trip",
+    "args": [
+     {
+      "name": "Ada",
+      "tags": [
+       "a",
+       "b"
+      ],
+      "n": 3,
+      "x": 2.5,
+      "ok": true,
+      "none": null,
+      "deep": {
+       "list": [
+        1,
+        [
+         2,
+         {}
+        ]
+       ],
+       "empty": []
+      }
+     }
+    ],
+    "ok": true
+   },
+   {
+    "call": "round_trip",
+    "args": [
+     [
+      1,
+      "\u00e9",
+      null,
+      [
+       2.5
+      ]
+     ]
+    ],
+    "ok": true
+   },
+   {
+    "call": "settings",
+    "args": [
+     "{\"theme\": \"dark\"}"
+    ],
+    "ok": {
+     "theme": "dark",
+     "size": 14
+    }
+   },
+   {
+    "call": "settings",
+    "args": [
+     "not json"
+    ],
+    "ok": {
+     "theme": "light",
+     "size": 14
+    }
+   },
+   {
+    "call": "settings",
+    "args": [
+     "{\"size\": 20, \"theme\": \"blue\"}"
+    ],
+    "ok": {
+     "theme": "blue",
+     "size": 20
+    }
+   }
   ]
  }
 }

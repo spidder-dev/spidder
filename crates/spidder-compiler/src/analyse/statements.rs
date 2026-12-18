@@ -609,11 +609,16 @@ impl<'a> Analyser<'a> {
                     ));
                 }
                 None => Vec::new(),
+                // `except json.JSONDecodeError:`.
+                Some(caught) if self.library_error(caught).is_some() => {
+                    vec![self.library_error(caught).expect("checked").to_string()]
+                }
                 Some(PyExpr::Name(name)) => vec![error_name(name.id.as_str(), here)?],
                 Some(PyExpr::Tuple(tuple)) => tuple
                     .elts
                     .iter()
                     .map(|elt| match elt {
+                        _ if self.library_error(elt).is_some() => Ok(self.library_error(elt).expect("checked").to_string()),
                         PyExpr::Name(name) => error_name(name.id.as_str(), elt.range().start()),
                         other => Err(CompileError::new(
                             ErrorKind::HelperStatement { found: "this `except`: name the errors, `except (KeyError, ValueError):`" },

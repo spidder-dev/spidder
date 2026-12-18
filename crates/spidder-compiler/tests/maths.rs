@@ -116,8 +116,8 @@ fn a_mistake_in_a_call_is_a_compile_error_in_python_terms() {
     check("math.gcd(a=1)", "`gcd()` takes its arguments by position only");
     check("math.hypot(*[3, 4])", "not unpacked with `*`");
     check("math.pi()", "`math.pi()` is a number, not a function: leave out the `()`");
-    check("math.sqrt", "`math.sqrt()` can only be called here. To pass it on, wrap it in a lambda: `lambda x: math.sqrt(x)`");
-    check("sqrt", "`sqrt()` can only be called here");
+    check("math.sqrt", "`math.sqrt` can only be called here. To pass it on, wrap it in a lambda: `lambda x: math.sqrt(x)`");
+    check("sqrt", "`sqrt` can only be called here");
 }
 
 #[test]

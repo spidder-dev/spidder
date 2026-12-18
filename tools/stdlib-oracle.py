@@ -2,7 +2,7 @@
 """Write the answers spidder's standard-library helpers must give, from CPython.
 
 Runs every case below on its module's helpers (tests/fixtures/parts/maths.py
-for math, randoms.py for random) in CPython, and writes what each returned,
+for math, randoms.py for random, jsons.py for json) in CPython, and writes what each returned,
 or the exception it raised and its message. tests/stdlib.mjs then runs the
 same calls on what spidder compiled.
 
@@ -112,7 +112,37 @@ RANDOM = [
     ("reseeded", [11]), ("dice", [7]), ("dice", [8]),
 ]
 
-MODULES = {"maths": MATH, "randoms": RANDOM}
+# For json: what dumps writes and what loads reads, errors and all.
+NESTED = {"name": "Ada", "tags": ["a", "b"], "n": 3, "x": 2.5, "ok": True, "none": None, "deep": {"list": [1, [2, {}]], "empty": []}}
+JSON = [
+    ("dumped", [NESTED]), ("dumped", ["é😀\u007f\u0000\x1f \" \\ / \b\f\n\r\t"]), ("dumped", [[]]), ("dumped", [{}]),
+    ("dumped", [0.1]), ("dumped", [1e-07]), ("dumped", [123456.789]), ("dumped", [-3]), ("dumped", [1.5e300]),
+    ("dumped", [{"float": "inf"}]), ("dumped", [{"float": "-inf"}]), ("dumped", [{"float": "nan"}]), ("dumped", [None]),
+    ("dumped", [True]), ("dumped", ["\ud83d"]), ("dumped", [1.0]), ("dumped", [12345678901234567890]),
+    ("indented", [NESTED, 2]), ("indented", [NESTED, 0]), ("indented", [[1, [2]], -1]), ("indented", [[1, {"a": []}], "--"]),
+    ("indented", [[], 4]), ("indented", [{}, 4]), ("indented", [[1], 1.5]), ("indented", [[1], True]),
+    ("sorted_keys", [{"b": 1, "a": {"d": 2, "c": 3}, "B": 0}]),
+    ("compact", [NESTED]), ("unicode", [{"é": "😀 \u007f \u0001"}]),
+    ("strict", [[1, 2.5]]), ("strict", [[{"float": "inf"}]]), ("strict", [{"float": "-inf"}]), ("strict", [{"float": "nan"}]),
+    ("everything", [{"b": ["é", 1], "a": {}}]),
+    ("tuples", []), ("a_set", []), ("a_record", []), ("a_record_as_dict", []), ("circular", []),
+    ("loaded", ['{"a": [1, 2.5, null, true, false], "b": {"c": "d"}}']), ("loaded", [" \n\t {\"a\" : 1 } \r\n"]),
+    ("loaded", ["[]"]), ("loaded", ["{}"]), ("loaded", ['"\\u00e9\\ud83d\\ude00\\n\\/"']), ("loaded", ['"\\ud83d"']),
+    ("loaded", ["-0"]), ("loaded", ["1E5"]), ("loaded", ["-1.5e-3"]), ("loaded", ["1e400"]), ("loaded", ["NaN"]),
+    ("loaded", ["-Infinity"]), ("loaded", ["Infinity"]), ("loaded", ['{"a": 1, "a": 2}']), ("loaded", ['{"__proto__": 1}']),
+    ("loaded", [""]), ("loaded", ["   "]), ("loaded", ["nul"]), ("loaded", ["-"]), ("loaded", ["01"]), ("loaded", ["1."]),
+    ("loaded", [".5"]), ("loaded", ["[1,]"]), ("loaded", ['{"a":1,}']), ("loaded", ['{"a" 1}']), ("loaded", ["{a:1}"]),
+    ("loaded", ['{"a":}']), ("loaded", ["["]), ("loaded", ["{"]), ("loaded", ['{"a":1']), ("loaded", ["[1 2]"]),
+    ("loaded", ['"\t"']), ("loaded", ['"abc']), ("loaded", ['"\\']), ("loaded", ['"\\x"']), ("loaded", ['"\\u00zz"']),
+    ("loaded", ['"\\ud83d\\u0041"']), ("loaded", ["﻿[]"]), ("loaded", ["[1] [2]"]), ("loaded", ["😀 x"]),
+    ("loaded", ['["😀", 1,, 2]']), ("loaded", ["[\n  1,\n  2,,\n]"]), ("loaded", ["{\n\"a\": 1\n\"b\": 2}"]),
+    ("loaded", [5]), ("loaded", [None]), ("loaded", ["true "]), ("loaded", ["[1, [2, [3, {\"x\": []}]]]"]),
+    ("loaded_as", ['[1, "two"]']), ("caught", ["[1,"]), ("caught", ["[1]"]), ("caught_by_module", ["nope"]),
+    ("caught_as_value_error", ["{\"a\" 1}"]), ("round_trip", [NESTED]), ("round_trip", [[1, "é", None, [2.5]]]),
+    ("settings", ['{"theme": "dark"}']), ("settings", ["not json"]), ("settings", ['{"size": 20, "theme": "blue"}']),
+]
+
+MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON}
 
 
 def decode(value):

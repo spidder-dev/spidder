@@ -69,6 +69,7 @@ pub(super) const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
 pub(super) enum ParamDefault {
     Str(&'static str),
     False,
+    True,
     /// `None`, which the runtime function takes as "not given".
     None,
     /// A number, as source text: `1e-09`.
@@ -214,6 +215,23 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
     LibraryFunction::random("shuffle", "pyRandomShuffle", X),
     LibraryFunction::random("seed", "pyRandomSeed", &[("a", Some(ParamDefault::None))]),
     LibraryFunction::random("getrandbits", "pyRandomGetrandbits", &[("k", None)]),
+    // `json`: what CPython writes and reads, to the character.
+    LibraryFunction::new(
+        "json",
+        "dumps",
+        "pyJsonDumps",
+        &[
+            ("obj", None),
+            ("skipkeys", Some(ParamDefault::False)),
+            ("ensure_ascii", Some(ParamDefault::True)),
+            ("allow_nan", Some(ParamDefault::True)),
+            ("indent", Some(ParamDefault::None)),
+            ("separators", Some(ParamDefault::None)),
+            ("sort_keys", Some(ParamDefault::False)),
+        ],
+    )
+    .positional(1),
+    LibraryFunction::new("json", "loads", "pyJsonLoads", &[("s", None)]),
 ];
 
 /// A value from Python's standard library: `from math import pi`.
@@ -229,6 +247,8 @@ pub(super) struct LibraryConstant {
 pub(super) enum ConstantValue {
     Num(&'static str),
     Float(&'static str),
+    /// An exception type, named in `except`: `json.JSONDecodeError`.
+    Error,
 }
 
 pub(super) const LIBRARY_CONSTANTS: &[LibraryConstant] = &[
@@ -237,6 +257,7 @@ pub(super) const LIBRARY_CONSTANTS: &[LibraryConstant] = &[
     LibraryConstant { module: "math", name: "tau", value: ConstantValue::Num("6.283185307179586") },
     LibraryConstant { module: "math", name: "inf", value: ConstantValue::Float("inf") },
     LibraryConstant { module: "math", name: "nan", value: ConstantValue::Float("nan") },
+    LibraryConstant { module: "json", name: "JSONDecodeError", value: ConstantValue::Error },
 ];
 
 /// What a module of Python's standard library offers that spidder compiles:
@@ -311,6 +332,8 @@ pub(super) fn call_kind(function: &str) -> Kind {
         // A pick from a list: any kind.
         "pyRandomChoice" => Kind::Unknown,
         "pyRandomChoices" | "pyRandomSample" => Kind::List,
+        // A JSON document is any kind of value.
+        "pyJsonLoads" => Kind::Unknown,
         "pyAsdict" => Kind::Dict,
         _ => Kind::Scalar,
     }
