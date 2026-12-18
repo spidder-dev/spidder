@@ -107,7 +107,13 @@ impl<'a> Analyser<'a> {
             Expr::Call { function, args } if matches!(function.as_str(), "pyBitOr" | "pyBitAnd" | "pyBitXor") => {
                 if args.iter().any(|arg| self.kind(arg) == Kind::Set) { Kind::Set } else { Kind::Scalar }
             }
-            Expr::Arith { .. } | Expr::Neg(_) | Expr::Format { .. } => Kind::Scalar,
+            // A number or a string when both sides are; otherwise anything:
+            // `a + b` of two lists is a list, and `d2 - d1` of two dates a timedelta.
+            Expr::Arith { left, right, .. } => {
+                if self.kind(left) == Kind::Scalar && self.kind(right) == Kind::Scalar { Kind::Scalar } else { Kind::Unknown }
+            }
+            Expr::Neg(inner) => if self.kind(inner) == Kind::Scalar { Kind::Scalar } else { Kind::Unknown },
+            Expr::Format { .. } => Kind::Scalar,
             Expr::Call { function, .. } => call_kind(function),
             Expr::Slice { base, .. } => match self.kind(base) {
                 Kind::List => Kind::List,

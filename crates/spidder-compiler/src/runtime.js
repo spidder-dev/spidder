@@ -1618,6 +1618,12 @@ const isDict = (value) =>
 // An instance prints as Python's (`Todo(id=1, text='milk')`), equals another
 // of its class with equal fields, is always true, cannot go in a set, and
 // is never changed in place: `replace` makes a new one.
+//
+// A record of the standard library, such as a `datetime.date`, may have
+// hooks beside its fields, which the functions below call where Python
+// would call its methods: `text` for `str()` and `repr()`, `bool`, `eq`,
+// `compare`, `hash`, `operate` for `+ - * / // %` and `-x`, `format` for
+// a format spec, and `methods`, by name.
 
 const RECORD = Symbol("record");
 const isRecord = (value) => value !== null && typeof value === "object" && value[RECORD] !== undefined;
@@ -1657,14 +1663,14 @@ export function pyAttr(value, name) {
 
 /** `dataclasses.replace(record, **changes)`: a new record, with these fields changed. */
 export function pyDataclassReplace(value, changes) {
-  if (!isRecord(value)) throw pyError("TypeError", "replace() should be called on dataclass instances");
+  if (!isRecord(value) || value[RECORD].short) throw pyError("TypeError", "replace() should be called on dataclass instances");
   const fields = Object.fromEntries(value[RECORD].fields.map((field) => [field, value[field]]));
   return make(Object.getPrototypeOf(value).constructor, { ...fields, ...changes });
 }
 
 /** `dataclasses.asdict(record)`: its fields as a dict, records inside it too. */
 export function pyAsdict(value) {
-  if (!isRecord(value)) throw pyError("TypeError", "asdict() should be called on dataclass instances");
+  if (!isRecord(value) || value[RECORD].short) throw pyError("TypeError", "asdict() should be called on dataclass instances");
   const plain = (item) =>
     isRecord(item)
       ? Object.fromEntries(item[RECORD].fields.map((field) => [field, plain(item[field])]))
@@ -1713,6 +1719,7 @@ function hashKey(value) {
   if (typeof value === "boolean" || typeof value === "number") return "n:" + Number(value);
   if (typeof value === "string") return "s:" + value;
   if (isTuple(value)) return "t:" + JSON.stringify(value.map(hashKey));
+  if (isRecord(value) && value[RECORD].hash) return "r:" + value[RECORD].hash(value); // record hook
   throw pyError("TypeError", `unhashable type: '${typeOf(value)}'`);
 }
 
@@ -1761,6 +1768,7 @@ const typeName = (value) =>
 export function truthy(value) {
   if (Array.isArray(value) || typeof value === "string") return value.length > 0;
   if (isSet(value)) return value.size > 0;
+  if (isRecord(value) && value[RECORD].bool) return value[RECORD].bool(value); // record hook
   if (isRecord(value)) return true;
   if (isDict(value)) return Object.keys(value).length > 0;
   return Boolean(value);
@@ -1784,6 +1792,7 @@ export function eq(a, b) {
   }
   // Records are equal when they are of one class with equal fields.
   if (isRecord(a)) {
+    if (a[RECORD].eq) return a[RECORD].eq(a, b); // record hook
     return isRecord(b) && Object.getPrototypeOf(a) === Object.getPrototypeOf(b) &&
       a[RECORD].fields.every((field) => eq(a[field], b[field]));
   }
@@ -1857,6 +1866,7 @@ export function str(value) {
   if (value === true) return "True";
   if (value === false) return "False";
   if (value === null || value === undefined) return "None";
+  if (isRecord(value) && value[RECORD].text) return value[RECORD].text(value, true); // record hook
   if (Array.isArray(value) || isDict(value) || isSet(value) || isRecord(value)) return repr(value);
   // `inf` and `nan`, as Python writes them, not `Infinity` and `NaN`.
   if (typeof value === "number" && !Number.isFinite(value)) return value > 0 ? "inf" : value < 0 ? "-inf" : "nan";
@@ -1881,6 +1891,7 @@ function repr(value) {
   if (isTuple(value)) return "(" + value.map(repr).join(", ") + (value.length === 1 ? ",)" : ")");
   // `Todo(id=1, text='milk')`.
   if (isRecord(value)) {
+    if (value[RECORD].text) return value[RECORD].text(value, false); // record hook
     const fields = value[RECORD].fields.map((field) => `${field}=${repr(value[field])}`);
     return `${typeOf(value)}(${fields.join(", ")})`;
   }
@@ -1936,7 +1947,23 @@ export function pyAdd(a, b) {
     const kind = typeOf(a);
     throw pyError("TypeError", `can only concatenate ${kind} (not "${typeOf(b)}") to ${kind}`);
   }
+  if (isRecord(a) || isRecord(b)) return operate("+", a, b); // record hook
   throw pyError("TypeError", `unsupported operand type(s) for +: '${typeOf(a)}' and '${typeOf(b)}'`);
+}
+
+/**
+ * Python's `a op b` where a library record takes part, as Python tries
+ * `a.__add__(b)`, then `b.__radd__(a)`; and `-a` and `abs(a)`. Else
+ * Python's TypeError.
+ */
+function operate(symbol, a, b) {
+  const result = (isRecord(a) ? a[RECORD].operate?.(symbol, a, b, false) : undefined) ??
+    (isRecord(b) ? b[RECORD].operate?.(symbol, b, a, true) : undefined);
+  if (result !== undefined) return result;
+  if (symbol === "neg" || symbol === "abs") {
+    throw pyError("TypeError", `bad operand type for ${symbol === "abs" ? "abs()" : "unary -"}: '${typeOf(a)}'`);
+  }
+  throw pyError("TypeError", `unsupported operand type(s) for ${symbol}: '${typeOf(a)}' and '${typeOf(b)}'`);
 }
 
 /** Python `a | b`: the union of two sets, or two integers' bits. */
@@ -1971,6 +1998,7 @@ function bits(symbol, a, b, op) {
 export function pySub(a, b) {
   // The items of one set not in the other.
   if (isSet(a) && isSet(b)) return new PySet(a.values().filter((item) => !b.has(item)));
+  if (isRecord(a) || isRecord(b)) return operate("-", a, b); // record hook
   const [x, y] = operands("-", a, b);
   return x - y;
 }
@@ -1978,6 +2006,7 @@ export function pySub(a, b) {
 /** Python `a * b`: numbers multiply, and a string or list repeats. */
 export function pyMul(a, b) {
   if (isNum(a) && isNum(b)) return Number(a) * Number(b);
+  if (isRecord(a) || isRecord(b)) return operate("*", a, b); // record hook
   const [sequence, times] = isNum(a) ? [b, a] : [a, b];
   if (typeof sequence === "string" || Array.isArray(sequence)) {
     if (!isInt(times)) {
@@ -1997,6 +2026,7 @@ export function pyMul(a, b) {
 
 /** Python `a / b`: always true division, and dividing by zero raises. */
 export function pyDiv(a, b) {
+  if (isRecord(a) || isRecord(b)) return operate("/", a, b); // record hook
   const [x, y] = operands("/", a, b);
   if (y === 0) throw pyError("ZeroDivisionError", "division by zero");
   return x / y;
@@ -2004,6 +2034,7 @@ export function pyDiv(a, b) {
 
 /** Python `a // b`: rounds toward negative infinity, so `-7 // 2` is `-4`. */
 export function pyFloordiv(a, b) {
+  if (isRecord(a) || isRecord(b)) return operate("//", a, b); // record hook
   const [x, y] = operands("//", a, b);
   if (y === 0) {
     const message = isInt(a) && isInt(b)
@@ -2019,6 +2050,7 @@ export function pyMod(a, b) {
   if (typeof a === "string") {
     throw pyError("TypeError", "`%` formatting of strings is not supported: use an f-string");
   }
+  if (isRecord(a) || isRecord(b)) return operate("%", a, b); // record hook
   const [x, y] = operands("%", a, b);
   if (y === 0) {
     const message = isInt(a) && isInt(b) ? "integer modulo by zero" : "float modulo";
@@ -2047,6 +2079,7 @@ function unary(symbol, value) {
 
 /** Python `-x`. */
 export function pyNeg(value) {
+  if (isRecord(value)) return operate("neg", value); // record hook
   return -unary("-", value);
 }
 
@@ -2097,6 +2130,7 @@ function compare(a, b) {
     }
     return a.length - b.length;
   }
+  if (isRecord(a) && a[RECORD].compare?.(a, b) !== undefined) return a[RECORD].compare(a, b); // record hook
   throw pyError(
     "TypeError",
     `'<' not supported between instances of '${typeOf(a)}' and '${typeOf(b)}'`,
@@ -2202,6 +2236,7 @@ export function pySum(iterable, start = 0) {
 
 /** Python `abs()`. */
 export function pyAbs(value) {
+  if (isRecord(value)) return operate("abs", value); // record hook
   if (!isNum(value)) throw pyError("TypeError", `bad operand type for abs(): '${typeOf(value)}'`);
   return Math.abs(Number(value));
 }
@@ -2421,6 +2456,8 @@ export function pyJoin(separator, iterable) {
 
 /** `str.replace()`, optionally only the first `count` times. */
 export function pyReplace(text, old, replacement, count = -1) {
+  // `day.replace(2025, 6)`: a date's replace, given by position.
+  if (isRecord(text)) return pyMethod(text, "replace", [...arguments].slice(1), {}); // record hook
   receiver(text, "str", "replace");
   strArg(old, "replace");
   strArg(replacement, "replace");
@@ -3217,7 +3254,7 @@ export function pyJsonDumps(obj, skipkeys = false, ensureAscii = true, allowNan 
     if (typeof value === "number") return jsonNumber(value, nan);
     const list = Array.isArray(value);
     if (!list && !isDict(value)) {
-      throw pyError("TypeError", `Object of type ${typeOf(value)} is not JSON serializable`);
+      throw pyError("TypeError", `Object of type ${isRecord(value) ? value[RECORD].short ?? typeOf(value) : typeOf(value)} is not JSON serializable`);
     }
     let entries = list ? value : Object.entries(value);
     if (!entries.length) return list ? "[]" : "{}";
@@ -3376,6 +3413,821 @@ export function pyJsonLoads(doc) {
   if (rest !== doc.length) throw jsonError("Extra data", doc, rest);
   return result;
 }
+
+// --- datetime ----------------------------------------------------------------
+//
+// `import datetime`, as CPython's datetime module does it: `date`,
+// `datetime`, `time`, `timedelta` and `timezone`, with the same calendar
+// (proleptic Gregorian, years 1 to 9999), the same arithmetic and rounding,
+// the same `str()`, `repr()`, `isoformat()` and `strftime()`, and the same
+// errors. Each is a record of its fields, so `.year` and `==` work as for a
+// `@dataclass`; the record's hooks give it Python's operators, ordering,
+// hashing and format specs. A time of day is kept as whole microseconds, a
+// moment as its day and its microsecond of the day, so both stay exact.
+// Local time is the browser's.
+
+const DT_DAY = 86400000000; // microseconds
+const DT_MONTH_DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const DT_DAYS_BEFORE = [-1, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+const DT_DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const DT_MONTH_NAMES = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+const dtLeap = (year) => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+const dtMonthDays = (year, month) => (month === 2 && dtLeap(year) ? 29 : DT_MONTH_DAYS[month]);
+const dtPad = (n, width = 2) => String(n).padStart(width, "0");
+
+/** CPython's `_ymd2ord`: days since 0001-01-01, which is day 1. */
+function dtOrdinal(year, month, day) {
+  const y = year - 1;
+  return y * 365 + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) +
+    DT_DAYS_BEFORE[month] + (month > 2 && dtLeap(year) ? 1 : 0) + day;
+}
+
+/** CPython's `_ord2ymd`. */
+function dtFromOrdinal(n) {
+  n -= 1;
+  const n400 = Math.floor(n / 146097);
+  n %= 146097;
+  const n100 = Math.floor(n / 36524);
+  n %= 36524;
+  const n4 = Math.floor(n / 1461);
+  n %= 1461;
+  const n1 = Math.floor(n / 365);
+  n %= 365;
+  const year = n400 * 400 + 1 + n100 * 100 + n4 * 4 + n1;
+  if (n1 === 4 || n100 === 4) return [year - 1, 12, 31];
+  const leap = n1 === 3 && (n4 !== 24 || n100 === 3);
+  let month = (n + 50) >> 5;
+  let before = DT_DAYS_BEFORE[month] + (month > 2 && leap ? 1 : 0);
+  if (before > n) {
+    month -= 1;
+    before -= DT_MONTH_DAYS[month] + (month === 2 && leap ? 1 : 0);
+  }
+  return [year, month, n - before + 1];
+}
+
+/** A whole number argument, as CPython's datetime takes one. */
+const dtInt = (value) => integer(value);
+
+function dtCheckDate(year, month, day) {
+  [year, month, day] = [dtInt(year), dtInt(month), dtInt(day)];
+  if (year < 1 || year > 9999) throw pyError("ValueError", `year must be in 1..9999, not ${year}`);
+  if (month < 1 || month > 12) throw pyError("ValueError", `month must be in 1..12, not ${month}`);
+  const last = dtMonthDays(year, month);
+  if (day < 1 || day > last) {
+    throw pyError("ValueError", `day ${day} must be in range 1..${last} for month ${month} in year ${year}`);
+  }
+  return [year, month, day];
+}
+
+function dtCheckTime(hour, minute, second, microsecond, tzinfo) {
+  const parts = [["hour", hour, 23], ["minute", minute, 59], ["second", second, 59], ["microsecond", microsecond, 999999]];
+  const values = parts.map(([name, value, most]) => {
+    value = dtInt(value);
+    if (value < 0 || value > most) throw pyError("ValueError", `${name} must be in 0..${most}, not ${value}`);
+    return value;
+  });
+  if (tzinfo !== null && !(tzinfo instanceof DtTimezone)) {
+    throw pyError("TypeError", `tzinfo argument must be None or of a tzinfo subclass, not type '${typeOf(tzinfo)}'`);
+  }
+  return values;
+}
+
+/** A class of records with Python's name, `datetime.date`, and its hooks. */
+function dtClass(name, fields, hooks) {
+  const made = class {};
+  Object.defineProperty(made, "name", { value: `datetime.${name}` });
+  made.prototype[RECORD] = { fields, short: name, ...hooks };
+  return made;
+}
+
+const dtNew = (cls, values) => Object.freeze(Object.assign(new cls(), values));
+
+// --- timedelta: whole microseconds, kept as days, seconds and microseconds.
+
+/** A float or int as an exact fraction of BigInts, for CPython's exact rounding. */
+function dtRatio(x) {
+  if (Number.isInteger(x)) return [BigInt(x), 1n];
+  if (!Number.isFinite(x)) throw pyError("ValueError", "cannot convert float NaN to integer");
+  let [mantissa, scale] = [x, 1n];
+  while (!Number.isInteger(mantissa)) {
+    mantissa *= 2;
+    scale *= 2n;
+  }
+  return [BigInt(mantissa), scale];
+}
+
+/** `num / den`, rounded half to even, as CPython rounds microseconds. */
+function dtRound(num, den) {
+  if (den < 0n) [num, den] = [-num, -den];
+  let q = num / den;
+  let r = num % den;
+  if (r < 0n) [q, r] = [q - 1n, r + den];
+  if (2n * r > den || (2n * r === den && q % 2n !== 0n)) q += 1n;
+  return q;
+}
+
+function dtDelta(micros) {
+  const days = micros >= 0n ? micros / 86400000000n : -((-micros + 86399999999n) / 86400000000n);
+  const rest = Number(micros - days * 86400000000n);
+  if (days > 999999999n || days < -999999999n) {
+    throw pyError("OverflowError", `days=${days}; must have magnitude <= 999999999`);
+  }
+  return dtNew(DtTimedelta, { days: Number(days), seconds: Math.floor(rest / 1000000), microseconds: rest % 1000000 });
+}
+
+const dtMicros = (delta) => BigInt(delta.days) * 86400000000n + BigInt(delta.seconds * 1000000 + delta.microseconds);
+
+/** `a / b` of two BigInts, as close as a float gets: its whole part, then the rest. */
+const dtQuotient = (a, b) => Number(a / b) + Number(a % b) / Number(b);
+const isDtDelta = (value) => value instanceof DtTimedelta;
+
+/** `timedelta(days=0, seconds=0, microseconds=0, milliseconds=0, minutes=0, hours=0, weeks=0)`. */
+export function pyDtTimedelta(days = 0, seconds = 0, microseconds = 0, milliseconds = 0, minutes = 0, hours = 0, weeks = 0) {
+  const parts = [[days, 86400000000n, "days"], [seconds, 1000000n, "seconds"], [microseconds, 1n, "microseconds"],
+    [milliseconds, 1000n, "milliseconds"], [minutes, 60000000n, "minutes"], [hours, 3600000000n, "hours"], [weeks, 604800000000n, "weeks"]];
+  let [num, den] = [0n, 1n];
+  for (const [value, unit, name] of parts) {
+    if (!isNum(value)) throw pyError("TypeError", `unsupported type for timedelta ${name} component: ${typeOf(value)}`);
+    const [n, d] = dtRatio(Number(value));
+    [num, den] = [num * d + n * unit * den, den * d];
+  }
+  return dtDelta(dtRound(num, den));
+}
+
+function dtDeltaText(delta, forStr) {
+  if (!forStr) {
+    const shown = [["days", delta.days], ["seconds", delta.seconds], ["microseconds", delta.microseconds]]
+      .filter(([, value]) => value).map(([name, value]) => `${name}=${value}`);
+    return `datetime.timedelta(${shown.join(", ") || "0"})`;
+  }
+  const clock = `${Math.floor(delta.seconds / 3600)}:${dtPad(Math.floor(delta.seconds / 60) % 60)}:${dtPad(delta.seconds % 60)}`;
+  const fraction = delta.microseconds ? "." + dtPad(delta.microseconds, 6) : "";
+  const days = delta.days ? `${delta.days} day${Math.abs(delta.days) === 1 ? "" : "s"}, ` : "";
+  return days + clock + fraction;
+}
+
+/** Python's operators on two timedeltas, or a timedelta and a number. */
+function dtDeltaOperate(symbol, delta, other, reflected) {
+  const micros = dtMicros(delta);
+  const zero = () => pyError("ZeroDivisionError", "division by zero");
+  if (symbol === "neg") return dtDelta(-micros);
+  if (symbol === "abs") return micros < 0n ? dtDelta(-micros) : delta;
+  if (isDtDelta(other)) {
+    const theirs = dtMicros(other);
+    const [a, b] = reflected ? [theirs, micros] : [micros, theirs];
+    if (symbol === "+") return dtDelta(a + b);
+    if (symbol === "-") return dtDelta(a - b);
+    if (b === 0n && (symbol === "/" || symbol === "//" || symbol === "%")) throw zero();
+    if (symbol === "/") return dtQuotient(a, b);
+    if (symbol === "//") return Number(a / b - (a % b !== 0n && (a < 0n) !== (b < 0n) ? 1n : 0n));
+    if (symbol === "%") return dtDelta(((a % b) + b) % b);
+    return undefined;
+  }
+  if (symbol === "*" && (typeof other === "string" || Array.isArray(other))) {
+    throw pyError("TypeError", `can't multiply sequence by non-int of type 'datetime.timedelta'`);
+  }
+  if (!isNum(other)) return undefined;
+  if (symbol === "*") {
+    const [n, d] = dtRatio(Number(other));
+    return dtDelta(dtRound(micros * n, d));
+  }
+  if (reflected) return undefined;
+  if (symbol === "/" || (symbol === "//" && isInt(other))) {
+    if (Number(other) === 0) throw zero();
+    const [n, d] = dtRatio(Number(other));
+    if (symbol === "/") return dtDelta(dtRound(micros * d, n));
+    const q = micros / n;
+    return dtDelta(q - (micros % n !== 0n && (micros < 0n) !== (n < 0n) ? 1n : 0n));
+  }
+  return undefined;
+}
+
+const DtTimedelta = dtClass("timedelta", ["days", "seconds", "microseconds"], {
+  text: dtDeltaText,
+  bool: (delta) => Boolean(delta.days || delta.seconds || delta.microseconds),
+  compare: (a, b) => (isDtDelta(b) ? Number(dtMicros(a) - dtMicros(b)) : undefined),
+  hash: (delta) => String(dtMicros(delta)),
+  operate: dtDeltaOperate,
+  format: (delta, spec) => (spec === "" ? dtDeltaText(delta, true) : undefined),
+  methods: {
+    total_seconds: (delta) => dtQuotient(dtMicros(delta), 1000000n),
+  },
+});
+
+// --- timezone: a fixed offset from UTC, in microseconds.
+
+function dtZone(offset, name) {
+  return dtNew(DtTimezone, { offset, name });
+}
+
+/** `UTC+05:30`, as CPython names a timezone without a name. */
+function dtOffsetText(micros, colon = ":", utcName = false) {
+  if (utcName && micros === 0) return "UTC";
+  const sign = micros < 0 ? "-" : "+";
+  let rest = Math.abs(micros);
+  const hours = Math.floor(rest / 3600e6);
+  rest -= hours * 3600e6;
+  const minutes = Math.floor(rest / 60e6);
+  rest -= minutes * 60e6;
+  const seconds = Math.floor(rest / 1e6);
+  const fraction = rest - seconds * 1e6;
+  let text = sign + dtPad(hours) + colon + dtPad(minutes);
+  if (seconds || fraction) text += colon + dtPad(seconds);
+  if (fraction) text += "." + dtPad(fraction, 6);
+  return (utcName ? "UTC" : "") + text;
+}
+
+const DtTimezone = dtClass("timezone", [], {
+  text: (zone, forStr) => {
+    if (forStr) return zone.name ?? dtOffsetText(zone.offset, ":", true);
+    if (zone.offset === 0 && zone.name === null) return "datetime.timezone.utc";
+    const delta = dtDeltaText(dtDelta(BigInt(zone.offset)), false);
+    return `datetime.timezone(${delta}${zone.name === null ? "" : ", " + repr(zone.name)})`;
+  },
+  eq: (a, b) => b instanceof DtTimezone && a.offset === b.offset,
+  hash: (zone) => String(zone.offset),
+  methods: {
+    utcoffset: (zone) => dtDelta(BigInt(zone.offset)),
+    tzname: (zone) => zone.name ?? dtOffsetText(zone.offset, ":", true),
+    dst: () => null,
+  },
+});
+
+const DT_UTC = dtZone(0, null);
+
+/** `timezone.utc`. */
+export function pyDtUtc() {
+  return DT_UTC;
+}
+
+/** `timezone(offset, name=None)`. */
+export function pyDtTimezone(offset, name = null) {
+  if (!isDtDelta(offset)) {
+    throw pyError("TypeError", `timezone() argument 1 must be datetime.timedelta, not ${typeOf(offset)}`);
+  }
+  if (name !== null && typeof name !== "string") {
+    throw pyError("TypeError", `timezone() argument 2 must be str, not ${typeOf(name)}`);
+  }
+  const micros = Number(dtMicros(offset));
+  if (Math.abs(micros) >= DT_DAY) {
+    throw pyError(
+      "ValueError",
+      `offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24), not ${dtDeltaText(offset, false)}`,
+    );
+  }
+  return micros === 0 && name === null ? DT_UTC : dtZone(micros, name);
+}
+
+// --- date, datetime and time.
+
+const isDtDate = (value) => value instanceof DtDate;
+const isDtDatetime = (value) => value instanceof DtDatetime;
+const isDtTime = (value) => value instanceof DtTime;
+
+/** A date's or datetime's day, as an ordinal, and a datetime's microsecond of that day. */
+const dtDayOf = (value) => dtOrdinal(value.year, value.month, value.day);
+const dtClockOf = (value) => ((value.hour * 60 + value.minute) * 60 + value.second) * 1e6 + value.microsecond;
+
+function dtDateFrom(ordinal) {
+  if (ordinal < 1 || ordinal > 3652059) throw pyError("OverflowError", "date value out of range");
+  const [year, month, day] = dtFromOrdinal(ordinal);
+  return dtNew(DtDate, { year, month, day });
+}
+
+/** A datetime `micros` after the start of day `ordinal`, carried into whole days. */
+function dtMoment(ordinal, micros, tzinfo) {
+  const days = Math.floor(micros / DT_DAY);
+  ordinal += days;
+  micros -= days * DT_DAY;
+  if (ordinal < 1 || ordinal > 3652059) throw pyError("OverflowError", "date value out of range");
+  const [year, month, day] = dtFromOrdinal(ordinal);
+  const second = Math.floor(micros / 1e6);
+  return dtNew(DtDatetime, {
+    year, month, day,
+    hour: Math.floor(second / 3600), minute: Math.floor(second / 60) % 60, second: second % 60,
+    microsecond: micros % 1e6, tzinfo,
+  });
+}
+
+/** An aware datetime's moment in UTC, as [day, microsecond of day]; a naive one's as written. */
+function dtUtc(value) {
+  const micros = dtClockOf(value) - (value.tzinfo ? value.tzinfo.offset : 0);
+  const days = Math.floor(micros / DT_DAY);
+  return [dtDayOf(value) + days, micros - days * DT_DAY];
+}
+
+function dtDatetimeCompare(a, b) {
+  if (!isDtDatetime(b)) return undefined;
+  if (!a.tzinfo !== !b.tzinfo) throw pyError("TypeError", "can't compare offset-naive and offset-aware datetimes");
+  const [x, y] = [dtUtc(a), dtUtc(b)];
+  return x[0] - y[0] || x[1] - y[1];
+}
+
+function dtTimeCompare(a, b) {
+  if (!isDtTime(b)) return undefined;
+  if (!a.tzinfo !== !b.tzinfo) throw pyError("TypeError", "can't compare offset-naive and offset-aware times");
+  return dtClockOf(a) - (a.tzinfo?.offset ?? 0) - (dtClockOf(b) - (b.tzinfo?.offset ?? 0));
+}
+
+/** `HH:MM:SS.ffffff+05:30`, cut to `timespec`, as CPython's isoformat writes a time. */
+function dtClockText(value, timespec = "auto") {
+  if (typeof timespec !== "string") throw pyError("TypeError", `isoformat() argument 'timespec' must be str, not ${typeOf(timespec)}`);
+  const spec = timespec === "auto" ? (value.microsecond ? "microseconds" : "seconds") : timespec;
+  const parts = { hours: 1, minutes: 2, seconds: 3, milliseconds: 4, microseconds: 5 }[spec];
+  if (!parts) throw pyError("ValueError", "Unknown timespec value");
+  let text = dtPad(value.hour);
+  if (parts > 1) text += ":" + dtPad(value.minute);
+  if (parts > 2) text += ":" + dtPad(value.second);
+  if (parts === 4) text += "." + dtPad(Math.floor(value.microsecond / 1000), 3);
+  if (parts === 5) text += "." + dtPad(value.microsecond, 6);
+  return text + (value.tzinfo ? dtOffsetText(value.tzinfo.offset) : "");
+}
+
+const dtDateText = (value) => `${dtPad(value.year, 4)}-${dtPad(value.month)}-${dtPad(value.day)}`;
+
+/** CPython's repr of a time or datetime: trailing zero microsecond and second left out. */
+function dtReprTail(value, head) {
+  const parts = [...head, value.hour, value.minute, value.second, value.microsecond];
+  if (parts.at(-1) === 0) parts.pop();
+  if (parts.at(-1) === 0) parts.pop();
+  return parts.join(", ") + (value.tzinfo ? `, tzinfo=${repr(value.tzinfo)}` : "");
+}
+
+/** The ISO calendar: [ISO year, week, weekday], as CPython's isocalendar works it out. */
+function dtIso(value) {
+  let year = value.year;
+  const firstMonday = (y) => {
+    const first = dtOrdinal(y, 1, 1);
+    const weekday = (first + 6) % 7;
+    let monday = first - weekday;
+    if (weekday > 3) monday += 7;
+    return monday;
+  };
+  const today = dtDayOf(value);
+  let week1 = firstMonday(year);
+  let [week, day] = [Math.floor((today - week1) / 7), (today - week1) % 7];
+  if (today < week1) {
+    year -= 1;
+    week1 = firstMonday(year);
+    [week, day] = [Math.floor((today - week1) / 7), (today - week1) % 7];
+  } else if (week >= 52 && today >= firstMonday(year + 1)) {
+    year += 1;
+    week = 0;
+  }
+  return [year, week + 1, ((today + 6) % 7) + 1];
+}
+
+/** `strftime(format)`, as glibc's in the C locale, with CPython's %f, %z, %:z and %Z. */
+function dtStrftime(value, format) {
+  if (typeof format !== "string") throw pyError("TypeError", `strftime() argument 1 must be str, not ${typeOf(format)}`);
+  const date = isDtTime(value) ? { year: 1900, month: 1, day: 1 } : value;
+  const clock = isDtDate(value) ? { hour: 0, minute: 0, second: 0, microsecond: 0, tzinfo: null } : value;
+  const ordinal = dtOrdinal(date.year, date.month, date.day);
+  const weekday = (ordinal + 6) % 7;
+  const yday = ordinal - dtOrdinal(date.year, 1, 1);
+  const hour12 = clock.hour % 12 || 12;
+  const iso = () => dtIso(date);
+  const zone = clock.tzinfo;
+  const codes = {
+    a: () => DT_DAY_NAMES[weekday].slice(0, 3),
+    A: () => DT_DAY_NAMES[weekday],
+    w: () => String((weekday + 1) % 7),
+    u: () => String(weekday + 1),
+    d: () => dtPad(date.day),
+    e: () => String(date.day).padStart(2, " "),
+    b: () => DT_MONTH_NAMES[date.month].slice(0, 3),
+    h: () => DT_MONTH_NAMES[date.month].slice(0, 3),
+    B: () => DT_MONTH_NAMES[date.month],
+    m: () => dtPad(date.month),
+    y: () => dtPad(date.year % 100),
+    Y: () => dtPad(date.year, 4),
+    C: () => dtPad(Math.floor(date.year / 100)),
+    G: () => dtPad(iso()[0], 4),
+    g: () => dtPad(iso()[0] % 100),
+    V: () => dtPad(iso()[1]),
+    j: () => dtPad(yday + 1, 3),
+    U: () => dtPad(Math.floor((yday + 7 - ((weekday + 1) % 7)) / 7)),
+    W: () => dtPad(Math.floor((yday + 7 - weekday) / 7)),
+    H: () => dtPad(clock.hour),
+    k: () => String(clock.hour).padStart(2, " "),
+    I: () => dtPad(hour12),
+    l: () => String(hour12).padStart(2, " "),
+    p: () => (clock.hour < 12 ? "AM" : "PM"),
+    M: () => dtPad(clock.minute),
+    S: () => dtPad(clock.second),
+    f: () => dtPad(clock.microsecond, 6),
+    z: () => (zone ? dtOffsetText(zone.offset, "") : ""),
+    Z: () => (zone ? zone.name ?? dtOffsetText(zone.offset, ":", true) : ""),
+    // glibc writes the year in %c as it is; CPython pads only its own %Y.
+    c: () => run("%a %b %e %H:%M:%S ") + date.year,
+    x: () => run("%m/%d/%y"),
+    D: () => run("%m/%d/%y"),
+    X: () => run("%H:%M:%S"),
+    T: () => run("%H:%M:%S"),
+    F: () => run("%Y-%m-%d"),
+    R: () => run("%H:%M"),
+    r: () => run("%I:%M:%S %p"),
+    n: () => "\n",
+    t: () => "\t",
+    "%": () => "%",
+  };
+  const run = (text) =>
+    text.replace(/%(:z|.)/gs, (whole, code) =>
+      code === ":z" ? (zone ? dtOffsetText(zone.offset) : "") : Object.hasOwn(codes, code) ? codes[code]() : whole,
+    );
+  return run(format);
+}
+
+/** `datetime.strptime(text, format)`, as CPython's _strptime reads it. */
+function dtStrptime(text, format) {
+  for (const [value, which] of [[text, 1], [format, 2]]) {
+    if (typeof value !== "string") throw pyError("TypeError", `strptime() argument ${which} must be str, not ${typeOf(value)}`);
+  }
+  const names = (list) => list.filter(Boolean).map((name) => name.toLowerCase()).sort((a, b) => b.length - a.length).join("|");
+  const patterns = {
+    d: "(?<d>3[01]|[12]\\d|0[1-9]|[1-9]| [1-9])",
+    f: "(?<f>\\d{1,6})",
+    H: "(?<H>2[0-3]|[0-1]\\d|\\d)",
+    I: "(?<I>1[0-2]|0[1-9]|[1-9]| [1-9])",
+    j: "(?<j>36[0-6]|3[0-5]\\d|[12]\\d\\d|0[1-9]\\d|00[1-9]|[1-9]\\d|0[1-9]|[1-9])",
+    m: "(?<m>1[0-2]|0[1-9]|[1-9])",
+    M: "(?<M>[0-5]\\d|\\d)",
+    S: "(?<S>6[0-1]|[0-5]\\d|\\d)",
+    w: "(?<w>[0-6])",
+    u: "(?<u>[1-7])",
+    y: "(?<y>\\d\\d)",
+    Y: "(?<Y>\\d\\d\\d\\d)",
+    z: "(?<z>[+-]\\d\\d:?[0-5]\\d(:?[0-5]\\d(\\.\\d{1,6})?)?|(?-i:Z))",
+    A: `(?<A>${names(DT_DAY_NAMES)})`,
+    a: `(?<a>${names(DT_DAY_NAMES.map((name) => name.slice(0, 3)))})`,
+    B: `(?<B>${names(DT_MONTH_NAMES)})`,
+    b: `(?<b>${names(DT_MONTH_NAMES.map((name) => name.slice(0, 3)))})`,
+    p: "(?<p>am|pm)",
+    Z: "(?<Z>utc|gmt)",
+    "%": "%",
+  };
+  const composite = { c: "%a %b %d %H:%M:%S %Y", x: "%m/%d/%y", X: "%H:%M:%S" };
+  const seen = new Set();
+  const build = (pattern) => {
+    let out = "";
+    for (let i = 0; i < pattern.length; i++) {
+      const char = pattern[i];
+      if (char !== "%") {
+        out += /\s/.test(char) ? "\\s+" : char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (/\s/.test(char)) while (/\s/.test(pattern[i + 1] ?? "")) i++;
+        continue;
+      }
+      const code = pattern[++i];
+      if (code === undefined) throw pyError("ValueError", `stray % in format '${format}'`);
+      if (Object.hasOwn(composite, code)) {
+        out += build(composite[code]);
+        continue;
+      }
+      if (!Object.hasOwn(patterns, code)) {
+        throw pyError("ValueError", `'${code}' is a bad directive in format '${format}'`);
+      }
+      if (code !== "%" && seen.has(code)) {
+        throw pyError("ValueError", `redefinition of group name '${code}' as group ${seen.size + 1}; was group ${[...seen].indexOf(code) + 1}`);
+      }
+      if (code !== "%") seen.add(code);
+      out += patterns[code];
+    }
+    return out;
+  };
+  const found = new RegExp(build(format), "iy").exec(text);
+  if (!found) throw pyError("ValueError", `time data ${repr(text)} does not match format ${repr(format)}`);
+  if (found[0].length !== text.length) {
+    throw pyError("ValueError", `unconverted data remains: ${text.slice(found[0].length)}`);
+  }
+  const g = found.groups ?? {};
+  let year = g.Y !== undefined ? Number(g.Y) : g.y !== undefined ? Number(g.y) + (Number(g.y) < 69 ? 2000 : 1900) : 1900;
+  let month = 1;
+  if (g.m !== undefined) month = Number(g.m);
+  else if (g.B !== undefined) month = DT_MONTH_NAMES.findIndex((name) => name.toLowerCase() === g.B.toLowerCase());
+  else if (g.b !== undefined) month = DT_MONTH_NAMES.findIndex((name) => name.slice(0, 3).toLowerCase() === g.b.toLowerCase());
+  let day = g.d !== undefined ? Number(g.d) : 1;
+  let hour = g.H !== undefined ? Number(g.H) : 0;
+  if (g.I !== undefined) {
+    hour = Number(g.I) % 12;
+    if (g.p !== undefined && g.p.toLowerCase() === "pm") hour += 12;
+  }
+  const minute = g.M !== undefined ? Number(g.M) : 0;
+  const second = g.S !== undefined ? Number(g.S) : 0;
+  const microsecond = g.f !== undefined ? Number(g.f.padEnd(6, "0")) : 0;
+  let tzinfo = null;
+  if (g.z !== undefined) {
+    if (g.z.toUpperCase() === "Z") tzinfo = DT_UTC;
+    else {
+      const z = g.z.replace(/:/g, "");
+      const sign = z[0] === "-" ? -1 : 1;
+      const micros = ((Number(z.slice(1, 3)) * 60 + Number(z.slice(3, 5))) * 60 + Number(z.slice(5, 7) || 0)) * 1e6 +
+        Number((z.slice(8) || "").padEnd(6, "0") || 0);
+      tzinfo = micros === 0 ? DT_UTC : dtZone(sign * micros, null);
+    }
+  }
+  if (g.j !== undefined && g.m === undefined && g.d === undefined && g.b === undefined && g.B === undefined) {
+    [year, month, day] = dtFromOrdinal(dtOrdinal(year, 1, 1) + Number(g.j) - 1);
+  }
+  return pyDtDatetime(year, month, day, hour, minute, second, microsecond, tzinfo);
+}
+
+/** The local time the browser keeps, at `millis` since 1970, as a naive datetime. */
+function dtLocal(millis, micros = 0) {
+  const at = new Date(millis);
+  const date = dtCheckDate(at.getFullYear(), at.getMonth() + 1, at.getDate());
+  return pyDtDatetime(...date, at.getHours(), at.getMinutes(), at.getSeconds(), at.getMilliseconds() * 1000 + micros, null);
+}
+
+/** A moment `micros` after 1970 in UTC, in `zone`, or in local time when there is none. */
+function dtAt(micros, zone) {
+  if (zone === null) return dtLocal(Math.floor(micros / 1000), ((micros % 1000) + 1000) % 1000);
+  if (!(zone instanceof DtTimezone)) {
+    throw pyError("TypeError", `tzinfo argument must be None or of a tzinfo subclass, not type '${typeOf(zone)}'`);
+  }
+  return dtMoment(719163, micros + zone.offset, zone);
+}
+
+/** Microseconds since 1970 in UTC, for a datetime: a naive one is taken as local time. */
+function dtEpoch(value) {
+  if (value.tzinfo) {
+    const [day, micros] = dtUtc(value);
+    return (day - 719163) * DT_DAY + micros;
+  }
+  const local = new Date(2000, 0, 1);
+  local.setFullYear(value.year, value.month - 1, value.day);
+  local.setHours(value.hour, value.minute, value.second, Math.floor(value.microsecond / 1000));
+  return local.getTime() * 1000 + (value.microsecond % 1000);
+}
+
+/** A local timezone at a moment: its offset, as the browser has it then, with no name. */
+const dtLocalZone = (millis) => {
+  const offset = -new Date(millis).getTimezoneOffset() * 60e6;
+  return offset === 0 ? DT_UTC : dtZone(offset, null);
+};
+
+/** `replace(**changes)` for a date, datetime or time: a new one, checked as a new one is. */
+function dtReplace(value, args, named, fields, make) {
+  if (args.length > fields.length) {
+    throw pyError("TypeError", `replace() takes at most ${fields.length} arguments (${args.length} given)`);
+  }
+  for (const key of Object.keys(named)) {
+    if (!fields.includes(key)) throw pyError("TypeError", `replace() got an unexpected keyword argument '${key}'`);
+  }
+  return make(...fields.map((field, i) => (i < args.length ? args[i] : Object.hasOwn(named, field) ? named[field] : value[field])));
+}
+
+/** A method's arguments, by position then name, with defaults: `params` is [[name, default], ...]. */
+function dtArgs(name, args, named, params) {
+  if (args.length > params.length) {
+    throw pyError("TypeError", `${name}() takes at most ${params.length} argument${params.length === 1 ? "" : "s"} (${args.length} given)`);
+  }
+  return params.map(([param, fallback], i) => {
+    if (i < args.length) {
+      if (Object.hasOwn(named, param)) throw pyError("TypeError", `argument for ${name}() given by name ('${param}') and position (${i + 1})`);
+      return args[i];
+    }
+    if (Object.hasOwn(named, param)) return named[param];
+    if (fallback === undefined) throw pyError("TypeError", `${name}() missing required argument '${param}' (pos ${i + 1})`);
+    return fallback;
+  });
+}
+
+const DT_DATE_FIELDS = ["year", "month", "day"];
+const DT_TIME_FIELDS = ["hour", "minute", "second", "microsecond", "tzinfo"];
+
+const DtDate = dtClass("date", DT_DATE_FIELDS, {
+  text: (value, forStr) => (forStr ? dtDateText(value) : `datetime.date(${value.year}, ${value.month}, ${value.day})`),
+  compare: (a, b) => (isDtDate(b) ? dtDayOf(a) - dtDayOf(b) : undefined),
+  hash: (value) => "d" + dtDayOf(value),
+  operate: (symbol, value, other, reflected) => {
+    if (isDtDelta(other) && (symbol === "+" || (symbol === "-" && !reflected))) {
+      return dtDateFrom(dtDayOf(value) + (symbol === "+" ? other.days : -other.days));
+    }
+    if (symbol === "-" && isDtDate(other) && !reflected) return pyDtTimedelta(dtDayOf(value) - dtDayOf(other));
+    return undefined;
+  },
+  format: (value, spec) => (spec === "" ? dtDateText(value) : dtStrftime(value, spec)),
+  methods: {
+    isoformat: (value, args, named) => (dtArgs("isoformat", args, named, []), dtDateText(value)),
+    strftime: (value, args, named) => dtStrftime(value, ...dtArgs("strftime", args, named, [["format"]])),
+    weekday: (value) => (dtDayOf(value) + 6) % 7,
+    isoweekday: (value) => ((dtDayOf(value) + 6) % 7) + 1,
+    toordinal: (value) => dtDayOf(value),
+    ctime: (value) => dtStrftime(value, "%a %b %e %H:%M:%S %Y"),
+    replace: (value, args, named) => dtReplace(value, args, named, DT_DATE_FIELDS, pyDtDate),
+  },
+});
+
+const DtDatetime = dtClass("datetime", [...DT_DATE_FIELDS, ...DT_TIME_FIELDS], {
+  text: (value, forStr) =>
+    forStr
+      ? `${dtDateText(value)} ${dtClockText(value)}`
+      : `datetime.datetime(${dtReprTail(value, [value.year, value.month, value.day])})`,
+  compare: dtDatetimeCompare,
+  eq: (a, b) => isDtDatetime(b) && !a.tzinfo === !b.tzinfo && dtDatetimeCompare(a, b) === 0,
+  hash: (value) => "t" + dtUtc(value).join(":"),
+  operate: (symbol, value, other, reflected) => {
+    if (isDtDelta(other) && (symbol === "+" || (symbol === "-" && !reflected))) {
+      const micros = Number(dtMicros(other)) * (symbol === "+" ? 1 : -1);
+      return dtMoment(dtDayOf(value), dtClockOf(value) + micros, value.tzinfo);
+    }
+    if (symbol === "-" && isDtDatetime(other) && !reflected) {
+      if (!value.tzinfo !== !other.tzinfo) throw pyError("TypeError", "can't subtract offset-naive and offset-aware datetimes");
+      const [a, b] = [dtUtc(value), dtUtc(other)];
+      return dtDelta(BigInt(a[0] - b[0]) * 86400000000n + BigInt(a[1] - b[1]));
+    }
+    return undefined;
+  },
+  format: (value, spec) => (spec === "" ? `${dtDateText(value)} ${dtClockText(value)}` : dtStrftime(value, spec)),
+  methods: {
+    isoformat: (value, args, named) => {
+      const [sep, timespec] = dtArgs("isoformat", args, named, [["sep", "T"], ["timespec", "auto"]]);
+      if (typeof sep !== "string" || [...sep].length !== 1) {
+        throw pyError("TypeError", `isoformat() argument 1 must be a unicode character, not ${typeOf(sep)}`);
+      }
+      return dtDateText(value) + sep + dtClockText(value, timespec);
+    },
+    strftime: (value, args, named) => dtStrftime(value, ...dtArgs("strftime", args, named, [["format"]])),
+    date: (value) => dtNew(DtDate, { year: value.year, month: value.month, day: value.day }),
+    time: (value) => pyDtTime(value.hour, value.minute, value.second, value.microsecond, null),
+    timetz: (value) => pyDtTime(value.hour, value.minute, value.second, value.microsecond, value.tzinfo),
+    weekday: (value) => (dtDayOf(value) + 6) % 7,
+    isoweekday: (value) => ((dtDayOf(value) + 6) % 7) + 1,
+    toordinal: (value) => dtDayOf(value),
+    timestamp: (value) => dtEpoch(value) / 1e6,
+    utcoffset: (value) => (value.tzinfo ? dtDelta(BigInt(value.tzinfo.offset)) : null),
+    tzname: (value) => (value.tzinfo ? value.tzinfo.name ?? dtOffsetText(value.tzinfo.offset, ":", true) : null),
+    ctime: (value) => dtStrftime(value, "%a %b %e %H:%M:%S %Y"),
+    astimezone: (value, args, named) => {
+      const [zone] = dtArgs("astimezone", args, named, [["tz", null]]);
+      const micros = dtEpoch(value);
+      return dtAt(micros, zone ?? dtLocalZone(Math.floor(micros / 1000)));
+    },
+    replace: (value, args, named) => dtReplace(value, args, named, [...DT_DATE_FIELDS, ...DT_TIME_FIELDS], pyDtDatetime),
+  },
+});
+
+const DtTime = dtClass("time", DT_TIME_FIELDS, {
+  text: (value, forStr) => (forStr ? dtClockText(value) : `datetime.time(${dtReprTail(value, [])})`),
+  compare: dtTimeCompare,
+  eq: (a, b) => isDtTime(b) && !a.tzinfo === !b.tzinfo && dtTimeCompare(a, b) === 0,
+  hash: (value) => "c" + (dtClockOf(value) - (value.tzinfo?.offset ?? 0)),
+  format: (value, spec) => (spec === "" ? dtClockText(value) : dtStrftime(value, spec)),
+  methods: {
+    isoformat: (value, args, named) => dtClockText(value, ...dtArgs("isoformat", args, named, [["timespec", "auto"]])),
+    strftime: (value, args, named) => dtStrftime(value, ...dtArgs("strftime", args, named, [["format"]])),
+    utcoffset: (value) => (value.tzinfo ? dtDelta(BigInt(value.tzinfo.offset)) : null),
+    tzname: (value) => (value.tzinfo ? value.tzinfo.name ?? dtOffsetText(value.tzinfo.offset, ":", true) : null),
+    replace: (value, args, named) => dtReplace(value, args, named, DT_TIME_FIELDS, pyDtTime),
+  },
+});
+
+/** `date(year, month, day)`. */
+export function pyDtDate(year, month, day) {
+  [year, month, day] = dtCheckDate(year, month, day);
+  return dtNew(DtDate, { year, month, day });
+}
+
+/** `datetime(year, month, day, hour=0, minute=0, second=0, microsecond=0, tzinfo=None)`. */
+export function pyDtDatetime(year, month, day, hour = 0, minute = 0, second = 0, microsecond = 0, tzinfo = null) {
+  [year, month, day] = dtCheckDate(year, month, day);
+  [hour, minute, second, microsecond] = dtCheckTime(hour, minute, second, microsecond, tzinfo);
+  return dtNew(DtDatetime, { year, month, day, hour, minute, second, microsecond, tzinfo });
+}
+
+/** `time(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)`. */
+export function pyDtTime(hour = 0, minute = 0, second = 0, microsecond = 0, tzinfo = null) {
+  [hour, minute, second, microsecond] = dtCheckTime(hour, minute, second, microsecond, tzinfo);
+  return dtNew(DtTime, { hour, minute, second, microsecond, tzinfo });
+}
+
+/** `date.today()`: the browser's local date. */
+export function pyDtToday() {
+  return pyDtDateOf(dtLocal(Date.now()));
+}
+
+/** `datetime.now(tz=None)`: the browser's local time, or the time in `tz`. */
+export function pyDtNow(tz = null) {
+  return dtAt(Date.now() * 1000, tz);
+}
+
+/** `datetime.today()`: the browser's local time. */
+export function pyDtDatetimeToday() {
+  return dtAt(Date.now() * 1000, null);
+}
+
+const pyDtDateOf = (value) => dtNew(DtDate, { year: value.year, month: value.month, day: value.day });
+
+/** `date.fromtimestamp(ts)` and `datetime.fromtimestamp(ts, tz=None)`. */
+export function pyDtDateFromtimestamp(timestamp) {
+  return pyDtDateOf(pyDtFromtimestamp(timestamp));
+}
+export function pyDtFromtimestamp(timestamp, tz = null) {
+  if (!isNum(timestamp)) throw pyError("TypeError", `'${typeOf(timestamp)}' object cannot be interpreted as an integer`);
+  const [n, d] = dtRatio(Number(timestamp));
+  return dtAt(Number(dtRound(n * 1000000n, d)), tz);
+}
+
+/** `date.fromordinal(n)`. */
+export function pyDtFromordinal(n) {
+  n = dtInt(n);
+  if (n < 1 || n > 3652059) throw pyError("ValueError", `ordinal must be >= 1`);
+  return dtDateFrom(n);
+}
+
+/** `date.fromisoformat(text)`: `2024-01-31`, `20240131`, `2024-W05-3`. */
+export function pyDtDateFromisoformat(text) {
+  if (typeof text !== "string") throw pyError("TypeError", `fromisoformat: argument must be str`);
+  return dtIsoDate(text) ?? dtBadIso(text);
+}
+
+const dtBadIso = (text) => {
+  throw pyError("ValueError", `Invalid isoformat string: ${repr(text)}`);
+};
+
+/** A date written as ISO 8601 says: extended or basic, by month and day or by week. */
+function dtIsoDate(text) {
+  let found = /^(\d{4})-?W(\d\d)(?:-?([1-7]))?$/.exec(text);
+  if (found) {
+    const [year, week, day] = [Number(found[1]), Number(found[2]), Number(found[3] ?? 1)];
+    const first = dtOrdinal(year, 1, 1);
+    const weekday = (first + 6) % 7;
+    const monday = first - weekday + (weekday > 3 ? 7 : 0);
+    const lastWeek = dtIso({ year, month: 12, day: 28 })[1];
+    if (week < 1 || week > lastWeek) throw pyError("ValueError", `Invalid week: ${week}`);
+    return dtDateFrom(monday + (week - 1) * 7 + day - 1);
+  }
+  found = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text) ?? /^(\d{4})(\d\d)(\d\d)$/.exec(text);
+  return found ? pyDtDate(Number(found[1]), Number(found[2]), Number(found[3])) : null;
+}
+
+/** `datetime.fromisoformat(text)`: an ISO date, then any one character, then a time and offset. */
+export function pyDtFromisoformat(text) {
+  if (typeof text !== "string") throw pyError("TypeError", `fromisoformat: argument must be str`);
+  const dateLength = /^\d{4}-/.test(text) ? (text[5] === "W" ? (text[8] === "-" ? 10 : 8) : 10) : text[4] === "W" ? (/^\d{4}W\d\d\d/.test(text) ? 8 : 7) : 8;
+  const date = dtIsoDate(text.slice(0, dateLength));
+  if (!date) dtBadIso(text);
+  if (text.length === dateLength) return pyDtDatetime(date.year, date.month, date.day);
+  const rest = text.slice(dateLength + 1);
+  const found = /^(\d\d)(?::?(\d\d)(?::?(\d\d)(?:[.,](\d{1,6})\d*)?)?)?(?:(Z)|([+-])(\d\d)(?::?(\d\d)(?::?(\d\d)(?:[.,](\d{1,6}))?)?)?)?$/.exec(rest);
+  if (!found || [...text.slice(dateLength, dateLength + 1)].length !== 1) dtBadIso(text);
+  const [, hour, minute = "0", second = "0", fraction = "", zulu, sign, zh, zm = "0", zs = "0", zf = ""] = found;
+  let tzinfo = null;
+  if (zulu) tzinfo = DT_UTC;
+  else if (sign) {
+    const micros = ((Number(zh) * 60 + Number(zm)) * 60 + Number(zs)) * 1e6 + Number(zf.padEnd(6, "0") || 0);
+    tzinfo = micros === 0 ? DT_UTC : pyDtTimezone(pyDtTimedelta(0, 0, (sign === "-" ? -1 : 1) * micros));
+  }
+  if (hour === "24") {
+    if (minute !== "0" && Number(minute) || Number(second) || fraction && Number(fraction)) dtBadIso(text);
+    return dtMoment(dtDayOf(date) + 1, 0, tzinfo);
+  }
+  return pyDtDatetime(date.year, date.month, date.day, Number(hour), Number(minute), Number(second),
+    Number(fraction.padEnd(6, "0") || 0), tzinfo);
+}
+
+/** `time.fromisoformat(text)`. */
+export function pyDtTimeFromisoformat(text) {
+  if (typeof text !== "string") throw pyError("TypeError", `fromisoformat: argument must be str`);
+  const moment = (() => {
+    try {
+      return pyDtFromisoformat("2000-01-01T" + text.replace(/^T/, ""));
+    } catch (error) {
+      // A time that is not ISO says so in its own words; an hour of 25 says what Python says.
+      return error.message.startsWith("Invalid isoformat") ? dtBadIso(text) : (() => { throw error; })();
+    }
+  })();
+  return pyDtTime(moment.hour, moment.minute, moment.second, moment.microsecond, moment.tzinfo);
+}
+
+/** `datetime.strptime(text, format)`. */
+export function pyDtStrptime(text, format) {
+  return dtStrptime(text, format);
+}
+
+/** `datetime.combine(date, time, tzinfo=time.tzinfo)`. */
+export function pyDtCombine(date, time, tzinfo) {
+  if (!isDtDate(date) && !isDtDatetime(date)) throw pyError("TypeError", `combine() argument 1 must be datetime.date, not ${typeOf(date)}`);
+  if (!isDtTime(time)) throw pyError("TypeError", `combine() argument 2 must be datetime.time, not ${typeOf(time)}`);
+  return pyDtDatetime(date.year, date.month, date.day, time.hour, time.minute, time.second, time.microsecond,
+    tzinfo === undefined ? time.tzinfo : tzinfo);
+}
+
+/** A library record's own format spec, or Python's TypeError when it has none for this one. */
+function dtRecordFormat(value, spec) {
+  const own = value[RECORD].format(value, spec);
+  if (own !== undefined) return own;
+  throw pyError("TypeError", `unsupported format string passed to ${typeOf(value)}.__format__`);
+}
+
+/** `value.name(...)`: a method of a library record, such as a date's `strftime`. */
+export function pyMethod(value, name, args, named = {}) {
+  const method = isRecord(value) ? value[RECORD].methods?.[name] : undefined;
+  if (!method) throw pyError("AttributeError", `'${typeOf(value)}' object has no attribute '${name}'`);
+  return method(value, args, named);
+}
+
 
 // --- Statements in helper functions ----------------------------------------
 //
@@ -3644,6 +4496,8 @@ const SPEC = /^(?:(.)?([<>^=]))?([+\- ])?(0)?(\d+)?(,)?(?:\.(\d+))?([dfes%])?$/;
 export function pyFormat(value, spec, useRepr) {
   if (useRepr) value = repr(value);
   if (spec === "") return str(value);
+  // A date's spec is its strftime format: `f"{day:%d %b}"`.
+  if (isRecord(value) && value[RECORD].format) return dtRecordFormat(value, spec); // record hook
   const match = SPEC.exec(spec);
   if (!match) throw pyError("ValueError", `Invalid format specifier '${spec}'`);
   let [, fill, align, sign, zero, width, comma, precision, type] = match;

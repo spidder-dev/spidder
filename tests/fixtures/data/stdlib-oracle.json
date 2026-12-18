@@ -4327,6 +4327,1658 @@
      "size": 20
     }
    }
+  ],
+  "dates": [
+   {
+    "call": "make_date",
+    "args": [
+     2024,
+     1,
+     31
+    ],
+    "ok": "datetime.date(2024, 1, 31)"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     2024,
+     2,
+     29
+    ],
+    "ok": "datetime.date(2024, 2, 29)"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     2023,
+     2,
+     29
+    ],
+    "error": "ValueError",
+    "message": "day 29 must be in range 1..28 for month 2 in year 2023"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     2023,
+     2,
+     30
+    ],
+    "error": "ValueError",
+    "message": "day 30 must be in range 1..28 for month 2 in year 2023"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     0,
+     1,
+     1
+    ],
+    "error": "ValueError",
+    "message": "year must be in 1..9999, not 0"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     10000,
+     1,
+     1
+    ],
+    "error": "ValueError",
+    "message": "year must be in 1..9999, not 10000"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     2024,
+     13,
+     1
+    ],
+    "error": "ValueError",
+    "message": "month must be in 1..12, not 13"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     2024,
+     1,
+     0
+    ],
+    "error": "ValueError",
+    "message": "day 0 must be in range 1..31 for month 1 in year 2024"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     2024.0,
+     1,
+     1
+    ],
+    "error": "TypeError",
+    "message": "'float' object cannot be interpreted as an integer"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     "2024",
+     1,
+     1
+    ],
+    "error": "TypeError",
+    "message": "'str' object cannot be interpreted as an integer"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     1,
+     1,
+     1
+    ],
+    "ok": "datetime.date(1, 1, 1)"
+   },
+   {
+    "call": "make_date",
+    "args": [
+     9999,
+     12,
+     31
+    ],
+    "ok": "datetime.date(9999, 12, 31)"
+   },
+   {
+    "call": "make_moment",
+    "args": [
+     2024,
+     1,
+     31,
+     10,
+     30,
+     0,
+     0
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30)"
+   },
+   {
+    "call": "make_moment",
+    "args": [
+     2024,
+     1,
+     31,
+     10,
+     30,
+     0,
+     5
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, 0, 5)"
+   },
+   {
+    "call": "make_moment",
+    "args": [
+     2024,
+     1,
+     31,
+     0,
+     0,
+     7,
+     0
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 0, 0, 7)"
+   },
+   {
+    "call": "make_moment",
+    "args": [
+     2024,
+     1,
+     1,
+     24,
+     0,
+     0,
+     0
+    ],
+    "error": "ValueError",
+    "message": "hour must be in 0..23, not 24"
+   },
+   {
+    "call": "make_moment",
+    "args": [
+     2024,
+     1,
+     1,
+     0,
+     60,
+     0,
+     0
+    ],
+    "error": "ValueError",
+    "message": "minute must be in 0..59, not 60"
+   },
+   {
+    "call": "make_moment",
+    "args": [
+     2024,
+     1,
+     1,
+     0,
+     0,
+     60,
+     0
+    ],
+    "error": "ValueError",
+    "message": "second must be in 0..59, not 60"
+   },
+   {
+    "call": "make_moment",
+    "args": [
+     2024,
+     1,
+     1,
+     0,
+     0,
+     0,
+     1000000
+    ],
+    "error": "ValueError",
+    "message": "microsecond must be in 0..999999, not 1000000"
+   },
+   {
+    "call": "make_moment",
+    "args": [
+     2024,
+     1,
+     1,
+     -1,
+     0,
+     0,
+     0
+    ],
+    "error": "ValueError",
+    "message": "hour must be in 0..23, not -1"
+   },
+   {
+    "call": "make_time",
+    "args": [
+     10,
+     30,
+     0,
+     0
+    ],
+    "ok": "datetime.time(10, 30) 10:30:00"
+   },
+   {
+    "call": "make_time",
+    "args": [
+     10,
+     30,
+     5,
+     7
+    ],
+    "ok": "datetime.time(10, 30, 5, 7) 10:30:05.000007"
+   },
+   {
+    "call": "make_time",
+    "args": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": "datetime.time(0, 0) 00:00:00"
+   },
+   {
+    "call": "make_time",
+    "args": [
+     23,
+     59,
+     59,
+     999999
+    ],
+    "ok": "datetime.time(23, 59, 59, 999999) 23:59:59.999999"
+   },
+   {
+    "call": "delta",
+    "args": [
+     1,
+     7384,
+     5,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(days=1, seconds=7384, microseconds=5)",
+     "1 day, 2:03:04.000005",
+     1,
+     7384,
+     5,
+     93784.000005
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     0,
+     -1,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(days=-1, seconds=86399)",
+     "-1 day, 23:59:59",
+     -1,
+     86399,
+     0,
+     -1.0
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     -1,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(days=-1, seconds=82800)",
+     "-1 day, 23:00:00",
+     -1,
+     82800,
+     0,
+     -3600.0
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     -2,
+     0,
+     0,
+     0,
+     0,
+     3,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(days=-2, seconds=10800)",
+     "-2 days, 3:00:00",
+     -2,
+     10800,
+     0,
+     -162000.0
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(0)",
+     "0:00:00",
+     0,
+     0,
+     0,
+     0.0
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "ok": [
+     "datetime.timedelta(days=8, seconds=3661, microseconds=1001)",
+     "8 days, 1:01:01.001001",
+     8,
+     3661,
+     1001,
+     694861.001001
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     1.5,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(days=1, seconds=43200)",
+     "1 day, 12:00:00",
+     1,
+     43200,
+     0,
+     129600.0
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     0,
+     1.5e-06,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(microseconds=2)",
+     "0:00:00.000002",
+     0,
+     0,
+     2,
+     2e-06
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     0,
+     0,
+     0.5,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(0)",
+     "0:00:00",
+     0,
+     0,
+     0,
+     0.0
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     0,
+     0,
+     1.5,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(microseconds=2)",
+     "0:00:00.000002",
+     0,
+     0,
+     2,
+     2e-06
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     0,
+     0,
+     2.5,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(microseconds=2)",
+     "0:00:00.000002",
+     0,
+     0,
+     2,
+     2e-06
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     0,
+     1.1,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(seconds=1, microseconds=100000)",
+     "0:00:01.100000",
+     0,
+     1,
+     100000,
+     1.1
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     999999999,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(days=999999999)",
+     "999999999 days, 0:00:00",
+     999999999,
+     0,
+     0,
+     86399999913600.0
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     1000000000,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "error": "OverflowError",
+    "message": "days=1000000000; must have magnitude <= 999999999"
+   },
+   {
+    "call": "delta",
+    "args": [
+     -999999999,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(days=-999999999)",
+     "-999999999 days, 0:00:00",
+     -999999999,
+     0,
+     0,
+     -86399999913600.0
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     2.25
+    ],
+    "ok": [
+     "datetime.timedelta(days=15, seconds=64800)",
+     "15 days, 18:00:00",
+     15,
+     64800,
+     0,
+     1360800.0
+    ]
+   },
+   {
+    "call": "delta",
+    "args": [
+     "1",
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "error": "TypeError",
+    "message": "unsupported type for timedelta days component: str"
+   },
+   {
+    "call": "delta",
+    "args": [
+     0,
+     0,
+     0,
+     0,
+     90.25,
+     0,
+     0
+    ],
+    "ok": [
+     "datetime.timedelta(seconds=5415)",
+     "1:30:15",
+     0,
+     5415,
+     0,
+     5415.0
+    ]
+   },
+   {
+    "call": "shown",
+    "args": [
+     2024,
+     1,
+     31
+    ],
+    "ok": [
+     "2024-01-31",
+     "datetime.date(2024, 1, 31)",
+     "2024-01-31",
+     "2024-01-31",
+     2024,
+     1,
+     31,
+     2,
+     3,
+     738916,
+     "Wed Jan 31 00:00:00 2024"
+    ]
+   },
+   {
+    "call": "shown",
+    "args": [
+     5,
+     6,
+     7
+    ],
+    "ok": [
+     "0005-06-07",
+     "datetime.date(5, 6, 7)",
+     "0005-06-07",
+     "0005-06-07",
+     5,
+     6,
+     7,
+     1,
+     2,
+     1619,
+     "Tue Jun  7 00:00:00 0005"
+    ]
+   },
+   {
+    "call": "shown",
+    "args": [
+     2000,
+     2,
+     29
+    ],
+    "ok": [
+     "2000-02-29",
+     "datetime.date(2000, 2, 29)",
+     "2000-02-29",
+     "2000-02-29",
+     2000,
+     2,
+     29,
+     1,
+     2,
+     730179,
+     "Tue Feb 29 00:00:00 2000"
+    ]
+   },
+   {
+    "call": "shown_moment",
+    "args": [
+     2024,
+     1,
+     31,
+     10,
+     30,
+     0,
+     0
+    ],
+    "ok": [
+     "2024-01-31 10:30:00+05:30",
+     "datetime.datetime(2024, 1, 31, 10, 30, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))",
+     "2024-01-31T10:30:00+05:30",
+     "2024-01-31 10:30+05:30",
+     "2024-01-31T10:30:00.000+05:30",
+     "2024-01-31",
+     "10:30:00",
+     "5:30:00",
+     "UTC+05:30",
+     1706677200.0,
+     10,
+     0
+    ]
+   },
+   {
+    "call": "shown_moment",
+    "args": [
+     2024,
+     1,
+     31,
+     10,
+     30,
+     5,
+     123456
+    ],
+    "ok": [
+     "2024-01-31 10:30:05.123456+05:30",
+     "datetime.datetime(2024, 1, 31, 10, 30, 5, 123456, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))",
+     "2024-01-31T10:30:05.123456+05:30",
+     "2024-01-31 10:30+05:30",
+     "2024-01-31T10:30:05.123+05:30",
+     "2024-01-31",
+     "10:30:05.123456",
+     "5:30:00",
+     "UTC+05:30",
+     1706677205.123456,
+     10,
+     123456
+    ]
+   },
+   {
+    "call": "formatted",
+    "args": [
+     2024,
+     1,
+     31,
+     13,
+     5,
+     9,
+     123,
+     "%a %A %w %d %b %B %m %y %Y %j %U %W %c %x %X %% %G %V %u"
+    ],
+    "ok": "Wed Wednesday 3 31 Jan January 01 24 2024 031 04 05 Wed Jan 31 13:05:09 2024 01/31/24 13:05:09 % 2024 05 3"
+   },
+   {
+    "call": "formatted",
+    "args": [
+     2024,
+     1,
+     31,
+     13,
+     5,
+     9,
+     123,
+     "%H %I %p %M %S %f %z %Z %e %D %T %F %R %r %h %C %g %k %l %n %t"
+    ],
+    "ok": "13 01 PM 05 09 000123   31 01/31/24 13:05:09 2024-01-31 13:05 01:05:09 PM Jan 20 24 13  1 \n \t"
+   },
+   {
+    "call": "formatted",
+    "args": [
+     2024,
+     12,
+     30,
+     0,
+     0,
+     0,
+     0,
+     "%G-W%V-%u %U %W %j"
+    ],
+    "ok": "2025-W01-1 52 53 365"
+   },
+   {
+    "call": "formatted",
+    "args": [
+     2021,
+     1,
+     3,
+     12,
+     0,
+     0,
+     0,
+     "%G-W%V-%u %U %W %j %I %p"
+    ],
+    "ok": "2020-W53-7 01 00 003 12 PM"
+   },
+   {
+    "call": "formatted",
+    "args": [
+     2020,
+     12,
+     31,
+     23,
+     59,
+     59,
+     999999,
+     "%G-W%V-%u %U %W %j %l %p"
+    ],
+    "ok": "2020-W53-4 52 52 366 11 PM"
+   },
+   {
+    "call": "formatted",
+    "args": [
+     5,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0,
+     "%Y %y %G %C %F %c"
+    ],
+    "ok": "0005 05 0004 00 0005-01-01 Sat Jan  1 00:00:00 5"
+   },
+   {
+    "call": "formatted",
+    "args": [
+     2024,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0,
+     "%Q %"
+    ],
+    "ok": "%Q %"
+   },
+   {
+    "call": "formatted",
+    "args": [
+     2024,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0,
+     "100%% done, %%d"
+    ],
+    "ok": "100% done, %d"
+   },
+   {
+    "call": "formatted_aware",
+    "args": [
+     "%z %Z %:z %c"
+    ],
+    "ok": "+0530 UTC+05:30 +05:30 Wed Jan 31 13:05:09 2024"
+   },
+   {
+    "call": "formatted_date",
+    "args": [
+     2024,
+     1,
+     31,
+     "%H:%M %d/%m"
+    ],
+    "ok": "00:00 31/01"
+   },
+   {
+    "call": "in_fstring",
+    "args": [
+     2024,
+     1,
+     31
+    ],
+    "ok": "Wednesday 31 January 2024 | 2024-01-31 | 09:05 on Wed | 07:30 AM"
+   },
+   {
+    "call": "bad_spec",
+    "args": [],
+    "error": "TypeError",
+    "message": "unsupported format string passed to datetime.timedelta.__format__"
+   },
+   {
+    "call": "plus_days",
+    "args": [
+     2024,
+     1,
+     31,
+     1
+    ],
+    "ok": "datetime.date(2024, 2, 1)"
+   },
+   {
+    "call": "plus_days",
+    "args": [
+     2024,
+     2,
+     28,
+     1
+    ],
+    "ok": "datetime.date(2024, 2, 29)"
+   },
+   {
+    "call": "plus_days",
+    "args": [
+     2023,
+     2,
+     28,
+     1
+    ],
+    "ok": "datetime.date(2023, 3, 1)"
+   },
+   {
+    "call": "plus_days",
+    "args": [
+     2024,
+     12,
+     31,
+     1
+    ],
+    "ok": "datetime.date(2025, 1, 1)"
+   },
+   {
+    "call": "plus_days",
+    "args": [
+     2024,
+     3,
+     1,
+     -1
+    ],
+    "ok": "datetime.date(2024, 2, 29)"
+   },
+   {
+    "call": "plus_days",
+    "args": [
+     2024,
+     1,
+     1,
+     366
+    ],
+    "ok": "datetime.date(2025, 1, 1)"
+   },
+   {
+    "call": "plus_days",
+    "args": [
+     9999,
+     12,
+     31,
+     1
+    ],
+    "error": "OverflowError",
+    "message": "date value out of range"
+   },
+   {
+    "call": "plus_days",
+    "args": [
+     1,
+     1,
+     1,
+     -1
+    ],
+    "error": "OverflowError",
+    "message": "date value out of range"
+   },
+   {
+    "call": "days_between",
+    "args": [
+     "2024-01-01",
+     "2024-12-31"
+    ],
+    "ok": 365
+   },
+   {
+    "call": "days_between",
+    "args": [
+     "2024-03-01",
+     "2024-02-01"
+    ],
+    "ok": -29
+   },
+   {
+    "call": "days_between",
+    "args": [
+     "1900-01-01",
+     "2100-01-01"
+    ],
+    "ok": 73049
+   },
+   {
+    "call": "arithmetic",
+    "args": [],
+    "ok": [
+     "datetime.datetime(2024, 2, 1, 0, 30)",
+     "datetime.datetime(2023, 12, 31, 23, 30)",
+     "datetime.datetime(2024, 2, 1, 0, 30)",
+     "datetime.timedelta(days=29, seconds=1800)",
+     "datetime.timedelta(days=1, seconds=25200)",
+     "datetime.timedelta(seconds=75600)",
+     "datetime.timedelta(days=2, seconds=14400)",
+     "datetime.timedelta(seconds=54000)",
+     "datetime.timedelta(seconds=46800)",
+     5.2,
+     5,
+     "datetime.timedelta(seconds=3600)",
+     "datetime.timedelta(seconds=23400)",
+     "datetime.timedelta(seconds=31200)",
+     "datetime.timedelta(days=-2, seconds=79200)",
+     "datetime.timedelta(days=1, seconds=7200)",
+     true,
+     true,
+     "datetime.date(2024, 1, 30)"
+    ]
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     1
+    ],
+    "error": "TypeError",
+    "message": "unsupported operand type(s) for +: 'datetime.date' and 'int'"
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     2
+    ],
+    "error": "TypeError",
+    "message": "unsupported operand type(s) for +: 'int' and 'datetime.date'"
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     3
+    ],
+    "error": "TypeError",
+    "message": "'<' not supported between instances of 'datetime.date' and 'datetime.datetime'"
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     4
+    ],
+    "error": "TypeError",
+    "message": "can't subtract offset-naive and offset-aware datetimes"
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     5
+    ],
+    "error": "TypeError",
+    "message": "can't compare offset-naive and offset-aware datetimes"
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     6
+    ],
+    "error": "ZeroDivisionError",
+    "message": "division by zero"
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     7
+    ],
+    "error": "TypeError",
+    "message": "can't multiply sequence by non-int of type 'datetime.timedelta'"
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     8
+    ],
+    "error": "OverflowError",
+    "message": "date value out of range"
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     9
+    ],
+    "error": "AttributeError",
+    "message": "'datetime.date' object has no attribute 'hour'"
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     10
+    ],
+    "error": "ZeroDivisionError",
+    "message": "division by zero"
+   },
+   {
+    "call": "operator_error",
+    "args": [
+     11
+    ],
+    "error": "OverflowError",
+    "message": "date value out of range"
+   },
+   {
+    "call": "equality",
+    "args": [],
+    "ok": [
+     false,
+     false,
+     true,
+     true,
+     2,
+     true,
+     false,
+     true,
+     [
+      "2023-12-31",
+      "2024-01-15",
+      "2024-03-01"
+     ],
+     "1 day, 6:00:00",
+     "2024-01-01 23:00:00"
+    ]
+   },
+   {
+    "call": "zones",
+    "args": [],
+    "ok": [
+     "datetime.timezone.utc",
+     "UTC",
+     "UTC+05:30",
+     "datetime.timezone(datetime.timedelta(seconds=19800))",
+     "datetime.timezone(datetime.timedelta(days=-1, seconds=75600), 'BRT')",
+     "BRT",
+     "datetime.timezone.utc",
+     "datetime.timezone.utc",
+     "2024-01-31 16:00:00+05:30",
+     "2024-01-31 17:30:00+00:00",
+     "UTC-05:45"
+    ]
+   },
+   {
+    "call": "bad_zone",
+    "args": [
+     24
+    ],
+    "error": "ValueError",
+    "message": "offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24), not datetime.timedelta(days=1)"
+   },
+   {
+    "call": "bad_zone",
+    "args": [
+     -25
+    ],
+    "error": "ValueError",
+    "message": "offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24), not datetime.timedelta(days=-2, seconds=82800)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 0, 0)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T10:30"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31 10:30:05"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, 5)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T10:30:05.123"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, 5, 123000)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T10:30:05.123456789"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, 5, 123456)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T10:30:05,5"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, 5, 500000)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T10:30Z"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, tzinfo=datetime.timezone.utc)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T10:30:05+05:30"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, 5, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T10:30:05-08:00"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, 5, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=57600)))"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T10:30+0530"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T10"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 0)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "20240131T103005"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, 5)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T24:00"
+    ],
+    "ok": "datetime.datetime(2024, 2, 1, 0, 0)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-W05-3T10:30"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30)"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "bad"
+    ],
+    "error": "ValueError",
+    "message": "Invalid isoformat string: 'bad'"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T25:00"
+    ],
+    "error": "ValueError",
+    "message": "hour must be in 0..23, not 25"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-1-31"
+    ],
+    "error": "ValueError",
+    "message": "Invalid isoformat string: '2024-1-31'"
+   },
+   {
+    "call": "from_iso",
+    "args": [
+     "2024-01-31T"
+    ],
+    "error": "ValueError",
+    "message": "Invalid isoformat string: '2024-01-31T'"
+   },
+   {
+    "call": "from_iso_date",
+    "args": [
+     "2024-01-31"
+    ],
+    "ok": "datetime.date(2024, 1, 31)"
+   },
+   {
+    "call": "from_iso_date",
+    "args": [
+     "20240131"
+    ],
+    "ok": "datetime.date(2024, 1, 31)"
+   },
+   {
+    "call": "from_iso_date",
+    "args": [
+     "2024-W05-3"
+    ],
+    "ok": "datetime.date(2024, 1, 31)"
+   },
+   {
+    "call": "from_iso_date",
+    "args": [
+     "2024W053"
+    ],
+    "ok": "datetime.date(2024, 1, 31)"
+   },
+   {
+    "call": "from_iso_date",
+    "args": [
+     "2024-W05"
+    ],
+    "ok": "datetime.date(2024, 1, 29)"
+   },
+   {
+    "call": "from_iso_date",
+    "args": [
+     "2020-W53-7"
+    ],
+    "ok": "datetime.date(2021, 1, 3)"
+   },
+   {
+    "call": "from_iso_date",
+    "args": [
+     "2024-1-31"
+    ],
+    "error": "ValueError",
+    "message": "Invalid isoformat string: '2024-1-31'"
+   },
+   {
+    "call": "from_iso_date",
+    "args": [
+     "2024-02-30"
+    ],
+    "error": "ValueError",
+    "message": "day 30 must be in range 1..29 for month 2 in year 2024"
+   },
+   {
+    "call": "from_iso_date",
+    "args": [
+     "2024-01-31T10:30"
+    ],
+    "error": "ValueError",
+    "message": "Invalid isoformat string: '2024-01-31T10:30'"
+   },
+   {
+    "call": "from_iso_time",
+    "args": [
+     "10:30"
+    ],
+    "ok": "datetime.time(10, 30)"
+   },
+   {
+    "call": "from_iso_time",
+    "args": [
+     "10:30:05.5+05:30"
+    ],
+    "ok": "datetime.time(10, 30, 5, 500000, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))"
+   },
+   {
+    "call": "from_iso_time",
+    "args": [
+     "25:00"
+    ],
+    "error": "ValueError",
+    "message": "hour must be in 0..23, not 25"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "31/01/2024 10:30",
+     "%d/%m/%Y %H:%M"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "Jan 5 2024 3:04PM",
+     "%b %d %Y %I:%M%p"
+    ],
+    "ok": "datetime.datetime(2024, 1, 5, 15, 4)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "wednesday, 31 january 24",
+     "%A, %d %B %y"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 0, 0)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "2024-01-31T10:30:00+0530",
+     "%Y-%m-%dT%H:%M:%S%z"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "2024-01-31 10:30:00Z",
+     "%Y-%m-%d %H:%M:%S%z"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, tzinfo=datetime.timezone.utc)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "2024-01-31 10:30:00-08:00",
+     "%Y-%m-%d %H:%M:%S%z"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=57600)))"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "2024 032",
+     "%Y %j"
+    ],
+    "ok": "datetime.datetime(2024, 2, 1, 0, 0)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "12:30:45.5",
+     "%H:%M:%S.%f"
+    ],
+    "ok": "datetime.datetime(1900, 1, 1, 12, 30, 45, 500000)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "70",
+     "%y"
+    ],
+    "ok": "datetime.datetime(1970, 1, 1, 0, 0)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "68",
+     "%y"
+    ],
+    "ok": "datetime.datetime(2068, 1, 1, 0, 0)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "2024",
+     "%d"
+    ],
+    "error": "ValueError",
+    "message": "unconverted data remains: 24"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "31/01/2024x",
+     "%d/%m/%Y"
+    ],
+    "error": "ValueError",
+    "message": "unconverted data remains: x"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "31-01-2024",
+     "%d/%m/%Y"
+    ],
+    "error": "ValueError",
+    "message": "time data '31-01-2024' does not match format '%d/%m/%Y'"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "30/02/2024",
+     "%d/%m/%Y"
+    ],
+    "error": "ValueError",
+    "message": "day 30 must be in range 1..29 for month 2 in year 2024"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "2024  01   31",
+     "%Y %m %d"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 0, 0)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "12 AM",
+     "%I %p"
+    ],
+    "ok": "datetime.datetime(1900, 1, 1, 0, 0)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "12 PM",
+     "%I %p"
+    ],
+    "ok": "datetime.datetime(1900, 1, 1, 12, 0)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "Wed Jan 31 10:30:00 2024",
+     "%c"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "01/31/24",
+     "%x"
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 0, 0)"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "1",
+     "%Q"
+    ],
+    "error": "ValueError",
+    "message": "'Q' is a bad directive in format '%Q'"
+   },
+   {
+    "call": "parsed",
+    "args": [
+     "5%",
+     "%d%%"
+    ],
+    "ok": "datetime.datetime(1900, 1, 5, 0, 0)"
+   },
+   {
+    "call": "from_stamp",
+    "args": [
+     0
+    ],
+    "ok": "datetime.datetime(1970, 1, 1, 0, 0, tzinfo=datetime.timezone.utc) 1970-01-01 05:30:00+05:30"
+   },
+   {
+    "call": "from_stamp",
+    "args": [
+     1706697000
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, tzinfo=datetime.timezone.utc) 2024-01-31 16:00:00+05:30"
+   },
+   {
+    "call": "from_stamp",
+    "args": [
+     1706697000.5
+    ],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, 0, 500000, tzinfo=datetime.timezone.utc) 2024-01-31 16:00:00.500000+05:30"
+   },
+   {
+    "call": "from_stamp",
+    "args": [
+     -86400.25
+    ],
+    "ok": "datetime.datetime(1969, 12, 30, 23, 59, 59, 750000, tzinfo=datetime.timezone.utc) 1969-12-31 05:29:59.750000+05:30"
+   },
+   {
+    "call": "from_ordinal",
+    "args": [
+     1
+    ],
+    "ok": "datetime.date(1, 1, 1)"
+   },
+   {
+    "call": "from_ordinal",
+    "args": [
+     738916
+    ],
+    "ok": "datetime.date(2024, 1, 31)"
+   },
+   {
+    "call": "from_ordinal",
+    "args": [
+     0
+    ],
+    "error": "ValueError",
+    "message": "ordinal must be >= 1"
+   },
+   {
+    "call": "from_ordinal",
+    "args": [
+     3652059
+    ],
+    "ok": "datetime.date(9999, 12, 31)"
+   },
+   {
+    "call": "replaced",
+    "args": [
+     2024,
+     1,
+     15
+    ],
+    "ok": [
+     "datetime.date(2024, 2, 15)",
+     "datetime.date(2025, 1, 15)",
+     "datetime.datetime(2024, 1, 15, 0, 30)",
+     "datetime.datetime(2024, 1, 1, 10, 5, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))",
+     "datetime.time(10, 30, 5)"
+    ]
+   },
+   {
+    "call": "replaced",
+    "args": [
+     2024,
+     1,
+     31
+    ],
+    "error": "ValueError",
+    "message": "day 31 must be in range 1..29 for month 2 in year 2024"
+   },
+   {
+    "call": "combined",
+    "args": [],
+    "ok": "datetime.datetime(2024, 1, 31, 10, 30, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800))) 2024-01-31 08:00:00"
+   },
+   {
+    "call": "by_module",
+    "args": [],
+    "ok": [
+     "2024-02-07",
+     "datetime.datetime(2024, 1, 31, 10, 0, tzinfo=datetime.timezone.utc)",
+     "2024-01-31",
+     1,
+     9999
+    ]
+   },
+   {
+    "call": "countdown",
+    "args": [
+     "2027-02-02",
+     "2026-12-18"
+    ],
+    "ok": "6 weeks and 4 days, on Tue 02 Feb"
+   },
+   {
+    "call": "countdown",
+    "args": [
+     "2027-02-02",
+     "2027-03-01"
+    ],
+    "ok": "launched"
+   }
   ]
  }
 }

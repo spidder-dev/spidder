@@ -399,7 +399,7 @@ def Invoice():
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
-| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
+| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
@@ -589,6 +589,58 @@ It is not JavaScript's `JSON`, which spaces, escapes and fails differently.
 - **`default=`, `cls=` and the file functions `dump` and `load` are not
   compiled**: a page has no files, and spidder has no classes beyond
   `@dataclass`. Turn a record into a dict first, with `asdict()`.
+
+### Python's `datetime`
+
+```python
+from datetime import date, datetime, timedelta, timezone
+
+LAUNCH = date(2027, 2, 2)
+
+def countdown(today):
+    left = LAUNCH - today
+    return f"{left.days} days, on {LAUNCH:%a %d %b}"
+
+button("Tomorrow", on_click=lambda: set_day(day + timedelta(days=1)))
+p(datetime.now(timezone.utc).isoformat(timespec="seconds"))
+```
+
+`date`, `datetime`, `time`, `timedelta` and `timezone` work by either kind
+of import (`datetime.date` after `import datetime`), with what they do in
+CPython:
+
+| | |
+|---|---|
+| Making them | `date(2024, 1, 31)`, `datetime(2024, 1, 31, 10, 30, tzinfo=timezone.utc)`, `time(10, 30)`, `timedelta(days=1, hours=2)`, `timezone(timedelta(hours=5, minutes=30))`, `timezone.utc` |
+| From now and from text | `date.today()`, `datetime.now()`, `datetime.now(tz)`, `datetime.today()`, `fromisoformat()`, `datetime.strptime(text, "%d/%m/%Y")`, `fromtimestamp()`, `date.fromordinal()`, `datetime.combine()` |
+| Arithmetic | `day + timedelta(days=7)`, `later - earlier` (a timedelta), timedeltas added, scaled (`gap * 1.5`), divided (`gap / timedelta(hours=1)`, `gap // 2`) and negated |
+| Comparing | `<`, `==`, `sorted()`, `min()`, `max()`, and dates in sets |
+| Reading | `.year` to `.microsecond`, `.days`, `.seconds`, `weekday()`, `isoweekday()`, `toordinal()`, `total_seconds()`, `utcoffset()`, `tzname()`, `timestamp()` |
+| Writing | `str()`, `repr()`, `isoformat()` (with `sep` and `timespec`), `strftime("%A %d %B")`, `f"{day:%d %b}"`, `ctime()` |
+| Changing | `replace(day=1)`, `astimezone(tz)`, `.date()`, `.time()` |
+
+Each gives CPython's answer, rounding included (`timedelta(seconds=1.5e-6)`
+is two microseconds, rounded half to even), and raises CPython's error,
+with its message: `date(2023, 2, 30)` raises `ValueError: day 30 must be in
+range 1..28 for month 2 in year 2023`, and a naive datetime minus an aware
+one raises `TypeError: can't subtract offset-naive and offset-aware
+datetimes`. `strftime()` writes what CPython on Linux writes, `%c` and `%e`
+included. 151 cases are checked against CPython, and local time against the
+browser (`tests/stdlib.mjs`).
+
+- **Local time is the browser's**: `date.today()`, `datetime.now()` and a
+  naive datetime's `timestamp()` use the visitor's clock and timezone. A
+  `timezone` is a fixed offset, as CPython's is: there is no `zoneinfo`,
+  and `astimezone()` with no zone gives the browser's offset at that
+  moment, with no name (`UTC+05:30`, not `IST`).
+- **The clock is the browser's, to the millisecond**: `now()` has zeros in
+  its last three digits of microseconds.
+- **`strptime()` does not read `%U`, `%W`, `%G` or `%V`**, and reads only
+  `UTC` and `GMT` for `%Z`: the rest raise `ValueError`.
+- **Not compiled yet:** `isinstance(x, date)`, `isocalendar()`,
+  `timetuple()`, `zoneinfo`, and dates as dict keys (they work in sets).
+  A whole float counts as an int, as everywhere in spidder:
+  `date(2024.0, 1, 1)` is a date, where CPython raises `TypeError`.
 
 ## Lifetime and data
 
@@ -1493,7 +1545,7 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, `import math`, `random` and `json`, `@dataclass` records (fields, defaults, `replace`
+string and dict methods, `import math`, `random`, `json` and `datetime`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`; methods and inheritance not yet), computed values,
 constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
@@ -1526,11 +1578,12 @@ Known gaps worth knowing about:
   change meaning.
 - **Imports from outside the entry file's folder** need the folder named
   in `[tool.spidder] paths` (see [Several files](#several-files)).
-- **Python's standard library:** only `math`, `random` and `json` (most of
-  each, see [Python's `math`](#pythons-math), [`random`](#pythons-random)
-  and [`json`](#pythons-json)) and `quote`, `quote_plus` and `urlencode`
-  from `urllib.parse`. `datetime`, `collections` and other modules aren't
-  compiled yet.
+- **Python's standard library:** only `math`, `random`, `json` and
+  `datetime` (most of each, see [Python's `math`](#pythons-math),
+  [`random`](#pythons-random), [`json`](#pythons-json) and
+  [`datetime`](#pythons-datetime)) and `quote`, `quote_plus` and
+  `urlencode` from `urllib.parse`. `collections`, `itertools` and other
+  modules aren't compiled yet.
 - **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
   with Tailwind's standalone program, which the first build downloads (about
   100 MB, checksum-verified, then cached); later builds work offline. Behind
@@ -1602,7 +1655,7 @@ cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
-node tests/stdlib.mjs                             # 433 math, random and json calls checked against CPython, messages too, both runtimes
+node tests/stdlib.mjs                             # 584 math, random, json and datetime calls checked against CPython, messages too, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release
