@@ -72,7 +72,10 @@ is a welcome page in spidder's colours, written in spidder: a counter
 component of your own (`components/counter.py`) running beside its code, and
 links to the docs. Change it, or replace it with your app. `spidder dev`
 recompiles on save and shows compile errors in the page with their Python
-line, and works offline: Tailwind's in-browser compiler comes with spidder,
+line. The page reloads with each `state()` as it was, so a form half filled
+in or a counter at 7 stays that way while you change how it looks (see
+[Keeping state when you save](#keeping-state-when-you-save)). It works
+offline: Tailwind's in-browser compiler comes with spidder,
 so the page loads nothing from the internet. `spidder build` writes a folder
 ready for any static host. Its Tailwind CSS is made automatically: the first
 build downloads Tailwind's standalone program once (checksum-verified, then
@@ -1221,6 +1224,24 @@ finds no tests, as pytest does.
 
 Not yet: the page has no Tailwind CSS, so a class such as `hidden` does not
 hide an element from `visible`.
+
+## Keeping state when you save
+
+When you save, `spidder dev` reloads the page, and each `state()` comes back
+with the value it had: what you typed, the count you clicked to, the shared
+cart. The page is still built afresh from your new code; only the values
+are carried over.
+
+- Each value goes back to the same `state()` in the same component, by
+  name: the second `Row`'s `on` to the second `Row`. Rows the page builds
+  later, after data arrives, start afresh.
+- Change a `state()`'s starting value, `state(0)` to `state(10)`, and the
+  new value is used.
+- Numbers, text, booleans, `None`, and lists and dicts of them are kept.
+  Records, sets and tuples start afresh.
+- A save that does not compile keeps them until the save that fixes it.
+- Reloading the page yourself starts afresh, as does `spidder build`: none
+  of this is in a release bundle.
 
 ## Errors and breakpoints point at your Python
 

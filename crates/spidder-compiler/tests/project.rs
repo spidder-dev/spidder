@@ -323,17 +323,33 @@ fn shared_state_is_imported_from_its_file() {
     ]);
     let project = load(&dir, "app.py").expect("loads");
     let store = module(&project, "store.js");
-    assert!(store.contains("export const cart = __rt.signal([]);"), "{store}");
+    // A development build keeps it over a reload after a save.
+    assert!(store.contains(r#"export const cart = __rt.devState("cart", []);"#), "{store}");
     let app = module(&project, "app.js");
     // One value for both files: imported, never made again.
     assert!(app.contains(r#"import { cart as basket, set_cart } from "./store.js";"#), "{app}");
-    assert!(!app.contains("__rt.signal("), "{app}");
+    assert!(!app.contains("__rt.signal(") && !app.contains("__rt.devState("), "{app}");
     assert!(app.contains(r#"set_cart([...basket.get(), "tea"])"#), "{app}");
     // A release keeps the shared value both files use, once, and leaves out
     // the one nothing uses.
     let release = project.release();
     assert_eq!(release.matches("signal([])").count(), 1, "{release}");
     assert!(!release.contains("set_unused"), "{release}");
+}
+
+#[test]
+fn state_is_kept_over_a_reload_in_development_only() {
+    let dir = folder("kept", &[(
+        "app.py",
+        "from spidder import state\n\n@component\ndef App():\n    count, set_count = state(0)\n    \
+         return button(f\"{count}\", on_click=lambda: set_count(count + 1))\n",
+    )]);
+    let project = load(&dir, "app.py").expect("loads");
+    let app = module(&project, "app.js");
+    assert!(app.contains(r#"const count = __rt.devState("App.count", 0);"#), "{app}");
+    // A release makes a plain signal, and ships none of the keeping.
+    let release = project.release();
+    assert!(!release.contains("devState") && !release.contains("spidder-kept"), "{release}");
 }
 
 #[test]
