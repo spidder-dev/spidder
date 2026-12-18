@@ -399,7 +399,7 @@ def Invoice():
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
-| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
+| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
@@ -641,6 +641,43 @@ browser (`tests/stdlib.mjs`).
   `timetuple()`, `zoneinfo`, and dates as dict keys (they work in sets).
   A whole float counts as an int, as everywhere in spidder:
   `date(2024.0, 1, 1)` is a date, where CPython raises `TypeError`.
+
+### Python's `Counter` and `defaultdict`
+
+```python
+from collections import Counter, defaultdict
+
+def top_words(text):
+    counts = Counter(text.lower().split())
+    return counts.most_common(3)        # [('the', 4), ('cat', 2), ('sat', 1)]
+
+def tally(votes):
+    seen = defaultdict(int)
+    for vote in votes:
+        seen[vote] += 1
+    return seen
+```
+
+Both are dicts, so everything a dict does they do: `for`, `in`, `len()`,
+`.items()`, `.get()`, `json.dumps()`, `{**counts}`. A `Counter` gives `0`
+for a key it lacks, without adding it, and has `most_common(n)`,
+`total()`, `elements()`, `update()`, `subtract()`, and `+`, `-`, `|`, `&`,
+`+c` and `-c`, which keep only counts above zero. A `defaultdict(list)`
+gives a key it lacks a new `[]` (or `0` for `int`, `""` for `str`, and so on
+for `float`, `bool`, `dict`, `set` and `tuple`), and keeps it, while `.get()`
+and `in` leave it alone. `repr()` and `==` are CPython's. A helper may
+count into one it made (`counts[word] += 1`, `counts.update(more)`), as
+into any dict it made. 37 cases are checked against CPython
+(`tests/stdlib.mjs`).
+
+- **Keys are strs**, as in every spidder dict: `Counter([3, 1, 3])` counts
+  `'3'` and `'1'`.
+- **A `defaultdict`'s factory is a type**: `defaultdict(list)`, not
+  `defaultdict(lambda: [])`. `Counter(a=1)` with counts by name is not
+  compiled either; pass a dict, `Counter({"a": 1})`.
+- **`namedtuple`, `deque`, `OrderedDict` and `ChainMap` are not compiled
+  yet.** A `@dataclass` does what a namedtuple does, and a dict keeps its
+  order.
 
 ## Lifetime and data
 
@@ -1545,7 +1582,7 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, `import math`, `random`, `json` and `datetime`, `@dataclass` records (fields, defaults, `replace`
+string and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`; methods and inheritance not yet), computed values,
 constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
@@ -1581,9 +1618,10 @@ Known gaps worth knowing about:
 - **Python's standard library:** only `math`, `random`, `json` and
   `datetime` (most of each, see [Python's `math`](#pythons-math),
   [`random`](#pythons-random), [`json`](#pythons-json) and
-  [`datetime`](#pythons-datetime)) and `quote`, `quote_plus` and
-  `urlencode` from `urllib.parse`. `collections`, `itertools` and other
-  modules aren't compiled yet.
+  [`datetime`](#pythons-datetime)), `Counter` and `defaultdict` from
+  [`collections`](#pythons-counter-and-defaultdict), and `quote`,
+  `quote_plus` and `urlencode` from `urllib.parse`. `itertools`,
+  `functools` and other modules aren't compiled yet.
 - **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
   with Tailwind's standalone program, which the first build downloads (about
   100 MB, checksum-verified, then cached); later builds work offline. Behind
@@ -1655,7 +1693,7 @@ cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
-node tests/stdlib.mjs                             # 584 math, random, json and datetime calls checked against CPython, messages too, both runtimes
+node tests/stdlib.mjs                             # 621 math, random, json, datetime and collections calls checked against CPython, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release

@@ -287,6 +287,14 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
     LibraryFunction::new("datetime", "datetime.strptime", "pyDtStrptime", &[("date_string", None), ("format", None)]),
     LibraryFunction::new("datetime", "datetime.combine", "pyDtCombine", &[("date", None), ("time", None)]),
     LibraryFunction::new("datetime", "time.fromisoformat", "pyDtTimeFromisoformat", &[("time_string", None)]),
+    // `collections`: dicts with Python's answer for a missing key.
+    LibraryFunction::new("collections", "Counter", "pyColCounter", &[("iterable", Some(ParamDefault::None))]),
+    LibraryFunction::new(
+        "collections",
+        "defaultdict",
+        "pyColDefaultdict",
+        &[("default_factory", Some(ParamDefault::None)), ("mapping", Some(ParamDefault::None))],
+    ),
 ];
 
 /// The classes of the standard library that spidder compiles, whose class
@@ -298,7 +306,7 @@ pub(super) const LIBRARY_CLASSES: &[(&str, &str)] =
 /// a date's `strftime`, a timedelta's `total_seconds`.
 pub(super) const LIBRARY_METHODS: &[&str] = &[
     "isoformat", "strftime", "weekday", "isoweekday", "toordinal", "ctime", "replace", "date", "time", "timetz",
-    "timestamp", "utcoffset", "tzname", "dst", "astimezone", "total_seconds",
+    "timestamp", "utcoffset", "tzname", "dst", "astimezone", "total_seconds", "most_common", "total", "elements",
 ];
 
 /// A value from Python's standard library: `from math import pi`.
@@ -409,6 +417,8 @@ pub(super) fn call_kind(function: &str) -> Kind {
         "pyJsonLoads" => Kind::Unknown,
         // A date, a timedelta, or what one of their methods gives.
         name if name.starts_with("pyDt") || name == "pyMethod" => Kind::Unknown,
+        // A Counter or a defaultdict is a dict.
+        "pyColCounter" | "pyColDefaultdict" => Kind::Dict,
         "pyAsdict" => Kind::Dict,
         _ => Kind::Scalar,
     }
@@ -430,7 +440,7 @@ pub(super) fn is_python_function(call: &ast::ExprCall) -> bool {
 
 /// Methods that change a list, dict or set in place.
 pub(super) const MUTATORS: &[&str] = &[
-    "append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse", "update",
+    "append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse", "update", "subtract",
     "setdefault", "popitem", "add", "discard",
 ];
 

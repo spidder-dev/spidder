@@ -56,6 +56,9 @@ const DIFFERENT = {
   "jsons dumped(1)": { ok: "1" },
   "jsons dumped(12345678901234567000)": { ok: "1.2345678901234567e+19" },
   "dates make_date(2024,1,1)": { ok: "datetime.date(2024, 1, 1)" },
+  // A dict's keys are strs in spidder, so a Counter of ints counts strs.
+  "counters counted([3,1,3])": { ok: "Counter({'3': 2, '1': 1})" },
+  "counters factories()": { ok: ["0", "0", "", "False", "[]", "{}", "set()", "()", "defaultdict(<class 'int'>, {'a': 1})", "defaultdict(<class 'list'>, {'x': [1]})"] },
 };
 
 const runtimes = [["source", "crates/spidder-compiler/src/runtime.js"]];

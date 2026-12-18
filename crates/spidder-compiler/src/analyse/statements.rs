@@ -55,7 +55,7 @@ impl Made {
 /// The changes a made list or dict accepts: method, fewest and most arguments.
 const LIST_CHANGES: &[(&str, usize, usize)] =
     &[("append", 1, 1), ("extend", 1, 1), ("insert", 2, 2), ("pop", 0, 1), ("remove", 1, 1), ("clear", 0, 0)];
-const DICT_CHANGES: &[(&str, usize, usize)] = &[("update", 1, 1), ("pop", 1, 1), ("clear", 0, 0)];
+const DICT_CHANGES: &[(&str, usize, usize)] = &[("update", 1, 1), ("pop", 1, 1), ("clear", 0, 0), ("subtract", 1, 1)];
 const SET_CHANGES: &[(&str, usize, usize)] =
     &[("add", 1, 1), ("discard", 1, 1), ("remove", 1, 1), ("update", 1, 1), ("clear", 0, 0)];
 
@@ -115,7 +115,11 @@ impl<'a> Analyser<'a> {
             let kind = if recorders.contains(name) { LocalKind::Recorder } else { LocalKind::Value };
             self.locals.push((name.clone(), kind));
         }
-        let made = made_here(&func.body, &locals);
+        // `counts = Counter(words)` makes a dict too.
+        let makes_dict = |call: &ast::ExprCall| {
+            self.library_function(call).is_some_and(|function| function.runtime.starts_with("pyCol"))
+        };
+        let made = made_here(&func.body, &locals, &makes_dict);
         let mut body = Body { locals, made, loops: 0, excepts: 0, test: self.in_test };
         let mut flow = Flow { reachable: true, assigned: BTreeSet::new() };
         // A docstring first is documentation, not a statement.
@@ -376,7 +380,7 @@ impl<'a> Analyser<'a> {
         let what = format!("{}.{method}()", name_of(&attribute.value));
         let hint = match method {
             "add" | "discard" => Made::Set,
-            "update" => Made::Dict,
+            "update" | "subtract" => Made::Dict,
             _ => Made::List,
         };
         let (target, made) = self.made_target(&attribute.value, what, Some(hint), body, flow)?;
@@ -389,7 +393,7 @@ impl<'a> Analyser<'a> {
         let Some(&(_, fewest, most)) = table.iter().find(|(name, ..)| *name == method) else {
             let supported = match made {
                 Made::List => "append, extend, insert, pop, remove, clear",
-                Made::Dict => "update, pop, clear",
+                Made::Dict => "update, pop, clear, and a Counter's subtract",
                 Made::Set => "add, discard, remove, update, clear",
             };
             return Err(CompileError::new(
@@ -430,6 +434,7 @@ impl<'a> Analyser<'a> {
             (Made::List, "pop") => Change::Pop { dict: false, at: (given == 1).then(next) },
             (Made::List, "remove") => Change::Remove(next()),
             (Made::Dict, "update") => Change::Update(next()),
+            (Made::Dict, "subtract") => Change::Subtract(next()),
             (Made::Dict, "pop") => Change::Pop { dict: true, at: Some(next()) },
             (Made::Set, "add") => Change::Add(next()),
             (Made::Set, "discard") => Change::Discard(next()),
@@ -750,7 +755,7 @@ fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
 
 /// The locals every assignment of which makes a new list, or a new dict:
 /// the values the function owns, and may change in place.
-fn made_here(stmts: &[Stmt], locals: &[String]) -> BTreeMap<String, Made> {
+fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCall) -> bool) -> BTreeMap<String, Made> {
     let mut seen: BTreeMap<String, Option<Made>> = BTreeMap::new();
     fn note(name: &str, made: Option<Made>, seen: &mut BTreeMap<String, Option<Made>>) {
         let entry = seen.entry(name.to_string()).or_insert(made);
@@ -758,11 +763,11 @@ fn made_here(stmts: &[Stmt], locals: &[String]) -> BTreeMap<String, Made> {
             *entry = None;
         }
     }
-    fn walk(stmts: &[Stmt], seen: &mut BTreeMap<String, Option<Made>>) {
+    fn walk(stmts: &[Stmt], seen: &mut BTreeMap<String, Option<Made>>, makes_dict: &dyn Fn(&ast::ExprCall) -> bool) {
         for stmt in stmts {
             match stmt {
                 Stmt::Assign(assign) => match assign.targets.as_slice() {
-                    [PyExpr::Name(name)] => note(name.id.as_str(), fresh(&assign.value), seen),
+                    [PyExpr::Name(name)] => note(name.id.as_str(), fresh(&assign.value, makes_dict), seen),
                     targets => {
                         let mut found = Vec::new();
                         for target in targets {
@@ -775,7 +780,7 @@ fn made_here(stmts: &[Stmt], locals: &[String]) -> BTreeMap<String, Made> {
                 },
                 Stmt::AnnAssign(assign) => {
                     if let (PyExpr::Name(name), Some(value)) = (assign.target.as_ref(), assign.value.as_deref()) {
-                        note(name.id.as_str(), fresh(value), seen);
+                        note(name.id.as_str(), fresh(value, makes_dict), seen);
                     }
                 }
                 // `rows += more` makes a new list from a list, so it stays one.
@@ -786,31 +791,31 @@ fn made_here(stmts: &[Stmt], locals: &[String]) -> BTreeMap<String, Made> {
                     for name in found {
                         note(&name, None, seen);
                     }
-                    walk(&stmt_for.body, seen);
+                    walk(&stmt_for.body, seen, makes_dict);
                 }
                 Stmt::If(stmt_if) => {
-                    walk(&stmt_if.body, seen);
+                    walk(&stmt_if.body, seen, makes_dict);
                     for clause in &stmt_if.elif_else_clauses {
-                        walk(&clause.body, seen);
+                        walk(&clause.body, seen, makes_dict);
                     }
                 }
-                Stmt::While(stmt_while) => walk(&stmt_while.body, seen),
+                Stmt::While(stmt_while) => walk(&stmt_while.body, seen, makes_dict),
                 Stmt::Try(stmt_try) => {
-                    walk(&stmt_try.body, seen);
+                    walk(&stmt_try.body, seen, makes_dict);
                     for handler in &stmt_try.handlers {
                         let ast::ExceptHandler::ExceptHandler(handler) = handler;
                         if let Some(name) = &handler.name {
                             note(name.as_str(), None, seen);
                         }
-                        walk(&handler.body, seen);
+                        walk(&handler.body, seen, makes_dict);
                     }
-                    walk(&stmt_try.finalbody, seen);
+                    walk(&stmt_try.finalbody, seen, makes_dict);
                 }
                 _ => {}
             }
         }
     }
-    walk(stmts, &mut seen);
+    walk(stmts, &mut seen, makes_dict);
     seen.into_iter()
         .filter(|(name, _)| locals.contains(name))
         .filter_map(|(name, made)| made.map(|made| (name, made)))
@@ -831,7 +836,7 @@ fn collect_names(target: &PyExpr, found: &mut Vec<String>) {
 }
 
 /// Whether a value is certainly a new list or dict: one nothing else holds.
-fn fresh(value: &PyExpr) -> Option<Made> {
+fn fresh(value: &PyExpr, makes_dict: &dyn Fn(&ast::ExprCall) -> bool) -> Option<Made> {
     match value {
         PyExpr::List(_) | PyExpr::ListComp(_) => Some(Made::List),
         PyExpr::Dict(_) => Some(Made::Dict),
@@ -844,11 +849,12 @@ fn fresh(value: &PyExpr) -> Option<Made> {
                 Some(Made::List)
             }
             PyExpr::Name(name) if name.id.as_str() == "set" => Some(Made::Set),
+            _ if makes_dict(call) => Some(Made::Dict),
             _ => None,
         },
         // `[] + items` is a new list.
         PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::Add) => {
-            if fresh(&binop.left) == Some(Made::List) || fresh(&binop.right) == Some(Made::List) {
+            if fresh(&binop.left, makes_dict) == Some(Made::List) || fresh(&binop.right, makes_dict) == Some(Made::List) {
                 Some(Made::List)
             } else {
                 None
