@@ -1277,7 +1277,9 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, computed values, constants, helper functions with
+string and dict methods, `@dataclass` records (fields, defaults, `replace`
+and `asdict`; methods and inheritance not yet), computed values,
+constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
