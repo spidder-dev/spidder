@@ -5,6 +5,7 @@
 //! ├── index.html     the page, mounting the app
 //! ├── app.js         the release bundle: app, imports and runtime, minified
 //! ├── styles.css     Tailwind's CSS for exactly the classes the app uses
+//! ├── about/         with --prerender, each page's HTML: about/index.html
 //! └── ...            everything in public/, copied as it is
 //! ```
 
@@ -29,6 +30,9 @@ pub struct Options<'a> {
     /// points at the Python line. Off by default: the map holds the Python
     /// source, which a public site would then publish.
     pub source_map: bool,
+    /// Write each page's HTML, made in a browser, so it shows before the
+    /// JavaScript loads (see `prerender`).
+    pub prerender: bool,
 }
 
 /// Static hosts, by how each is told to serve the app at a path it has no
@@ -172,6 +176,11 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
         if copied > 0 {
             written.push(format!("{copied} file(s) from public/"));
         }
+    }
+
+    // Last, so the pages load everything they would on the host.
+    if options.prerender {
+        written.extend(super::prerender::prerender(out, base, &project.static_routes(), &page, router)?);
     }
     Ok(written)
 }
