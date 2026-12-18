@@ -368,7 +368,16 @@ export function each(source, keyOf, buildRow) {
 
     // Fast path: everything removed.
     if (items.length === 0) {
-      for (const row of rows) removeRow(row);
+      // A list that is all its parent holds (a table's body, say) empties
+      // it in one write, as hand-written code does, rather than taking the
+      // rows out one by one.
+      if (rows.length > 1 && parent.childNodes.length === rows.length + 1) {
+        for (const row of rows) row.dispose();
+        parent.textContent = "";
+        parent.appendChild(anchor);
+      } else {
+        for (const row of rows) removeRow(row);
+      }
       return [];
     }
 

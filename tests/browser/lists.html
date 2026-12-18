@@ -275,9 +275,31 @@
     await measure("replace every row with new keys", (d) =>
       d.map((row) => ({ id: row.id + 10000, label: `fresh ${row.id}` })),
       { inserted: 1000, removed: 1000, built: 1000 });
-    await measure("clear", () => [], { inserted: 0, removed: 1000, built: 0 });
+    // The list is all the table body holds, so clearing empties the body in
+    // one write and puts back the list's place marker: 1000 rows and the
+    // marker out, the marker in.
+    await measure("clear", () => [], { inserted: 1, removed: 1001, built: 0 });
+    await measure("fill again after the clear", () =>
+      [{ id: 1, label: "one" }, { id: 2, label: "two" }], { inserted: 2, removed: 0, built: 2 });
     document.createElement = realCreate;
     observer.disconnect();
+
+    // A list beside other content is cleared row by row, so the rest stays.
+    const shared = document.createElement("div");
+    const items = rt.signal(["a", "b", "c"]);
+    shared.append("before", rt.each(() => items.get(), (item) => item, (item) => {
+      const span = document.createElement("span");
+      span.textContent = item.get();
+      return span;
+    }), "after");
+    items.set([]);
+    await settle();
+    const cleared = shared.textContent;
+    items.set(["d", "e"]);
+    await settle();
+    check(cleared === "beforeafter" && shared.textContent === "beforedeafter",
+      `a list beside other nodes clears only its rows, then fills in place ` +
+      `(${JSON.stringify(cleared)}, ${JSON.stringify(shared.textContent)})`);
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error && error.stack || error}`);
