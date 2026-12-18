@@ -4,6 +4,53 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.16.0
+
+Bigger apps: imports from a shared folder, state that survives a save, HTML
+for each page, and code that loads by page. No app code needs to change:
+`pip install -U spidder`.
+
+### Added
+
+- **Imports from a folder outside the app's own**: name it under
+  `[tool.spidder]` in `pyproject.toml`, as `paths = ["../shared"]`, and
+  `from cards import Card` finds `../shared/cards.py`. The app's folder is
+  searched first, then each path in order. Before, such an import was an
+  error; without `paths` it still is, and the error now says what to add.
+  A breakpoint in a shared file stops there in VS Code. The editor checks a
+  shared file when it is saved; as you type in it is not checked yet.
+- **`spidder dev` keeps each `state()` when you save.** The page is still
+  built afresh from the new code, but what you typed and clicked to comes
+  back: numbers, text, booleans, `None`, and lists and dicts of them.
+  Change a `state()`'s starting value and the new one is used. Reloading
+  the page yourself starts afresh, and nothing of this is in a release
+  bundle: `spidder build`'s output is the same as before.
+- **`spidder build --prerender`** writes each page's HTML (`about/index.html`
+  for `/about`), made by opening the built app in a browser on your machine,
+  so a visitor sees the page before the JavaScript loads and search engines
+  read its text. It is not hydration: the app is built again in its place,
+  in one step. Pages with a param (`/people/<id>`), and pages that fetch
+  from your own `/api/...` while building, get no HTML of their own.
+  `prerender = true` under `[tool.spidder]` makes it the default.
+- **`spidder build --split`** puts each page a `Router` shows, if it is in
+  a file of its own, in its own file (`_pages/About.js`), loaded the first
+  time the page shows. Components that two pages use, and what is shown
+  outside the `Router`, stay in the main bundle. A page shows nothing until
+  its file arrives; a file that cannot load shows the `Router`'s error
+  page. `split = true` under `[tool.spidder]` makes it the default.
+- **[STABILITY.md](STABILITY.md)** says what a version number promises: now,
+  that a minor release may change what an app means, listed under
+  **Changed**, and a patch release only fixes; from 1.0, semantic
+  versioning, what stays the same within 1.x, and how something is taken
+  away.
+
+### Changed
+
+- **Clearing a list is faster** when the list is all its parent holds, as
+  a table body usually is: the parent is emptied in one write, not row by
+  row. On the benchmark's 1,000-row table, clearing went from 28.8 ms to
+  24.1 ms (median of 41 runs, against 20.2 ms for plain JavaScript).
+
 ## 0.15.0
 
 Breakpoints on your Python stop where the code runs. No app code needs to
@@ -27,6 +74,7 @@ change: `pip install -U spidder`.
   table, the JavaScript heap with 1,000 rows went from 2.56 MB to 2.47 MB,
   and its timings did not change beyond the noise of the runs.
 
+## 0.14.0
 
 Errors as you type, in any editor: `spidder lsp` is a language server.
 No app code needs to change: `pip install -U spidder`.
