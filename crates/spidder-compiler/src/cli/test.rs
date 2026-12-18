@@ -526,7 +526,7 @@ fn escape(text: &str) -> String {
 }
 
 /// A form the page posted: `a=1&b=two+words`.
-fn form(body: &str) -> HashMap<String, String> {
+pub(super) fn form(body: &str) -> HashMap<String, String> {
     body.split('&')
         .filter(|pair| !pair.is_empty())
         .map(|pair| {
@@ -537,7 +537,7 @@ fn form(body: &str) -> HashMap<String, String> {
 }
 
 /// `%`-decoding, with `+` for a space.
-fn decode(text: &str) -> String {
+pub(super) fn decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

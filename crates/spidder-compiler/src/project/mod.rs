@@ -218,6 +218,20 @@ impl Project {
             .any(|component| has_router(&component.root))
     }
 
+    /// The paths of the pages `Router`s show that take no `<param>`, each
+    /// once, in the order written: `/`, `/about`. An app without a
+    /// `Router` has one page, `/`.
+    pub fn static_routes(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        for component in self.modules.iter().flat_map(|module| &module.analysis.ir.components) {
+            static_routes(&component.root, &mut found);
+        }
+        if !self.has_router() {
+            found.push("/".to_string());
+        }
+        found
+    }
+
     /// Every source file in the project, for a watcher. Library modules are
     /// part of the compiler, not files to watch.
     pub fn sources(&self) -> Vec<PathBuf> {
@@ -493,6 +507,39 @@ fn has_router(node: &Node) -> bool {
         Node::Component { args, .. } => args.iter().any(|(_, arg)| arg.nodes().into_iter().any(has_router)),
         Node::Pick { fallback, .. } => fallback.iter().any(|node| has_router(node)),
         Node::Text(_) | Node::Slot(_) => false,
+    }
+}
+
+/// The patterns of `Router` routes in `node` without a `<param>`, as
+/// `/about`, added to `found` once each.
+fn static_routes(node: &Node, found: &mut Vec<String>) {
+    match node {
+        Node::Router { routes, .. } => {
+            for route in routes.iter().filter(|route| route.params().next().is_none()) {
+                let parts: Vec<&str> = route
+                    .segments
+                    .iter()
+                    .filter_map(|segment| match segment {
+                        crate::ir::Segment::Fixed(part) => Some(part.as_str()),
+                        crate::ir::Segment::Param(_) => None,
+                    })
+                    .collect();
+                let path = format!("/{}", parts.join("/"));
+                if !found.contains(&path) {
+                    found.push(path);
+                }
+            }
+        }
+        Node::Element { children, .. } => children.iter().for_each(|child| static_routes(child, found)),
+        Node::Show { then, otherwise, .. } => {
+            then.iter().chain(otherwise.iter()).for_each(|branch| static_routes(branch, found));
+        }
+        Node::Each { row, .. } => static_routes(row, found),
+        Node::Component { args, .. } => {
+            args.iter().flat_map(|(_, arg)| arg.nodes()).for_each(|node| static_routes(node, found));
+        }
+        Node::Pick { fallback, .. } => fallback.iter().for_each(|node| static_routes(node, found)),
+        Node::Text(_) | Node::Slot(_) => {}
     }
 }
 

@@ -1252,6 +1252,34 @@ import { mount, Counter } from "./counter.js";   // a release bundle
 mount(Counter, document.getElementById("app"));
 ```
 
+## Ready-made HTML for public pages
+
+```sh
+spidder build --prerender
+```
+
+writes each page's HTML as well: `about/index.html` for `/about`, and
+`index.html` for `/`. A browser on your machine (Chrome, Chromium, Edge or
+Firefox, as `spidder test` finds one; nothing is downloaded) opens the
+built app at each path, waits until nothing on the page has changed for a
+moment, and saves what it shows. A visitor then sees the page before the
+JavaScript loads, and search engines and link previews read its text
+without running any. `prerender = true` under `[tool.spidder]` makes it
+the default.
+
+- **Pages with a param** (`/people/<id>`) have no HTML of their own: there
+  is no list of ids to make them for. The host shows them the app's page,
+  as before, and a small script stops the home page's HTML showing there.
+- **It is not hydration.** When the script loads, the app is built again in
+  place of the HTML, in one step, so nothing flickers. Until then, links
+  work as plain links, but buttons and inputs do nothing.
+- **What the browser shows at build time is what is saved**, once nothing
+  has changed for 300 ms (or after 5 seconds). There is no backend while it
+  builds, so a page that asks your own `/api/...` for data gets no HTML of
+  its own, and the build says so: it would save the failed request. A page
+  that differs for each visitor shows them the build's copy until the
+  script loads.
+
 ## Dynamic attributes
 
 `className` and the other attributes take any expression. A constant is
