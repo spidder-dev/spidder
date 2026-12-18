@@ -338,6 +338,21 @@ fn shared_state_is_imported_from_its_file() {
 }
 
 #[test]
+fn state_is_kept_over_a_reload_in_development_only() {
+    let dir = folder("kept", &[(
+        "app.py",
+        "from spidder import state\n\n@component\ndef App():\n    count, set_count = state(0)\n    \
+         return button(f\"{count}\", on_click=lambda: set_count(count + 1))\n",
+    )]);
+    let project = load(&dir, "app.py").expect("loads");
+    let app = module(&project, "app.js");
+    assert!(app.contains(r#"const count = __rt.devState("App.count", 0);"#), "{app}");
+    // A release makes a plain signal, and ships none of the keeping.
+    let release = project.release();
+    assert!(!release.contains("devState") && !release.contains("spidder-kept"), "{release}");
+}
+
+#[test]
 fn js_files_are_copied_with_the_files_they_import() {
     let dir = folder("js", &[
         ("lib/chart.js", "import { scale } from \"./scale.js\";\nexport function drawBars(el, v) { el.textContent = scale(v); }\n"),
@@ -403,19 +418,4 @@ fn source_maps_point_back_at_the_python() {
     assert!(map.contains("\"lib.py\"") && map.contains("\"app.py\""), "{map}");
     // Without a map, the release is what it always was.
     assert_eq!(project.release(), bundle);
-}
-
-#[test]
-fn state_is_kept_over_a_reload_in_development_only() {
-    let dir = folder("kept", &[(
-        "app.py",
-        "from spidder import state\n\n@component\ndef App():\n    count, set_count = state(0)\n    \
-         return button(f\"{count}\", on_click=lambda: set_count(count + 1))\n",
-    )]);
-    let project = load(&dir, "app.py").expect("loads");
-    let app = module(&project, "app.js");
-    assert!(app.contains(r#"const count = __rt.devState("App.count", 0);"#), "{app}");
-    // A release makes a plain signal, and ships none of the keeping.
-    let release = project.release();
-    assert!(!release.contains("devState") && !release.contains("spidder-kept"), "{release}");
 }
