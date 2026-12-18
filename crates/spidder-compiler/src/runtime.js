@@ -2927,6 +2927,235 @@ export function pyMathRadians(x) {
   return mathReal(x) * (Math.PI / 180);
 }
 
+// --- random ------------------------------------------------------------------
+//
+// `import random`, as CPython does it: the same Mersenne Twister, seeded the
+// same way, and the same algorithms on top of it, so `random.seed(42)` then
+// `random.randint(1, 6)` gives what CPython gives. Unseeded, it starts from
+// the browser's crypto randomness, as CPython starts from the system's.
+
+/** The generator's 624 words, and the next one to use; made on first use. */
+let randomState = null;
+let randomNext = 624;
+
+/** CPython's `init_genrand` and `init_by_array`: the state from a key of 32-bit words. */
+function randomInit(key) {
+  const mt = new Uint32Array(624);
+  mt[0] = 19650218;
+  for (let i = 1; i < 624; i++) mt[i] = Math.imul(1812433253, mt[i - 1] ^ (mt[i - 1] >>> 30)) + i;
+  let [i, j] = [1, 0];
+  for (let k = Math.max(624, key.length); k; k--) {
+    mt[i] = (mt[i] ^ Math.imul(mt[i - 1] ^ (mt[i - 1] >>> 30), 1664525)) + key[j] + j;
+    i++;
+    j++;
+    if (i >= 624) [mt[0], i] = [mt[623], 1];
+    if (j >= key.length) j = 0;
+  }
+  for (let k = 623; k; k--) {
+    mt[i] = (mt[i] ^ Math.imul(mt[i - 1] ^ (mt[i - 1] >>> 30), 1566083941)) - i;
+    i++;
+    if (i >= 624) [mt[0], i] = [mt[623], 1];
+  }
+  mt[0] = 0x80000000;
+  randomState = mt;
+  randomNext = 624;
+}
+
+/** The next 32 random bits: CPython's `genrand_uint32`. */
+function randomWord() {
+  if (!randomState) randomInit(crypto.getRandomValues(new Uint32Array(624)));
+  const mt = randomState;
+  if (randomNext >= 624) {
+    for (let k = 0; k < 624; k++) {
+      const y = (mt[k] & 0x80000000) | (mt[(k + 1) % 624] & 0x7fffffff);
+      mt[k] = mt[(k + 397) % 624] ^ (y >>> 1) ^ (y & 1 ? 0x9908b0df : 0);
+    }
+    randomNext = 0;
+  }
+  let y = mt[randomNext++];
+  y ^= y >>> 11;
+  y ^= (y << 7) & 0x9d2c5680;
+  y ^= (y << 15) & 0xefc60000;
+  y ^= y >>> 18;
+  return y >>> 0;
+}
+
+/** `random.seed(a=None)`: an int, all of its bits, or the browser's randomness. */
+export function pyRandomSeed(a = null) {
+  if (a === null || a === undefined) {
+    randomInit(crypto.getRandomValues(new Uint32Array(624)));
+    return null;
+  }
+  if (!isInt(a)) {
+    throw pyError("TypeError", `spidder's random.seed() takes an int or None, not ${typeOf(a)}`);
+  }
+  const n = Math.abs(Number(a));
+  const high = Math.floor(n / 4294967296);
+  randomInit(high ? [n % 4294967296, high] : [n]);
+  return null;
+}
+
+/** `random.getrandbits(k)`: a whole number of `k` random bits, low word first. */
+export function pyRandomGetrandbits(k) {
+  k = integer(k);
+  if (k < 0) throw pyError("ValueError", "Cannot convert negative int");
+  let [result, scale] = [0, 1];
+  for (; k > 0; k -= 32) {
+    result += (k < 32 ? randomWord() >>> (32 - k) : randomWord()) * scale;
+    scale *= 4294967296;
+  }
+  return result;
+}
+
+/** CPython's `_randbelow`: a random whole number from 0 up to `n`. */
+function randomBelow(n) {
+  const k = n.toString(2).length;
+  let r = pyRandomGetrandbits(k);
+  while (r >= n) r = pyRandomGetrandbits(k);
+  return r;
+}
+
+/** `random.random()`: a float from 0 up to 1, from 53 random bits. */
+export function pyRandomRandom() {
+  const a = randomWord() >>> 5;
+  const b = randomWord() >>> 6;
+  return (a * 67108864 + b) / 9007199254740992;
+}
+
+/** `random.uniform(a, b)`. */
+export function pyRandomUniform(a, b) {
+  return pyAdd(a, pyMul(pySub(b, a), pyRandomRandom()));
+}
+
+/** `random.randint(a, b)`: both ends included. */
+export function pyRandomRandint(a, b) {
+  [a, b] = [integer(a), integer(b)];
+  if (b < a) throw pyError("ValueError", `empty range in randint(${a}, ${b})`);
+  return a + randomBelow(b - a + 1);
+}
+
+/** `random.randrange(start, stop=None, step=1)`, as `range()` takes them. */
+export function pyRandomRandrange(start, stop = null, step = null) {
+  const first = integer(start);
+  if (stop === null) {
+    if (step !== null) throw pyError("TypeError", "Missing a non-None stop argument");
+    if (first > 0) return randomBelow(first);
+    throw pyError("ValueError", "empty range for randrange()");
+  }
+  const width = integer(stop) - first;
+  const by = step === null ? 1 : integer(step);
+  if (by === 1) {
+    if (width > 0) return first + randomBelow(width);
+    throw pyError("ValueError", `empty range in randrange(${str(start)}, ${str(stop)})`);
+  }
+  if (by === 0) throw pyError("ValueError", "zero step for randrange()");
+  const n = Math.floor((by > 0 ? width + by - 1 : width + by + 1) / by);
+  if (n <= 0) throw pyError("ValueError", `empty range in randrange(${str(start)}, ${str(stop)}, ${str(step)})`);
+  return first + by * randomBelow(n);
+}
+
+/** `random.choice(seq)`. */
+export function pyRandomChoice(seq) {
+  const n = len(seq);
+  if (!n) throw pyError("IndexError", "Cannot choose from an empty sequence");
+  return pyAt(seq, randomBelow(n));
+}
+
+/** `random.shuffle(x)`: the list itself, in place. */
+export function pyRandomShuffle(x) {
+  for (let i = len(x) - 1; i > 0; i--) {
+    const j = randomBelow(i + 1);
+    [x[i], x[j]] = [x[j], x[i]];
+  }
+  return null;
+}
+
+/** `random.sample(population, k, *, counts=None)`: `k` different picks, in order picked. */
+export function pyRandomSample(population, k, counts = null) {
+  if (!(Array.isArray(population) || typeof population === "string")) {
+    throw pyError("TypeError", "Population must be a sequence.  For dicts or sets, use sorted(d).");
+  }
+  const n = len(population);
+  if (counts === null) return randomSampleOf(n, k, (j) => pyAt(population, j));
+  const totals = [];
+  let total = 0;
+  for (const count of toList(counts)) totals.push((total = pyAdd(total, count)));
+  if (totals.length !== n) throw pyError("ValueError", "The number of counts does not match the population");
+  totals.pop();
+  if (!isInt(total)) throw pyError("TypeError", "Counts must be integers");
+  if (total < 0) throw pyError("ValueError", "Counts must be non-negative");
+  // CPython samples `range(total)`; positions stand in for it, without making the list.
+  return randomSampleOf(total, k, (pick) => pyAt(population, randomBisect(totals, pick, 0, totals.length)));
+}
+
+/** CPython's sampling of `k` of positions `0..n`, each turned into an item by `item`. */
+function randomSampleOf(n, k, item) {
+  if (!isNum(k)) {
+    throw pyError("TypeError", `'<=' not supported between instances of 'int' and '${typeOf(k)}'`);
+  }
+  if (!(0 <= k && k <= n)) throw pyError("ValueError", "Sample larger than population or is negative");
+  // CPython goes on to make `[None] * k`.
+  if (!isInt(k)) throw pyError("TypeError", `can't multiply sequence by non-int of type '${typeOf(k)}'`);
+  k = Number(k);
+  const result = [];
+  let setsize = 21;
+  if (k > 5) setsize += 4 ** Math.ceil(Math.log(k * 3) / Math.log(4));
+  if (n <= setsize) {
+    const pool = Array.from({ length: n }, (_, i) => i);
+    for (let i = 0; i < k; i++) {
+      const j = randomBelow(n - i);
+      result.push(item(pool[j]));
+      pool[j] = pool[n - i - 1];
+    }
+  } else {
+    const selected = new Set();
+    for (let i = 0; i < k; i++) {
+      let j = randomBelow(n);
+      while (selected.has(j)) j = randomBelow(n);
+      selected.add(j);
+      result.push(item(j));
+    }
+  }
+  return result;
+}
+
+/** Python's `bisect.bisect_right` on numbers. */
+function randomBisect(sorted, x, low, high) {
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (x < sorted[middle]) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
+/** `random.choices(population, weights=None, *, cum_weights=None, k=1)`: `k` picks, with repeats. */
+export function pyRandomChoices(population, weights = null, cumWeights = null, k = 1) {
+  const n = len(population);
+  if (cumWeights === null) {
+    if (weights === null) {
+      return Array.from({ length: integer(k) }, () => pyAt(population, Math.floor(pyRandomRandom() * n)));
+    }
+    if (isInt(weights) && typeof weights !== "boolean") {
+      throw pyError("TypeError", `The number of choices must be a keyword argument: k=${weights}`);
+    }
+    let total = 0;
+    cumWeights = toList(weights).map((weight) => (total = pyAdd(total, weight)));
+  } else if (weights !== null) {
+    throw pyError("TypeError", "Cannot specify both weights and cumulative weights");
+  } else {
+    cumWeights = [...toList(cumWeights)];
+  }
+  if (cumWeights.length !== n) throw pyError("ValueError", "The number of weights does not match the population");
+  if (!n) throw pyError("IndexError", "list index out of range");
+  const total = mathReal(cumWeights[n - 1]);
+  if (total <= 0) throw pyError("ValueError", "Total of weights must be greater than zero");
+  if (!Number.isFinite(total)) throw pyError("ValueError", "Total of weights must be finite");
+  return Array.from({ length: integer(k) }, () =>
+    pyAt(population, randomBisect(cumWeights, pyRandomRandom() * total, 0, n - 1)),
+  );
+}
+
 // --- Statements in helper functions ----------------------------------------
 //
 // A helper may change a list or dict it made itself (the compiler checks

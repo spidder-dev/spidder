@@ -362,6 +362,12 @@ impl<'a> Analyser<'a> {
         if self.js_of(call).is_some() || self.is_testing_call(line) {
             return Ok(Statement::Call(self.value(line, body, flow)?));
         }
+        // `random.seed(42)`, and `random.shuffle(cards)` on a list this function made.
+        match self.library_function(call).map(|function| function.runtime) {
+            Some("pyRandomSeed") => return Ok(Statement::Call(self.value(line, body, flow)?)),
+            Some("pyRandomShuffle") => return self.shuffle(call, body, flow),
+            _ => {}
+        }
         let PyExpr::Attribute(attribute) = call.func.as_ref() else { return drops() };
         let method = attribute.attr.as_str();
         if !MUTATORS.contains(&method) {
@@ -436,6 +442,24 @@ impl<'a> Analyser<'a> {
     }
 
     /// The list or dict a change is made to: a local this function made.
+    /// `shuffle(cards)`: in place, so only on a list this function made.
+    fn shuffle(&self, call: &ast::ExprCall, body: &mut Body, flow: &mut Flow) -> Found {
+        let at = call.range().start();
+        let problem = |problem: String| CompileError::new(ErrorKind::HelperArguments { name: "shuffle".into(), problem }, at);
+        let [list] = call.arguments.args.as_ref() else {
+            return Err(problem(format!("takes 1 argument, found {}", call.arguments.args.len())));
+        };
+        if !call.arguments.keywords.is_empty() || matches!(list, PyExpr::Starred(_)) {
+            return Err(problem("takes the list itself, by position".into()));
+        }
+        let what = format!("shuffle({})", name_of(list));
+        let (target, made) = self.made_target(list, what, Some(Made::List), body, flow)?;
+        if made != Made::List {
+            return Err(problem(format!("takes a list, and `{}` is a {}", name_of(list), made.describe())));
+        }
+        Ok(Statement::Call(Expr::Call { function: "pyRandomShuffle".into(), args: vec![target] }))
+    }
+
     fn made_target(
         &self,
         target: &PyExpr,

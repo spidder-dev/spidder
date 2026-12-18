@@ -168,6 +168,10 @@ impl<'a> Analyser<'a> {
         if let Some(err) = scope.mutation_error(call) {
             return Err(err);
         }
+        // `lambda: shuffle(cards)` is the same bug: say what to do instead.
+        if scope.library_function(call).is_some_and(|function| function.runtime == "pyRandomShuffle") {
+            return Err(scope.expr(body).expect_err("shuffle() is never a value"));
+        }
         // `upload.cancel()`.
         if let PyExpr::Attribute(attr) = call.func.as_ref() {
             return scope.cancel(attr, call.arguments.is_empty()).ok_or_else(unsupported);

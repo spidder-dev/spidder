@@ -105,6 +105,10 @@ impl LibraryFunction {
         Self::new("math", name, runtime, params)
     }
 
+    const fn random(name: &'static str, runtime: &'static str, params: &'static [(&'static str, Option<ParamDefault>)]) -> Self {
+        Self::new("random", name, runtime, params)
+    }
+
     /// Only the first `count` parameters by position.
     const fn positional(self, count: usize) -> Self {
         Self { positional: count, ..self }
@@ -183,6 +187,33 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
     LibraryFunction::math("atanh", "pyMathAtanh", X),
     LibraryFunction::math("degrees", "pyMathDegrees", X),
     LibraryFunction::math("radians", "pyMathRadians", X),
+    // `random`: CPython's generator and algorithms, so a seed gives CPython's numbers.
+    LibraryFunction::random("random", "pyRandomRandom", &[]),
+    LibraryFunction::random("uniform", "pyRandomUniform", &[("a", None), ("b", None)]),
+    LibraryFunction::random("randint", "pyRandomRandint", &[("a", None), ("b", None)]),
+    LibraryFunction::random(
+        "randrange",
+        "pyRandomRandrange",
+        &[("start", None), ("stop", Some(ParamDefault::None)), ("step", Some(ParamDefault::None))],
+    ),
+    LibraryFunction::random("choice", "pyRandomChoice", &[("seq", None)]),
+    LibraryFunction::random(
+        "choices",
+        "pyRandomChoices",
+        &[
+            ("population", None),
+            ("weights", Some(ParamDefault::None)),
+            ("cum_weights", Some(ParamDefault::None)),
+            ("k", Some(ParamDefault::Num("1"))),
+        ],
+    )
+    .positional(2),
+    LibraryFunction::random("sample", "pyRandomSample", &[("population", None), ("k", None), ("counts", Some(ParamDefault::None))])
+        .positional(2),
+    // In place: only as a line of its own, on a list the helper made.
+    LibraryFunction::random("shuffle", "pyRandomShuffle", X),
+    LibraryFunction::random("seed", "pyRandomSeed", &[("a", Some(ParamDefault::None))]),
+    LibraryFunction::random("getrandbits", "pyRandomGetrandbits", &[("k", None)]),
 ];
 
 /// A value from Python's standard library: `from math import pi`.
@@ -277,6 +308,9 @@ pub(super) fn call_kind(function: &str) -> Kind {
         "make" | "pyAttr" | "pyDataclassReplace" => Kind::Unknown,
         // `prod(["a"], start=2)` is `"aa"`: Python's `*` along a list.
         "pyMathProd" => Kind::Unknown,
+        // A pick from a list: any kind.
+        "pyRandomChoice" => Kind::Unknown,
+        "pyRandomChoices" | "pyRandomSample" => Kind::List,
         "pyAsdict" => Kind::Dict,
         _ => Kind::Scalar,
     }

@@ -1,6 +1,6 @@
-"""Python's math module, in helpers, imported by tests/fixtures/maths.py.
+"""Python's math module, in helpers, imported by tests/fixtures/stdlib.py.
 
-tools/maths-oracle.py runs each one in CPython; tests/maths.mjs runs the same
+tools/stdlib-oracle.py runs each one in CPython; tests/stdlib.mjs runs the same
 calls on what spidder compiled, and requires the same answers, or the same
 exception with the same message. Plain Python: nothing here imports spidder.
 All three ways to import are used: the module, a name from it, and aliases.

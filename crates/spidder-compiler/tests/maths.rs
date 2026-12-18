@@ -2,7 +2,7 @@
 //! its functions, reached as `math.sqrt(x)`, `from math import sqrt` or an
 //! alias, with its values (`pi`, `inf`) and its arguments bound as Python
 //! binds them. What each function answers is checked against CPython by
-//! tests/maths.mjs.
+//! tests/stdlib.mjs.
 
 use spidder_compiler::compile;
 
