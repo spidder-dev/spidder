@@ -1474,10 +1474,10 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 360 Rust tests
+cargo test                                        # 376 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1425 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1425 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 1429 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1429 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
@@ -1488,6 +1488,8 @@ node tests/surgical-dom.mjs                       # 8 checks (after compiling co
 node tests/leaks.mjs                              # nothing stays in memory (after run-browser.sh)
 node tests/leaks.mjs --plant                      # and a leak planted on purpose is caught
 node tests/breakpoints.mjs                        # breakpoints on Python lines stop where they should
+node tests/keep-state.mjs                         # state() keeps its value over a save in spidder dev
+node tests/split-pages.mjs                        # spidder build --split loads each page from its own file
 cargo run --bin spidder -- examples/tasks.py      # compile an example
 cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload
 cargo run --bin spidder -- explain examples/tasks.py   # print its wires
