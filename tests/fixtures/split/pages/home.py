@@ -1,4 +1,4 @@
-from spidder import component, div, h1, p
+from spidder import component, div, h1
 from ui import Card
 
 @component
