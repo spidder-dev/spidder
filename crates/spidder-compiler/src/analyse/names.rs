@@ -69,6 +69,10 @@ pub(super) const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
 pub(super) enum ParamDefault {
     Str(&'static str),
     False,
+    /// `None`, which the runtime function takes as "not given".
+    None,
+    /// A number, as source text: `1e-09`.
+    Num(&'static str),
 }
 
 /// A function from Python's standard library that a file can import.
@@ -79,30 +83,140 @@ pub(super) struct LibraryFunction {
     pub runtime: &'static str,
     /// Its parameters, in order: a name, and a default unless it is required.
     pub params: &'static [(&'static str, Option<ParamDefault>)],
+    /// How many of them can be given by position; the rest only by name,
+    /// as after `*` in Python: `isclose(a, b, *, rel_tol=1e-09)`.
+    pub positional: usize,
+    /// Whether it takes any number of arguments, by position only, as
+    /// `gcd(*integers)` does; `params` is then empty.
+    pub variadic: bool,
 }
+
+impl LibraryFunction {
+    const fn new(
+        module: &'static str,
+        name: &'static str,
+        runtime: &'static str,
+        params: &'static [(&'static str, Option<ParamDefault>)],
+    ) -> Self {
+        Self { module, name, runtime, params, positional: params.len(), variadic: false }
+    }
+
+    const fn math(name: &'static str, runtime: &'static str, params: &'static [(&'static str, Option<ParamDefault>)]) -> Self {
+        Self::new("math", name, runtime, params)
+    }
+
+    /// Only the first `count` parameters by position.
+    const fn positional(self, count: usize) -> Self {
+        Self { positional: count, ..self }
+    }
+
+    const fn variadic(self) -> Self {
+        Self { variadic: true, ..self }
+    }
+}
+
+const X: &[(&str, Option<ParamDefault>)] = &[("x", None)];
+const XY: &[(&str, Option<ParamDefault>)] = &[("x", None), ("y", None)];
 
 /// Python's own functions that spidder compiles, from the modules that
 /// define them: `from urllib.parse import quote`. Each gives CPython's answer.
 pub(super) const LIBRARY: &[LibraryFunction] = &[
-    LibraryFunction {
-        module: "urllib.parse",
-        name: "quote",
-        runtime: "pyQuote",
-        params: &[("string", None), ("safe", Some(ParamDefault::Str("/")))],
-    },
-    LibraryFunction {
-        module: "urllib.parse",
-        name: "quote_plus",
-        runtime: "pyQuotePlus",
-        params: &[("string", None), ("safe", Some(ParamDefault::Str("")))],
-    },
-    LibraryFunction {
-        module: "urllib.parse",
-        name: "urlencode",
-        runtime: "pyUrlencode",
-        params: &[("query", None), ("doseq", Some(ParamDefault::False)), ("safe", Some(ParamDefault::Str("")))],
-    },
+    LibraryFunction::new("urllib.parse", "quote", "pyQuote", &[("string", None), ("safe", Some(ParamDefault::Str("/")))]),
+    LibraryFunction::new("urllib.parse", "quote_plus", "pyQuotePlus", &[("string", None), ("safe", Some(ParamDefault::Str("")))]),
+    LibraryFunction::new(
+        "urllib.parse",
+        "urlencode",
+        "pyUrlencode",
+        &[("query", None), ("doseq", Some(ParamDefault::False)), ("safe", Some(ParamDefault::Str("")))],
+    ),
+    // `math`: numbers and their rounding.
+    LibraryFunction::math("ceil", "pyMathCeil", X),
+    LibraryFunction::math("floor", "pyMathFloor", X),
+    LibraryFunction::math("trunc", "pyMathTrunc", X),
+    LibraryFunction::math("fabs", "pyMathFabs", X),
+    LibraryFunction::math("copysign", "pyMathCopysign", XY),
+    LibraryFunction::math("fmod", "pyMathFmod", XY),
+    LibraryFunction::math("isfinite", "pyMathIsfinite", X),
+    LibraryFunction::math("isinf", "pyMathIsinf", X),
+    LibraryFunction::math("isnan", "pyMathIsnan", X),
+    LibraryFunction::math(
+        "isclose",
+        "pyMathIsclose",
+        &[("a", None), ("b", None), ("rel_tol", Some(ParamDefault::Num("1e-09"))), ("abs_tol", Some(ParamDefault::Num("0.0")))],
+    )
+    .positional(2),
+    // Whole numbers.
+    LibraryFunction::math("gcd", "pyMathGcd", &[]).variadic(),
+    LibraryFunction::math("lcm", "pyMathLcm", &[]).variadic(),
+    LibraryFunction::math("factorial", "pyMathFactorial", &[("n", None)]),
+    LibraryFunction::math("comb", "pyMathComb", &[("n", None), ("k", None)]),
+    LibraryFunction::math("perm", "pyMathPerm", &[("n", None), ("k", Some(ParamDefault::None))]),
+    LibraryFunction::math("isqrt", "pyMathIsqrt", &[("n", None)]),
+    LibraryFunction::math("prod", "pyMathProd", &[("iterable", None), ("start", Some(ParamDefault::Num("1")))]).positional(1),
+    // Distances.
+    LibraryFunction::math("hypot", "pyMathHypot", &[]).variadic(),
+    LibraryFunction::math("dist", "pyMathDist", &[("p", None), ("q", None)]),
+    // Powers and logarithms.
+    LibraryFunction::math("sqrt", "pyMathSqrt", X),
+    LibraryFunction::math("cbrt", "pyMathCbrt", X),
+    LibraryFunction::math("exp", "pyMathExp", X),
+    LibraryFunction::math("exp2", "pyMathExp2", X),
+    LibraryFunction::math("expm1", "pyMathExpm1", X),
+    LibraryFunction::math("log", "pyMathLog", &[("x", None), ("base", Some(ParamDefault::None))]),
+    LibraryFunction::math("log2", "pyMathLog2", X),
+    LibraryFunction::math("log10", "pyMathLog10", X),
+    LibraryFunction::math("log1p", "pyMathLog1p", X),
+    LibraryFunction::math("pow", "pyMathPow", XY),
+    // Angles.
+    LibraryFunction::math("sin", "pyMathSin", X),
+    LibraryFunction::math("cos", "pyMathCos", X),
+    LibraryFunction::math("tan", "pyMathTan", X),
+    LibraryFunction::math("asin", "pyMathAsin", X),
+    LibraryFunction::math("acos", "pyMathAcos", X),
+    LibraryFunction::math("atan", "pyMathAtan", X),
+    LibraryFunction::math("atan2", "pyMathAtan2", &[("y", None), ("x", None)]),
+    LibraryFunction::math("sinh", "pyMathSinh", X),
+    LibraryFunction::math("cosh", "pyMathCosh", X),
+    LibraryFunction::math("tanh", "pyMathTanh", X),
+    LibraryFunction::math("asinh", "pyMathAsinh", X),
+    LibraryFunction::math("acosh", "pyMathAcosh", X),
+    LibraryFunction::math("atanh", "pyMathAtanh", X),
+    LibraryFunction::math("degrees", "pyMathDegrees", X),
+    LibraryFunction::math("radians", "pyMathRadians", X),
 ];
+
+/// A value from Python's standard library: `from math import pi`.
+pub(super) struct LibraryConstant {
+    pub module: &'static str,
+    pub name: &'static str,
+    /// Its value: a number, as source text, or a float such as `inf`, made
+    /// with `float()`, as JavaScript writes those differently.
+    pub value: ConstantValue,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ConstantValue {
+    Num(&'static str),
+    Float(&'static str),
+}
+
+pub(super) const LIBRARY_CONSTANTS: &[LibraryConstant] = &[
+    LibraryConstant { module: "math", name: "pi", value: ConstantValue::Num("3.141592653589793") },
+    LibraryConstant { module: "math", name: "e", value: ConstantValue::Num("2.718281828459045") },
+    LibraryConstant { module: "math", name: "tau", value: ConstantValue::Num("6.283185307179586") },
+    LibraryConstant { module: "math", name: "inf", value: ConstantValue::Float("inf") },
+    LibraryConstant { module: "math", name: "nan", value: ConstantValue::Float("nan") },
+];
+
+/// What a module of Python's standard library offers that spidder compiles:
+/// its functions, then its constants.
+pub(super) fn library_names(module: &str) -> impl Iterator<Item = &'static str> + '_ {
+    LIBRARY
+        .iter()
+        .filter(move |function| function.module == module)
+        .map(|function| function.name)
+        .chain(LIBRARY_CONSTANTS.iter().filter(move |constant| constant.module == module).map(|constant| constant.name))
+}
 
 /// Whether `module` is one of Python's that spidder compiles functions from.
 pub fn is_library_module(module: &str) -> bool {
@@ -161,6 +275,8 @@ pub(super) fn call_kind(function: &str) -> Kind {
         "pyLt" | "pyLe" | "pyGt" | "pyGe" => Kind::Scalar,
         // A dataclass, a field of one, or a changed copy: any kind.
         "make" | "pyAttr" | "pyDataclassReplace" => Kind::Unknown,
+        // `prod(["a"], start=2)` is `"aa"`: Python's `*` along a list.
+        "pyMathProd" => Kind::Unknown,
         "pyAsdict" => Kind::Dict,
         _ => Kind::Scalar,
     }

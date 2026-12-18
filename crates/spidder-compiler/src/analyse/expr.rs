@@ -197,6 +197,15 @@ impl<'a> Analyser<'a> {
                             _ => Err(CompileError::new(ErrorKind::HelperAsValue { name: id }, offset)),
                         }
                     }
+                    // `pi`, after `from math import pi`.
+                    None if self.constants.iter().any(|(local, _)| *local == id) => {
+                        let (_, index) = self.constants.iter().find(|(local, _)| *local == id).expect("checked");
+                        Ok(constant_expr(&LIBRARY_CONSTANTS[*index]))
+                    }
+                    // `sqrt` given as a value, after `from math import sqrt`.
+                    None if self.library.iter().any(|(local, _)| *local == id) => {
+                        Err(library_function_as_value(&id, offset))
+                    }
                     None => {
                         let suggestion = crate::error::closest(&id, self.names_in_scope());
                         Err(CompileError::new(ErrorKind::UnknownName { name: id }, offset).suggest(suggestion))
@@ -433,7 +442,24 @@ impl<'a> Analyser<'a> {
                 }
                 let PyExpr::Attribute(attribute) = call.func.as_ref() else { unreachable!("checked") };
                 let method = attribute.attr.as_str();
-                // `urllib.parse.quote(text)`, after `import urllib.parse`.
+                // `math.sqrt(x)`, after `import math`.
+                if let Some(module) = self.module_of(&attribute.value) {
+                    let found = LIBRARY.iter().find(|function| function.module == module && function.name == method);
+                    return match found {
+                        Some(function) => self.library_call(call, function),
+                        None if LIBRARY_CONSTANTS.iter().any(|c| c.module == module && c.name == method) => {
+                            Err(CompileError::new(
+                                ErrorKind::LibraryCall {
+                                    function: format!("{module}.{method}"),
+                                    problem: "is a number, not a function: leave out the `()`".into(),
+                                },
+                                offset,
+                            ))
+                        }
+                        None => Err(unsupported_library_name(&module, method, offset)),
+                    };
+                }
+                // `urllib.parse.quote(text)`, without `import urllib.parse`.
                 if let Some(module) = dotted(&attribute.value).filter(|module| is_library_module(module)) {
                     return Err(CompileError::new(
                         ErrorKind::LibraryModuleCall { module, name: method.to_string() },
@@ -508,6 +534,18 @@ impl<'a> Analyser<'a> {
             PyExpr::Call(call) if self.dataclass_function(call).is_some() => {
                 let function = self.dataclass_function(call).expect("checked");
                 self.dataclass_call(call, function)
+            }
+            // `math.pi`, after `import math`.
+            PyExpr::Attribute(attribute) if self.module_of(&attribute.value).is_some() => {
+                let module = self.module_of(&attribute.value).expect("checked");
+                let name = attribute.attr.as_str();
+                if let Some(constant) = LIBRARY_CONSTANTS.iter().find(|c| c.module == module && c.name == name) {
+                    return Ok(constant_expr(constant));
+                }
+                if LIBRARY.iter().any(|function| function.module == module && function.name == name) {
+                    return Err(library_function_as_value(&format!("{module}.{name}"), offset));
+                }
+                Err(unsupported_library_name(&module, name, offset))
             }
             // `todo.text`: a record's field; Python's AttributeError for any other value.
             PyExpr::Attribute(attribute) => Ok(Expr::Call {
@@ -610,6 +648,21 @@ impl<'a> Analyser<'a> {
         self.library.iter().find(|(local, _)| local == id).map(|(_, index)| *index)
     }
 
+    /// The standard-library module `expr` names, if the file imported it
+    /// whole under that name and nothing here hides it: `math` after
+    /// `import math`, `m` after `import math as m`.
+    pub(super) fn module_of(&self, expr: &PyExpr) -> Option<String> {
+        let name = dotted(expr)?;
+        let first = name.split('.').next().unwrap_or_default();
+        if self.local(first).is_some()
+            || self.current.is_some_and(|current| current.param(first).is_some())
+            || self.signals.iter().any(|signal| signal.name == first || signal.setter == first)
+        {
+            return None;
+        }
+        self.modules.iter().find(|(local, _)| *local == name).map(|(_, module)| module.clone())
+    }
+
     /// A call to a standard-library function, its arguments bound as Python
     /// binds them: by position, then by keyword, then the defaults.
     fn library_call(&self, call: &ast::ExprCall, function: &LibraryFunction) -> Result<Expr, CompileError> {
@@ -618,11 +671,39 @@ impl<'a> Analyser<'a> {
         let problem = |problem: String| {
             CompileError::new(ErrorKind::LibraryCall { function: function.name.to_string(), problem }, offset)
         };
-        let required = params.iter().filter(|(_, default)| default.is_none()).count();
+        // `gcd(12, 18, 24)`: any number, by position.
+        if function.variadic {
+            if !call.arguments.keywords.is_empty() {
+                return Err(problem("takes its arguments by position only".into()));
+            }
+            let mut args = Vec::with_capacity(call.arguments.args.len());
+            for arg in call.arguments.args.iter() {
+                if matches!(arg, PyExpr::Starred(_)) {
+                    return Err(problem("takes its arguments one by one here, not unpacked with `*`".into()));
+                }
+                args.push(self.expr(arg)?);
+            }
+            return Ok(Expr::Call { function: function.runtime.to_string(), args });
+        }
+        let required = params.iter().take(function.positional).filter(|(_, default)| default.is_none()).count();
         let given = call.arguments.args.len();
-        if given > params.len() {
+        // `isclose(a, b, 0.1)`: the rest go by name.
+        if given > function.positional && function.positional < params.len() {
+            let named: Vec<String> = params[function.positional..].iter().map(|(name, _)| format!("`{name}=`")).collect();
+            return Err(problem(format!(
+                "takes {} argument(s) by position, found {given}: give {} by name",
+                function.positional,
+                named.join(" and ")
+            )));
+        }
+        if given > function.positional {
             return Err(CompileError::new(
-                ErrorKind::CallArguments { name: format!("{}()", function.name), fewest: required, most: params.len(), given },
+                ErrorKind::CallArguments {
+                    name: format!("{}()", function.name),
+                    fewest: required,
+                    most: function.positional,
+                    given,
+                },
                 offset,
             ));
         }
@@ -655,6 +736,8 @@ impl<'a> Analyser<'a> {
                 (Some(arg), _) => arg,
                 (None, Some(ParamDefault::Str(text))) => Expr::Str((*text).to_string()),
                 (None, Some(ParamDefault::False)) => Expr::Bool(false),
+                (None, Some(ParamDefault::None)) => Expr::None,
+                (None, Some(ParamDefault::Num(text))) => Expr::Num((*text).to_string()),
                 (None, None) => return Err(problem(format!("needs `{param}`"))),
             });
         }
@@ -833,6 +916,26 @@ impl<'a> Analyser<'a> {
         Ok(self.truthy(self.expr(test)?))
     }
 
+}
+
+/// A standard-library value, such as `math.pi`, as an expression.
+fn constant_expr(constant: &LibraryConstant) -> Expr {
+    match constant.value {
+        ConstantValue::Num(text) => Expr::Num(text.to_string()),
+        // `inf` and `nan` are made as Python makes them, with `float()`.
+        ConstantValue::Float(text) => Expr::Call { function: "pyFloat".into(), args: vec![Expr::Str(text.to_string())] },
+    }
+}
+
+/// A standard-library function used as a value, which spidder compiles only as a call.
+fn library_function_as_value(name: &str, offset: TextSize) -> CompileError {
+    CompileError::new(
+        ErrorKind::LibraryCall {
+            function: name.to_string(),
+            problem: format!("can only be called here. To pass it on, wrap it in a lambda: `lambda x: {name}(x)`"),
+        },
+        offset,
+    )
 }
 
 /// `urllib.parse` for the expression `urllib.parse`: a dotted name.

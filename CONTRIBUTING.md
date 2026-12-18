@@ -83,7 +83,8 @@ Once the issue is assigned to you:
 3. Add a test that fails without your change:
    - something the compiler accepts, rejects or reports: a Rust test in `crates/spidder-compiler/tests/`;
    - something the compiled app does in the browser: a case in a fixture in `tests/fixtures/` and its page in `tests/browser/`;
-   - a Python builtin or method: cases in `tests/python-semantics.mjs`, with CPython's answers refreshed by `python3 tools/python-oracle.py`.
+   - a Python builtin or method: cases in `tests/python-semantics.mjs`, with CPython's answers refreshed by `python3 tools/python-oracle.py`;
+   - a function of Python's `math`: a helper in `tests/fixtures/parts/maths.py` and its cases in `tools/maths-oracle.py`, refreshed with `python3 tools/maths-oracle.py`.
 4. Make the change, and run the checks below.
 5. If the change is worth a line for people who use spidder, add it to [CHANGELOG.md](CHANGELOG.md) under `## Unreleased`, creating that heading if it isn't there.
 6. Open a pull request, with `Closes #42` in its description.

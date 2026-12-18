@@ -132,10 +132,25 @@ fn a_mistake_in_the_arguments_is_a_compile_error_in_python_terms() {
 }
 
 #[test]
-fn calling_it_through_the_module_says_how_to_import_it() {
-    let report = error(
+fn calling_it_through_the_module_works_once_the_module_is_imported() {
+    let js = compiles(
         r#"import urllib.parse
+import urllib.parse as up
 from spidder import component, p
+
+@component
+def App():
+    return p(urllib.parse.quote("a b"), up.urlencode({"q": "x"}))
+"#,
+    );
+    assert!(js.contains(r#"__rt.pyQuote("a b", "/")"#), "{js}");
+    assert!(js.contains(r#"__rt.pyUrlencode(({"q": "x"}), false, "")"#), "{js}");
+}
+
+#[test]
+fn calling_it_through_a_module_not_imported_says_how_to_import_it() {
+    let report = error(
+        r#"from spidder import component, p
 
 @component
 def App():

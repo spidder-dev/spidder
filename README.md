@@ -393,7 +393,7 @@ def Invoice():
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
-| Standard library | `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
+| Standard library | `import math` (see [Python's `math`](#pythons-math)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
@@ -470,6 +470,48 @@ is run in CPython and compiled by spidder, and the answers must match, errors
 included (`tests/helpers.mjs`). One difference from Python: JavaScript has
 one number type, so a whole-valued float shows as `4`, not `4.0`; format it
 (`f"{x:.1f}"`) when the decimal point matters.
+
+### Python's `math`
+
+```python
+import math
+from math import pi, sqrt
+
+def disc(r):
+    return f"{pi * r ** 2:.2f} cm², {math.ceil(2 * pi * r)} cm round"
+```
+
+`import math`, `import math as m` and `from math import sqrt` all work, in
+components, helpers and constants:
+
+| Kind | Names |
+|---|---|
+| Rounding and signs | `ceil floor trunc fabs copysign fmod isclose isfinite isinf isnan` |
+| Whole numbers | `gcd lcm factorial comb perm isqrt prod` |
+| Roots, powers, logarithms | `sqrt cbrt exp exp2 expm1 log log2 log10 log1p pow` |
+| Angles and distances | `sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh degrees radians hypot dist` |
+| Values | `pi e tau inf nan` |
+
+Each gives CPython's answer and raises CPython's error, with its message:
+`math.sqrt(-1)` raises `ValueError: expected a nonnegative input, got
+-1.0`. 250 calls are checked against CPython (`tests/maths.mjs`). Three
+differences:
+
+- **A logarithm, root or sine may differ in its last binary digit.** The
+  browser has its own maths library, not the C one CPython uses:
+  `math.log(81, 3)` is `4.000000000000001` in the browser and `4.0` in
+  CPython. Round (`round(x, 9)`) or compare with `math.isclose` rather than
+  `==`.
+- **Ints past 2\*\*53 are not exact**, as everywhere in spidder:
+  `factorial(22)` is right, but `factorial(23)` is off in its last digits,
+  and `factorial(25)` shows as `1.5511210043330986e+25`.
+- **A whole float counts as an int**, as everywhere in spidder:
+  `math.factorial(5.0)` gives 120, where CPython raises `TypeError`.
+
+An app that does not import `math` ships none of it, and one that does
+ships only the functions it calls. A function spidder does not compile yet,
+such as `math.fsum` or `math.gamma`, is a compile error that lists the ones
+it does.
 
 ## Lifetime and data
 
@@ -1374,7 +1416,7 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, `@dataclass` records (fields, defaults, `replace`
+string and dict methods, `import math`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`; methods and inheritance not yet), computed values,
 constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
@@ -1407,9 +1449,10 @@ Known gaps worth knowing about:
   change meaning.
 - **Imports from outside the entry file's folder** need the folder named
   in `[tool.spidder] paths` (see [Several files](#several-files)).
-- **Python's standard library:** only `quote`, `quote_plus` and
-  `urlencode` from `urllib.parse`. `import math` and other modules aren't
-  compiled.
+- **Python's standard library:** only `math` (most of it, see
+  [Python's `math`](#pythons-math)) and `quote`, `quote_plus` and
+  `urlencode` from `urllib.parse`. `random`, `json`, `datetime` and other
+  modules aren't compiled yet.
 - **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
   with Tailwind's standalone program, which the first build downloads (about
   100 MB, checksum-verified, then cached); later builds work offline. Behind
@@ -1481,6 +1524,8 @@ cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
+node tests/maths.mjs                              # 250 math calls checked against CPython, messages too, both runtimes
+python3 tools/maths-oracle.py                     # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release
 python3 tools/python-oracle.py                    # refresh CPython's answers

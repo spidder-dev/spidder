@@ -88,6 +88,10 @@ node tests/python-semantics.mjs || status=1
 echo "== tests/helpers.mjs"
 python3 tools/helpers-oracle.py --check || status=1
 node tests/helpers.mjs || status=1
+# Python's math module against CPython's answers and error messages.
+echo "== tests/maths.mjs"
+python3 tools/maths-oracle.py --check || status=1
+node tests/maths.mjs || status=1
 # Source maps: errors in a development build and a release bundle point
 # at the Python lines.
 echo "== tests/source-maps.mjs"
