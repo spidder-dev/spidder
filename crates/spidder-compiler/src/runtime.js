@@ -714,6 +714,67 @@ function goTo(target, replace) {
  * the page for it afresh. An error in an event handler is not the page's:
  * it is reported, and the page stays.
  */
+/** The pages of a release split by page, by URL: the module once it has
+ * loaded, or the promise of it while it loads. */
+const PAGES = new Map();
+
+/**
+ * A page in a file of its own (`spidder build --split`): `build(module)`
+ * builds it from the file at `url`, loaded the first time it shows, and
+ * at once after that. Until it arrives the page shows nothing; if it
+ * cannot load, that is reported as an error in the page.
+ */
+export function lazy(url, build) {
+  const known = PAGES.get(url);
+  if (known && !(known instanceof Promise)) return build(known);
+  const anchor = document.createComment("");
+  const fragment = document.createDocumentFragment();
+  fragment.appendChild(anchor);
+  const catcher = CATCHER;
+  let gone = false;
+  let nodes = [];
+  let disposeBuilt = null;
+  if (OWNER) {
+    OWNER.push(() => {
+      gone = true;
+      if (disposeBuilt) disposeBuilt();
+      for (const node of nodes) node.remove();
+      anchor.remove();
+    });
+  }
+  let loading = known;
+  if (!loading) {
+    loading = import(url).then((module) => (PAGES.set(url, module), module));
+    PAGES.set(url, loading);
+    // Not kept: going to the page again tries again.
+    loading.catch(() => PAGES.delete(url));
+  }
+  loading.then(
+    (module) => {
+      if (gone || !anchor.parentNode) return;
+      const previous = CATCHER;
+      CATCHER = catcher;
+      try {
+        const [node, dispose] = scope(() => untrack(() => build(module)));
+        disposeBuilt = dispose;
+        nodes = node.nodeType === 11 ? [...node.childNodes] : [node];
+        anchor.parentNode.insertBefore(node, anchor);
+      } catch (error) {
+        report(error);
+        catcher?.(error);
+      } finally {
+        CATCHER = previous;
+      }
+    },
+    (error) => {
+      if (gone) return;
+      report(error);
+      catcher?.(error);
+    },
+  );
+  return fragment;
+}
+
 export function router(routes, notFound, failed = null) {
   const table = routes.map(([pattern, build]) => [
     pattern.split("/").filter(Boolean).map((part) => (part.startsWith("<") ? { param: part.slice(1, -1) } : part)),

@@ -188,6 +188,28 @@ fn is_js_identifier(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
 }
 
+thread_local! {
+    /// While a release split by page is emitted: the pages a `Router` in
+    /// the file loads from a file of their own, by the name the file knows
+    /// them by: (the file's URL from the main bundle, the name it exports).
+    static LAZY: std::cell::RefCell<std::collections::HashMap<String, (String, String)>> =
+        std::cell::RefCell::default();
+}
+
+/// Emit as `emit_bundled` does, for a release split by page: a `Router`
+/// loads each page in `lazy` from its own file the first time it shows.
+pub fn emit_bundled_split(module: &ModuleIR, lazy: &std::collections::HashMap<String, (String, String)>) -> String {
+    LAZY.with(|pages| *pages.borrow_mut() = lazy.clone());
+    let code = emit_bundled(module);
+    LAZY.with(|pages| pages.borrow_mut().clear());
+    code
+}
+
+/// Where the page called `name` loads from, in a release split by page.
+fn lazy_page(name: &str) -> Option<(String, String)> {
+    LAZY.with(|pages| pages.borrow().get(name).cloned())
+}
+
 /// A `state()`'s signal: `__rt.devState`, under `key`, when kept across reloads.
 fn state_js(key: &str, initial: &str, keep: bool) -> String {
     if keep { format!("__rt.devState({}, {initial})", js_string(key)) } else { format!("__rt.signal({initial})") }

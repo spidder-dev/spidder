@@ -5,6 +5,7 @@
 //! ├── index.html     the page, mounting the app
 //! ├── app.js         the release bundle: app, imports and runtime, minified
 //! ├── styles.css     Tailwind's CSS for exactly the classes the app uses
+//! ├── _pages/        with --split, each page's own file: _pages/About.js
 //! ├── about/         with --prerender, each page's HTML: about/index.html
 //! └── ...            everything in public/, copied as it is
 //! ```
@@ -30,6 +31,9 @@ pub struct Options<'a> {
     /// points at the Python line. Off by default: the map holds the Python
     /// source, which a public site would then publish.
     pub source_map: bool,
+    /// Put each page a `Router` shows in a file of its own, loaded the
+    /// first time it shows (see `Project::release_split`).
+    pub split: bool,
     /// Write each page's HTML, made in a browser, so it shows before the
     /// JavaScript loads (see `prerender`).
     pub prerender: bool,
@@ -96,24 +100,72 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
     };
 
     let mut written = Vec::new();
-    let bundle = if options.source_map {
-        let (bundle, map) = project.release_with_map(&format!("{stem}.js"));
-        write(&format!("{stem}.js.map"), &map)?;
-        format!("{bundle}//# sourceMappingURL={stem}.js.map\n")
-    } else {
-        project.release()
+    let main_file = format!("{stem}.js");
+    let sized = |name: &str, code: &str| match gzipped_size(code) {
+        Some(gzipped) => format!("{name} ({} KB, {} KB gzipped)", kb(code.len()), kb(gzipped)),
+        None => format!("{name} ({} KB)", kb(code.len())),
     };
-    write(&format!("{stem}.js"), &bundle)?;
-    written.push(match gzipped_size(&bundle) {
-        Some(gzipped) => format!("{stem}.js ({} KB, {} KB gzipped)", kb(bundle.len()), kb(gzipped)),
-        None => format!("{stem}.js ({} KB)", kb(bundle.len())),
-    });
+    // With --split, the bundle and each page's file, with their maps.
+    let split = if options.split {
+        if options.source_map {
+            project.release_split_with_map(&main_file).map(|((code, map), pages)| {
+                let pages = pages.into_iter().map(|(file, code, map)| (file, code, Some(map))).collect::<Vec<_>>();
+                (code, Some(map), pages)
+            })
+        } else {
+            project.release_split(&main_file).map(|(code, pages)| {
+                (code, None, pages.into_iter().map(|(file, code)| (file, code, None)).collect())
+            })
+        }
+    } else {
+        None
+    };
+    let mut page_files = Vec::new();
+    let bundle = match split {
+        Some((code, map, pages)) => {
+            std::fs::create_dir_all(out.join("_pages")).map_err(|err| format!("cannot create {}/_pages: {err}", out.display()))?;
+            for (file, code, map) in pages {
+                let name = file.rsplit('/').next().unwrap_or(&file).to_string();
+                let code = match map {
+                    Some(map) => {
+                        write(&format!("{file}.map"), &map)?;
+                        format!("{code}//# sourceMappingURL={name}.map\n")
+                    }
+                    None => code,
+                };
+                write(&file, &code)?;
+                written.push(sized(&file, &code));
+                page_files.push(out.join(&file));
+            }
+            match map {
+                Some(map) => {
+                    write(&format!("{main_file}.map"), &map)?;
+                    format!("{code}//# sourceMappingURL={main_file}.map\n")
+                }
+                None => code,
+            }
+        }
+        None if options.source_map => {
+            let (bundle, map) = project.release_with_map(&main_file);
+            write(&format!("{main_file}.map"), &map)?;
+            format!("{bundle}//# sourceMappingURL={main_file}.map\n")
+        }
+        None => project.release(),
+    };
+    if options.split && page_files.is_empty() {
+        written.push("--split: no page a Router shows can have a file of its own, so there is one bundle".to_string());
+    }
+    write(&main_file, &bundle)?;
+    written.insert(0, sized(&main_file, &bundle));
     if options.source_map {
-        written.push(format!("{stem}.js.map (holds your Python: keep it off a public site unless you mean to share it)"));
+        let maps = if page_files.is_empty() { format!("{stem}.js.map") } else { format!("{stem}.js.map and _pages/*.js.map") };
+        written.push(format!("{maps} (holds your Python: keep it off a public site unless you mean to share it)"));
     }
 
     if options.css {
-        super::tailwind::build_css(&out.join(format!("{stem}.js")), &out.join("styles.css"))?;
+        let mut bundles = vec![out.join(&main_file)];
+        bundles.extend(page_files.iter().cloned());
+        super::tailwind::build_css(&bundles, &out.join("styles.css"))?;
         let size = std::fs::metadata(out.join("styles.css")).map(|m| m.len() as usize).unwrap_or(0);
         written.push(format!("styles.css ({} KB)", kb(size)));
     }

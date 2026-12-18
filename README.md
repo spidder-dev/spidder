@@ -1296,6 +1296,31 @@ import { mount, Counter } from "./counter.js";   // a release bundle
 mount(Counter, document.getElementById("app"));
 ```
 
+## Splitting the code by page
+
+```sh
+spidder build --split
+```
+
+puts each page a `Router` shows in a file of its own (`_pages/About.js`),
+loaded the first time the page shows and kept after that, so the first
+visit loads the app and the page it opens on, not every page. The main
+bundle keeps the runtime, what is shown outside the `Router`, and every
+component that more than one page uses. `split = true` under
+`[tool.spidder]` makes it the default.
+
+- **Pages in files of their own split.** The components of the file you
+  compile are all exported from the bundle, so a page defined there stays
+  in it: `from pages.about import About` splits, `def About()` beside
+  `App` does not. So does a page that is also shown outside the `Router`.
+- **The first time a page shows, it waits for its file.** It shows nothing
+  until the file arrives; later visits build it at once. A file that cannot
+  load shows the `Router`'s error page, and going to the page again tries
+  again.
+- **It pays off as pages grow.** The runtime is the same size either way:
+  in `tests/fixtures/split`, three small pages, the main bundle is 15.4 KB
+  split against 15.8 KB whole.
+
 ## Ready-made HTML for public pages
 
 ```sh

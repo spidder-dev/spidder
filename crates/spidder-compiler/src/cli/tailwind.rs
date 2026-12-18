@@ -117,15 +117,20 @@ fn accent_color(value: &str) -> Result<String, String> {
 }
 
 /// Write `out`, the CSS for every Tailwind class in `bundle`.
-pub fn build_css(bundle: &Path, out: &Path) -> Result<(), String> {
+pub fn build_css(bundles: &[PathBuf], out: &Path) -> Result<(), String> {
     let tailwind = program()?;
-    let bundle = std::fs::canonicalize(bundle).map_err(|err| format!("cannot read the bundle: {err}"))?;
+    let mut sources = String::new();
+    for bundle in bundles {
+        let bundle = std::fs::canonicalize(bundle).map_err(|err| format!("cannot read the bundle: {err}"))?;
+        let source = bundle.to_string_lossy().replace('\\', "/").replace('"', "\\\"");
+        sources.push_str(&format!("@source \"{source}\";\n"));
+    }
 
-    // `source(none)` stops Tailwind scanning the whole folder: the bundle
-    // holds every class the app can use, the library's included.
+    // `source(none)` stops Tailwind scanning the whole folder: the bundle,
+    // and the pages' files of a split one, hold every class the app can
+    // use, the library's included.
     let input = std::env::temp_dir().join(format!("spidder-tailwind-{}.css", std::process::id()));
-    let source = bundle.to_string_lossy().replace('\\', "/").replace('"', "\\\"");
-    std::fs::write(&input, format!("@import \"tailwindcss\" source(none);\n@source \"{source}\";\n{}", theme()?))
+    std::fs::write(&input, format!("@import \"tailwindcss\" source(none);\n{sources}{}", theme()?))
         .map_err(|err| format!("cannot write {}: {err}", input.display()))?;
 
     let result = Command::new(&tailwind)

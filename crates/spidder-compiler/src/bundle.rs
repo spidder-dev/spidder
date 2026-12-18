@@ -49,8 +49,77 @@ fn is_identifier(name: &str) -> bool {
 /// modules that use them; the last one is the entry, whose components the
 /// bundle exports.
 pub fn release(runtime: &str, modules: &[Module]) -> String {
+    minify(&main_bundle(runtime, modules, &[], false))
+}
+
+/// One page of a release split by page (`spidder build --split`): a file
+/// of its own, which the main bundle loads the first time the page shows.
+pub struct Page {
+    /// Its path from the output folder, e.g. `_pages/About.js`.
+    pub file: String,
+    /// Its components, by the file they come from, dependencies first. An
+    /// import from a module `id` of this page is written `page:id`; any
+    /// other comes from the main bundle.
+    pub modules: Vec<Module>,
+    /// The page component: (its module's id, its name).
+    pub export: (String, String),
+}
+
+/// A release split by page: the main bundle, as `release` makes it but
+/// without the pages' code, and each page's file, in the order of `pages`.
+/// The main bundle also exports the runtime and each module's scope, for
+/// the pages to import; `main_file` is its path from the output folder.
+pub fn release_split(runtime: &str, modules: &[Module], pages: &[Page], main_file: &str) -> (String, Vec<String>) {
+    let in_pages: Vec<&Module> = pages.iter().flat_map(|page| &page.modules).collect();
+    let main = minify(&main_bundle(runtime, modules, &in_pages, true));
+    let files = pages.iter().map(|page| minify(&page_file(page, main_file))).collect();
+    (main, files)
+}
+
+/// A page's file: its modules, each in its own scope, importing the
+/// runtime and the main bundle's scopes they use.
+fn page_file(page: &Page, main_file: &str) -> String {
+    let up = "../".repeat(page.file.matches('/').count());
+    let mut from_main: BTreeSet<String> = BTreeSet::from(["__rt".to_string()]);
+    let mut body = String::new();
+    for module in &page.modules {
+        body.push_str(&format!("const {} = (() => {{\n", page_scope_name(&module.id)));
+        for (from, name, local) in &module.imports {
+            let scope = match from.strip_prefix("page:") {
+                Some(id) => page_scope_name(id),
+                None => {
+                    from_main.insert(scope_name(from));
+                    scope_name(from)
+                }
+            };
+            body.push_str(&format!("const {local} = {scope}.{name};\n"));
+        }
+        body.push_str(&module.code);
+        body.push_str(&format!("return {{ {} }};\n}})();\n", module.exports.join(", ")));
+    }
+    let (id, name) = &page.export;
+    let names: Vec<&str> = from_main.iter().map(String::as_str).collect();
+    format!(
+        "// Built by spidder (release, one page). Do not edit.\nimport {{ {} }} from \"{up}{main_file}\";\n{body}\
+         const __x_{name} = {}.{name};\nexport {{ __x_{name} as {name} }};\n",
+        names.join(", "),
+        page_scope_name(id),
+    )
+}
+
+/// The scope variable holding the components of a module in a page's file.
+fn page_scope_name(id: &str) -> String {
+    format!("__c{}", &scope_name(id)[3..])
+}
+
+/// The main bundle, unminified. `elsewhere`: modules in the pages' files,
+/// whose runtime calls the main bundle must answer. With `share`, it
+/// exports the runtime and each module's scope too, for the pages.
+fn main_bundle(runtime: &str, modules: &[Module], elsewhere: &[&Module], share: bool) -> String {
     let declarations = declarations(runtime);
-    let used = runtime_calls(modules);
+    let mut all: Vec<&Module> = modules.iter().collect();
+    all.extend(elsewhere);
+    let used = runtime_calls(&all);
     let kept = keep(&declarations, &used);
 
     let mut out = String::from("// Built by spidder (release). Do not edit.\n");
@@ -113,9 +182,13 @@ pub fn release(runtime: &str, modules: &[Module]) -> String {
             exported.push(name);
         }
     }
-    let aliases: Vec<String> = exported.iter().map(|name| format!("__x_{name} as {name}")).collect();
+    let mut aliases: Vec<String> = exported.iter().map(|name| format!("__x_{name} as {name}")).collect();
+    if share {
+        aliases.push("__rt".to_string());
+        aliases.extend(modules.iter().map(|module| scope_name(&module.id)));
+    }
     out.push_str(&format!("export {{ {} }};\n", aliases.join(", ")));
-    minify(&out)
+    out
 }
 
 /// The scope variable holding a module's exports.
@@ -184,7 +257,7 @@ fn declarations(runtime: &str) -> Vec<Declaration> {
 }
 
 /// Runtime names the modules call, as `__rt.name`, in first-use order.
-fn runtime_calls(modules: &[Module]) -> Vec<String> {
+fn runtime_calls(modules: &[&Module]) -> Vec<String> {
     let mut used = Vec::new();
     for module in modules {
         let mut rest = module.code.as_str();

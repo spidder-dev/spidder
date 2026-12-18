@@ -226,10 +226,20 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 let props = if fields.is_empty() { String::new() } else { format!("{{ {} }}", fields.join(", ")) };
                 format!("(__p) => {}({props})", js_ident(name))
             };
+            // In a release split by page, a page in a file of its own is
+            // loaded the first time it shows.
+            let route_page = |name: &str, params: Vec<&str>| match super::lazy_page(name) {
+                Some((url, export)) => {
+                    let build = page(&format!("__m.{export}"), params);
+                    let build = build.replacen("(__p) => ", "", 1);
+                    format!("(__p) => __rt.lazy({}, (__m) => {build})", js_string(&url))
+                }
+                None => page(name, params),
+            };
             let table: Vec<String> = routes
                 .iter()
                 .map(|route| format!("    [{}, {}],
-", js_string(&route.pattern), page(&route.page, route.params().collect())))
+", js_string(&route.pattern), route_page(&route.page, route.params().collect())))
                 .collect();
             let not_found = not_found.as_deref().map_or("null".to_string(), |name| page(name, Vec::new()));
             // Only a router with an error page passes one, so others compile as before.

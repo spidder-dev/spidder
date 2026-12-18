@@ -24,7 +24,7 @@
 //! analyser. Files are analysed dependencies first, so each file is checked
 //! against the real signatures of what it imports.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use crate::analyse::{self, Analysis, Imported};
@@ -293,9 +293,217 @@ impl Project {
         sourcemap::extract(&self.release_marked(), file, &sources)
     }
 
+    /// A release split by page (`spidder build --split`): the main bundle,
+    /// named `main_file`, and each page a `Router` shows in a file of its own
+    /// (its path from the output folder, and its code), loaded the first
+    /// time the page shows. None when no page can go in a file of its own.
+    pub fn release_split(&self, main_file: &str) -> Option<(String, Vec<(String, String)>)> {
+        let (main, pages) = self.release_split_marked(main_file)?;
+        Some((sourcemap::strip(&main), pages.into_iter().map(|(file, code)| (file, sourcemap::strip(&code))).collect()))
+    }
+
+    /// A release split by page, as `release_split`, with a source map for
+    /// each file: ((main, its map), [(page's path, its code, its map)]).
+    #[allow(clippy::type_complexity)]
+    pub fn release_split_with_map(&self, main_file: &str) -> Option<((String, String), Vec<(String, String, String)>)> {
+        let sources: Vec<Source> = self
+            .modules
+            .iter()
+            .map(|module| Source { name: module.out.with_extension("py").to_string_lossy().replace('\\', "/"), text: &module.source })
+            .collect();
+        let (main, pages) = self.release_split_marked(main_file)?;
+        let main = sourcemap::extract(&main, main_file, &sources);
+        let pages = pages
+            .into_iter()
+            .map(|(file, code)| {
+                // A page's map names the Python from beside the page's file.
+                let up = "../".repeat(file.matches('/').count());
+                let named: Vec<Source> =
+                    sources.iter().map(|source| Source { name: format!("{up}{}", source.name), text: source.text }).collect();
+                let name = file.rsplit('/').next().unwrap_or(&file).to_string();
+                let (code, map) = sourcemap::extract(&code, &name, &named);
+                (file, code, map)
+            })
+            .collect();
+        Some((main, pages))
+    }
+
+    /// `release_split`, with source map markers.
+    fn release_split_marked(&self, main_file: &str) -> Option<(String, Vec<(String, String)>)> {
+        // What the entry file's components reach without going through a
+        // `Router` to a page, and the pages its `Router`s show.
+        let entry = self.modules.len() - 1;
+        let roots: Vec<Key> =
+            self.modules[entry].analysis.ir.components.iter().map(|component| (entry, component.name.clone())).collect();
+        let (main_reach, pages) = self.reach(roots, false);
+        // Each page not in that: what it reaches. A component two pages
+        // reach goes in the main bundle, as does a page another page uses.
+        let candidates: Vec<(Key, HashSet<Key>)> = pages
+            .into_iter()
+            .filter(|page| !main_reach.contains(page))
+            .map(|page| {
+                let (reached, _) = self.reach(vec![page.clone()], true);
+                (page, reached.into_iter().filter(|key| !main_reach.contains(key)).collect())
+            })
+            .collect();
+        let mut times: HashMap<&Key, usize> = HashMap::new();
+        for (_, reached) in &candidates {
+            for key in reached {
+                *times.entry(key).or_default() += 1;
+            }
+        }
+        let shared: HashSet<Key> = times.into_iter().filter(|(_, n)| *n > 1).map(|(key, _)| key.clone()).collect();
+        let chunks: Vec<(Key, HashSet<Key>)> = candidates
+            .iter()
+            .filter(|(page, _)| !shared.contains(page))
+            .map(|(page, reached)| (page.clone(), reached.iter().filter(|key| !shared.contains(*key)).cloned().collect()))
+            .collect();
+        if chunks.is_empty() {
+            return None;
+        }
+
+        // Each page's file, named after it.
+        let mut files: Vec<String> = Vec::new();
+        for ((_, name), _) in &chunks {
+            let base = codegen::js_name(name);
+            let file = (1..)
+                .map(|n| if n == 1 { format!("_pages/{base}.js") } else { format!("_pages/{base}-{n}.js") })
+                .find(|file| !files.contains(file))
+                .expect("a free name");
+            files.push(file);
+        }
+        let in_chunk = |key: &Key| chunks.iter().position(|(_, members)| members.contains(key));
+
+        let shipped = self.shipped();
+        let main: Vec<(usize, ModuleIR)> = shipped
+            .iter()
+            .map(|(index, ir)| {
+                let mut ir = ir.clone();
+                ir.components.retain(|component| in_chunk(&(*index, component.name.clone())).is_none());
+                (*index, ir)
+            })
+            .collect();
+        // The name each file knows a page by: its own, or the one it imports it as.
+        let mut lazy: HashMap<usize, HashMap<String, (String, String)>> = HashMap::new();
+        for (((file, name), _), url) in chunks.iter().zip(&files) {
+            let target = (format!("./{}", url.trim_start_matches("./")), codegen::js_name(name));
+            lazy.entry(*file).or_default().insert(name.clone(), target.clone());
+            for (index, _) in &main {
+                for import in &self.modules[*index].imported {
+                    let (_, dep) = self.modules[*index].deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
+                    if dep == file && import.name == *name {
+                        lazy.entry(*index).or_default().insert(import.local.clone(), target.clone());
+                    }
+                }
+            }
+        }
+        let main_ships = |index: usize, name: &str| {
+            main.iter().any(|(at, ir)| {
+                *at == index
+                    && (ir.definitions.iter().any(|d| d.name() == name) || ir.components.iter().any(|c| c.name == name))
+            })
+        };
+        let pages: Vec<bundle::Page> = chunks
+            .iter()
+            .zip(&files)
+            .enumerate()
+            .map(|(at, (((page_file, page_name), _), file))| {
+                let modules = shipped
+                    .iter()
+                    .filter_map(|(index, ir)| {
+                        let mut ir = ir.clone();
+                        ir.definitions.clear();
+                        ir.components.retain(|component| in_chunk(&(*index, component.name.clone())) == Some(at));
+                        if ir.components.is_empty() {
+                            return None;
+                        }
+                        let module = &self.modules[*index];
+                        let mut imports: Vec<(String, String, String)> = Vec::new();
+                        for import in &module.imported {
+                            let (_, dep) = module.deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
+                            let names = (codegen::js_name(&import.name), codegen::js_name(&import.local));
+                            if in_chunk(&(*dep, import.name.clone())) == Some(at) {
+                                imports.push((format!("page:{}", module_id(&self.modules[*dep])), names.0, names.1));
+                            } else if main_ships(*dep, &import.name) {
+                                imports.push((module_id(&self.modules[*dep]), names.0, names.1));
+                            }
+                        }
+                        // The file's own names that the main bundle holds.
+                        if let Some((_, own)) = main.iter().find(|(other, _)| other == index) {
+                            let names = own.definitions.iter().map(|d| d.name()).chain(own.components.iter().map(|c| c.name.as_str()));
+                            for name in names {
+                                imports.push((module_id(module), codegen::js_name(name), codegen::js_name(name)));
+                            }
+                        }
+                        Some(bundle::Module {
+                            id: module_id(module),
+                            scripts: Vec::new(),
+                            code: sourcemap::tag_file(&codegen::emit_bundled(&ir), *index),
+                            exports: ir.components.iter().map(|component| codegen::js_name(&component.name)).collect(),
+                            imports,
+                        })
+                    })
+                    .collect();
+                bundle::Page {
+                    file: file.clone(),
+                    modules,
+                    export: (module_id(&self.modules[*page_file]), codegen::js_name(page_name)),
+                }
+            })
+            .collect();
+        let (main_code, page_codes) =
+            bundle::release_split(crate::RUNTIME_JS, &self.bundle_modules(&main, &lazy), &pages, main_file);
+        Some((main_code, files.into_iter().zip(page_codes).collect()))
+    }
+
+    /// The components reached from `starts`, following component calls
+    /// across files, and the pages the `Router`s on the way show, in the
+    /// order found. With `routes`, a `Router`'s pages are followed too.
+    fn reach(&self, starts: Vec<Key>, routes: bool) -> (HashSet<Key>, Vec<Key>) {
+        let mut reached = HashSet::new();
+        let mut pages = Vec::new();
+        let mut pending = starts;
+        while let Some((index, name)) = pending.pop() {
+            if !reached.insert((index, name.clone())) {
+                continue;
+            }
+            let module = &self.modules[index];
+            let Some(component) = module.analysis.ir.components.iter().find(|c| c.name == name) else {
+                continue;
+            };
+            let (mut direct, mut routed) = (Vec::new(), Vec::new());
+            calls_apart(&component.root, &mut direct, &mut routed);
+            let resolve = |local: &str| -> Option<(usize, String)> {
+                if module.analysis.ir.components.iter().any(|c| c.name == local) {
+                    return Some((index, local.to_string()));
+                }
+                let import = module.imported.iter().find(|i| i.local == local)?;
+                let (_, dep) = module.deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
+                Some((*dep, import.name.clone()))
+            };
+            pending.extend(direct.iter().filter_map(|local| resolve(local)));
+            for page in routed.iter().filter_map(|local| resolve(local)) {
+                if routes {
+                    pending.push(page);
+                } else if !pages.contains(&page) {
+                    pages.push(page);
+                }
+            }
+        }
+        (reached, pages)
+    }
+
     /// The release bundle with its source map markers, each naming its file
     /// by its place in `modules`.
     fn release_marked(&self) -> String {
+        let shipped = self.shipped();
+        bundle::release(crate::RUNTIME_JS, &self.bundle_modules(&shipped, &HashMap::new()))
+    }
+
+    /// What a release ships: each file with something to ship, by its place
+    /// in `modules`, holding the components the entry file's components
+    /// use and the definitions that what ships uses.
+    fn shipped(&self) -> Vec<(usize, ModuleIR)> {
         let used = self.used_components();
         let is_used = |index: usize, name: &str| used.contains(&(index, name.to_string()));
         let defines = |index: usize, name: &str| {
@@ -323,7 +531,6 @@ impl Project {
             }
             needed.extend(more);
         }
-        let id = |module: &Module| module.out.with_extension("").to_string_lossy().replace('\\', "/");
         let mut shipped: Vec<(usize, ModuleIR)> = (0..self.modules.len())
             .filter(|index| needed.contains(index))
             .map(|index| {
@@ -339,10 +546,26 @@ impl Project {
             }
         }
         self.drop_unused_definitions(&mut shipped);
-        let kept = |index: usize, name: &str| {
-            shipped.iter().any(|(at, ir)| *at == index && ir.definitions.iter().any(|d| d.name() == name))
+        shipped
+    }
+
+    /// The bundler's modules for `shipped`. `lazy`: by file, the pages its
+    /// `Router`s load from a file of their own (see `codegen::emit_bundled_split`).
+    fn bundle_modules(
+        &self,
+        shipped: &[(usize, ModuleIR)],
+        lazy: &HashMap<usize, HashMap<String, (String, String)>>,
+    ) -> Vec<bundle::Module> {
+        let id = |module: &Module| module_id(module);
+        // Whether the file at `index` ships `name`, a component or a definition.
+        let ships = |index: usize, name: &str| {
+            shipped.iter().any(|(at, ir)| {
+                *at == index
+                    && (ir.definitions.iter().any(|d| d.name() == name)
+                        || ir.components.iter().any(|c| c.name == name))
+            })
         };
-        let modules: Vec<bundle::Module> = shipped
+        shipped
             .iter()
             .map(|(index, ir)| {
                 let module = &self.modules[*index];
@@ -365,10 +588,14 @@ impl Project {
                         _ => None,
                     })
                     .collect();
+                let code = match lazy.get(index) {
+                    Some(pages) => codegen::emit_bundled_split(ir, pages),
+                    None => codegen::emit_bundled(ir),
+                };
                 bundle::Module {
                     id: id(module),
                     scripts,
-                    code: sourcemap::tag_file(&codegen::emit_bundled(ir), *index),
+                    code: sourcemap::tag_file(&code, *index),
                     exports: ir
                         .definitions
                         .iter()
@@ -382,7 +609,7 @@ impl Project {
                         .filter_map(|import| {
                             let (_, dep) =
                                 module.deps.iter().find(|(spec, _)| *spec == import.module).expect("resolved");
-                            (is_used(*dep, &import.name) || kept(*dep, &import.name)).then(|| {
+                            ships(*dep, &import.name).then(|| {
                                 (
                                     id(&self.modules[*dep]),
                                     codegen::js_name(&import.name),
@@ -393,8 +620,7 @@ impl Project {
                         .collect(),
                 }
             })
-            .collect();
-        bundle::release(crate::RUNTIME_JS, &modules)
+            .collect()
     }
 
     /// Leave out the helpers and constants that nothing shipped uses, so a
@@ -504,6 +730,14 @@ impl Project {
     }
 }
 
+/// A component, by the place of its file in `modules` and its name.
+type Key = (usize, String);
+
+/// A module's name in a release bundle: its output path without `.js`.
+fn module_id(module: &Module) -> String {
+    module.out.with_extension("").to_string_lossy().replace('\\', "/")
+}
+
 /// Whether a view holds a `Router`, anywhere inside it.
 fn has_router(node: &Node) -> bool {
     match node {
@@ -514,6 +748,32 @@ fn has_router(node: &Node) -> bool {
         Node::Component { args, .. } => args.iter().any(|(_, arg)| arg.nodes().into_iter().any(has_router)),
         Node::Pick { fallback, .. } => fallback.iter().any(|node| has_router(node)),
         Node::Text(_) | Node::Slot(_) => false,
+    }
+}
+
+/// The components a view calls, as `calls` finds them, with the pages its
+/// `Router`s show apart: a page loads from its own file in a release split
+/// by page. A `Router`'s not-found and error pages count as calls.
+fn calls_apart(node: &Node, direct: &mut Vec<String>, routed: &mut Vec<String>) {
+    match node {
+        Node::Element { children, .. } => children.iter().for_each(|child| calls_apart(child, direct, routed)),
+        Node::Show { then, otherwise, .. } => {
+            then.iter().chain(otherwise.iter()).for_each(|branch| calls_apart(branch, direct, routed));
+        }
+        Node::Each { row, .. } => calls_apart(row, direct, routed),
+        Node::Component { name, args, .. } => {
+            direct.push(name.clone());
+            for (_, arg) in args {
+                arg.nodes().into_iter().for_each(|child| calls_apart(child, direct, routed));
+            }
+        }
+        Node::Pick { fallback, .. } => fallback.iter().for_each(|node| calls_apart(node, direct, routed)),
+        Node::Router { routes, not_found, error, .. } => {
+            routed.extend(routes.iter().map(|route| route.page.clone()));
+            direct.extend(not_found.iter().cloned());
+            direct.extend(error.iter().map(|(name, _)| name.clone()));
+        }
+        Node::Text(_) | Node::Slot(_) => {}
     }
 }
 

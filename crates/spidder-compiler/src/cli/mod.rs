@@ -46,14 +46,16 @@ const USAGE: &str = "usage:
                                                 --allow-host answers a forwarded
                                                 address besides localhost
   spidder build [app.py] [--out-dir DIR] [--component NAME] [--no-css]
-                [--base /FOLDER/] [--host HOST] [--source-map]
+                [--base /FOLDER/] [--host HOST] [--source-map] [--split]
                 [--prerender]
                                                 build dist/ for production; --base for
                                                 an app served from a sub-folder, --host
                                                 (github, netlify, vercel, cloudflare,
                                                 surge) for an app with pages,
                                                 --source-map to map errors to Python,
-                                                and --prerender to write each page's
+                                                --split to load each page's code
+                                                the first time it shows, and
+                                                --prerender to write each page's
                                                 HTML (made in a browser)
   spidder explain [app.py] [--json]             show what each value updates; --json
                                                 for editors
@@ -297,6 +299,7 @@ fn production_command(args: &[String]) -> ExitCode {
     let mut component = None;
     let mut css = true;
     let mut source_map = false;
+    let mut split = setting("split").is_some_and(|value| value == "true");
     let mut prerender = setting("prerender").is_some_and(|value| value == "true");
     let mut base = setting("base");
     let mut host = setting("host");
@@ -321,6 +324,7 @@ fn production_command(args: &[String]) -> ExitCode {
             },
             "--no-css" => css = false,
             "--source-map" => source_map = true,
+            "--split" => split = true,
             "--prerender" => prerender = true,
             other if other.starts_with("--") => {
                 return usage_error(&format!("unknown argument `{other}`"));
@@ -350,6 +354,7 @@ fn production_command(args: &[String]) -> ExitCode {
         base: &base,
         host,
         source_map,
+        split,
         prerender,
     };
     match build::build(&options) {
