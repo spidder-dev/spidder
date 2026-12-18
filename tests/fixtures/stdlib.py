@@ -1,10 +1,11 @@
-"""Python's standard library, from parts/maths.py, randoms.py, jsons.py and dates.py.
+"""Python's standard library, from parts/maths.py, randoms.py, jsons.py, dates.py and counters.py.
 
 Compiling this compiles those files too; tests/stdlib.mjs then checks every
 helper there against CPython.
 """
 
 from parts.maths import constants, disc, root
+from parts.counters import word_report
 from parts.dates import countdown
 from parts.jsons import settings
 from parts.randoms import dice
@@ -20,4 +21,5 @@ def Stdlib():
         li(dice(7), className="dice"),
         li(str(settings('{"theme": "dark"}')), className="settings"),
         li(countdown("2027-02-02", "2026-12-18"), className="countdown"),
+        li(str(word_report("The cat, the hat. The end!")), className="words"),
     )

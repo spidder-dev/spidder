@@ -93,6 +93,8 @@ pub enum Change {
     Clear,
     /// `d.update(other)`.
     Update(Expr),
+    /// `counts.subtract(other)`, on a Counter.
+    Subtract(Expr),
     /// `tags.add(x)`, on a set.
     Add(Expr),
     /// `tags.discard(x)`, on a set: gone if it was there.

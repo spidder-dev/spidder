@@ -2,7 +2,7 @@
 """Write the answers spidder's standard-library helpers must give, from CPython.
 
 Runs every case below on its module's helpers (tests/fixtures/parts/maths.py
-for math, randoms.py for random, jsons.py for json, dates.py for datetime) in CPython, and writes what each returned,
+for math, randoms.py for random, jsons.py for json, dates.py for datetime, counters.py for collections) in CPython, and writes what each returned,
 or the exception it raised and its message. tests/stdlib.mjs then runs the
 same calls on what spidder compiled.
 
@@ -193,7 +193,23 @@ DATES = [
     ("countdown", ["2027-02-02", "2026-12-18"]), ("countdown", ["2027-02-02", "2027-03-01"]),
 ]
 
-MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES}
+# For collections: Counter and defaultdict.
+COLLECTIONS = [
+    ("counted", ["abracadabra"]), ("counted", [["b", "a", "b", "c", "a", "b"]]), ("counted", [[]]), ("counted", [{"a": 2, "b": -1}]),
+    ("counted", [[3, 1, 3]]), ("common", ["abracadabra", 2]), ("common", ["abracadabra", 0]), ("common", ["abracadabra", -1]),
+    ("common", ["abracadabra", 10]), ("all_common", ["mississippi"]), ("all_common", [["x", "y", "y", "x", "z"]]),
+    ("reading", ["banana", "a"]), ("reading", ["banana", "z"]), ("literal_key", []),
+    ("updated", ["aab", "bc", "a"]), ("updated", ["aab", {"b": 5}, {"a": 3}]), ("updated", ["", "", ""]),
+    ("counting_by_hand", [["red", "blue", "red", "green", "red"]]), ("counting_by_hand", [[]]),
+    ("arithmetic", ["aab", "bcc"]), ("arithmetic", ["aab", "abbc"]), ("arithmetic", ["", "x"]),
+    ("equal", []), ("counter_errors", [1]), ("counter_errors", [2]), ("counter_errors", [3]), ("counter_errors", [4]),
+    ("as_json_ready", ["hello"]),
+    ("grouped", [["ant", "bee", "asp", "cat", "bat"]]), ("grouped", [[]]), ("tallied", [["a", "b", "a"]]), ("factories", []),
+    ("no_factory", ["a"]), ("no_factory", ["z"]), ("missing_reads", ["k"]),
+    ("word_report", ["The cat, the hat. The end!"]), ("word_report", [""]),
+]
+
+MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES, "counters": COLLECTIONS}
 
 
 def decode(value):

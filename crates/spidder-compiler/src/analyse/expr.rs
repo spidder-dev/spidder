@@ -750,6 +750,29 @@ impl<'a> Analyser<'a> {
         })
     }
 
+    /// An argument of a standard-library function. A defaultdict's factory is
+    /// a type, `defaultdict(list)`, which the runtime takes by its name.
+    fn library_arg(&self, function: &LibraryFunction, arg: &PyExpr) -> Result<Expr, CompileError> {
+        if function.runtime != "pyColDefaultdict" {
+            return self.expr(arg);
+        }
+        const TYPES: &[&str] = &["int", "float", "str", "bool", "list", "dict", "set", "tuple"];
+        match arg {
+            PyExpr::Name(name) if TYPES.contains(&name.id.as_str()) && self.local(name.id.as_str()).is_none() => {
+                Ok(Expr::Str(name.id.to_string()))
+            }
+            PyExpr::NoneLiteral(_) | PyExpr::Dict(_) | PyExpr::Name(_) | PyExpr::Call(_) | PyExpr::List(_) => self.expr(arg),
+            _ => Err(CompileError::new(
+                ErrorKind::LibraryCall {
+                    function: "defaultdict".into(),
+                    problem: "takes a type as its factory here: `defaultdict(int)`, `defaultdict(list)`; a lambda is not compiled yet"
+                        .into(),
+                },
+                arg.range().start(),
+            )),
+        }
+    }
+
     /// The standard-library module `expr` names, if the file imported it
     /// whole under that name and nothing here hides it: `math` after
     /// `import math`, `m` after `import math as m`.
@@ -828,7 +851,7 @@ impl<'a> Analyser<'a> {
             if matches!(arg, PyExpr::Starred(_)) {
                 return Err(problem("takes its arguments one by one here, not unpacked with `*`".into()));
             }
-            *slot = Some(self.expr(arg)?);
+            *slot = Some(self.library_arg(function, arg)?);
         }
         for keyword in call.arguments.keywords.iter() {
             let Some(name) = &keyword.arg else {
@@ -844,7 +867,7 @@ impl<'a> Analyser<'a> {
             if args[position].is_some() {
                 return Err(problem(format!("got two values for `{name}`")));
             }
-            args[position] = Some(self.expr(&keyword.value)?);
+            args[position] = Some(self.library_arg(function, &keyword.value)?);
         }
         let mut bound = Vec::with_capacity(params.len());
         for ((param, default), arg) in params.iter().zip(args) {

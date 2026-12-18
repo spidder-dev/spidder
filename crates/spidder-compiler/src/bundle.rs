@@ -120,7 +120,7 @@ fn main_bundle(runtime: &str, modules: &[Module], elsewhere: &[&Module], share: 
     all.extend(elsewhere);
     let used = runtime_calls(&all);
     let without_hooks;
-    let runtime = if used.iter().any(|name| name.starts_with(RECORD_LIBRARY)) {
+    let runtime = if used.iter().any(|name| RECORD_LIBRARIES.iter().any(|prefix| name.starts_with(prefix))) {
         runtime
     } else {
         without_hooks = without_record_hooks(runtime);
@@ -264,9 +264,9 @@ fn declarations(runtime: &str) -> Vec<Declaration> {
 }
 
 /// Runtime names the modules call, as `__rt.name`, in first-use order.
-/// The runtime functions that make a record of the standard library, such
-/// as a `datetime.date`, all named with this.
-const RECORD_LIBRARY: &str = "pyDt";
+/// The runtime functions that make a value of the standard library with
+/// hooks, a `datetime.date` or a `Counter`, all named with one of these.
+const RECORD_LIBRARIES: &[&str] = &["pyDt", "pyCol"];
 
 /// The runtime without its lines marked `// record hook`: the checks in its
 /// core functions (`+`, `<`, `str()`) that hand a library record to its own

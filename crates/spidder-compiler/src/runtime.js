@@ -1760,6 +1760,7 @@ const typeName = (value) =>
       ? "set"
       : isRecord(value)
       ? Object.getPrototypeOf(value).constructor.name
+      : value[COLLECTION] ? value[COLLECTION].name // record hook
       : isDict(value)
         ? "dict"
         : { string: "str", number: "int", boolean: "bool" }[typeof value] ?? typeof value;
@@ -1799,6 +1800,7 @@ export function eq(a, b) {
   // Sets are equal with the same items, whatever their order.
   if (isSet(a)) return isSet(b) && a.size === b.size && a.values().every((item) => b.has(item));
   if (isDict(a)) {
+    if (a[COLLECTION]?.eq?.(a, b) !== undefined) return a[COLLECTION].eq(a, b); // record hook
     if (!isDict(b) || a[FILE] !== b[FILE]) return false;
     const keys = Object.keys(a);
     return keys.length === Object.keys(b).length &&
@@ -1899,6 +1901,7 @@ function repr(value) {
   if (isSet(value)) return value.size === 0 ? "set()" : "{" + value.values().map(repr).join(", ") + "}";
   if (Array.isArray(value)) return "[" + value.map(repr).join(", ") + "]";
   if (isDict(value)) {
+    if (value[COLLECTION]) return value[COLLECTION].text(value); // record hook
     return "{" + Object.entries(value).map(([k, v]) => `${repr(k)}: ${repr(v)}`).join(", ") + "}";
   }
   return str(value);
@@ -1947,7 +1950,7 @@ export function pyAdd(a, b) {
     const kind = typeOf(a);
     throw pyError("TypeError", `can only concatenate ${kind} (not "${typeOf(b)}") to ${kind}`);
   }
-  if (isRecord(a) || isRecord(b)) return operate("+", a, b); // record hook
+  if (hooked(a) || hooked(b)) return operate("+", a, b); // record hook
   throw pyError("TypeError", `unsupported operand type(s) for +: '${typeOf(a)}' and '${typeOf(b)}'`);
 }
 
@@ -1957,11 +1960,10 @@ export function pyAdd(a, b) {
  * Python's TypeError.
  */
 function operate(symbol, a, b) {
-  const result = (isRecord(a) ? a[RECORD].operate?.(symbol, a, b, false) : undefined) ??
-    (isRecord(b) ? b[RECORD].operate?.(symbol, b, a, true) : undefined);
+  const result = libraryHooks(a)?.operate?.(symbol, a, b, false) ?? libraryHooks(b)?.operate?.(symbol, b, a, true);
   if (result !== undefined) return result;
-  if (symbol === "neg" || symbol === "abs") {
-    throw pyError("TypeError", `bad operand type for ${symbol === "abs" ? "abs()" : "unary -"}: '${typeOf(a)}'`);
+  if (symbol === "neg" || symbol === "pos" || symbol === "abs") {
+    throw pyError("TypeError", `bad operand type for ${symbol === "abs" ? "abs()" : symbol === "neg" ? "unary -" : "unary +"}: '${typeOf(a)}'`);
   }
   throw pyError("TypeError", `unsupported operand type(s) for ${symbol}: '${typeOf(a)}' and '${typeOf(b)}'`);
 }
@@ -1969,12 +1971,14 @@ function operate(symbol, a, b) {
 /** Python `a | b`: the union of two sets, or two integers' bits. */
 export function pyBitOr(a, b) {
   if (isSet(a) && isSet(b)) return new PySet([...a.values(), ...b.values()]);
+  if (hooked(a) || hooked(b)) return operate("|", a, b); // record hook
   return bits("|", a, b, (x, y) => x | y);
 }
 
 /** Python `a & b`: the items in both sets, or two integers' bits. */
 export function pyBitAnd(a, b) {
   if (isSet(a) && isSet(b)) return new PySet(a.values().filter((item) => b.has(item)));
+  if (hooked(a) || hooked(b)) return operate("&", a, b); // record hook
   return bits("&", a, b, (x, y) => x & y);
 }
 
@@ -1998,7 +2002,7 @@ function bits(symbol, a, b, op) {
 export function pySub(a, b) {
   // The items of one set not in the other.
   if (isSet(a) && isSet(b)) return new PySet(a.values().filter((item) => !b.has(item)));
-  if (isRecord(a) || isRecord(b)) return operate("-", a, b); // record hook
+  if (hooked(a) || hooked(b)) return operate("-", a, b); // record hook
   const [x, y] = operands("-", a, b);
   return x - y;
 }
@@ -2006,7 +2010,7 @@ export function pySub(a, b) {
 /** Python `a * b`: numbers multiply, and a string or list repeats. */
 export function pyMul(a, b) {
   if (isNum(a) && isNum(b)) return Number(a) * Number(b);
-  if (isRecord(a) || isRecord(b)) return operate("*", a, b); // record hook
+  if (hooked(a) || hooked(b)) return operate("*", a, b); // record hook
   const [sequence, times] = isNum(a) ? [b, a] : [a, b];
   if (typeof sequence === "string" || Array.isArray(sequence)) {
     if (!isInt(times)) {
@@ -2026,7 +2030,7 @@ export function pyMul(a, b) {
 
 /** Python `a / b`: always true division, and dividing by zero raises. */
 export function pyDiv(a, b) {
-  if (isRecord(a) || isRecord(b)) return operate("/", a, b); // record hook
+  if (hooked(a) || hooked(b)) return operate("/", a, b); // record hook
   const [x, y] = operands("/", a, b);
   if (y === 0) throw pyError("ZeroDivisionError", "division by zero");
   return x / y;
@@ -2034,7 +2038,7 @@ export function pyDiv(a, b) {
 
 /** Python `a // b`: rounds toward negative infinity, so `-7 // 2` is `-4`. */
 export function pyFloordiv(a, b) {
-  if (isRecord(a) || isRecord(b)) return operate("//", a, b); // record hook
+  if (hooked(a) || hooked(b)) return operate("//", a, b); // record hook
   const [x, y] = operands("//", a, b);
   if (y === 0) {
     const message = isInt(a) && isInt(b)
@@ -2050,7 +2054,7 @@ export function pyMod(a, b) {
   if (typeof a === "string") {
     throw pyError("TypeError", "`%` formatting of strings is not supported: use an f-string");
   }
-  if (isRecord(a) || isRecord(b)) return operate("%", a, b); // record hook
+  if (hooked(a) || hooked(b)) return operate("%", a, b); // record hook
   const [x, y] = operands("%", a, b);
   if (y === 0) {
     const message = isInt(a) && isInt(b) ? "integer modulo by zero" : "float modulo";
@@ -2079,12 +2083,13 @@ function unary(symbol, value) {
 
 /** Python `-x`. */
 export function pyNeg(value) {
-  if (isRecord(value)) return operate("neg", value); // record hook
+  if (hooked(value)) return operate("neg", value); // record hook
   return -unary("-", value);
 }
 
 /** Python `+x`. */
 export function pyPos(value) {
+  if (hooked(value)) return operate("pos", value); // record hook
   return unary("+", value);
 }
 
@@ -4221,12 +4226,148 @@ function dtRecordFormat(value, spec) {
   throw pyError("TypeError", `unsupported format string passed to ${typeOf(value)}.__format__`);
 }
 
-/** `value.name(...)`: a method of a library record, such as a date's `strftime`. */
+/** `value.name(...)`: a method of a library value, such as a date's `strftime` or a Counter's `most_common`. */
 export function pyMethod(value, name, args, named = {}) {
-  const method = isRecord(value) ? value[RECORD].methods?.[name] : undefined;
+  const method = libraryHooks(value)?.methods?.[name];
   if (!method) throw pyError("AttributeError", `'${typeOf(value)}' object has no attribute '${name}'`);
   return method(value, args, named);
 }
+
+// --- collections -------------------------------------------------------------
+//
+// `from collections import Counter, defaultdict`, as CPython's are: each is
+// a dict, so everything a dict does it does, wrapped so that reading a key
+// it lacks gives what Python gives: a Counter's 0, or a defaultdict's new
+// value. What else each does (a Counter's `most_common()` and arithmetic,
+// both reprs) is in its hooks, which the runtime's core functions reach
+// through lines marked `// record hook`, as for a date.
+
+const COLLECTION = Symbol("collection");
+
+/** A dict with `kind`'s hooks, whose missing keys go to `kind.missing`. */
+function colDict(kind) {
+  const target = {};
+  Object.defineProperty(target, COLLECTION, { value: kind });
+  return new Proxy(target, {
+    get(dict, key, receiver) {
+      // Only a key of the dict's own: not a symbol, nor a name every object has, nor what `await` asks.
+      if (typeof key !== "string" || Object.hasOwn(dict, key) || key in Object.prototype || key === "then" || key === "toJSON") {
+        return Reflect.get(dict, key, receiver);
+      }
+      return kind.missing(receiver, key);
+    },
+  });
+}
+
+/** A library value's hooks: a record's, such as a date's, or a collection's, such as a Counter's. */
+const libraryHooks = (value) => (isRecord(value) ? value[RECORD] : value?.[COLLECTION]);
+const hooked = (value) => libraryHooks(value) !== undefined;
+
+/** `counter` plus (or, with `sign` -1, minus) what `from` counts: a dict's counts, or each item of a list or str once. */
+function counterAdd(counter, from, sign) {
+  if (from === null || from === undefined) return null;
+  if (isDict(from)) {
+    for (const [key, count] of Object.entries(from)) counter[key] = sign > 0 ? pyAdd(counter[key], count) : pySub(counter[key], count);
+  } else {
+    for (const item of toList(from)) {
+      hashKey(item);
+      counter[item] = pyAdd(counter[item], sign);
+    }
+  }
+  return null;
+}
+
+/** `most_common()`'s order: by count, highest first, ties in the order first counted. */
+const counterOrder = (counter) => sorted(Object.entries(counter), (entry) => entry[1], true).map(tuple);
+
+/** A Counter's operator, as CPython's Counter keeps only the counts above zero. */
+function counterOperate(symbol, counter, other, reflected) {
+  const result = pyColCounter();
+  if (symbol === "pos" || symbol === "neg") {
+    for (const [key, count] of Object.entries(counter)) {
+      const value = symbol === "pos" ? count : pySub(0, count);
+      if (pyGt(value, 0)) result[key] = value;
+    }
+    return result;
+  }
+  if (!other?.[COLLECTION]?.counter) return undefined;
+  const [a, b] = reflected ? [other, counter] : [counter, other];
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  const pick = { "+": (x, y) => pyAdd(x, y), "-": (x, y) => pySub(x, y), "|": (x, y) => (pyLt(x, y) ? y : x), "&": (x, y) => (pyLt(x, y) ? x : y) }[symbol];
+  if (!pick) return undefined;
+  for (const key of keys) {
+    const value = pick(a[key], b[key]);
+    if (pyGt(value, 0)) result[key] = value;
+  }
+  return result;
+}
+
+const COUNTER = {
+  name: "Counter",
+  counter: true,
+  missing: () => 0,
+  // Written from the ordered pairs: a JavaScript object would put keys like "3" first.
+  text: (counter) => {
+    const pairs = counterOrder(counter).map(([key, count]) => `${repr(key)}: ${repr(count)}`);
+    return pairs.length ? `Counter({${pairs.join(", ")}})` : "Counter()";
+  },
+  eq: (a, b) =>
+    b?.[COLLECTION]?.counter ? [...Object.keys(a), ...Object.keys(b)].every((key) => eq(a[key], b[key])) : undefined,
+  update: (counter, other) => counterAdd(counter, other, 1),
+  operate: counterOperate,
+  methods: {
+    most_common: (counter, args) => {
+      const n = args[0] ?? null;
+      const order = counterOrder(counter);
+      return n === null ? order : order.slice(0, Math.max(0, integer(n)));
+    },
+    total: (counter) => Object.values(counter).reduce((sum, count) => pyAdd(sum, count), 0),
+    elements: (counter) => Object.entries(counter).flatMap(([key, count]) => Array(Math.max(0, integer(count))).fill(key)),
+    update: (counter, args) => counterAdd(counter, args[0], 1),
+    subtract: (counter, args) => counterAdd(counter, args[0], -1),
+  },
+};
+
+/** `Counter(iterable)`: how many times each item comes, as a dict. */
+export function pyColCounter(iterable = null) {
+  const counter = colDict(COUNTER);
+  if (iterable !== null && !isDict(iterable) && !Array.isArray(iterable) && typeof iterable !== "string" && !isSet(iterable)) {
+    throw pyError("TypeError", `'${typeOf(iterable)}' object is not iterable`);
+  }
+  counterAdd(counter, iterable, 1);
+  return counter;
+}
+
+/** A defaultdict's factories, by the type that names them: `defaultdict(list)`. */
+const DEFAULTS = {
+  int: () => 0,
+  float: () => 0,
+  str: () => "",
+  bool: () => false,
+  list: () => [],
+  dict: () => ({}),
+  set: () => new PySet(),
+  tuple: () => tuple([]),
+};
+
+/** `defaultdict(default_factory, mapping)`: a dict whose missing key gets a new value. */
+export function pyColDefaultdict(factory = null, initial = null) {
+  if (factory !== null && !Object.hasOwn(DEFAULTS, factory)) {
+    throw pyError("TypeError", "first argument must be callable or None");
+  }
+  const dict = colDict({
+    name: "collections.defaultdict",
+    missing: (self, key) => {
+      if (factory === null) throw pyError("KeyError", repr(key));
+      self[key] = DEFAULTS[factory]();
+      return self[key];
+    },
+    text: (self) => `defaultdict(${factory === null ? "None" : `<class '${factory}'>`}, ${repr({ ...self })})`,
+  });
+  if (initial !== null) pyUpdate(dict, initial);
+  return dict;
+}
+
 
 
 // --- Statements in helper functions ----------------------------------------
@@ -4343,6 +4484,7 @@ export function pyClear(value) {
 
 /** `d.update(other)`: another dict, or a list of key and value pairs. */
 export function pyUpdate(dict, other) {
+  if (dict[COLLECTION]?.update) return dict[COLLECTION].update(dict, other); // record hook
   if (isDict(other)) {
     Object.assign(dict, other);
     return;
@@ -4416,6 +4558,7 @@ function sequence(value, what) {
 export function pyAt(base, index) {
   if (isDict(base)) {
     if (Object.hasOwn(base, index)) return base[index];
+    if (base[COLLECTION]) return base[COLLECTION].missing(base, String(index)); // record hook
     throw pyError("KeyError", repr(index));
   }
   sequence(base, "subscriptable");
