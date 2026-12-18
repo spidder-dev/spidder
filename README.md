@@ -30,6 +30,12 @@
   <a href="#contributing">Contributing</a>
 </p>
 
+<p align="center">
+  <a href="https://youtu.be/Yg49TKp4JcU"><img alt="Watch the 4-minute introduction to spidder on YouTube" src="https://raw.githubusercontent.com/spidder-dev/spidder/main/.github/assets/launch-video.jpg" width="640"></a>
+  <br>
+  <sub><a href="https://youtu.be/Yg49TKp4JcU">▶ Watch the 4-minute introduction</a>: what spidder is, how it compares, and how the compiler works.</sub>
+</p>
+
 ```python
 from spidder import component, state, div, h1, button
 
