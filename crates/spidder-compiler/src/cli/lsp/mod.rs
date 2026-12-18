@@ -78,6 +78,7 @@ fn serve(connection: &Connection) -> Result<(), String> {
         open: HashMap::new(),
         unsaved: Unsaved::default(),
         shown: HashMap::new(),
+        apps: HashMap::new(),
         due: None,
     };
     if can_watch {
@@ -134,6 +135,10 @@ struct Server<'c> {
     shown: HashMap<PathBuf, (String, Vec<Value>)>,
     /// When to check next, if something changed.
     due: Option<Instant>,
+    /// Each app checked, by its entry: its root, and the files the last
+    /// check of it read. A file outside any app, in a folder `paths`
+    /// names, is checked with the apps that read it.
+    apps: HashMap<PathBuf, (PathBuf, HashSet<PathBuf>)>,
 }
 
 struct Open {
@@ -247,10 +252,17 @@ impl Server<'_> {
                         plan(&open.path, &root, false);
                     }
                 }
-                None if imports_spidder(&open.text) => {
-                    plan(&open.path, open.path.parent().unwrap_or(Path::new("/")), false);
+                None => {
+                    let importers = self.apps.iter().filter(|(_, (_, read))| read.contains(file));
+                    for (entry, (root, _)) in importers {
+                        if entry.is_file() || self.open.contains_key(entry) {
+                            plan(entry, root, true);
+                        }
+                    }
+                    if imports_spidder(&open.text) {
+                        plan(&open.path, open.path.parent().unwrap_or(Path::new("/")), false);
+                    }
                 }
-                None => {}
             }
         }
 
@@ -265,6 +277,10 @@ impl Server<'_> {
                 continue;
             };
             read.extend(checked.files.iter().map(|file| key(file)));
+            if *mounted {
+                let files = checked.files.iter().map(|file| key(file)).collect();
+                self.apps.insert(key(file), (root.clone(), files));
+            }
             for problem in checked.problems {
                 // A problem with no one file, such as an import cycle, goes on the file checked.
                 let place = problem.file.as_ref().map_or_else(|| file.clone(), PathBuf::from);

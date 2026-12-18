@@ -57,6 +57,8 @@ jobs:
       - run: node tests/breakpoints.mjs
       # A release split by page loads each page's file when it first shows.
       - run: node tests/split-pages.mjs
+      # Each state() keeps its value when spidder dev reloads after a save.
+      - run: node tests/keep-state.mjs
       # Code quoted in docs/ is the real output; a change to the output
       # without a resync fails here. Fix: python3 tools/sync-doc-snippets.py <doc>
       - name: Docs quote the code as it is

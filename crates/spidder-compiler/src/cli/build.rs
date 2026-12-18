@@ -6,6 +6,7 @@
 //! ├── app.js         the release bundle: app, imports and runtime, minified
 //! ├── styles.css     Tailwind's CSS for exactly the classes the app uses
 //! ├── _pages/        with --split, each page's own file: _pages/About.js
+//! ├── about/         with --prerender, each page's HTML: about/index.html
 //! └── ...            everything in public/, copied as it is
 //! ```
 
@@ -33,6 +34,9 @@ pub struct Options<'a> {
     /// Put each page a `Router` shows in a file of its own, loaded the
     /// first time it shows (see `Project::release_split`).
     pub split: bool,
+    /// Write each page's HTML, made in a browser, so it shows before the
+    /// JavaScript loads (see `prerender`).
+    pub prerender: bool,
 }
 
 /// Static hosts, by how each is told to serve the app at a path it has no
@@ -224,6 +228,11 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
         if copied > 0 {
             written.push(format!("{copied} file(s) from public/"));
         }
+    }
+
+    // Last, so the pages load everything they would on the host.
+    if options.prerender {
+        written.extend(super::prerender::prerender(out, base, &project.static_routes(), &page, router)?);
     }
     Ok(written)
 }

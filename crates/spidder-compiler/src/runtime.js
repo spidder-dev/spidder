@@ -69,6 +69,76 @@ export function signal(initial) {
   return new Signal(initial);
 }
 
+// --- Keeping state over a reload (spidder dev) ----------------------------
+
+/** Each `state()` of a development build that is still on the page, in the
+ * order made: `{ key, sig, initial }`. */
+const DEV_STATES = new Set();
+/** What `saveDevState` saved before the page reloaded: key → a list, in the
+ * order made, of `[value, initial]` as JSON, or null for one it could not
+ * keep. Read once, when the first `state()` is made. */
+let DEV_STATE_BEFORE = null;
+
+/**
+ * `state()` in a development build: a signal that keeps its value when
+ * `spidder dev` reloads the page after a save. The n-th `Counter.count`
+ * made after the reload takes the value of the n-th one that was on the
+ * page, if the code still starts it at the same value, and both are plain
+ * data: numbers, text, booleans, None, and lists and dicts of them. A
+ * release build calls `signal` instead, so none of this ships.
+ */
+export function devState(key, initial) {
+  if (DEV_STATE_BEFORE === null) {
+    DEV_STATE_BEFORE = new Map();
+    try {
+      const saved = sessionStorage.getItem("spidder-kept");
+      sessionStorage.removeItem("spidder-kept");
+      if (saved) DEV_STATE_BEFORE = new Map(Object.entries(JSON.parse(saved)));
+    } catch {
+      // No storage (a sandboxed frame), or not ours: start afresh.
+    }
+    // Only what the page builds as it loads takes a value back: a row that
+    // appears later is new.
+    setTimeout(() => DEV_STATE_BEFORE.clear());
+  }
+  let value = initial;
+  const was = DEV_STATE_BEFORE.get(key)?.shift();
+  if (was && was[1] === devJson(initial)) value = JSON.parse(was[0]);
+  const sig = new Signal(value);
+  const entry = { key, sig, initial };
+  DEV_STATES.add(entry);
+  if (OWNER) OWNER.push(() => DEV_STATES.delete(entry));
+  return sig;
+}
+
+/** Save every `state()` on the page for `devState` to take after a reload:
+ * the `spidder dev` page calls it just before it reloads. */
+export function saveDevState() {
+  const saved = {};
+  for (const { key, sig, initial } of DEV_STATES) {
+    const value = devJson(sig.value);
+    const from = devJson(initial);
+    (saved[key] ??= []).push(value === undefined || from === undefined ? null : [value, from]);
+  }
+  try {
+    sessionStorage.setItem("spidder-kept", JSON.stringify(saved));
+  } catch {
+    // Too big, or no storage: the reload starts afresh.
+  }
+}
+
+/** `value` as JSON if it is plain data that JSON gives back as it was, else undefined. */
+function devJson(value) {
+  const plain = (v) =>
+    v === null ||
+    typeof v === "string" ||
+    typeof v === "boolean" ||
+    (typeof v === "number" && Number.isFinite(v)) ||
+    (Array.isArray(v) && !isTuple(v) && v.every(plain)) ||
+    (typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype && Object.values(v).every(plain));
+  return plain(value) ? JSON.stringify(value) : undefined;
+}
+
 /**
  * A computed value as its readers see it: a signal that the calculation
  * sets, and that raises the calculation's error, if it failed, when read.

@@ -511,9 +511,11 @@ fn page(build: &Build) -> String {
             r#"<div id="app"></div>
     <script>{RUNTIME_ERRORS}</script>
     <script type="module">
-      import {{ mount }} from "/runtime.js";
+      import {{ mount, saveDevState }} from "/runtime.js";
       import {{ {name} }} from "/{entry}";
       mount({name}, document.getElementById("app"));
+      // Each state() keeps its value over the reload after a save.
+      window.__spidderKeep = saveDevState;
     </script>"#,
             name = compiled.component,
             entry = compiled.entry,
@@ -541,7 +543,10 @@ fn page(build: &Build) -> String {
     {body}
     <script>
       // Live reload: the server answers once the file has been recompiled.
-      new EventSource("/__events?v={version}").onmessage = () => location.reload();
+      new EventSource("/__events?v={version}").onmessage = () => {{
+        window.__spidderKeep?.();
+        location.reload();
+      }};
     </script>
   </body>
 </html>

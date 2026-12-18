@@ -6,8 +6,12 @@ use super::*;
 pub(super) struct Loader<'a> {
     pub(super) root: PathBuf,
     /// Where `from x import Y` looks for `x.py`, first to last: the root,
-    /// and for a test, the test's own folder first, as pytest does.
+    /// then the app's `paths`, and for a test, the test's own folder
+    /// first, as pytest does.
     pub(super) search: Vec<PathBuf>,
+    /// The folders outside the root that `[tool.spidder] paths` names,
+    /// canonical, each with the folder its JavaScript goes to.
+    pub(super) paths: Vec<(PathBuf, PathBuf)>,
     pub(super) modules: Vec<Module>,
     /// Canonical path to module index, so a shared file loads once.
     pub(super) by_path: HashMap<PathBuf, usize>,
@@ -26,15 +30,18 @@ pub(super) struct Loader<'a> {
 
 impl<'a> Loader<'a> {
     pub(super) fn new(root: PathBuf, library: &Library, unsaved: &'a Unsaved) -> Loader<'a> {
+        let (paths, problems) = configured_paths(&root);
+        let search = std::iter::once(root.clone()).chain(paths.iter().map(|(path, _)| path.clone())).collect();
         Loader {
-            search: vec![root.clone()],
+            search,
+            paths,
             root,
             modules: Vec::new(),
             by_path: HashMap::new(),
             stack: Vec::new(),
             library: library.clone(),
             read: Vec::new(),
-            problems: Vec::new(),
+            problems,
             unsaved,
         }
     }
@@ -233,16 +240,77 @@ impl<'a> Loader<'a> {
         let file = self
             .canonical(path)
             .map_err(|err| format!("error: cannot read {}: {err}", path.display()))?;
-        let inside = file.strip_prefix(&root).map_err(|_| {
+        if let Ok(inside) = file.strip_prefix(&root) {
+            return Ok(inside.with_extension("js"));
+        }
+        // A folder `paths` names: its files go under their own folder.
+        let shared = self.paths.iter().find_map(|(path, out)| Some(out.join(file.strip_prefix(path).ok()?)));
+        shared.map(|out| out.with_extension("js")).ok_or_else(|| {
             format!(
-                "error: {} is outside {}, the entry file's folder. Importing from \
-                 outside it is not supported yet",
+                "error: {} is outside {}, the entry file's folder. To import from \
+                 another folder, name it in pyproject.toml: [tool.spidder] paths = [\"../shared\"]",
                 path.display(),
                 root.display()
             )
-        })?;
-        Ok(inside.with_extension("js"))
+        })
     }
+}
+
+/// Where the JavaScript of files outside the root goes, under the output
+/// folder: `_paths/<folder name>/`.
+pub(super) const PATHS_OUT: &str = "_paths";
+
+/// The folders `[tool.spidder] paths` names in the app's `pyproject.toml`,
+/// the nearest above `root` with a `[tool.spidder]` section, as `app_of`
+/// finds it: each canonical, with where its JavaScript goes. A path that is
+/// not a folder is a problem.
+fn configured_paths(root: &Path) -> (Vec<(PathBuf, PathBuf)>, Vec<Problem>) {
+    let root = if root.as_os_str().is_empty() { Path::new(".") } else { root };
+    let Ok(root) = std::fs::canonicalize(root) else { return Default::default() };
+    let Some(pyproject) = root.ancestors().map(|folder| folder.join("pyproject.toml")).find(|pyproject| {
+        std::fs::read_to_string(pyproject).is_ok_and(|text| text.lines().any(|line| line.trim() == "[tool.spidder]"))
+    }) else {
+        return Default::default();
+    };
+    let folder = pyproject.parent().unwrap_or(Path::new("/"));
+    let shown = pyproject.display().to_string();
+    let mut paths: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut problems = Vec::new();
+    for path in crate::cli::setting_list_in(&pyproject, "paths").unwrap_or_default() {
+        let Some(canonical) = std::fs::canonicalize(folder.join(&path)).ok().filter(|found| found.is_dir()) else {
+            problems.push(Problem::general(
+                "unknown-path",
+                Some(&shown),
+                format!("error: [tool.spidder] paths names {path:?}, which is not a folder beside {shown}"),
+            ));
+            continue;
+        };
+        if paths.iter().any(|(seen, _)| *seen == canonical) {
+            continue;
+        }
+        // Named after the folder, and numbered if another has its name.
+        let name = canonical.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| "root".into());
+        let taken = |name: &str| paths.iter().any(|(_, out)| out.file_name().is_some_and(|out| out == name));
+        let name = (1..).map(|n| if n == 1 { name.clone() } else { format!("{name}-{n}") }).find(|name| !taken(name));
+        paths.push((canonical, Path::new(PATHS_OUT).join(name.expect("some name is free"))));
+    }
+    (paths, problems)
+}
+
+/// The `file://` URL of `path`, for a source map naming a file outside the
+/// folder the app is served from.
+pub(super) fn file_url(path: &Path) -> Option<String> {
+    let path = std::fs::canonicalize(path).ok()?;
+    let path = path.to_string_lossy().replace('\\', "/");
+    let path = path.strip_prefix(r"//?/").unwrap_or(&path);
+    let mut url = String::from(if path.starts_with('/') { "file://" } else { "file:///" });
+    for byte in path.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' | b':' => url.push(byte as char),
+            _ => url.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    Some(url)
 }
 
 /// The import path from a module in folder `from` to the file `to`, both

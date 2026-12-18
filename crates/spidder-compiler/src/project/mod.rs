@@ -10,6 +10,10 @@
 //! | `from .ui import Badge` | `ui.py` beside the importing file |
 //! | `from ..ui import Badge` | `ui.py` one folder up |
 //!
+//! Then the folders `[tool.spidder] paths` names in the app's
+//! `pyproject.toml`, for files shared between apps. Their JavaScript goes
+//! under `_paths/<folder name>/` in a development build.
+//!
 //! `spidder.ui` (or `spidder_ui`), the component library, is spidder Python
 //! like any other file, compiled and checked with the app. It comes from the
 //! `spidder-ui` package installed beside the compiler, or from the compiler's
@@ -218,6 +222,20 @@ impl Project {
             .any(|component| has_router(&component.root))
     }
 
+    /// The paths of the pages `Router`s show that take no `<param>`, each
+    /// once, in the order written: `/`, `/about`. An app without a
+    /// `Router` has one page, `/`.
+    pub fn static_routes(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        for component in self.modules.iter().flat_map(|module| &module.analysis.ir.components) {
+            static_routes(&component.root, &mut found);
+        }
+        if !self.has_router() {
+            found.push("/".to_string());
+        }
+        found
+    }
+
     /// Every source file in the project, for a watcher. Library modules are
     /// part of the compiler, not files to watch.
     pub fn sources(&self) -> Vec<PathBuf> {
@@ -237,12 +255,15 @@ impl Project {
                     let (_, index) = module.deps.iter().find(|(dep, _)| dep == spec).expect("resolved");
                     relative(here, &self.modules[*index].out)
                 };
-                let marked = codegen::emit_with(&module.analysis.ir, &runtime, &path_of);
+                let marked = codegen::emit_dev(&module.analysis.ir, &runtime, &path_of);
                 // A source map beside each module, back to its own Python.
                 let name = |extension: &str| {
                     module.out.with_extension(extension).file_name().unwrap_or_default().to_string_lossy().to_string()
                 };
-                let source = Source { name: name("py"), text: &module.source };
+                // A file from a folder `paths` names is not served with the
+                // app, so its map names it where it is on disk.
+                let shared = module.out.starts_with(PATHS_OUT).then(|| file_url(&module.path)).flatten();
+                let source = Source { name: shared.unwrap_or_else(|| name("py")), text: &module.source };
                 let (code, map) = sourcemap::extract(&marked, &name("js"), &[source]);
                 let map_name = format!("{}.map", name("js"));
                 let code = format!("{code}//# sourceMappingURL={map_name}\n");
@@ -752,6 +773,39 @@ fn calls_apart(node: &Node, direct: &mut Vec<String>, routed: &mut Vec<String>) 
             direct.extend(not_found.iter().cloned());
             direct.extend(error.iter().map(|(name, _)| name.clone()));
         }
+        Node::Text(_) | Node::Slot(_) => {}
+    }
+}
+
+/// The patterns of `Router` routes in `node` without a `<param>`, as
+/// `/about`, added to `found` once each.
+fn static_routes(node: &Node, found: &mut Vec<String>) {
+    match node {
+        Node::Router { routes, .. } => {
+            for route in routes.iter().filter(|route| route.params().next().is_none()) {
+                let parts: Vec<&str> = route
+                    .segments
+                    .iter()
+                    .filter_map(|segment| match segment {
+                        crate::ir::Segment::Fixed(part) => Some(part.as_str()),
+                        crate::ir::Segment::Param(_) => None,
+                    })
+                    .collect();
+                let path = format!("/{}", parts.join("/"));
+                if !found.contains(&path) {
+                    found.push(path);
+                }
+            }
+        }
+        Node::Element { children, .. } => children.iter().for_each(|child| static_routes(child, found)),
+        Node::Show { then, otherwise, .. } => {
+            then.iter().chain(otherwise.iter()).for_each(|branch| static_routes(branch, found));
+        }
+        Node::Each { row, .. } => static_routes(row, found),
+        Node::Component { args, .. } => {
+            args.iter().flat_map(|(_, arg)| arg.nodes()).for_each(|node| static_routes(node, found));
+        }
+        Node::Pick { fallback, .. } => fallback.iter().for_each(|node| static_routes(node, found)),
         Node::Text(_) | Node::Slot(_) => {}
     }
 }

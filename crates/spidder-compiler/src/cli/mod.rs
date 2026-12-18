@@ -20,6 +20,7 @@ mod check;
 mod dev;
 mod lsp;
 mod new;
+mod prerender;
 mod tailwind;
 mod test;
 
@@ -46,13 +47,16 @@ const USAGE: &str = "usage:
                                                 address besides localhost
   spidder build [app.py] [--out-dir DIR] [--component NAME] [--no-css]
                 [--base /FOLDER/] [--host HOST] [--source-map] [--split]
+                [--prerender]
                                                 build dist/ for production; --base for
                                                 an app served from a sub-folder, --host
                                                 (github, netlify, vercel, cloudflare,
                                                 surge) for an app with pages,
                                                 --source-map to map errors to Python,
-                                                and --split to load each page's code
-                                                the first time it shows
+                                                --split to load each page's code
+                                                the first time it shows, and
+                                                --prerender to write each page's
+                                                HTML (made in a browser)
   spidder explain [app.py] [--json]             show what each value updates; --json
                                                 for editors
   spidder check [FILE.py ...] [--json]          every error and warning in the app (or
@@ -111,6 +115,56 @@ fn default_entry() -> PathBuf {
 /// A string setting under `[tool.spidder]` in the `pyproject.toml` here.
 fn setting(key: &str) -> Option<String> {
     setting_in(Path::new("pyproject.toml"), key)
+}
+
+/// A list of strings under `[tool.spidder]` in the `pyproject` file, as
+/// `paths = ["../shared", "../lib"]`, on one line or several. A single
+/// string counts as a list of one.
+pub(crate) fn setting_list_in(pyproject: &Path, key: &str) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(pyproject).ok()?;
+    let mut in_section = false;
+    let mut lines = text.lines().map(without_comment);
+    while let Some(line) = lines.next() {
+        if line.starts_with('[') {
+            in_section = line == "[tool.spidder]";
+            continue;
+        }
+        let Some(value) = line.strip_prefix(key).map(str::trim_start).filter(|_| in_section) else { continue };
+        let Some(value) = value.strip_prefix('=') else { continue };
+        let mut value = value.trim().to_string();
+        while value.starts_with('[') && !value.contains(']') {
+            let Some(more) = lines.next() else { break };
+            value.push_str(&more);
+        }
+        return Some(quoted_strings(&value));
+    }
+    None
+}
+
+/// A TOML line, trimmed, without its `#` comment.
+fn without_comment(line: &str) -> String {
+    let mut quote = None;
+    for (at, c) in line.char_indices() {
+        match (c, quote) {
+            ('"' | '\'', None) => quote = Some(c),
+            (c, Some(open)) if c == open => quote = None,
+            ('#', None) => return line[..at].trim().to_string(),
+            _ => {}
+        }
+    }
+    line.trim().to_string()
+}
+
+/// The quoted strings in a TOML value.
+fn quoted_strings(value: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c == '"' || c == '\'' {
+            found.push(chars.by_ref().take_while(|next| *next != c).collect());
+        }
+    }
+    found
 }
 
 /// A string setting under `[tool.spidder]` in the `pyproject` file.
@@ -246,6 +300,7 @@ fn production_command(args: &[String]) -> ExitCode {
     let mut css = true;
     let mut source_map = false;
     let mut split = setting("split").is_some_and(|value| value == "true");
+    let mut prerender = setting("prerender").is_some_and(|value| value == "true");
     let mut base = setting("base");
     let mut host = setting("host");
     let mut args = args.iter();
@@ -270,6 +325,7 @@ fn production_command(args: &[String]) -> ExitCode {
             "--no-css" => css = false,
             "--source-map" => source_map = true,
             "--split" => split = true,
+            "--prerender" => prerender = true,
             other if other.starts_with("--") => {
                 return usage_error(&format!("unknown argument `{other}`"));
             }
@@ -299,6 +355,7 @@ fn production_command(args: &[String]) -> ExitCode {
         host,
         source_map,
         split,
+        prerender,
     };
     match build::build(&options) {
         Ok(written) => {

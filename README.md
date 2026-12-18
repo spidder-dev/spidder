@@ -72,7 +72,10 @@ is a welcome page in spidder's colours, written in spidder: a counter
 component of your own (`components/counter.py`) running beside its code, and
 links to the docs. Change it, or replace it with your app. `spidder dev`
 recompiles on save and shows compile errors in the page with their Python
-line, and works offline: Tailwind's in-browser compiler comes with spidder,
+line. The page reloads with each `state()` as it was, so a form half filled
+in or a counter at 7 stays that way while you change how it looks (see
+[Keeping state when you save](#keeping-state-when-you-save)). It works
+offline: Tailwind's in-browser compiler comes with spidder,
 so the page loads nothing from the internet. `spidder build` writes a folder
 ready for any static host. Its Tailwind CSS is made automatically: the first
 build downloads Tailwind's standalone program once (checksum-verified, then
@@ -702,6 +705,29 @@ Constants and helper functions import the same way
 from, and checks each call against the real signature in the other file, so
 a wrong prop or argument is still a compile error with a line number.
 
+Imports start from the entry file's folder. To share files between apps,
+such as a folder of components two apps use, name the folder in the app's
+`pyproject.toml`, as you would add it to `sys.path`:
+
+```toml
+[tool.spidder]
+paths = ["../shared"]                  # from this file's folder
+```
+
+```python
+from cards import Card                 # ../shared/cards.py
+from ..shared.cards import Card        # the same file, relative
+```
+
+The app's own folder is searched first, then each path in order. A shared
+file builds like any other: into the bundle with `spidder build`, and to
+`_paths/shared/cards.js` with `spidder dev`, whose source map names the
+Python by its place on disk, as the shared folder is not served: a
+breakpoint in it stops there in VS Code. A file outside the app's folder
+that no path names is an error that says so. `spidder check` on a file in a
+shared folder checks it on its own, from its own folder; checking the app
+checks it with the app.
+
 ## Shared state
 
 `state()` at the top of a file is one value the whole app shares: a
@@ -1199,6 +1225,24 @@ finds no tests, as pytest does.
 Not yet: the page has no Tailwind CSS, so a class such as `hidden` does not
 hide an element from `visible`.
 
+## Keeping state when you save
+
+When you save, `spidder dev` reloads the page, and each `state()` comes back
+with the value it had: what you typed, the count you clicked to, the shared
+cart. The page is still built afresh from your new code; only the values
+are carried over.
+
+- Each value goes back to the same `state()` in the same component, by
+  name: the second `Row`'s `on` to the second `Row`. Rows the page builds
+  later, after data arrives, start afresh.
+- Change a `state()`'s starting value, `state(0)` to `state(10)`, and the
+  new value is used.
+- Numbers, text, booleans, `None`, and lists and dicts of them are kept.
+  Records, sets and tuples start afresh.
+- A save that does not compile keeps them until the save that fixes it.
+- Reloading the page yourself starts afresh, as does `spidder build`: none
+  of this is in a release bundle.
+
 ## Errors and breakpoints point at your Python
 
 `spidder dev` writes a source map beside each compiled file, so when the
@@ -1277,6 +1321,34 @@ component that more than one page uses. `split = true` under
   in `tests/fixtures/split`, three small pages, the main bundle is 15.4 KB
   split against 15.8 KB whole.
 
+## Ready-made HTML for public pages
+
+```sh
+spidder build --prerender
+```
+
+writes each page's HTML as well: `about/index.html` for `/about`, and
+`index.html` for `/`. A browser on your machine (Chrome, Chromium, Edge or
+Firefox, as `spidder test` finds one; nothing is downloaded) opens the
+built app at each path, waits until nothing on the page has changed for a
+moment, and saves what it shows. A visitor then sees the page before the
+JavaScript loads, and search engines and link previews read its text
+without running any. `prerender = true` under `[tool.spidder]` makes it
+the default.
+
+- **Pages with a param** (`/people/<id>`) have no HTML of their own: there
+  is no list of ids to make them for. The host shows them the app's page,
+  as before, and a small script stops the home page's HTML showing there.
+- **It is not hydration.** When the script loads, the app is built again in
+  place of the HTML, in one step, so nothing flickers. Until then, links
+  work as plain links, but buttons and inputs do nothing.
+- **What the browser shows at build time is what is saved**, once nothing
+  has changed for 300 ms (or after 5 seconds). There is no backend while it
+  builds, so a page that asks your own `/api/...` for data gets no HTML of
+  its own, and the build says so: it would save the failed request. A page
+  that differs for each visitor shows them the build's copy until the
+  script loads.
+
 ## Dynamic attributes
 
 `className` and the other attributes take any expression. A constant is
@@ -1302,7 +1374,9 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, computed values, constants, helper functions with
+string and dict methods, `@dataclass` records (fields, defaults, `replace`
+and `asdict`; methods and inheritance not yet), computed values,
+constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
@@ -1331,7 +1405,8 @@ Known gaps worth knowing about:
 - **Light minification.** Release bundles drop comments and indentation but
   do not rename variables, by choice: that keeps the minifier unable to
   change meaning.
-- **Imports stay within the entry file's folder.**
+- **Imports from outside the entry file's folder** need the folder named
+  in `[tool.spidder] paths` (see [Several files](#several-files)).
 - **Python's standard library:** only `quote`, `quote_plus` and
   `urlencode` from `urllib.parse`. `import math` and other modules aren't
   compiled.
@@ -1393,7 +1468,8 @@ python3 tools/sync-doc-snippets.py docs/CONCEPTS.md   # refresh quoted code
 
 ## Changes
 
-What each release added is in [CHANGELOG.md](CHANGELOG.md).
+What each release added is in [CHANGELOG.md](CHANGELOG.md), and what a
+version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 
 ## Development
 
