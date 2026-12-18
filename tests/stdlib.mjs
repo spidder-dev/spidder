@@ -52,6 +52,9 @@ const DIFFERENT = {
   // CPython seeds from a str's SHA-512 or a float's hash; spidder takes ints.
   'randoms floats(2.5,1)': { error: "TypeError", message: "spidder's random.seed() takes an int or None, not float" },
   'randoms floats("a",1)': { error: "TypeError", message: "spidder's random.seed() takes an int or None, not str" },
+  // A whole float is an int here, and ints past 2**53 are floats, as everywhere in spidder.
+  "jsons dumped(1)": { ok: "1" },
+  "jsons dumped(12345678901234567000)": { ok: "1.2345678901234567e+19" },
 };
 
 const runtimes = [["source", "crates/spidder-compiler/src/runtime.js"]];

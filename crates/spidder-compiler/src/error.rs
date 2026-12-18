@@ -407,6 +407,9 @@ pub enum ErrorKind {
     #[error("`{function}()` {problem}")]
     LibraryCall { function: String, problem: String },
 
+    #[error("`{name}` {problem}")]
+    LibraryValue { name: String, problem: String },
+
     #[error("`{module}` defines no `{name}` (it defines: {found})")]
     NoSuchComponent { module: String, name: String, found: String },
 

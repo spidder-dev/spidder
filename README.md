@@ -399,7 +399,7 @@ def Invoice():
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
-| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
+| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
@@ -552,6 +552,43 @@ are checked against CPython, value for value (`tests/stdlib.mjs`).
   2\*\*53 are not exact, so they seed as their nearest float would.
 - **The generator is one for the whole page**, as CPython's is one for the
   whole program: a seed in one helper changes what every later call gives.
+
+### Python's `json`
+
+```python
+import json
+
+def settings(text):
+    try:
+        saved = json.loads(text)
+    except json.JSONDecodeError:
+        saved = {}
+    return {"theme": saved.get("theme", "light")}
+
+p(json.dumps(order, indent=2, sort_keys=True))
+```
+
+`json.dumps(obj)` takes `indent=`, `sort_keys=`, `separators=`,
+`ensure_ascii=`, `allow_nan=` and `skipkeys=`, by name, as in Python, and
+writes what CPython writes: `", "` and `": "` between items unless told
+otherwise, `\u00e9` for `é` unless `ensure_ascii=False`, `Infinity` and
+`NaN` unless `allow_nan=False`, and CPython's errors for a set, a record or
+a list that holds itself. `json.loads(text)` reads what CPython reads, into
+dicts, lists, strs, numbers, bools and `None`, and raises CPython's
+`JSONDecodeError`, with the same message and the same line, column and
+character: `Expecting ',' delimiter: line 3 column 5 (char 14)`. It is a
+`ValueError`, so `except ValueError` catches it too, as does `except
+json.JSONDecodeError` or `JSONDecodeError` after `from json import
+JSONDecodeError`. 95 cases are checked against CPython (`tests/stdlib.mjs`).
+It is not JavaScript's `JSON`, which spaces, escapes and fails differently.
+
+- **A whole float is written as an int**, as everywhere in spidder:
+  `json.dumps(1.0)` is `1`, where CPython writes `1.0`. Ints past 2\*\*53
+  are not exact, and are written as the floats they are:
+  `json.dumps(10**20)` is `1e+20`.
+- **`default=`, `cls=` and the file functions `dump` and `load` are not
+  compiled**: a page has no files, and spidder has no classes beyond
+  `@dataclass`. Turn a record into a dict first, with `asdict()`.
 
 ## Lifetime and data
 
@@ -1456,7 +1493,7 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, `import math` and `random`, `@dataclass` records (fields, defaults, `replace`
+string and dict methods, `import math`, `random` and `json`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`; methods and inheritance not yet), computed values,
 constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
@@ -1489,10 +1526,11 @@ Known gaps worth knowing about:
   change meaning.
 - **Imports from outside the entry file's folder** need the folder named
   in `[tool.spidder] paths` (see [Several files](#several-files)).
-- **Python's standard library:** only `math` and `random` (most of each,
-  see [Python's `math`](#pythons-math) and [`random`](#pythons-random))
-  and `quote`, `quote_plus` and `urlencode` from `urllib.parse`. `json`,
-  `datetime` and other modules aren't compiled yet.
+- **Python's standard library:** only `math`, `random` and `json` (most of
+  each, see [Python's `math`](#pythons-math), [`random`](#pythons-random)
+  and [`json`](#pythons-json)) and `quote`, `quote_plus` and `urlencode`
+  from `urllib.parse`. `datetime`, `collections` and other modules aren't
+  compiled yet.
 - **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
   with Tailwind's standalone program, which the first build downloads (about
   100 MB, checksum-verified, then cached); later builds work offline. Behind
@@ -1564,7 +1602,7 @@ cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
-node tests/stdlib.mjs                             # 338 math and random calls checked against CPython, messages too, both runtimes
+node tests/stdlib.mjs                             # 433 math, random and json calls checked against CPython, messages too, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release

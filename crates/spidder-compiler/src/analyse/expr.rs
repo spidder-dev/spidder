@@ -200,7 +200,7 @@ impl<'a> Analyser<'a> {
                     // `pi`, after `from math import pi`.
                     None if self.constants.iter().any(|(local, _)| *local == id) => {
                         let (_, index) = self.constants.iter().find(|(local, _)| *local == id).expect("checked");
-                        Ok(constant_expr(&LIBRARY_CONSTANTS[*index]))
+                        constant_expr(&LIBRARY_CONSTANTS[*index], &id, offset)
                     }
                     // `sqrt` given as a value, after `from math import sqrt`.
                     None if self.library.iter().any(|(local, _)| *local == id) => {
@@ -540,7 +540,7 @@ impl<'a> Analyser<'a> {
                 let module = self.module_of(&attribute.value).expect("checked");
                 let name = attribute.attr.as_str();
                 if let Some(constant) = LIBRARY_CONSTANTS.iter().find(|c| c.module == module && c.name == name) {
-                    return Ok(constant_expr(constant));
+                    return constant_expr(constant, &format!("{module}.{name}"), offset);
                 }
                 if LIBRARY.iter().any(|function| function.module == module && function.name == name) {
                     return Err(library_function_as_value(&format!("{module}.{name}"), offset));
@@ -712,10 +712,14 @@ impl<'a> Analyser<'a> {
         // `isclose(a, b, 0.1)`: the rest go by name.
         if given > function.positional && function.positional < params.len() {
             let named: Vec<String> = params[function.positional..].iter().map(|(name, _)| format!("`{name}=`")).collect();
+            let named = match named.as_slice() {
+                [one] => one.clone(),
+                [first, second] => format!("{first} and {second}"),
+                _ => format!("the rest ({})", named.join(", ")),
+            };
             return Err(problem(format!(
-                "takes {} argument(s) by position, found {given}: give {} by name",
+                "takes {} argument(s) by position, found {given}: give {named} by name",
                 function.positional,
-                named.join(" and ")
             )));
         }
         if given > function.positional {
@@ -758,6 +762,7 @@ impl<'a> Analyser<'a> {
                 (Some(arg), _) => arg,
                 (None, Some(ParamDefault::Str(text))) => Expr::Str((*text).to_string()),
                 (None, Some(ParamDefault::False)) => Expr::Bool(false),
+                (None, Some(ParamDefault::True)) => Expr::Bool(true),
                 (None, Some(ParamDefault::None)) => Expr::None,
                 (None, Some(ParamDefault::Num(text))) => Expr::Num((*text).to_string()),
                 (None, None) => return Err(problem(format!("needs `{param}`"))),
@@ -940,20 +945,47 @@ impl<'a> Analyser<'a> {
 
 }
 
-/// A standard-library value, such as `math.pi`, as an expression.
-fn constant_expr(constant: &LibraryConstant) -> Expr {
+/// A standard-library value, such as `math.pi`, as an expression; `name`
+/// is how the code spells it, for an error.
+fn constant_expr(constant: &LibraryConstant, name: &str, offset: TextSize) -> Result<Expr, CompileError> {
     match constant.value {
-        ConstantValue::Num(text) => Expr::Num(text.to_string()),
+        ConstantValue::Num(text) => Ok(Expr::Num(text.to_string())),
         // `inf` and `nan` are made as Python makes them, with `float()`.
-        ConstantValue::Float(text) => Expr::Call { function: "pyFloat".into(), args: vec![Expr::Str(text.to_string())] },
+        ConstantValue::Float(text) => Ok(Expr::Call { function: "pyFloat".into(), args: vec![Expr::Str(text.to_string())] }),
+        ConstantValue::Error => Err(CompileError::new(
+            ErrorKind::LibraryValue {
+                name: name.to_string(),
+                problem: format!("is an error to catch: name it in an `except {name}:`"),
+            },
+            offset,
+        )),
+    }
+}
+
+impl Analyser<'_> {
+    /// The standard-library error `expr` names, as `except` takes it:
+    /// `json.JSONDecodeError`, or `JSONDecodeError` after `from json import JSONDecodeError`.
+    pub(super) fn library_error(&self, expr: &PyExpr) -> Option<&'static str> {
+        let constant = match expr {
+            PyExpr::Name(name) => {
+                let index = self.constants.iter().find(|(local, _)| local == name.id.as_str())?.1;
+                &LIBRARY_CONSTANTS[index]
+            }
+            PyExpr::Attribute(attribute) => {
+                let module = self.module_of(&attribute.value)?;
+                LIBRARY_CONSTANTS.iter().find(|c| c.module == module && c.name == attribute.attr.as_str())?
+            }
+            _ => return None,
+        };
+        matches!(constant.value, ConstantValue::Error).then_some(constant.name)
     }
 }
 
 /// A standard-library function used as a value, which spidder compiles only as a call.
 fn library_function_as_value(name: &str, offset: TextSize) -> CompileError {
     CompileError::new(
-        ErrorKind::LibraryCall {
-            function: name.to_string(),
+        ErrorKind::LibraryValue {
+            name: name.to_string(),
             problem: format!("can only be called here. To pass it on, wrap it in a lambda: `lambda x: {name}(x)`"),
         },
         offset,
