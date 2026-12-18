@@ -81,7 +81,9 @@ least two minor releases and three months after that warning ships.
 - **Browsers:** the tests run in current Chrome, Firefox and WebKit
   (Safari's engine) on every change. The aim is the current and previous
   major version of Chrome, Edge, Firefox and Safari; older versions are not
-  tested.
+  tested. Edge is built on Chrome, and every browser on iPhone and iPad
+  runs on WebKit, so these four engines cover most visitors. Other
+  browsers built on Chrome usually work, but are not promised.
 
 ### Tailwind
 
@@ -94,5 +96,7 @@ existing class names mean waits for a spidder major version.
   promise above needs it.
 - One reference that lists every public name, command, setting and problem
   code covered above.
+- Tests in the previous major version of each browser named above, so that
+  part of the browser promise is checked rather than aimed at.
 - No breaking change planned: the known gaps in the README's
   [Status](README.md#status) are all additions, not changes to what exists.
