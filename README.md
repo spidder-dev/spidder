@@ -1415,7 +1415,8 @@ python3 tools/sync-doc-snippets.py docs/CONCEPTS.md   # refresh quoted code
 
 ## Changes
 
-What each release added is in [CHANGELOG.md](CHANGELOG.md).
+What each release added is in [CHANGELOG.md](CHANGELOG.md), and what a
+version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 
 ## Development
 
