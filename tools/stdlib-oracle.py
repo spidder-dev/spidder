@@ -2,7 +2,7 @@
 """Write the answers spidder's standard-library helpers must give, from CPython.
 
 Runs every case below on its module's helpers (tests/fixtures/parts/maths.py
-for math, randoms.py for random, jsons.py for json, dates.py for datetime, counters.py for collections, iters.py for itertools, stats.py for statistics) in CPython, and writes what each returned,
+for math, randoms.py for random, jsons.py for json, dates.py for datetime, counters.py for collections, iters.py for itertools, stats.py for statistics, patterns.py for re) in CPython, and writes what each returned,
 or the exception it raised and its message. tests/stdlib.mjs then runs the
 same calls on what spidder compiled.
 
@@ -267,7 +267,57 @@ STATS = [
     ("strong_password", ["Hunter2!"]), ("strong_password", ["password"]), ("report", [SCORES]),
 ]
 
-MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES, "counters": COLLECTIONS, "iters": ITERS, "stats": STATS}
+# For re: each translation rule, and CPython's parser errors at their positions.
+PATTERNS = [
+    ("searched", [r"(?P<word>\w+) (\d+)?", "hi there 42", 0]), ("searched", [r"\d+", "no digits", 0]), ("searched", [r"b+", "aabbbcc", 0]),
+    ("searched", [r"^b", "a\nb", 0]), ("searched", [r"^b", "a\nb", 8]), ("searched", [r"a$", "a\n", 0]), ("searched", [r"a$", "a\nb", 0]),
+    ("searched", [r"a$", "a\nb", 8]), ("searched", [r"\Aa", "ba", 0]), ("searched", [r"a\Z", "a\n", 0]), ("searched", [".", "\r", 0]),
+    ("searched", [".", "\n", 0]), ("searched", [".", "\n", 16]), ("searched", [r"\d+", "x١٢3", 0]), ("searched", [r"\d+", "x١٢3", 256]),
+    ("searched", [r"\w+", "café", 0]), ("searched", [r"\w+", "café", 256]), ("searched", [r"\bé", "é", 0]), ("searched", [r"\bb", "ab b", 0]),
+    ("searched", [r"\Bb", "ab b", 0]), ("searched", [r"\s+", "a\x1c\x85b", 0]), ("searched", [r"\s", "a\ufeffb", 0]),
+    ("searched", [r"HELLO", "say hello", 2]), ("searched", [r"(?i)hello", "say HeLLo", 0]), ("searched", [r"(?i)straße", "STRASSE straße", 0]),
+    ("searched", [r"a b # comment", "ab", 64]), ("searched", [r"(?x) a \  b", "a b", 0]), ("searched", [r"[ ]", "a b", 64]),
+    ("searched", [r"(?s:.)", "\n", 0]), ("searched", [r"(?m:^b)", "a\nb", 0]), ("searched", [r"(?a)\w+", "éa", 0]),
+    ("searched", [r"a{2,3}", "aaaa", 0]), ("searched", [r"a{,2}b", "aaab", 0]), ("searched", [r"a{,}", "aa", 0]), ("searched", [r"a{}", "a{}", 0]),
+    ("searched", [r"{}x", "{}x", 0]), ("searched", [r"a{3", "a{3", 0]), ("searched", [r"x(?#c)*", "xxx", 0]), ("searched", [r"a*?b", "aab", 0]),
+    ("searched", [r"a+?", "aaa", 0]), ("searched", [r"(a)|(b)", "b", 0]), ("searched", [r"(a)(b)?", "ac", 0]), ("searched", [r"(?:ab)+", "ababc", 0]),
+    ("searched", [r"(?P<x>a)(?P=x)", "aa", 0]), ("searched", [r"(a)\1", "aa", 0]), ("searched", [r"(a)\10", "a\x08", 0]), ("searched", [r"\08", "\x008", 0]),
+    ("searched", [r"\101", "A", 0]), ("searched", [r"\x41\u0042\U00000043", "ABC", 0]), ("searched", [r"[\x41-\x43]+", "ABCD", 0]),
+    ("searched", [r"(?<=a)b", "ab", 0]), ("searched", [r"(?<!a)b", "ab cb", 0]), ("searched", [r"a(?=b)", "ac ab", 0]), ("searched", [r"a(?!b)", "ab ac", 0]),
+    ("searched", [r"(?=a)*b", "b", 0]), ("searched", [r"[]a]+", "a]b", 0]), ("searched", [r"[^]a]+", "a]bc", 0]), ("searched", [r"[a-]+", "a-b", 0]),
+    ("searched", [r"[\d.]+", "v1.2.3", 0]), ("searched", [r"[^\d]+", "12ab3", 0]), ("searched", [r"[\W]+", "ab, c", 0]), ("searched", [r"[^\W]+", "-ab-", 0]),
+    ("searched", [r"[\w\s]+", "a b!", 0]), ("searched", [r"[^\Wb]+", "-abc-", 0]), ("searched", [r"[\b]", "a\x08", 0]), ("searched", [r"😀+", "a😀😀b", 0]),
+    ("searched", [r"b", "😀😀b", 0]), ("searched", [r"[😀-😂]", "x😁", 0]), ("searched", [r"\.", "a.b", 0]), ("searched", [r"a|", "b", 0]),
+    ("matched", [r"a", "ba"]), ("matched", [r"b", "ba"]), ("matched", [r"\w+", "hi there"]), ("whole", [r"a|ab", "ab"]), ("whole", [r"a", "ab"]),
+    ("whole", [r"\d{3}-\d{4}", "555-1234"]), ("whole", [r"a$", "a\n"]),
+    ("found", [r"\d+", "a1b22c333", 0]), ("found", [r"(a)(b)?", "ab a", 0]), ("found", [r"(\d+)", "a1b22", 0]), ("found", [r"x*", "abxd", 0]),
+    ("found", [r"\b", "a b", 0]), ("found", [r"(?i)A", "aAa", 0]), ("found", [r"a", "AaA", 2]), ("found", [r"^\w", "ab\ncd", 8]), ("found", [r"", "ab", 0]),
+    ("found", [r"(a)|b", "ab", 0]), ("found", [r"😀|x", "😀x😀", 0]),
+    ("every", [r"\w+", "hi there"]), ("every", [r"x*", "axb"]), ("every", [r"(?P<n>\d)", "a1b2"]), ("every", [r"b", "😀b😀b"]),
+    ("replaced", [r"x*", "-", "abxd", 0]), ("replaced", [r"(\w)(\d)", r"\2\1\g<0>\\n\&", "a1 b2", 0]), ("replaced", [r"a", "b", "aaa", 2]),
+    ("replaced", [r"(?P<n>\d)", r"<\g<n>>", "a1b2", 0]), ("replaced", [r"(a)|b", r"[\1]", "ab", 0]), ("replaced", [r"\s+", " ", "a  b\n\tc", 0]),
+    ("replaced", [r"", "-", "abc", 0]), ("replaced", [r"a", r"\n\t\\", "a", 0]), ("replaced", [r"(a)", r"\g<1>0", "a", 0]), ("replaced", [r"o", "0", "😀o😀o", 1]),
+    ("replaced_n", [r"a", "b", "aaa"]), ("replaced_n", [r"z", "b", "aaa"]), ("replaced_by", [r"\w+", "hi there"]), ("replaced_by_helper", [r"\d", "a1b2"]),
+    ("split_up", [r"x*", "axbc", 0]), ("split_up", [r"\b", "a b", 0]), ("split_up", [r"(-)", "a-b-c", 1]), ("split_up", [r",\s*", "a, b,c", 0]),
+    ("split_up", [r"(,)|(;)", "a,b;c", 0]), ("split_up", [r"\d", "abc", 0]), ("split_up", [r"", "abc", 0]), ("split_up", [r"b", "😀b😀", 0]),
+    ("escaped", ["a.b*c d-e\t#&~"]), ("escaped", ["héllo_1"]), ("escaped", ["()[]{}?*+|^$\\"]),
+    ("compiled", [r"(a)(?P<b>b)", 0]), ("compiled", [r"a+", 2 | 8]), ("compiled", [r"x", 256]), ("compiled", [r"(?i)(?m)a", 0]), ("compiled", [r"a", 64]),
+    ("with_pattern", ["  hello world "]), ("from_pos", ["one two three", 4, None]), ("from_pos", ["one two three", 4, 6]), ("from_pos", ["one two", 20, None]),
+    ("match_parts", [r"(\w+)@(\w+)?", "bob@ x"]), ("match_parts", [r"(?P<u>\w+)@(?P<h>\w+)", "bob@host"]),
+    ("group_error", [5]), ("group_error", ["b"]), ("group_error", ["a"]),
+    ("bad", ["(a"]), ("bad", ["a)"]), ("bad", ["*a"]), ("bad", ["a**"]), ("bad", ["[a"]), ("bad", [r"\q"]), ("bad", ["[z-a]"]), ("bad", ["(?<x"]),
+    ("bad", ["(?P<1x>a)"]), ("bad", ["(?P<a>x)(?P<a>y)"]), ("bad", [r"\5"]), ("bad", ["(?P=nope)"]), ("bad", ["a(?i)"]), ("bad", ["a{2,1}"]),
+    ("bad", ["(?(1)a|b)"]), ("bad", [r"[\q]"]), ("bad", ["(?P<>a)"]), ("bad", ["a|*"]), ("bad", ["\\"]), ("bad", ["[]"]), ("bad", ["[^]"]),
+    ("bad", ["(?"]), ("bad", ["(?Px)"]), ("bad", ["{,}"]), ("bad", ["x{2}{3}"]), ("bad", [r"(a)\2"]), ("bad", ["(?P<a>(?P=a))"]),
+    ("bad", [r"\777"]), ("bad", [r"[\d-z]"]), ("bad", [r"[a-\d]"]), ("bad", ["(?i)a(?m)b"]), ("bad", [r"\x4"]), ("bad", ["(?au)a"]),
+    ("bad", ["(?i)(?m)a"]), ("bad", ["(?x: a b )"]), ("bad", ["(?-s:.)"]), ("bad", ["(?#unclosed"]), ("bad", ["a{3"]), ("bad", ["(?P<a)"]),
+    ("bad_template", ["a", r"\q"]), ("bad_template", ["a", r"\3"]), ("bad_template", ["(a)", r"\g<2>"]), ("bad_template", ["(a)", r"\g<1x>"]),
+    ("bad_template", ["(a)", r"\g<x>"]), ("bad_template", ["a", "\\"]), ("bad_template", ["z", r"\q"]),
+    ("flag_values", []), ("flag_errors", [1]), ("flag_errors", [2]), ("flag_errors", [3]), ("flag_errors", [4]),
+    ("slugify", ["Hello, World! It's 2024"]), ("slugify", [""]), ("is_email", ["ada@example.com"]), ("is_email", ["ada@example"]), ("is_email", ["a b@c.d"]),
+]
+
+MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES, "counters": COLLECTIONS, "iters": ITERS, "stats": STATS, "patterns": PATTERNS}
 
 
 def decode(value):

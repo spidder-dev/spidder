@@ -399,7 +399,7 @@ def Invoice():
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
-| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)), `import itertools` and `functools.reduce` (see [`itertools`](#pythons-itertools-and-functoolsreduce)), `import statistics` and `string` (see [`statistics`](#pythons-statistics-and-string)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
+| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)), `import itertools` and `functools.reduce` (see [`itertools`](#pythons-itertools-and-functoolsreduce)), `import statistics` and `string` (see [`statistics`](#pythons-statistics-and-string)), `import re` (see [`re`](#pythons-re)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
@@ -746,6 +746,52 @@ square root, to the last digit; `math.fsum` is compiled too. From `string`:
   linear_regression(x, y)`, not a named tuple with `.slope`.
 - **Not compiled yet:** `NormalDist`, `kde`, and `string.Template` and
   `string.Formatter`.
+
+### Python's `re`
+
+```python
+import re
+
+EMAIL = re.compile(r"(?P<user>[\w.+-]+)@(?P<host>[\w-]+(\.[\w-]+)+)")
+
+def slugify(title):
+    return "-".join(re.findall(r"[a-z0-9]+", title.lower()))
+
+def who(text):
+    m = EMAIL.search(text)
+    return f"{m['user']} at {m.group('host')}" if m else "nobody"
+
+re.sub(r"\b(\w)", lambda m: m.group(1).upper(), "hello world")   # 'Hello World'
+```
+
+`search`, `match`, `fullmatch`, `findall`, `finditer`, `sub` and `subn`
+(with a template, `\1` and `\g<name>`, or a function of the match), `split`
+(with `maxsplit`), `escape` and `compile` work, as do a compiled pattern's
+methods (with `pos` and `endpos`), and a match's `group()`, `groups()`,
+`groupdict()`, `start()`, `end()`, `span()`, `expand()`, `m[1]` and
+`m["name"]`. So do the flags (`re.IGNORECASE`, `re.MULTILINE`, `re.DOTALL`,
+`re.VERBOSE`, `re.ASCII`, and their one-letter names, inline as `(?i)` too)
+and `re.error` in `except`.
+
+A pattern is read as CPython reads it, with CPython's errors at their
+positions (`missing ), unterminated subpattern at position 0`), and becomes
+a JavaScript regex that matches what Python's does: `\d`, `\w`, `\s` and
+`\b` are Unicode's, as in Python (`\d` matches `١`), `$` also matches
+before a last newline, `.` matches `\r`, a `{` that is not a repeat is a
+plain `{`, and positions count characters, not UTF-16 units. `findall`,
+`sub` and `split` treat empty matches as CPython 3.7 and later do. 187
+cases are checked against CPython (`tests/stdlib.mjs`).
+
+- **What JavaScript cannot match is an error that says so:** atomic groups
+  `(?>...)`, possessive repeats `a*+`, conditionals `(?(1)...)`,
+  `\N{name}`, and IGNORECASE for part of a pattern, `(?i:...)` (for all of
+  it, `(?i)` or `re.IGNORECASE` work).
+- **A look-behind may vary in width**, `(?<=a+)`, where CPython says it
+  must not; the rest of what CPython rejects is rejected.
+- **`finditer` gives a list**, as `itertools` does here, and a flag shows
+  as its number: `str(re.I)` is `2`, not `re.IGNORECASE`.
+- **IGNORECASE follows the browser's Unicode case folding**, which matches
+  CPython's for the letters of every alphabet but in rare corners.
 
 ## Lifetime and data
 
@@ -1650,7 +1696,7 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `itertools` and `functools.reduce`, `statistics` and `string`, `@dataclass` records (fields, defaults, `replace`
+string and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `itertools` and `functools.reduce`, `statistics` and `string`, `re`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`; methods and inheritance not yet), computed values,
 constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
@@ -1690,8 +1736,8 @@ Known gaps worth knowing about:
   [`collections`](#pythons-counter-and-defaultdict), most of
   [`itertools`](#pythons-itertools-and-functoolsreduce) and
   `functools.reduce`, [`statistics`](#pythons-statistics-and-string) and
-  `string`, and `quote`, `quote_plus` and `urlencode` from
-  `urllib.parse`. `re` and other modules aren't compiled yet.
+  `string`, [`re`](#pythons-re), and `quote`, `quote_plus` and
+  `urlencode` from `urllib.parse`. Other modules aren't compiled.
 - **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
   with Tailwind's standalone program, which the first build downloads (about
   100 MB, checksum-verified, then cached); later builds work offline. Behind
@@ -1764,7 +1810,7 @@ cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
-node tests/stdlib.mjs                             # 770 standard-library calls (math to statistics) checked against CPython, both runtimes
+node tests/stdlib.mjs                             # 957 standard-library calls (math to re) checked against CPython, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release

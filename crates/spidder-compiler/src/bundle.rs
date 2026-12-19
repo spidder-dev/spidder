@@ -268,7 +268,7 @@ fn declarations(runtime: &str) -> Vec<Declaration> {
 /// `// record hook`, all named with one of these: those that make a value
 /// with hooks (a `datetime.date`, a `Counter`), and those whose errors are
 /// kinds of another (a JSONDecodeError and a StatisticsError are ValueErrors).
-const RECORD_LIBRARIES: &[&str] = &["pyDt", "pyCol", "pyJson", "pyStat"];
+const RECORD_LIBRARIES: &[&str] = &["pyDt", "pyCol", "pyJson", "pyStat", "pyRe"];
 
 /// The runtime without its lines marked `// record hook`: the checks in its
 /// core functions (`+`, `<`, `str()`) that hand a library record to its own
