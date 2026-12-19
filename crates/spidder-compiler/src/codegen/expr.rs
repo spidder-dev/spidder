@@ -203,6 +203,10 @@ pub(super) fn js(expr: &Expr) -> String {
             if *negated { format!("(!{call})") } else { call }
         }
         Expr::Lambda { param, body } => format!("(({}) => {})", js_ident(param), js(body)),
+        Expr::Function { params, body } => {
+            let params: Vec<String> = params.iter().map(|param| js_ident(param)).collect();
+            format!("(({}) => {})", params.join(", "), js(body))
+        }
 
         // `testing.js`, imported as `__t`. What waits is awaited: the test
         // is an async function.

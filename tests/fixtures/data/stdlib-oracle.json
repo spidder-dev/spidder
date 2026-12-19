@@ -6479,6 +6479,1094 @@
      "0 different words, 0 in all"
     ]
    }
+  ],
+  "iters": [
+   {
+    "call": "chained",
+    "args": [
+     "ab",
+     [
+      1,
+      2
+     ]
+    ],
+    "ok": [
+     [
+      "a",
+      "b",
+      1,
+      2
+     ],
+     [],
+     [
+      "a",
+      "b",
+      1,
+      2
+     ]
+    ]
+   },
+   {
+    "call": "chained",
+    "args": [
+     [],
+     "xy"
+    ],
+    "ok": [
+     [
+      "x",
+      "y"
+     ],
+     [],
+     [
+      "x",
+      "y"
+     ]
+    ]
+   },
+   {
+    "call": "chain_error",
+    "args": [],
+    "error": "TypeError",
+    "message": "'int' object is not iterable"
+   },
+   {
+    "call": "running",
+    "args": [
+     [
+      3,
+      1,
+      4,
+      1,
+      5
+     ]
+    ],
+    "ok": [
+     [
+      3,
+      4,
+      8,
+      9,
+      14
+     ],
+     [
+      3,
+      3,
+      4,
+      4,
+      5
+     ],
+     [
+      3,
+      1,
+      1,
+      1,
+      1
+     ],
+     [
+      3,
+      4,
+      8,
+      9,
+      14
+     ],
+     [
+      3,
+      3,
+      12,
+      12,
+      60
+     ],
+     [
+      100,
+      103,
+      104,
+      108,
+      109,
+      114
+     ],
+     [
+      3,
+      4,
+      8,
+      9,
+      14
+     ]
+    ]
+   },
+   {
+    "call": "running",
+    "args": [
+     []
+    ],
+    "ok": [
+     [],
+     [],
+     [],
+     [],
+     [],
+     [
+      100
+     ],
+     []
+    ]
+   },
+   {
+    "call": "running",
+    "args": [
+     [
+      2.5,
+      2
+     ]
+    ],
+    "ok": [
+     [
+      2.5,
+      4.5
+     ],
+     [
+      2.5,
+      2.5
+     ],
+     [
+      2.5,
+      2
+     ],
+     [
+      2.5,
+      4.5
+     ],
+     [
+      2.5,
+      5.0
+     ],
+     [
+      100,
+      102.5,
+      104.5
+     ],
+     [
+      2.5,
+      4.5
+     ]
+    ]
+   },
+   {
+    "call": "runs",
+    "args": [
+     "aabbbcaa"
+    ],
+    "ok": [
+     [
+      "a",
+      [
+       "a",
+       "a"
+      ]
+     ],
+     [
+      "b",
+      [
+       "b",
+       "b",
+       "b"
+      ]
+     ],
+     [
+      "c",
+      [
+       "c"
+      ]
+     ],
+     [
+      "a",
+      [
+       "a",
+       "a"
+      ]
+     ]
+    ]
+   },
+   {
+    "call": "runs",
+    "args": [
+     [
+      1,
+      1,
+      2,
+      3,
+      3
+     ]
+    ],
+    "ok": [
+     [
+      1,
+      [
+       1,
+       1
+      ]
+     ],
+     [
+      2,
+      [
+       2
+      ]
+     ],
+     [
+      3,
+      [
+       3,
+       3
+      ]
+     ]
+    ]
+   },
+   {
+    "call": "runs",
+    "args": [
+     []
+    ],
+    "ok": []
+   },
+   {
+    "call": "runs_by",
+    "args": [
+     [
+      "a",
+      "b",
+      "cc",
+      "dd",
+      "e"
+     ]
+    ],
+    "ok": [
+     [
+      1,
+      [
+       "a",
+       "b"
+      ]
+     ],
+     [
+      2,
+      [
+       "cc",
+       "dd"
+      ]
+     ],
+     [
+      1,
+      [
+       "e"
+      ]
+     ]
+    ]
+   },
+   {
+    "call": "runs_lambda",
+    "args": [
+     [
+      "bee",
+      "ant",
+      "asp",
+      "cat",
+      "cow"
+     ]
+    ],
+    "ok": [
+     [
+      "a",
+      2
+     ],
+     [
+      "b",
+      1
+     ],
+     [
+      "c",
+      2
+     ]
+    ]
+   },
+   {
+    "call": "chosen",
+    "args": [
+     "abcd",
+     2
+    ],
+    "ok": [
+     [
+      "a",
+      "b"
+     ],
+     [
+      "a",
+      "c"
+     ],
+     [
+      "a",
+      "d"
+     ],
+     [
+      "b",
+      "c"
+     ],
+     [
+      "b",
+      "d"
+     ],
+     [
+      "c",
+      "d"
+     ]
+    ]
+   },
+   {
+    "call": "chosen",
+    "args": [
+     "abc",
+     0
+    ],
+    "ok": [
+     []
+    ]
+   },
+   {
+    "call": "chosen",
+    "args": [
+     "abc",
+     3
+    ],
+    "ok": [
+     [
+      "a",
+      "b",
+      "c"
+     ]
+    ]
+   },
+   {
+    "call": "chosen",
+    "args": [
+     "abc",
+     4
+    ],
+    "ok": []
+   },
+   {
+    "call": "chosen",
+    "args": [
+     "",
+     1
+    ],
+    "ok": []
+   },
+   {
+    "call": "chosen",
+    "args": [
+     [
+      1,
+      2,
+      3
+     ],
+     -1
+    ],
+    "error": "ValueError",
+    "message": "r must be non-negative"
+   },
+   {
+    "call": "chosen",
+    "args": [
+     "abc",
+     1.5
+    ],
+    "error": "TypeError",
+    "message": "'float' object cannot be interpreted as an integer"
+   },
+   {
+    "call": "chosen_again",
+    "args": [
+     "abc",
+     2
+    ],
+    "ok": [
+     [
+      "a",
+      "a"
+     ],
+     [
+      "a",
+      "b"
+     ],
+     [
+      "a",
+      "c"
+     ],
+     [
+      "b",
+      "b"
+     ],
+     [
+      "b",
+      "c"
+     ],
+     [
+      "c",
+      "c"
+     ]
+    ]
+   },
+   {
+    "call": "chosen_again",
+    "args": [
+     "",
+     2
+    ],
+    "ok": []
+   },
+   {
+    "call": "chosen_again",
+    "args": [
+     "ab",
+     0
+    ],
+    "ok": [
+     []
+    ]
+   },
+   {
+    "call": "arranged",
+    "args": [
+     "abc",
+     2
+    ],
+    "ok": [
+     [
+      "a",
+      "b"
+     ],
+     [
+      "a",
+      "c"
+     ],
+     [
+      "b",
+      "a"
+     ],
+     [
+      "b",
+      "c"
+     ],
+     [
+      "c",
+      "a"
+     ],
+     [
+      "c",
+      "b"
+     ]
+    ]
+   },
+   {
+    "call": "arranged",
+    "args": [
+     "abc",
+     4
+    ],
+    "ok": []
+   },
+   {
+    "call": "arranged",
+    "args": [
+     "ab",
+     -1
+    ],
+    "error": "ValueError",
+    "message": "r must be non-negative"
+   },
+   {
+    "call": "arranged_all",
+    "args": [
+     [
+      1,
+      2,
+      3
+     ]
+    ],
+    "ok": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      3,
+      2
+     ],
+     [
+      2,
+      1,
+      3
+     ],
+     [
+      2,
+      3,
+      1
+     ],
+     [
+      3,
+      1,
+      2
+     ],
+     [
+      3,
+      2,
+      1
+     ]
+    ]
+   },
+   {
+    "call": "arranged_all",
+    "args": [
+     []
+    ],
+    "ok": [
+     []
+    ]
+   },
+   {
+    "call": "crossed",
+    "args": [
+     "ab",
+     [
+      1,
+      2
+     ]
+    ],
+    "ok": [
+     [
+      "a",
+      1
+     ],
+     [
+      "a",
+      2
+     ],
+     [
+      "b",
+      1
+     ],
+     [
+      "b",
+      2
+     ]
+    ]
+   },
+   {
+    "call": "crossed",
+    "args": [
+     "ab",
+     []
+    ],
+    "ok": []
+   },
+   {
+    "call": "crossed_repeat",
+    "args": [
+     "ab",
+     2
+    ],
+    "ok": [
+     [
+      "a",
+      "a"
+     ],
+     [
+      "a",
+      "b"
+     ],
+     [
+      "b",
+      "a"
+     ],
+     [
+      "b",
+      "b"
+     ]
+    ]
+   },
+   {
+    "call": "crossed_repeat",
+    "args": [
+     "ab",
+     0
+    ],
+    "ok": [
+     []
+    ]
+   },
+   {
+    "call": "crossed_repeat",
+    "args": [
+     "ab",
+     -1
+    ],
+    "error": "ValueError",
+    "message": "repeat argument cannot be negative"
+   },
+   {
+    "call": "crossed_none",
+    "args": [],
+    "ok": [
+     []
+    ]
+   },
+   {
+    "call": "sliced",
+    "args": [
+     "abcdefg",
+     3
+    ],
+    "ok": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   {
+    "call": "sliced",
+    "args": [
+     "abc",
+     10
+    ],
+    "ok": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   {
+    "call": "sliced",
+    "args": [
+     "abc",
+     null
+    ],
+    "ok": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   {
+    "call": "sliced",
+    "args": [
+     "abc",
+     -1
+    ],
+    "error": "ValueError",
+    "message": "Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize."
+   },
+   {
+    "call": "sliced",
+    "args": [
+     "abc",
+     1.5
+    ],
+    "error": "ValueError",
+    "message": "Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize."
+   },
+   {
+    "call": "sliced_from",
+    "args": [
+     "abcdefg",
+     2,
+     null,
+     null
+    ],
+    "ok": [
+     "c",
+     "d",
+     "e",
+     "f",
+     "g"
+    ]
+   },
+   {
+    "call": "sliced_from",
+    "args": [
+     "abcdefg",
+     null,
+     4,
+     2
+    ],
+    "ok": [
+     "a",
+     "c"
+    ]
+   },
+   {
+    "call": "sliced_from",
+    "args": [
+     "abcdefg",
+     1,
+     6,
+     2
+    ],
+    "ok": [
+     "b",
+     "d",
+     "f"
+    ]
+   },
+   {
+    "call": "sliced_from",
+    "args": [
+     "abc",
+     0,
+     3,
+     0
+    ],
+    "error": "ValueError",
+    "message": "Step for islice() must be a positive integer or None."
+   },
+   {
+    "call": "sliced_from",
+    "args": [
+     "abc",
+     -1,
+     3,
+     null
+    ],
+    "error": "ValueError",
+    "message": "Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize."
+   },
+   {
+    "call": "longest",
+    "args": [
+     "abc",
+     "x"
+    ],
+    "ok": [
+     [
+      [
+       "a",
+       "x"
+      ],
+      [
+       "b",
+       null
+      ],
+      [
+       "c",
+       null
+      ]
+     ],
+     [
+      [
+       "a",
+       "x"
+      ],
+      [
+       "b",
+       "-"
+      ],
+      [
+       "c",
+       "-"
+      ]
+     ]
+    ]
+   },
+   {
+    "call": "longest",
+    "args": [
+     "",
+     ""
+    ],
+    "ok": [
+     [],
+     []
+    ]
+   },
+   {
+    "call": "pairs",
+    "args": [
+     "abcd"
+    ],
+    "ok": [
+     [
+      "a",
+      "b"
+     ],
+     [
+      "b",
+      "c"
+     ],
+     [
+      "c",
+      "d"
+     ]
+    ]
+   },
+   {
+    "call": "pairs",
+    "args": [
+     "a"
+    ],
+    "ok": []
+   },
+   {
+    "call": "batches",
+    "args": [
+     "abcdefg",
+     3
+    ],
+    "ok": [
+     [
+      "a",
+      "b",
+      "c"
+     ],
+     [
+      "d",
+      "e",
+      "f"
+     ],
+     [
+      "g"
+     ]
+    ]
+   },
+   {
+    "call": "batches",
+    "args": [
+     "",
+     2
+    ],
+    "ok": []
+   },
+   {
+    "call": "batches",
+    "args": [
+     "abc",
+     0
+    ],
+    "error": "ValueError",
+    "message": "n must be at least one"
+   },
+   {
+    "call": "batches",
+    "args": [
+     "abc",
+     1.5
+    ],
+    "error": "TypeError",
+    "message": "'float' object cannot be interpreted as an integer"
+   },
+   {
+    "call": "batches_strict",
+    "args": [
+     "abcd",
+     2
+    ],
+    "ok": [
+     [
+      "a",
+      "b"
+     ],
+     [
+      "c",
+      "d"
+     ]
+    ]
+   },
+   {
+    "call": "batches_strict",
+    "args": [
+     "abc",
+     2
+    ],
+    "error": "ValueError",
+    "message": "batched(): incomplete batch"
+   },
+   {
+    "call": "picked",
+    "args": [
+     "abcdef",
+     [
+      1,
+      0,
+      1,
+      0,
+      1
+     ]
+    ],
+    "ok": [
+     "a",
+     "c",
+     "e"
+    ]
+   },
+   {
+    "call": "picked",
+    "args": [
+     "ab",
+     [
+      1,
+      1,
+      1,
+      1
+     ]
+    ],
+    "ok": [
+     "a",
+     "b"
+    ]
+   },
+   {
+    "call": "whiles",
+    "args": [
+     [
+      1,
+      3,
+      5,
+      2,
+      6
+     ]
+    ],
+    "ok": [
+     [
+      1,
+      3
+     ],
+     [
+      5,
+      2,
+      6
+     ],
+     [
+      2,
+      6
+     ],
+     [
+      0,
+      "",
+      null
+     ]
+    ]
+   },
+   {
+    "call": "whiles",
+    "args": [
+     []
+    ],
+    "ok": [
+     [],
+     [],
+     [],
+     [
+      0,
+      "",
+      null
+     ]
+    ]
+   },
+   {
+    "call": "repeated",
+    "args": [
+     "x",
+     3
+    ],
+    "ok": [
+     "x",
+     "x",
+     "x"
+    ]
+   },
+   {
+    "call": "repeated",
+    "args": [
+     "x",
+     0
+    ],
+    "ok": []
+   },
+   {
+    "call": "repeated",
+    "args": [
+     "x",
+     -2
+    ],
+    "ok": []
+   },
+   {
+    "call": "reduced",
+    "args": [
+     [
+      3,
+      1,
+      4,
+      1,
+      5
+     ]
+    ],
+    "ok": [
+     14,
+     60,
+     114,
+     5,
+     7
+    ]
+   },
+   {
+    "call": "reduce_empty",
+    "args": [],
+    "error": "TypeError",
+    "message": "reduce() of empty iterable with no initial value"
+   },
+   {
+    "call": "reduce_words",
+    "args": [
+     [
+      "ab",
+      "cde",
+      ""
+     ]
+    ],
+    "ok": 5
+   },
+   {
+    "call": "mapped_helper",
+    "args": [
+     [
+      1,
+      3,
+      5,
+      7
+     ]
+    ],
+    "ok": [
+     1,
+     3
+    ]
+   },
+   {
+    "call": "schedule",
+    "args": [
+     [
+      "Ada",
+      "Bo",
+      "Cy",
+      "Di"
+     ]
+    ],
+    "ok": [
+     "day 1: Ada & Bo, Ada & Cy",
+     "day 2: Ada & Di, Bo & Cy",
+     "day 3: Bo & Di, Cy & Di"
+    ]
+   }
   ]
  }
 }

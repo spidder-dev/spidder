@@ -399,7 +399,7 @@ def Invoice():
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
-| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
+| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)), `import itertools` and `functools.reduce` (see [`itertools`](#pythons-itertools-and-functoolsreduce)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
@@ -678,6 +678,39 @@ into any dict it made. 37 cases are checked against CPython
 - **`namedtuple`, `deque`, `OrderedDict` and `ChainMap` are not compiled
   yet.** A `@dataclass` does what a namedtuple does, and a dict keeps its
   order.
+
+### Python's `itertools` and `functools.reduce`
+
+```python
+from functools import reduce
+from itertools import accumulate, combinations, groupby, batched
+
+pairings = [f"{a} & {b}" for a, b in combinations(people, 2)]
+days = list(batched(pairings, 2))
+for letter, words in groupby(sorted(names), key=lambda n: n[0]):
+    ...
+best = list(accumulate(scores, max))          # the best so far, at each point
+total = reduce(lambda acc, order: acc + order["qty"], orders, 0)
+```
+
+`chain` (and `chain.from_iterable`), `accumulate` (with `func` and
+`initial`), `groupby`, `combinations`, `combinations_with_replacement`,
+`permutations`, `product` (with `repeat`), `islice`, `zip_longest` (with
+`fillvalue`), `pairwise`, `batched` (with `strict`), `compress`,
+`takewhile`, `dropwhile`, `filterfalse`, `repeat(x, times)` and
+`functools.reduce` work, by either kind of import, giving CPython's items in
+CPython's order, and its errors. Where CPython gives an iterator, they give
+a list, as `map` and `filter` do here: `for`, `list()`, `len()` and
+indexing all work on it, and `groupby`'s groups are lists too. A function
+argument is a lambda (of one argument, or two for `accumulate` and
+`reduce`), a builtin (`len`, `str.upper`; `max` or `min` for two), or a
+helper of the app. 64 cases are checked against CPython
+(`tests/stdlib.mjs`).
+
+- **`count()` and `cycle()` are not compiled**: they never end, and no list
+  holds them. `range()` and `repeat(x, times)` do what a page needs of them.
+- **Not compiled yet:** `starmap`, `tee`, `operator` (`itemgetter` and the
+  like), `functools.partial`, `lru_cache` and `cmp_to_key`.
 
 ## Lifetime and data
 
@@ -1582,7 +1615,7 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `@dataclass` records (fields, defaults, `replace`
+string and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `itertools` and `functools.reduce`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`; methods and inheritance not yet), computed values,
 constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
@@ -1619,9 +1652,11 @@ Known gaps worth knowing about:
   `datetime` (most of each, see [Python's `math`](#pythons-math),
   [`random`](#pythons-random), [`json`](#pythons-json) and
   [`datetime`](#pythons-datetime)), `Counter` and `defaultdict` from
-  [`collections`](#pythons-counter-and-defaultdict), and `quote`,
-  `quote_plus` and `urlencode` from `urllib.parse`. `itertools`,
-  `functools` and other modules aren't compiled yet.
+  [`collections`](#pythons-counter-and-defaultdict), most of
+  [`itertools`](#pythons-itertools-and-functoolsreduce) and
+  `functools.reduce`, and `quote`, `quote_plus` and `urlencode` from
+  `urllib.parse`. `statistics`, `re` and other modules aren't compiled
+  yet.
 - **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
   with Tailwind's standalone program, which the first build downloads (about
   100 MB, checksum-verified, then cached); later builds work offline. Behind
@@ -1693,7 +1728,7 @@ cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
-node tests/stdlib.mjs                             # 621 math, random, json, datetime and collections calls checked against CPython, both runtimes
+node tests/stdlib.mjs                             # 685 standard-library calls (math to itertools) checked against CPython, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release

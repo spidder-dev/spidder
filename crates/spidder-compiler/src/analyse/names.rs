@@ -70,6 +70,9 @@ pub(super) enum ParamDefault {
     Str(&'static str),
     False,
     True,
+    /// Left out altogether, where `None` means something else:
+    /// `reduce(f, items)` against `reduce(f, items, None)`.
+    Missing,
     /// `None`, which the runtime function takes as "not given".
     None,
     /// A number, as source text: `1e-09`.
@@ -287,6 +290,47 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
     LibraryFunction::new("datetime", "datetime.strptime", "pyDtStrptime", &[("date_string", None), ("format", None)]),
     LibraryFunction::new("datetime", "datetime.combine", "pyDtCombine", &[("date", None), ("time", None)]),
     LibraryFunction::new("datetime", "time.fromisoformat", "pyDtTimeFromisoformat", &[("time_string", None)]),
+    // `itertools` and `functools.reduce`: lists where CPython gives iterators.
+    LibraryFunction::new("itertools", "chain", "pyItChain", &[]).variadic(),
+    LibraryFunction::new("itertools", "chain.from_iterable", "pyItChainFromIterable", &[("iterable", None)]),
+    LibraryFunction::new(
+        "itertools",
+        "accumulate",
+        "pyItAccumulate",
+        &[("iterable", None), ("func", Some(ParamDefault::None)), ("initial", Some(ParamDefault::None))],
+    )
+    .positional(2),
+    LibraryFunction::new("itertools", "groupby", "pyItGroupby", &[("iterable", None), ("key", Some(ParamDefault::None))]),
+    LibraryFunction::new("itertools", "combinations", "pyItCombinations", &[("iterable", None), ("r", None)]),
+    LibraryFunction::new(
+        "itertools",
+        "combinations_with_replacement",
+        "pyItCombinationsWithReplacement",
+        &[("iterable", None), ("r", None)],
+    ),
+    LibraryFunction::new("itertools", "permutations", "pyItPermutations", &[("iterable", None), ("r", Some(ParamDefault::None))]),
+    LibraryFunction::new("itertools", "product", "pyItProduct", &[("repeat", Some(ParamDefault::Num("1")))]).variadic(),
+    LibraryFunction::new(
+        "itertools",
+        "islice",
+        "pyItIslice",
+        &[("iterable", None), ("start", None), ("stop", Some(ParamDefault::Missing)), ("step", Some(ParamDefault::None))],
+    ),
+    LibraryFunction::new("itertools", "zip_longest", "pyItZipLongest", &[("fillvalue", Some(ParamDefault::None))]).variadic(),
+    LibraryFunction::new("itertools", "pairwise", "pyItPairwise", &[("iterable", None)]),
+    LibraryFunction::new("itertools", "batched", "pyItBatched", &[("iterable", None), ("n", None), ("strict", Some(ParamDefault::False))])
+        .positional(2),
+    LibraryFunction::new("itertools", "compress", "pyItCompress", &[("data", None), ("selectors", None)]),
+    LibraryFunction::new("itertools", "takewhile", "pyItTakewhile", &[("predicate", None), ("iterable", None)]),
+    LibraryFunction::new("itertools", "dropwhile", "pyItDropwhile", &[("predicate", None), ("iterable", None)]),
+    LibraryFunction::new("itertools", "filterfalse", "pyItFilterfalse", &[("predicate", None), ("iterable", None)]),
+    LibraryFunction::new("itertools", "repeat", "pyItRepeat", &[("object", None), ("times", None)]),
+    LibraryFunction::new(
+        "functools",
+        "reduce",
+        "pyFtReduce",
+        &[("function", None), ("iterable", None), ("initial", Some(ParamDefault::Missing))],
+    ),
     // `collections`: dicts with Python's answer for a missing key.
     LibraryFunction::new("collections", "Counter", "pyColCounter", &[("iterable", Some(ParamDefault::None))]),
     LibraryFunction::new(
@@ -299,8 +343,25 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
 
 /// The classes of the standard library that spidder compiles, whose class
 /// methods and values are reached through them: `date.today()`, `timezone.utc`.
-pub(super) const LIBRARY_CLASSES: &[(&str, &str)] =
-    &[("datetime", "date"), ("datetime", "datetime"), ("datetime", "time"), ("datetime", "timedelta"), ("datetime", "timezone")];
+pub(super) const LIBRARY_CLASSES: &[(&str, &str)] = &[
+    ("datetime", "date"),
+    ("datetime", "datetime"),
+    ("datetime", "time"),
+    ("datetime", "timedelta"),
+    ("datetime", "timezone"),
+    ("itertools", "chain"),
+];
+
+/// The parameters of standard-library functions that take a function, with
+/// how many arguments it is given, and whether `None` may stand for it.
+pub(super) const FUNCTION_PARAMS: &[(&str, &str, usize, bool)] = &[
+    ("pyItAccumulate", "func", 2, true),
+    ("pyItGroupby", "key", 1, true),
+    ("pyItTakewhile", "predicate", 1, false),
+    ("pyItDropwhile", "predicate", 1, false),
+    ("pyItFilterfalse", "predicate", 1, true),
+    ("pyFtReduce", "function", 2, false),
+];
 
 /// Methods of the standard library's records, called through `pyMethod`:
 /// a date's `strftime`, a timedelta's `total_seconds`.
@@ -419,6 +480,9 @@ pub(super) fn call_kind(function: &str) -> Kind {
         name if name.starts_with("pyDt") || name == "pyMethod" => Kind::Unknown,
         // A Counter or a defaultdict is a dict.
         "pyColCounter" | "pyColDefaultdict" => Kind::Dict,
+        // Every itertools function gives a list here.
+        name if name.starts_with("pyIt") => Kind::List,
+        "pyFtReduce" => Kind::Unknown,
         "pyAsdict" => Kind::Dict,
         _ => Kind::Scalar,
     }

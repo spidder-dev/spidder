@@ -4367,6 +4367,192 @@ export function pyColDefaultdict(factory = null, initial = null) {
   if (initial !== null) pyUpdate(dict, initial);
   return dict;
 }
+// --- itertools and functools.reduce -----------------------------------------
+//
+// `import itertools`, as CPython's itertools does it, each giving a list
+// where CPython gives an iterator, as `map` and `filter` do here: the same
+// items, in the same order, with CPython's errors. A function argument
+// arrives as a JavaScript function. The endless ones, `count` and `cycle`,
+// are not compiled: no list holds them.
+
+const itItems = (iterable) => [...toList(iterable)];
+
+/** `chain(*iterables)`, and `chain.from_iterable(iterable)`. */
+export function pyItChain(...iterables) {
+  return iterables.flatMap(itItems);
+}
+export function pyItChainFromIterable(iterables) {
+  return itItems(iterables).flatMap(itItems);
+}
+
+/** `accumulate(iterable, func=None, *, initial=None)`: running totals, or running `func`. */
+export function pyItAccumulate(iterable, func = null, initial = null) {
+  const out = initial === null ? [] : [initial];
+  let total = initial;
+  let first = initial === null;
+  for (const item of toList(iterable)) {
+    total = first ? item : func === null ? pyAdd(total, item) : func(total, item);
+    first = false;
+    out.push(total);
+  }
+  return out;
+}
+
+/** `groupby(iterable, key=None)`: each run of items with equal keys, as (key, items). */
+export function pyItGroupby(iterable, key = null) {
+  const out = [];
+  for (const item of toList(iterable)) {
+    const value = key === null ? item : key(item);
+    const last = out.at(-1);
+    if (last && eq(last[0], value)) last[1].push(item);
+    else out.push([value, [item]]);
+  }
+  return out.map(tuple);
+}
+
+/** `r`, checked as CPython checks it. */
+function itCount(r) {
+  r = integer(r);
+  if (r < 0) throw pyError("ValueError", "r must be non-negative");
+  return r;
+}
+
+/** CPython's index walk for combinations: every `r` positions, in order. */
+function itPositions(n, r, again) {
+  const out = [];
+  const at = Array(r).fill(0).map((_, i) => (again ? 0 : i));
+  if (r > n && !again) return out;
+  if (n === 0 && r > 0) return out;
+  for (;;) {
+    out.push([...at]);
+    let i = r - 1;
+    while (i >= 0 && at[i] === (again ? n - 1 : i + n - r)) i--;
+    if (i < 0) return out;
+    at[i]++;
+    for (let j = i + 1; j < r; j++) at[j] = again ? at[i] : at[j - 1] + 1;
+  }
+}
+
+/** `combinations(iterable, r)` and `combinations_with_replacement(iterable, r)`. */
+export function pyItCombinations(iterable, r) {
+  const items = itItems(iterable);
+  return itPositions(items.length, itCount(r), false).map((at) => tuple(at.map((i) => items[i])));
+}
+export function pyItCombinationsWithReplacement(iterable, r) {
+  const items = itItems(iterable);
+  return itPositions(items.length, itCount(r), true).map((at) => tuple(at.map((i) => items[i])));
+}
+
+/** `permutations(iterable, r=None)`, in CPython's order. */
+export function pyItPermutations(iterable, r = null) {
+  const items = itItems(iterable);
+  const size = r === null ? items.length : itCount(r);
+  const out = [];
+  const walk = (chosen, left) => {
+    if (chosen.length === size) {
+      out.push(tuple(chosen.map((i) => items[i])));
+      return;
+    }
+    for (const i of left) walk([...chosen, i], left.filter((j) => j !== i));
+  };
+  if (size <= items.length) walk([], items.map((_, i) => i));
+  return out;
+}
+
+/** `product(*iterables, repeat=1)`: every pick of one from each, the last changing fastest. */
+export function pyItProduct(repeat, ...iterables) {
+  repeat = integer(repeat);
+  if (repeat < 0) throw pyError("ValueError", "repeat argument cannot be negative");
+  const pools = Array.from({ length: repeat }, () => iterables.map(itItems)).flat();
+  let out = [[]];
+  for (const pool of pools) out = out.flatMap((head) => pool.map((item) => [...head, item]));
+  return out.map(tuple);
+}
+
+/** `islice(iterable, stop)` or `islice(iterable, start, stop[, step])`. */
+export function pyItIslice(iterable, start, stop, step = null) {
+  if (stop === undefined) [start, stop] = [null, start];
+  const index = (value, what) => {
+    if (value === null) return null;
+    if (!isInt(value) || value < 0) {
+      throw pyError("ValueError", `${what} for islice() must be None or an integer: 0 <= x <= sys.maxsize.`);
+    }
+    return Number(value);
+  };
+  const [first, last] = [index(start, "Indices") ?? 0, index(stop, "Stop argument")];
+  if (step !== null && (!isInt(step) || step < 1)) {
+    throw pyError("ValueError", "Step for islice() must be a positive integer or None.");
+  }
+  const by = step === null ? 1 : Number(step);
+  const items = itItems(iterable);
+  const out = [];
+  for (let i = first; i < items.length && (last === null || i < last); i += by) out.push(items[i]);
+  return out;
+}
+
+/** `zip_longest(*iterables, fillvalue=None)`. */
+export function pyItZipLongest(fillvalue, ...iterables) {
+  const lists = iterables.map(itItems);
+  const longest = Math.max(0, ...lists.map((list) => list.length));
+  return Array.from({ length: longest }, (_, i) => tuple(lists.map((list) => (i < list.length ? list[i] : fillvalue))));
+}
+
+/** `pairwise(iterable)`: each item with the next. */
+export function pyItPairwise(iterable) {
+  const items = itItems(iterable);
+  return items.slice(1).map((item, i) => tuple([items[i], item]));
+}
+
+/** `batched(iterable, n, *, strict=False)`: tuples of `n`, the last perhaps shorter. */
+export function pyItBatched(iterable, n, strict = false) {
+  n = integer(n);
+  if (n < 1) throw pyError("ValueError", "n must be at least one");
+  const items = itItems(iterable);
+  const out = [];
+  for (let i = 0; i < items.length; i += n) {
+    const batch = items.slice(i, i + n);
+    if (truthy(strict) && batch.length < n) throw pyError("ValueError", "batched(): incomplete batch");
+    out.push(tuple(batch));
+  }
+  return out;
+}
+
+/** `compress(data, selectors)`: the items whose selector is true. */
+export function pyItCompress(data, selectors) {
+  const keep = itItems(selectors);
+  return itItems(data).filter((_, i) => i < keep.length && truthy(keep[i]));
+}
+
+/** `takewhile(predicate, iterable)`, `dropwhile(...)` and `filterfalse(...)`. */
+export function pyItTakewhile(predicate, iterable) {
+  const items = itItems(iterable);
+  const stop = items.findIndex((item) => !truthy(predicate(item)));
+  return stop < 0 ? items : items.slice(0, stop);
+}
+export function pyItDropwhile(predicate, iterable) {
+  const items = itItems(iterable);
+  const start = items.findIndex((item) => !truthy(predicate(item)));
+  return start < 0 ? [] : items.slice(start);
+}
+export function pyItFilterfalse(predicate, iterable) {
+  return itItems(iterable).filter((item) => !truthy(predicate === null ? item : predicate(item)));
+}
+
+/** `repeat(object, times)`. */
+export function pyItRepeat(object, times) {
+  return Array(Math.max(0, integer(times))).fill(object);
+}
+
+/** `functools.reduce(function, iterable[, initial])`. */
+export function pyFtReduce(func, iterable, initial) {
+  const items = itItems(iterable);
+  if (initial === undefined) {
+    if (!items.length) throw pyError("TypeError", "reduce() of empty iterable with no initial value");
+    initial = items.shift();
+  }
+  return items.reduce((total, item) => func(total, item), initial);
+}
+
 
 
 

@@ -752,7 +752,10 @@ impl<'a> Analyser<'a> {
 
     /// An argument of a standard-library function. A defaultdict's factory is
     /// a type, `defaultdict(list)`, which the runtime takes by its name.
-    fn library_arg(&self, function: &LibraryFunction, arg: &PyExpr) -> Result<Expr, CompileError> {
+    fn library_arg(&self, function: &LibraryFunction, param: &str, arg: &PyExpr) -> Result<Expr, CompileError> {
+        if let Some(&(_, _, arity, none)) = FUNCTION_PARAMS.iter().find(|(runtime, name, ..)| *runtime == function.runtime && *name == param) {
+            return self.function_value(function.name, arg, arity, none);
+        }
         if function.runtime != "pyColDefaultdict" {
             return self.expr(arg);
         }
@@ -771,6 +774,48 @@ impl<'a> Analyser<'a> {
                 arg.range().start(),
             )),
         }
+    }
+
+    /// A function given to a standard-library function, to be called with
+    /// `arity` arguments: a lambda of that many, a helper of this app, a
+    /// builtin, a `str` method for one, or `None` where `none` allows it.
+    fn function_value(&self, owner: &str, arg: &PyExpr, arity: usize, none: bool) -> Result<Expr, CompileError> {
+        let offset = arg.range().start();
+        let wrong = || {
+            let what = if arity == 1 { "a lambda of one argument, a builtin such as `len`, a method such as `str.upper`, or a function of this app" } else { "a lambda of two arguments, `max`, `min`, or a function of this app that takes two" };
+            CompileError::new(ErrorKind::LibraryCall { function: owner.to_string(), problem: format!("takes {what} here") }, offset)
+        };
+        if let PyExpr::NoneLiteral(_) = arg {
+            return if none { Ok(Expr::None) } else { Err(wrong()) };
+        }
+        let names: Vec<String> = (0..arity).map(|i| format!("__arg{}_{i}", self.locals.len())).collect();
+        if let PyExpr::Lambda(lambda) = arg {
+            let params: Vec<String> = match lambda.parameters.as_deref() {
+                Some(params)
+                    if params.args.len() == arity
+                        && params.args.iter().all(|param| param.default.is_none())
+                        && params.vararg.is_none()
+                        && params.kwarg.is_none()
+                        && params.posonlyargs.is_empty()
+                        && params.kwonlyargs.is_empty() =>
+                {
+                    params.args.iter().map(|param| param.parameter.name.to_string()).collect()
+                }
+                _ => return Err(wrong()),
+            };
+            let mut scope = self.with_local(&params[0], LocalKind::Value);
+            for param in &params[1..] {
+                scope = scope.with_local(param, LocalKind::Value);
+            }
+            return Ok(Expr::Function { body: Box::new(scope.expr(&lambda.body)?), params });
+        }
+        let reads: Vec<Expr> = names.iter().map(|name| Expr::VarRead(name.clone())).collect();
+        let body = if arity == 1 {
+            self.call_value(arg, reads[0].clone()).ok_or_else(wrong)??
+        } else {
+            self.call_value_two(arg, reads).ok_or_else(wrong)??
+        };
+        Ok(Expr::Function { params: names, body: Box::new(body) })
     }
 
     /// The standard-library module `expr` names, if the file imported it
@@ -806,12 +851,26 @@ impl<'a> Analyser<'a> {
                     .into(),
             ));
         }
-        // `gcd(12, 18, 24)`: any number, by position.
+        // `gcd(12, 18, 24)`: any number, by position; `product(a, b, repeat=2)`: and
+        // the keyword-only ones, which the runtime takes first.
         if function.variadic {
-            if !call.arguments.keywords.is_empty() {
-                return Err(problem("takes its arguments by position only".into()));
+            let mut named: Vec<Expr> = Vec::new();
+            for (param, default) in params {
+                let given = call.arguments.keywords.iter().find(|keyword| keyword.arg.as_deref() == Some(*param));
+                named.push(match (given, default) {
+                    (Some(keyword), _) => self.library_arg(function, param, &keyword.value)?,
+                    (None, Some(default)) => default_expr(*default),
+                    (None, None) => return Err(problem(format!("needs `{param}`"))),
+                });
             }
-            let mut args = Vec::with_capacity(call.arguments.args.len());
+            if let Some(keyword) = call.arguments.keywords.iter().find(|keyword| !params.iter().any(|(param, _)| keyword.arg.as_deref() == Some(*param))) {
+                return Err(match &keyword.arg {
+                    Some(name) if params.is_empty() => problem(format!("takes its arguments by position only, not `{name}=`")),
+                    Some(name) => problem(format!("has no argument `{name}` that spidder compiles")),
+                    None => problem("takes its arguments by name here, not unpacked with `**`".into()),
+                });
+            }
+            let mut args = named;
             for arg in call.arguments.args.iter() {
                 if matches!(arg, PyExpr::Starred(_)) {
                     return Err(problem("takes its arguments one by one here, not unpacked with `*`".into()));
@@ -847,11 +906,11 @@ impl<'a> Analyser<'a> {
             ));
         }
         let mut args: Vec<Option<Expr>> = params.iter().map(|_| None).collect();
-        for (slot, arg) in args.iter_mut().zip(call.arguments.args.iter()) {
+        for ((slot, arg), (param, _)) in args.iter_mut().zip(call.arguments.args.iter()).zip(params.iter()) {
             if matches!(arg, PyExpr::Starred(_)) {
                 return Err(problem("takes its arguments one by one here, not unpacked with `*`".into()));
             }
-            *slot = Some(self.library_arg(function, arg)?);
+            *slot = Some(self.library_arg(function, param, arg)?);
         }
         for keyword in call.arguments.keywords.iter() {
             let Some(name) = &keyword.arg else {
@@ -867,17 +926,13 @@ impl<'a> Analyser<'a> {
             if args[position].is_some() {
                 return Err(problem(format!("got two values for `{name}`")));
             }
-            args[position] = Some(self.library_arg(function, &keyword.value)?);
+            args[position] = Some(self.library_arg(function, name.as_str(), &keyword.value)?);
         }
         let mut bound = Vec::with_capacity(params.len());
         for ((param, default), arg) in params.iter().zip(args) {
             bound.push(match (arg, default) {
                 (Some(arg), _) => arg,
-                (None, Some(ParamDefault::Str(text))) => Expr::Str((*text).to_string()),
-                (None, Some(ParamDefault::False)) => Expr::Bool(false),
-                (None, Some(ParamDefault::True)) => Expr::Bool(true),
-                (None, Some(ParamDefault::None)) => Expr::None,
-                (None, Some(ParamDefault::Num(text))) => Expr::Num((*text).to_string()),
+                (None, Some(default)) => default_expr(*default),
                 (None, None) => return Err(problem(format!("needs `{param}`"))),
             });
         }
@@ -1056,6 +1111,19 @@ impl<'a> Analyser<'a> {
         Ok(self.truthy(self.expr(test)?))
     }
 
+}
+
+/// A parameter's default, as the value the runtime is given.
+fn default_expr(default: ParamDefault) -> Expr {
+    match default {
+        ParamDefault::Str(text) => Expr::Str(text.to_string()),
+        ParamDefault::False => Expr::Bool(false),
+        ParamDefault::True => Expr::Bool(true),
+        ParamDefault::None => Expr::None,
+        ParamDefault::Num(text) => Expr::Num(text.to_string()),
+        // `undefined` in JavaScript: the runtime tells it from `None`.
+        ParamDefault::Missing => Expr::Num("undefined".to_string()),
+    }
 }
 
 /// A standard-library value, such as `math.pi`, as an expression; `name`
