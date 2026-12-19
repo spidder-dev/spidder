@@ -1803,7 +1803,7 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 376 Rust tests
+cargo test                                        # 415 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 ./tests/run-browser.sh                            # 1429 checks in Chrome, both builds, and the lines below
 ./tests/run-browser.sh firefox                    # the same 1429 in Firefox (and `webkit`: Safari's engine)

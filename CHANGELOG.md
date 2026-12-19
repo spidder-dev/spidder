@@ -4,6 +4,70 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.17.0
+
+Python's standard library: `math`, `random`, `json`, `datetime`,
+`collections`, `itertools`, `functools`, `statistics`, `string` and `re`,
+each giving CPython's answers and errors, and shipped only where an app
+uses it. No app code needs to change: `pip install -U spidder`.
+
+### Added
+
+- **`import math`**: 44 functions (`sqrt`, `floor`, `log`, `sin`, `gcd`,
+  `factorial`, `isclose`, `fsum`...) and `pi`, `e`, `tau`, `inf`, `nan`. A
+  logarithm, root or sine may differ from CPython in its last binary digit,
+  as the browser's maths library is not the C one.
+- **`import random`**: CPython's own generator and steps, so after
+  `random.seed(42)` every call gives what CPython gives: `random`,
+  `randint`, `choice`, `choices`, `sample`, `shuffle` (on a list a helper
+  made) and the rest. `seed()` takes an int or None.
+- **`import json`**: `dumps` and `loads`, writing and reading what CPython
+  does, with `JSONDecodeError` at CPython's line and column, caught by
+  `except ValueError` too.
+- **`import datetime`**: `date`, `datetime`, `time`, `timedelta` and
+  `timezone`, with `today()`, `now()`, `fromisoformat()`, `strptime()`,
+  `strftime()`, `f"{day:%d %b}"`, arithmetic, comparison and sorting. Local
+  time is the browser's; a timezone is a fixed offset.
+- **`Counter` and `defaultdict`** from `collections`: dicts that answer a
+  missing key as Python does, with `most_common()` and Counter arithmetic.
+- **`itertools`** (`chain`, `groupby`, `combinations`, `permutations`,
+  `product`, `accumulate`, `batched` and more) and **`functools.reduce`**,
+  giving lists where CPython gives iterators, with lambdas, builtins or
+  helpers as their functions.
+- **`import statistics`**: `mean`, `median`, `mode`, `stdev`, `variance`,
+  `quantiles`, `correlation`, `linear_regression` and more, in exact
+  fractions as CPython's, so they agree to the last digit. **`import
+  string`**: its constants and `capwords()`.
+- **`import re`**: `search`, `match`, `fullmatch`, `findall`, `finditer`,
+  `sub` (with a template or a function), `split`, `compile` and Match
+  objects. A pattern is read as CPython reads it, with its errors at their
+  positions, and matches what it matches in Python: `\d`, `\w`, `\s` and
+  `\b` are Unicode's, `$` matches before a last newline. What JavaScript
+  cannot match, such as `(?>...)` and `a*+`, is an error that says so.
+- **`import module` and `import module as m`** for each, as well as `from
+  module import name`; `import urllib.parse` then `urllib.parse.quote()`
+  works too.
+
+An app that does not use a module ships none of its code: each of the
+examples, and the benchmark app, builds to the same bytes as with 0.16.0,
+apart from the two lines of `str()` below, which every app has. 957 calls
+are checked against CPython 3.14, errors and messages included
+(`tests/stdlib.mjs`); the README lists, module by module, where spidder
+differs.
+
+### Changed
+
+- **A float below 1e-4 shows as Python writes it**: `str(0.00001)` is
+  `1e-05`, not `0.00001`, and `1.5e-07` keeps its two exponent digits.
+- **`str(float("inf"))` is `inf`**, and `nan` is `nan`, not JavaScript's
+  `Infinity` and `NaN`. With the line above, this adds 191 bytes, 52 to 80
+  gzipped, to every app: the only growth for an app that uses none of the
+  new modules.
+- **`+` is Python's wherever a side's type is not known**: `day + 1`, or a
+  number plus a str from a helper, raises Python's `TypeError` rather than
+  joining them as JavaScript would. Where both sides are known numbers or
+  strs, `+` is JavaScript's own, as before.
+
 ## 0.16.0
 
 Bigger apps: imports from a shared folder, state that survives a save, HTML
