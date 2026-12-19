@@ -255,6 +255,14 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, out: &mut String) 
         out.push('\n');
     }
 
+    // `field = unique_id("field")`: a plain value, made once, before
+    // anything that may build an id from it.
+    for id in &ir.ids {
+        out.push_str(&crate::sourcemap::marker(id.at));
+        let prefix = if id.prefix.is_empty() { String::new() } else { js_string(&id.prefix) };
+        out.push_str(&format!("  const {} = __rt.uniqueId({prefix});\n", js_ident(&id.name)));
+    }
+
     for sig in &ir.signals {
         // Shared state: made once by the file that defines it.
         if sig.origin == Origin::Shared {

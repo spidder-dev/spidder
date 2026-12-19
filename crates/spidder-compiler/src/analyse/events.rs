@@ -183,6 +183,16 @@ impl<'a> Analyser<'a> {
         if callee.id.as_str() == "navigate" {
             return scope.navigate(call);
         }
+        // `focus(tab_id)`, unless the app has a `focus` of its own.
+        if callee.id.as_str() == "focus" && scope.spidders("focus") {
+            let [id] = call.arguments.args.as_ref() else {
+                return Err(CompileError::new(ErrorKind::FocusArity, call.range().start()));
+            };
+            if !call.arguments.keywords.is_empty() {
+                return Err(CompileError::new(ErrorKind::FocusArity, call.range().start()));
+            }
+            return Ok(Action::Focus { id: scope.expr(id)? });
+        }
         // `copy_text(text)`: a JavaScript function declared with `@js`.
         if let Some(function) = scope.js_of(call) {
             let args = scope.js_args(call, function)?;

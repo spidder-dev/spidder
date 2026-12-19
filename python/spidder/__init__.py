@@ -75,6 +75,7 @@ from .reactive import (
     delete,
     every,
     fetch,
+    focus,
     js,
     location,
     merge_classes,
@@ -86,6 +87,7 @@ from .reactive import (
     preview,
     put,
     state,
+    unique_id,
 )
 
 __version__ = "0.17.0"
@@ -108,6 +110,8 @@ __all__ = [
     "Router",
     "navigate",
     "location",
+    "unique_id",
+    "focus",
     "Element",
     "a",
     "button",

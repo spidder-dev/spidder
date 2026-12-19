@@ -641,6 +641,36 @@ pub enum ErrorKind {
     NavigateArity { found: usize },
 
     #[error(
+        "`unique_id()` gives one id: give it one name, `field = unique_id(\"field\")`"
+    )]
+    UniqueIdTarget,
+
+    #[error(
+        "`unique_id()` takes nothing, or a string to start the id with: \
+         `unique_id()` gives `sp3`, `unique_id(\"field\")` gives `field-sp3`"
+    )]
+    UniqueIdArgs,
+
+    #[error(
+        "`unique_id()` goes on a line of its own in a component's body, \
+         `field = unique_id(\"field\")`, where it runs once for each copy of the \
+         component. Then use the name: `input(id=field)`, `f\"{{field}}-error\"`"
+    )]
+    UniqueIdPlace,
+
+    #[error(
+        "`focus()` takes one id, the element's to focus: `focus(field)`, \
+         `focus(f\"{{tabs}}-{{index}}\")`"
+    )]
+    FocusArity,
+
+    #[error(
+        "`focus()` moves the keyboard focus when something happens, so it goes \
+         in an event handler: `on_keydown=lambda key: focus(next_id) if key == \"ArrowDown\" else None`"
+    )]
+    FocusPlace,
+
+    #[error(
         "`navigate()` takes only `replace=True` or `replace=False` besides the path, \
          e.g. `navigate(\"?q=\" + text, replace=True)`"
     )]

@@ -103,6 +103,14 @@ impl<'a> Analyser<'a> {
             {
                 CompileError::new(ErrorKind::SharedOutsideComponent { name: name.id.to_string() }, offset)
             }
+            // `input(id=unique_id())`: made once, on a line of the body.
+            PyExpr::Name(name) if name.id.as_str() == "unique_id" && self.spidders("unique_id") => {
+                CompileError::new(ErrorKind::UniqueIdPlace, offset)
+            }
+            // `focus(...)` outside a handler: it moves focus when something happens.
+            PyExpr::Name(name) if name.id.as_str() == "focus" && self.spidders("focus") => {
+                CompileError::new(ErrorKind::FocusPlace, offset)
+            }
             PyExpr::Name(name) => {
                 CompileError::new(ErrorKind::UnsupportedCall { name: name.id.to_string() }, offset)
             }
