@@ -4,6 +4,30 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.18.0
+
+Ids and keyboard focus, for components that screen readers and keyboards
+can use. No app code needs to change: `pip install -U spidder`.
+
+### Added
+
+- **`unique_id()`**, on a line of a component's body, gives each copy of
+  the component an id of its own, such as `field-sp1` and then
+  `field-sp2`, so an input can point at its error with
+  `aria_describedby`, or a tab at its panel, even when the component is
+  on the page twice. `unique_id("field")` puts `field` in front.
+- **`focus(id)`**, in a handler or `on_mount`, moves the keyboard focus to
+  the element with that id once the page shows what the handler changed,
+  so it can be an element the same handler made appear, as when arrow
+  keys move between tabs. No element with that id: nothing happens.
+- **Homepage, Documentation and Changelog links** on the PyPI page.
+
+An app that has its own `unique_id` or `focus` (a helper, an import, a
+prop or a `@js` function) keeps it. A release build ships each of the two
+only to an app that uses it: `unique_id` adds 47 bytes gzipped, `focus`
+70. Every example, and the benchmark app, builds to the same bytes as with
+0.17.0.
+
 ## 0.17.0
 
 Python's standard library: `math`, `random`, `json`, `datetime`,

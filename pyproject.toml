@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "spidder"
-version = "0.17.0"
+version = "0.18.0"
 description = "Build web UIs in pure Python. Compiled, surgical DOM, no virtual DOM."
 readme = "README.md"
 license = "MIT"
@@ -23,6 +23,9 @@ classifiers = [
 ]
 
 [project.urls]
+Homepage = "https://spidder.in"
+Documentation = "https://spidder.in/docs"
+Changelog = "https://spidder.in/changelog"
 Repository = "https://github.com/spidder-dev/spidder"
 
 # maturin ships the Rust compiler as programs inside the wheel (`spidder`, and
