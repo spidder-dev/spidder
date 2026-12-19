@@ -88,7 +88,7 @@ from .reactive import (
     state,
 )
 
-__version__ = "0.16.0"
+__version__ = "0.17.0"
 
 __all__ = [
     "component",
