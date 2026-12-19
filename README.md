@@ -361,6 +361,36 @@ A setter can be passed directly when the event gives a value:
 in order, and `... if test else ...` picks one. Submitting a form never
 reloads the page.
 
+### Ids and keyboard focus
+
+Screen readers need some elements tied together: a field to its error, a tab
+to its panel. HTML ties them by id, and an id must be unique on the page,
+even when a component is used twice. `unique_id()`, on a line of a
+component's body, gives one for each copy of the component:
+
+```python
+@component
+def Field(label: str, value: str, on_input: Callable[[str], None], error: str = ""):
+    field = unique_id("field")          # "field-sp1", then "field-sp2"
+    return div(children=[
+        input(value=value, on_input=on_input, aria_label=label,
+              aria_describedby=f"{field}-error" if error else None),
+        span(error, id=f"{field}-error") if error else None,
+    ])
+```
+
+`focus(id)` in a handler moves the keyboard focus to the element with that
+id, once the page shows what the handler changed, so it can be one the same
+handler made appear. Arrow keys between tabs, say:
+
+```python
+on_keydown=lambda key: (set_selected(i + 1), focus(f"{tabs}-{i + 1}"))
+if key == "ArrowRight" else None
+```
+
+No element has the id: nothing happens. A release build ships each of them
+only to an app that uses it: under 100 bytes gzipped.
+
 ## Everyday Python
 
 Arithmetic, the common builtins, string and dict methods, slices, unpacking

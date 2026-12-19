@@ -349,6 +349,7 @@ pub(super) fn action_js(action: &Action) -> String {
         Action::Cancel { function } => format!("{}.cancel()", js_ident(function)),
         Action::Navigate { to, replace: false } => format!("__rt.navigate({})", js(to)),
         Action::Navigate { to, replace: true } => format!("__rt.navigate({}, true)", js(to)),
+        Action::Focus { id } => format!("__rt.focus({})", js(id)),
     }
 }
 

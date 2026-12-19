@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder unique_id and focus</title>
+<div id="app"></div>
+<div id="second"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/ids.py and checks the ids unique_id() gives and
+  // where focus() moves the focus. With `?release`, the release bundle.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "ids.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { Ids } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const key = (el, name) => el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+
+  try {
+    const app = document.getElementById("app");
+    const unmount = mount(Ids, app, {});
+    const $ = (selector) => app.querySelector(selector);
+    const $$ = (selector) => [...app.querySelectorAll(selector)];
+
+    // unique_id(): one id per copy of a component.
+    const boxes = $$(".box");
+    const ids = boxes.map((box) => box.id);
+    check(/^field-sp\d+$/.test(ids[0]) && /^field-sp\d+$/.test(ids[1]), `unique_id("field") starts with the prefix (${ids})`);
+    check(ids[0] !== ids[1], "two copies of a component get different ids");
+    const plain = $$(".plain").map((el) => el.textContent);
+    check(plain.every((id) => /^sp\d+$/.test(id)) && plain[0] !== plain[1], `unique_id() alone gives sp and a number (${plain})`);
+    const all = [...ids, ...plain, ...$$(".tab").map((el) => el.id)];
+    check(new Set(all).size === all.length, "no two ids on the page are the same");
+
+    // An id built from one, in a computed value, points at its element.
+    const described = boxes.map((box) => document.getElementById(box.getAttribute("aria-describedby"))?.textContent);
+    check(described.join() === "Name is required,Not an email", `aria-describedby finds each field's own error (${described})`);
+
+    // focus() in a handler, at an element already on the page.
+    const tabs = $$(".tab");
+    tabs[0].focus();
+    key(tabs[0], "ArrowRight");
+    await wait(0);
+    check(document.activeElement === tabs[1], "focus() first, then the setter: the next tab has the focus");
+    check(tabs[1].tabIndex === 0 && tabs[0].tabIndex === -1, "and the setter ran: it is the one Tab stop");
+    key(tabs[1], "ArrowLeft");
+    await wait(0);
+    check(document.activeElement === tabs[0], "the setter first, then focus(): the previous tab has the focus");
+
+    // focus() at an element the same handler makes appear.
+    $(".before").click();
+    await wait(0);
+    check(document.activeElement === $(".revealed"), "focus() before the setter that shows the element: it has the focus");
+    $(".close").click();
+    await wait(0);
+    $(".after").click();
+    await wait(0);
+    check(document.activeElement === $(".revealed"), "focus() after the setter that shows the element: it has the focus");
+
+    // No element with that id: nothing happens, and nothing is thrown.
+    const errors = [];
+    window.addEventListener("error", (event) => errors.push(event.message));
+    $(".nowhere").focus();
+    $(".nowhere").click();
+    await wait(0);
+    check(document.activeElement === $(".nowhere") && errors.length === 0, "focus() at an id nobody has does nothing");
+
+    // focus() in on_mount.
+    const second = document.getElementById("second");
+    const unmountSecond = mount(Ids, second, { show_mounted: () => true });
+    await wait(0);
+    check(document.activeElement === second.querySelector(".mounted"), "focus() in on_mount focuses the new element");
+    const secondIds = [...second.querySelectorAll(".box")].map((box) => box.id);
+    check(secondIds.every((id) => !ids.includes(id)), `a second app gets ids of its own (${secondIds})`);
+    unmountSecond();
+    unmount();
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error?.stack || error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

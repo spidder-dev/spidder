@@ -308,6 +308,34 @@ def navigate(to: str, replace: bool = False) -> None:
     raise _declaration_only("navigate")
 
 
+def unique_id(prefix: str = "") -> str:
+    """An id no other element on the page has, made once for each copy of
+    the component, in its body::
+
+        field = unique_id("field")      # "field-sp1", then "field-sp2"
+        return label(
+            input(id=field, aria_describedby=f"{field}-error"),
+            span(error, id=f"{field}-error"),
+        )
+
+    Use it to tie elements together for screen readers (an error to its
+    field, a tab to its panel) and to say where ``focus()`` goes.
+    """
+    raise _declaration_only("unique_id")
+
+
+def focus(id: str) -> None:
+    """Move the keyboard focus to the element with ``id``, in an event
+    handler, once the page shows what the handler changed::
+
+        on_keydown=lambda key: (set_selected(i + 1), focus(f"{tabs}-{i + 1}"))
+        if key == "ArrowRight" else None
+
+    No element has the id: nothing happens.
+    """
+    raise _declaration_only("focus")
+
+
 def location() -> tuple[str, dict]:
     """The URL, as two live values: the path within the app and the query
     string, as a dict of its first values::

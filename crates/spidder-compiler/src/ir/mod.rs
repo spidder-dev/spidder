@@ -106,6 +106,19 @@ pub enum LifecycleKind {
     After(Expr),
 }
 
+/// `field = unique_id("field")` in a component body: an id no other element
+/// on the page has, made once for each copy of the component.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UniqueId {
+    /// The name it is bound to, read as a plain value.
+    pub name: String,
+    /// What the id starts with, to make it readable: `field-sp3`. Empty for
+    /// `unique_id()`, which gives `sp3`.
+    pub prefix: String,
+    /// Byte offset of the line in the Python source.
+    pub at: u32,
+}
+
 /// A fully analysed component, ready for code generation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComponentIR {
@@ -113,6 +126,8 @@ pub struct ComponentIR {
     /// Byte offset of the `def` in the Python source.
     pub at: u32,
     pub props: Vec<Prop>,
+    /// Its `unique_id()` values, made before anything else in the body.
+    pub ids: Vec<UniqueId>,
     pub signals: Vec<Signal>,
     pub fetches: Vec<Fetch>,
     pub sends: Vec<Send>,

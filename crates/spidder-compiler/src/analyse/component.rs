@@ -14,6 +14,7 @@ impl<'a> Analyser<'a> {
         let mut fetches = Vec::new();
         let mut sends = Vec::new();
         let mut lifecycle = Vec::new();
+        let mut ids = Vec::new();
 
         for stmt in &func.body {
             if root.is_some() {
@@ -59,6 +60,14 @@ impl<'a> Analyser<'a> {
                 {
                     let send = self.send(assign, signature)?;
                     sends.push(send);
+                }
+                // `field = unique_id("field")`: an id for this copy.
+                Stmt::Assign(assign)
+                    if call_to(&assign.value, "unique_id").is_some() && self.spidders("unique_id") =>
+                {
+                    let id = self.unique_id(assign, signature, &ids)?;
+                    self.locals.push((id.name.clone(), LocalKind::Value));
+                    ids.push(id);
                 }
                 // `total = sum(...)`: a computed value.
                 Stmt::Assign(assign) => {
@@ -111,6 +120,7 @@ impl<'a> Analyser<'a> {
             name: func.name.to_string(),
             at: func.name.range().start().to_u32(),
             props: signature.props(),
+            ids,
             // Shared values stay, so `explain` can show what reading one
             // writes; the file that defines them makes them. A setter alone
             // has nothing to show, and a shared name the component uses for
@@ -137,6 +147,41 @@ impl<'a> Analyser<'a> {
             lifecycle,
             root,
         })
+    }
+
+    /// Analyse `field = unique_id()` or `field = unique_id("field")`: one
+    /// name, and at most a string to start the id with.
+    fn unique_id(
+        &self,
+        assign: &ast::StmtAssign,
+        signature: &Signature,
+        ids: &[UniqueId],
+    ) -> Result<UniqueId, CompileError> {
+        let offset = assign.range().start();
+        let [PyExpr::Name(target)] = assign.targets.as_slice() else {
+            return Err(CompileError::new(ErrorKind::UniqueIdTarget, offset));
+        };
+        let call = call_to(&assign.value, "unique_id").expect("checked");
+        if !call.arguments.keywords.is_empty() || call.arguments.args.len() > 1 {
+            return Err(CompileError::new(ErrorKind::UniqueIdArgs, call.range().start()));
+        }
+        let prefix = match call.arguments.args.first() {
+            None => String::new(),
+            Some(PyExpr::StringLiteral(text)) => text.value.to_str().to_string(),
+            Some(other) => return Err(CompileError::new(ErrorKind::UniqueIdArgs, other.range().start())),
+        };
+        let name = target.id.to_string();
+        let at = target.range().start();
+        if signature.param(&name).is_some() {
+            return Err(CompileError::new(ErrorKind::PropShadowed { name }, at));
+        }
+        if self.signals.iter().any(|signal| signal.name == name || signal.setter == name)
+            || self.is_function(&name)
+            || ids.iter().any(|id| id.name == name)
+        {
+            return Err(CompileError::new(ErrorKind::ComputedRedefined { name }, at));
+        }
+        Ok(UniqueId { name, prefix, at: at.to_u32() })
     }
 
     /// Analyse `data, loading, error = fetch(url)`, with an optional fourth

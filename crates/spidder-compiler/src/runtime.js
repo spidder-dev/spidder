@@ -1122,6 +1122,33 @@ export function focusSoon(el) {
   if (OWNER) OWNER.push(() => giveFocusBack(previous, el));
 }
 
+/** How many ids `uniqueId` has given, so the next is new. */
+let LAST_ID = 0;
+
+/**
+ * `unique_id("field")` in a component body: an id no other element on the
+ * page has, made once for each copy of the component: `field-sp1`, then
+ * `field-sp2`. `sp` keeps it apart from ids written by hand.
+ */
+export function uniqueId(prefix = "") {
+  LAST_ID += 1;
+  return prefix ? `${prefix}-sp${LAST_ID}` : `sp${LAST_ID}`;
+}
+
+/**
+ * `focus(id)` in a handler: move the keyboard focus to the element with that
+ * id once the page shows what the handler changed, so it may be one the same
+ * handler made appear. No element has the id: nothing happens.
+ */
+export function focus(id) {
+  queueMicrotask(function focusNow() {
+    // Updates the handler queued are still to run: wait for them. A flush
+    // always finishes (`run` catches what an effect throws).
+    if (flushing) return queueMicrotask(focusNow);
+    document.getElementById(str(id))?.focus();
+  });
+}
+
 function giveFocusBack(previous, el) {
   const active = document.activeElement;
   // Only if focus is still in what is leaving: never steal it from elsewhere.

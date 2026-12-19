@@ -21,7 +21,7 @@ use crate::error::{CompileError, ErrorKind};
 use crate::ir::{
     Action, Arg, ArithOp, Definition, Builder, Builtin, Callback, Choice, CompareOp, ComponentIR, DictEntry, Expr, Fetch, Handler, Index,
     Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Origin, Prop, PropRole,
-    RequestOptions, Send, Signal, Use,
+    RequestOptions, Send, Signal, UniqueId, Use,
 };
 
 mod builtins;
@@ -698,6 +698,18 @@ impl<'a> Analyser<'a> {
     /// The component with this name.
     fn signature(&self, name: &str) -> Option<&'a Signature> {
         self.components.iter().find(|signature| signature.name == name && signature.is_component())
+    }
+
+    /// Whether `name` (`unique_id`, `focus`) is spidder's own: the app
+    /// neither defines it, imports it from elsewhere, nor has a prop or a
+    /// value by that name. An app that has one keeps it.
+    fn spidders(&self, name: &str) -> bool {
+        self.local(name).is_none()
+            && self.definition(name).is_none()
+            && !self.unresolved.iter().any(|(local, _)| local == name)
+            && !self.signals.iter().any(|signal| signal.name == name || signal.setter == name)
+            && !self.is_function(name)
+            && self.current.is_none_or(|current| current.param(name).is_none())
     }
 
     /// The helper or constant with this name, defined at the top of this
