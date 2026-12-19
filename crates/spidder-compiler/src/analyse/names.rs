@@ -125,6 +125,14 @@ impl LibraryFunction {
 
 const X: &[(&str, Option<ParamDefault>)] = &[("x", None)];
 const DATA: &[(&str, Option<ParamDefault>)] = &[("data", None)];
+const RE_SEARCH: &[(&str, Option<ParamDefault>)] = &[("pattern", None), ("string", None), ("flags", Some(ParamDefault::Num("0")))];
+const RE_SUB: &[(&str, Option<ParamDefault>)] = &[
+    ("pattern", None),
+    ("repl", None),
+    ("string", None),
+    ("count", Some(ParamDefault::Num("0"))),
+    ("flags", Some(ParamDefault::Num("0"))),
+];
 const XY: &[(&str, Option<ParamDefault>)] = &[("x", None), ("y", None)];
 
 /// Python's own functions that spidder compiles, from the modules that
@@ -365,6 +373,22 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
         &[("data", None), ("n", Some(ParamDefault::Num("4"))), ("method", Some(ParamDefault::Str("exclusive")))],
     )
     .positional(1),
+    // `re`: Python's patterns, as JavaScript regexes that match what they match.
+    LibraryFunction::new("re", "compile", "pyReCompile", &[("pattern", None), ("flags", Some(ParamDefault::Num("0")))]),
+    LibraryFunction::new("re", "search", "pyReSearch", RE_SEARCH),
+    LibraryFunction::new("re", "match", "pyReMatch", RE_SEARCH),
+    LibraryFunction::new("re", "fullmatch", "pyReFullmatch", RE_SEARCH),
+    LibraryFunction::new("re", "findall", "pyReFindall", RE_SEARCH),
+    LibraryFunction::new("re", "finditer", "pyReFinditer", RE_SEARCH),
+    LibraryFunction::new("re", "sub", "pyReSub", RE_SUB),
+    LibraryFunction::new("re", "subn", "pyReSubn", RE_SUB),
+    LibraryFunction::new(
+        "re",
+        "split",
+        "pyReSplit",
+        &[("pattern", None), ("string", None), ("maxsplit", Some(ParamDefault::Num("0"))), ("flags", Some(ParamDefault::Num("0")))],
+    ),
+    LibraryFunction::new("re", "escape", "pyReEscape", &[("pattern", None)]),
     // `string`.
     LibraryFunction::new("string", "capwords", "pyStringCapwords", &[("s", None), ("sep", Some(ParamDefault::None))]),
     // `collections`: dicts with Python's answer for a missing key.
@@ -404,6 +428,9 @@ pub(super) const FUNCTION_PARAMS: &[(&str, &str, usize, bool)] = &[
 pub(super) const LIBRARY_METHODS: &[&str] = &[
     "isoformat", "strftime", "weekday", "isoweekday", "toordinal", "ctime", "replace", "date", "time", "timetz",
     "timestamp", "utcoffset", "tzname", "dst", "astimezone", "total_seconds", "most_common", "total", "elements",
+    // A compiled pattern's, and a match's.
+    "search", "match", "fullmatch", "findall", "finditer", "sub", "subn", "group", "groups", "groupdict", "start", "end",
+    "span", "expand",
 ];
 
 /// A value from Python's standard library: `from math import pi`.
@@ -419,8 +446,9 @@ pub(super) struct LibraryConstant {
 pub(super) enum ConstantValue {
     Num(&'static str),
     Float(&'static str),
-    /// An exception type, named in `except`: `json.JSONDecodeError`.
-    Error,
+    /// An exception type, named in `except`, by the name the runtime gives
+    /// it: `json.JSONDecodeError`, and `re.error`, which is a `PatternError`.
+    Error(&'static str),
     /// A value a runtime function gives: `timezone.utc`.
     Call(&'static str),
     /// A str: `string.digits`.
@@ -433,12 +461,29 @@ pub(super) const LIBRARY_CONSTANTS: &[LibraryConstant] = &[
     LibraryConstant { module: "math", name: "tau", value: ConstantValue::Num("6.283185307179586") },
     LibraryConstant { module: "math", name: "inf", value: ConstantValue::Float("inf") },
     LibraryConstant { module: "math", name: "nan", value: ConstantValue::Float("nan") },
-    LibraryConstant { module: "json", name: "JSONDecodeError", value: ConstantValue::Error },
+    LibraryConstant { module: "json", name: "JSONDecodeError", value: ConstantValue::Error("JSONDecodeError") },
     LibraryConstant { module: "datetime", name: "timezone.utc", value: ConstantValue::Call("pyDtUtc") },
     LibraryConstant { module: "datetime", name: "UTC", value: ConstantValue::Call("pyDtUtc") },
     LibraryConstant { module: "datetime", name: "MINYEAR", value: ConstantValue::Num("1") },
     LibraryConstant { module: "datetime", name: "MAXYEAR", value: ConstantValue::Num("9999") },
-    LibraryConstant { module: "statistics", name: "StatisticsError", value: ConstantValue::Error },
+    LibraryConstant { module: "statistics", name: "StatisticsError", value: ConstantValue::Error("StatisticsError") },
+    LibraryConstant { module: "re", name: "error", value: ConstantValue::Error("PatternError") },
+    LibraryConstant { module: "re", name: "PatternError", value: ConstantValue::Error("PatternError") },
+    LibraryConstant { module: "re", name: "NOFLAG", value: ConstantValue::Num("0") },
+    LibraryConstant { module: "re", name: "I", value: ConstantValue::Num("2") },
+    LibraryConstant { module: "re", name: "IGNORECASE", value: ConstantValue::Num("2") },
+    LibraryConstant { module: "re", name: "L", value: ConstantValue::Num("4") },
+    LibraryConstant { module: "re", name: "LOCALE", value: ConstantValue::Num("4") },
+    LibraryConstant { module: "re", name: "M", value: ConstantValue::Num("8") },
+    LibraryConstant { module: "re", name: "MULTILINE", value: ConstantValue::Num("8") },
+    LibraryConstant { module: "re", name: "S", value: ConstantValue::Num("16") },
+    LibraryConstant { module: "re", name: "DOTALL", value: ConstantValue::Num("16") },
+    LibraryConstant { module: "re", name: "U", value: ConstantValue::Num("32") },
+    LibraryConstant { module: "re", name: "UNICODE", value: ConstantValue::Num("32") },
+    LibraryConstant { module: "re", name: "X", value: ConstantValue::Num("64") },
+    LibraryConstant { module: "re", name: "VERBOSE", value: ConstantValue::Num("64") },
+    LibraryConstant { module: "re", name: "A", value: ConstantValue::Num("256") },
+    LibraryConstant { module: "re", name: "ASCII", value: ConstantValue::Num("256") },
     LibraryConstant { module: "string", name: "ascii_lowercase", value: ConstantValue::Str("abcdefghijklmnopqrstuvwxyz") },
     LibraryConstant { module: "string", name: "ascii_uppercase", value: ConstantValue::Str("ABCDEFGHIJKLMNOPQRSTUVWXYZ") },
     LibraryConstant {
@@ -545,6 +590,10 @@ pub(super) fn call_kind(function: &str) -> Kind {
         "pyStatMultimode" | "pyStatQuantiles" => Kind::List,
         "pyStatLinearRegression" => Kind::Tuple,
         "pyStatMode" | "pyStatMedian" | "pyStatMedianLow" | "pyStatMedianHigh" => Kind::Unknown,
+        "pyReFindall" | "pyReFinditer" | "pyReSplit" => Kind::List,
+        "pyReSubn" => Kind::Tuple,
+        // A match is a Match or None; a pattern is a Pattern.
+        "pyReSearch" | "pyReMatch" | "pyReFullmatch" | "pyReCompile" => Kind::Unknown,
         "pyAsdict" => Kind::Dict,
         _ => Kind::Scalar,
     }

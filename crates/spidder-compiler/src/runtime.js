@@ -2417,6 +2417,8 @@ export function pyTitle(text) {
 
 /** `str.split()`: on whitespace by default, dropping empty parts. */
 export function pySplit(text, separator = null, limit = -1) {
+  // `pattern.split(text)`: a compiled pattern's split.
+  if (isRecord(text)) return pyMethod(text, "split", [...arguments].slice(1), {}); // record hook
   receiver(text, "str", "split");
   limit = integer(limit);
   if (separator === null || separator === undefined) {
@@ -4951,6 +4953,728 @@ export function pyStatQuantiles(data, n = 4, method = "exclusive") {
 export function pyStringCapwords(s, sep = null) {
   return pyJoin(sep === null ? " " : sep, pySplit(s, sep).map((word) => pyCapitalize(word)));
 }
+// --- re ----------------------------------------------------------------------
+//
+// `import re`, as CPython's re: a Python pattern is read as CPython's parser
+// reads it, with its errors at their positions, and written as a JavaScript
+// regex that matches what Python's matches. Nothing passes through as it is
+// where the two differ: `\d`, `\w`, `\s` and `\b` are Unicode's, as Python's
+// are; `$` also matches before a last newline; `.` matches `\r`; `{` may be a
+// plain character; positions count characters, not UTF-16 units. What
+// JavaScript cannot match (atomic groups, possessive repeats, a scoped
+// IGNORECASE, conditionals) is an error that says so. `match`, `search`,
+// `findall`, `sub`, `split` and the rest follow CPython's, empty matches
+// included.
+
+const RE_FLAGS = { i: 2, L: 4, m: 8, s: 16, u: 32, x: 64, a: 256 };
+const RE_NAMES = [[2, "IGNORECASE"], [4, "LOCALE"], [8, "MULTILINE"], [16, "DOTALL"], [64, "VERBOSE"], [256, "ASCII"]];
+const RE_SPACE = " \\t\\n\\r\\f\\v\\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const reError = (message, at) => pyError("PatternError", at === undefined ? message : `${message} at position ${at}`);
+
+/** A code point as a JavaScript regex writes it, safely, in or out of a class. */
+const reChar = (char) => (/[A-Za-z0-9_ ]/.test(char) ? char : `\\u{${char.codePointAt(0).toString(16)}}`);
+
+/** Python's pattern, as JavaScript's: { source, flags, groups, names }. */
+function reTranslate(pattern, flags) {
+  const chars = [...pattern];
+  let at = 0;
+  let groups = 0;
+  const names = {};
+  const open = new Set();
+  let global = flags;
+  const ascii = () => global & RE_FLAGS.a;
+  const word = () => (ascii() ? "A-Za-z0-9_" : "\\p{L}\\p{N}_");
+  const digit = () => (ascii() ? "0-9" : "\\p{Nd}");
+  const space = () => (ascii() ? " \\t\\n\\r\\f\\v" : RE_SPACE);
+  const peek = (k = 0) => chars[at + k];
+  const isName = (name) => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(name);
+  // What the pattern ignores between items: `(?#...)` comments, and with VERBOSE, spaces and `#` comments.
+  const skipVerbose = (verbose) => {
+    for (;;) {
+      if (peek() === "(" && peek(1) === "?" && peek(2) === "#") {
+        const start = at;
+        while (at < chars.length && peek() !== ")") at++;
+        if (peek() !== ")") throw reError("missing ), unterminated comment", start);
+        at++;
+        continue;
+      }
+      if (!verbose) return;
+      while (at < chars.length && /\s/.test(peek())) at++;
+      if (peek() !== "#") return;
+      while (at < chars.length && peek() !== "\n") at++;
+    }
+  };
+  // Whether the pattern at `at` is a repeat in braces, `{2}`, `{,3}`, `{,}`: not `{}` or `{3`.
+  const braces = () => {
+    const found = /^\{(\d*)(,\d*)?\}/.exec(chars.slice(at, at + 40).join(""));
+    return Boolean(found) && !(found[1] === "" && found[2] === undefined);
+  };
+  // An escape, `\` at `start`: a code point, or a set or an assertion by name.
+  const escape = (start, inClass) => {
+    at++;
+    const c = peek();
+    if (c === undefined) throw reError("bad escape (end of pattern)", start);
+    at++;
+    const simple = { a: "\x07", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", "\\": "\\" };
+    if (Object.hasOwn(simple, c)) return { char: simple[c] };
+    if (inClass && c === "b") return { char: "\b" };
+    if ("dDsSwW".includes(c)) return { set: c };
+    if (!inClass && "AZbB".includes(c)) return { assert: c };
+    if (c === "x" || c === "u" || c === "U") {
+      const size = { x: 2, u: 4, U: 8 }[c];
+      const hex = chars.slice(at, at + size).join("");
+      if (!new RegExp(`^[0-9a-fA-F]{${size}}$`).test(hex)) throw reError(`incomplete escape \\${c}${hex.match(/^[0-9a-fA-F]*/)[0]}`, start);
+      at += size;
+      const code = parseInt(hex, 16);
+      if (code > 0x10ffff) throw reError(`bad escape \\${c}${hex}`, start);
+      return { char: String.fromCodePoint(code) };
+    }
+    if (c === "N") throw reError("spidder does not compile \\N{...} names: write the character itself", start);
+    if (c === "0" || (/[0-7]/.test(c) && /[0-7]/.test(peek() ?? "") && /[0-7]/.test(peek(1) ?? "")) || (inClass && /[0-7]/.test(c))) {
+      let digits = c;
+      while (digits.length < 3 && /[0-7]/.test(peek() ?? "")) digits += chars[at++];
+      const code = parseInt(digits, 8);
+      if (code > 0o377) throw reError(`octal escape value \\${digits} outside of range 0-0o377`, start);
+      return { char: String.fromCodePoint(code) };
+    }
+    if (/[0-9]/.test(c)) {
+      if (inClass) throw reError(`bad escape \\${c}`, start);
+      let digits = c;
+      if (/[0-9]/.test(peek() ?? "")) digits += chars[at++];
+      const group = Number(digits);
+      if (group > groups || group === 0) throw reError(`invalid group reference ${group}`, start + 1);
+      if (open.has(group)) throw reError("cannot refer to an open group", start);
+      return { ref: group };
+    }
+    if (/[A-Za-z]/.test(c)) throw reError(`bad escape \\${c}`, start);
+    return { char: c };
+  };
+  // The JavaScript for a set by its letter, as a class's contents (`positive`), or whole.
+  const setBody = (letter) => ({ d: digit(), s: space(), w: word() })[letter.toLowerCase()];
+  const assertion = (letter) => {
+    const w = `[${word()}]`;
+    return {
+      A: "(?<![\\s\\S])",
+      Z: "(?![\\s\\S])",
+      b: `(?:(?<=${w})(?!${w})|(?<!${w})(?=${w}))`,
+      B: `(?:(?<=${w})(?=${w})|(?<!${w})(?!${w}))`,
+    }[letter];
+  };
+  const charClass = (start) => {
+    at++;
+    let negated = false;
+    if (peek() === "^") {
+      negated = true;
+      at++;
+    }
+    let positive = "";
+    const negative = [];
+    let first = true;
+    for (;;) {
+      if (at >= chars.length) throw reError("unterminated character set", start);
+      if (peek() === "]" && !first) {
+        at++;
+        break;
+      }
+      first = false;
+      const itemAt = at;
+      const item = peek() === "\\" ? escape(at, true) : { char: chars[at++] };
+      if (item.set) {
+        if (peek() === "-" && peek(1) !== "]" && peek(1) !== undefined) {
+          at++;
+          if (peek() === "\\") escape(at, true);
+          else at++;
+          throw reError(`bad character range ${chars.slice(itemAt, at).join("")}`, itemAt);
+        }
+        if (item.set === item.set.toLowerCase()) positive += setBody(item.set);
+        else negative.push(setBody(item.set));
+        continue;
+      }
+      if (peek() === "-" && peek(1) !== "]" && peek(1) !== undefined) {
+        at++;
+        const endAt = at;
+        const end = peek() === "\\" ? escape(at, true) : { char: chars[at++] };
+        if (end.set) throw reError(`bad character range ${chars.slice(itemAt, at).join("")}`, itemAt);
+        if (end.char.codePointAt(0) < item.char.codePointAt(0)) {
+          throw reError(`bad character range ${chars.slice(itemAt, at).join("")}`, itemAt);
+        }
+        void endAt;
+        positive += `${reChar(item.char)}-${reChar(end.char)}`;
+      } else {
+        positive += reChar(item.char);
+      }
+    }
+    if (!negative.length) return negated ? (positive ? `[^${positive}]` : "[\\s\\S]") : positive ? `[${positive}]` : "[^\\s\\S]";
+    if (!negated) return `(?:${[positive && `[${positive}]`, ...negative.map((set) => `[^${set}]`)].filter(Boolean).join("|")})`;
+    return `${positive ? `(?![${positive}])` : ""}${negative.slice(0, -1).map((set) => `(?=[${set}])`).join("")}[${negative.at(-1)}]`;
+  };
+  // A repeat after an item at `itemAt`, if there is one: `*`, `+`, `?`, `{m,n}`, lazy or not.
+  const repeat = () => {
+    const c = peek();
+    if (c === "*" || c === "+" || c === "?") {
+      at++;
+      return c;
+    }
+    if (c !== "{") return null;
+    const found = /^\{(\d*)(?:(,)(\d*))?\}/.exec(chars.slice(at, at + 40).join(""));
+    if (!found || (found[1] === "" && found[2] === undefined)) return null;
+    const [whole, low, comma, high] = found;
+    if (low !== "" && high !== undefined && high !== "" && Number(high) < Number(low)) {
+      throw reError("min repeat greater than max repeat", at + 1);
+    }
+    at += [...whole].length;
+    return `{${low || 0}${comma ? "," : ""}${high ?? ""}}`;
+  };
+  const sequence = (local) => {
+    let out = "";
+    for (;;) {
+      skipVerbose(local & RE_FLAGS.x);
+      const c = peek();
+      if (c === undefined || c === "|" || c === ")") return out;
+      const itemAt = at;
+      let item;
+      let repeatable = true;
+      if (c === "*" || c === "+" || c === "?" || (c === "{" && braces())) {
+        throw reError("nothing to repeat", itemAt);
+      }
+      if (c === "(") item = group(local);
+      else if (c === "[") item = charClass(at);
+      else if (c === ".") {
+        at++;
+        item = local & RE_FLAGS.s ? "[\\s\\S]" : "[^\\n]";
+      } else if (c === "^") {
+        at++;
+        item = local & RE_FLAGS.m ? "(?<![^\\n])" : "(?<![\\s\\S])";
+        repeatable = false;
+      } else if (c === "$") {
+        at++;
+        item = local & RE_FLAGS.m ? "(?=\\n|(?![\\s\\S]))" : "(?=\\n?(?![\\s\\S]))";
+        repeatable = false;
+      } else if (c === "\\") {
+        const found = escape(at, false);
+        if (found.assert) {
+          item = assertion(found.assert);
+          repeatable = false;
+        } else if (found.set) {
+          const body = setBody(found.set);
+          item = found.set === found.set.toLowerCase() ? `[${body}]` : `[^${body}]`;
+        } else if (found.ref) item = `(?:\\${found.ref})`;
+        else item = reChar(found.char);
+      } else {
+        at++;
+        item = reChar(c);
+      }
+      if (item.lookaround) item = item.lookaround;
+      skipVerbose(local & RE_FLAGS.x);
+      const repeatAt = at;
+      const times = repeat();
+      if (times !== null) {
+        if (!repeatable) throw reError("nothing to repeat", repeatAt);
+        let lazy = "";
+        if (peek() === "?") {
+          at++;
+          lazy = "?";
+        } else if (peek() === "+") {
+          throw reError("spidder does not compile possessive repeats such as `a*+`", at);
+        }
+        skipVerbose(local & RE_FLAGS.x);
+        if (peek() === "*" || peek() === "+" || peek() === "?" || (peek() === "{" && braces())) {
+          throw reError("multiple repeat", at);
+        }
+        item = `(?:${item})${times}${lazy}`;
+      }
+      out += item;
+    }
+  };
+  const alternation = (local) => {
+    const parts = [sequence(local)];
+    while (peek() === "|") {
+      at++;
+      parts.push(sequence(local));
+    }
+    return parts.join("|");
+  };
+  const group = (local) => {
+    const start = at;
+    at++;
+    if (peek() !== "?") {
+      const number = ++groups;
+      open.add(number);
+      const body = alternation(local);
+      if (peek() !== ")") throw reError("missing ), unterminated subpattern", start);
+      at++;
+      open.delete(number);
+      return `(${body})`;
+    }
+    at++;
+    const kind = peek();
+    if (kind === undefined) throw reError("unexpected end of pattern", at);
+    const close = (body) => {
+      if (peek() !== ")") throw reError("missing ), unterminated subpattern", start);
+      at++;
+      return body;
+    };
+    if (kind === ":") {
+      at++;
+      return close(`(?:${alternation(local)})`);
+    }
+    if (kind === "P") {
+      at++;
+      if (peek() === "<") {
+        at++;
+        const nameAt = at;
+        let name = "";
+        while (at < chars.length && peek() !== ">") name += chars[at++];
+        if (peek() !== ">") throw reError("missing >, unterminated name", nameAt);
+        if (!name) throw reError("missing group name", nameAt);
+        if (!isName(name)) throw reError(`bad character in group name ${repr(name)}`, nameAt);
+        at++;
+        const number = ++groups;
+        if (Object.hasOwn(names, name)) {
+          throw reError(`redefinition of group name ${repr(name)} as group ${number}; was group ${names[name]}`, nameAt);
+        }
+        names[name] = number;
+        open.add(number);
+        const body = alternation(local);
+        open.delete(number);
+        return close(`(?<${name}>${body})`);
+      }
+      if (peek() === "=") {
+        at++;
+        const nameAt = at;
+        let name = "";
+        while (at < chars.length && peek() !== ")") name += chars[at++];
+        if (!name) throw reError("missing group name", nameAt);
+        if (!isName(name)) throw reError(`bad character in group name ${repr(name)}`, nameAt);
+        if (!Object.hasOwn(names, name)) throw reError(`unknown group name ${repr(name)}`, nameAt);
+        if (open.has(names[name])) throw reError("cannot refer to an open group", nameAt);
+        return close(`(?:\\k<${name}>)`);
+      }
+      throw reError(`unknown extension ?P${peek() ?? ""}`, start + 1);
+    }
+    if (kind === "=" || kind === "!") {
+      at++;
+      return { lookaround: close(`(?${kind}${alternation(local)})`) };
+    }
+    if (kind === "<") {
+      at++;
+      const which = peek();
+      if (which !== "=" && which !== "!") throw reError(`unknown extension ?<${which ?? ""}`, start + 1);
+      at++;
+      return { lookaround: close(`(?<${which}${alternation(local)})`) };
+    }
+    if (kind === "#") {
+      while (at < chars.length && peek() !== ")") at++;
+      if (peek() !== ")") throw reError("missing ), unterminated comment", start);
+      at++;
+      return "";
+    }
+    if (kind === ">") throw reError("spidder does not compile atomic groups `(?>...)`", start);
+    if (kind === "(") {
+      at++;
+      let ref = "";
+      while (at < chars.length && peek() !== ")") ref += chars[at++];
+      if (/^\d+$/.test(ref) && Number(ref) > groups) throw reError(`invalid group reference ${Number(ref)}`, start + 3);
+      throw reError("spidder does not compile conditional groups `(?(1)...)`", start);
+    }
+    if (/[aiLmsux-]/.test(kind)) {
+      let [on, off, removing] = [0, 0, false];
+      while (/[aiLmsux-]/.test(peek() ?? "")) {
+        const letter = chars[at++];
+        if (letter === "-") {
+          removing = true;
+          continue;
+        }
+        if (letter === "L") throw reError("bad inline flags: cannot use 'L' flag with a str pattern", at - 1);
+        if (removing) off |= RE_FLAGS[letter];
+        else on |= RE_FLAGS[letter];
+      }
+      if (peek() === ")") throw reError("global flags not at the start of the expression", start);
+      if (peek() !== ":") throw reError(peek() === undefined ? "missing -, : or )" : `unknown flag`, at);
+      if ((on | off) & RE_FLAGS.i) throw reError("spidder does not compile IGNORECASE for part of a pattern: give re.IGNORECASE for all of it", start);
+      at++;
+      return close(`(?:${alternation((local | on) & ~off)})`);
+    }
+    throw reError(`unknown extension ?${kind}`, start + 1);
+  };
+  // Global inline flags come first: `(?i)`, `(?x)`, one group or more.
+  let source = "";
+  for (;;) {
+    const found = /^\(\?([aiLmsux]+)\)/.exec(chars.slice(at, at + 12).join(""));
+    if (!found) break;
+    for (const letter of found[1]) {
+      if (letter === "L") throw reError("bad inline flags: cannot use 'L' flag with a str pattern", at + found[0].length - 1);
+      global |= RE_FLAGS[letter];
+    }
+    if ((global & RE_FLAGS.a) && (global & RE_FLAGS.u)) {
+      throw reError("bad inline flags: flags 'a', 'u' and 'L' are incompatible", at + found[0].length - 1);
+    }
+    at += found[0].length;
+  }
+  if (global & RE_FLAGS.L) throw pyError("ValueError", "cannot use LOCALE flag with a str pattern");
+  if ((global & RE_FLAGS.a) && (flags & RE_FLAGS.u)) throw pyError("ValueError", "ASCII and UNICODE flags are incompatible");
+  source += alternation(global);
+  while (peek() === ")") throw reError("unbalanced parenthesis", at);
+  return { source, flags: global | (global & RE_FLAGS.a ? 0 : RE_FLAGS.u), groups, names };
+}
+
+
+/** The compiled patterns, by pattern and flags, as CPython keeps up to 512. */
+const RE_CACHE = new Map();
+
+/** A str pattern compiled: a `re.Pattern` record, with its JavaScript regex. */
+function reCompile(pattern, flags) {
+  if (pattern instanceof RePattern) {
+    if (flags) throw pyError("ValueError", "cannot process flags argument with a compiled pattern");
+    return pattern;
+  }
+  if (typeof pattern !== "string") throw pyError("TypeError", "first argument must be string or compiled pattern");
+  flags = integer(flags);
+  if (flags & RE_FLAGS.L) throw pyError("ValueError", "cannot use LOCALE flag with a str pattern");
+  if ((flags & RE_FLAGS.a) && (flags & RE_FLAGS.u)) throw pyError("ValueError", "ASCII and UNICODE flags are incompatible");
+  const key = `${flags}:${pattern}`;
+  const known = RE_CACHE.get(key);
+  if (known) return known;
+  const made = reTranslate(pattern, flags);
+  const regex = new RegExp(made.source, made.flags & RE_FLAGS.i ? "udgi" : "udg");
+  const compiled = Object.freeze(Object.assign(new RePattern(), {
+    pattern,
+    flags: made.flags,
+    groups: made.groups,
+    groupindex: { ...made.names },
+    regex,
+    names: Object.keys(made.names),
+  }));
+  if (RE_CACHE.size >= 512) RE_CACHE.clear();
+  RE_CACHE.set(key, compiled);
+  return compiled;
+}
+
+/** A str to search, checked as CPython checks it. */
+function reSubject(text) {
+  if (typeof text !== "string") throw pyError("TypeError", `expected string or bytes-like object, got '${typeOf(text)}'`);
+  return text;
+}
+
+/** UTF-16 positions in `text` as character positions: the same when it has no pair of surrogates. */
+function rePositions(text) {
+  if (!/[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(text)) return (i) => i;
+  const map = new Uint32Array(text.length + 1);
+  let count = 0;
+  for (let i = 0; i < text.length; i++) {
+    map[i] = count;
+    const code = text.charCodeAt(i);
+    if (code < 0xd800 || code > 0xdbff || i + 1 >= text.length) count++;
+  }
+  map[text.length] = count;
+  return (i) => map[i];
+}
+
+/** A character position in `text` as a UTF-16 one. */
+const reUnits = (text, position) => [...text].slice(0, position).join("").length;
+
+/**
+ * The matches of `compiled` in `text`, from `start` (UTF-16) and up to
+ * `end`: one, at `start` if `sticky`, or all, as CPython's finditer
+ * finds them, an empty match moving on one character.
+ */
+function reExec(compiled, text, { start = 0, end = text.length, sticky = false, whole = false, all = false } = {}) {
+  let regex = compiled.regex;
+  if (whole) regex = new RegExp(`(?:${regex.source})(?![\\s\\S])`, regex.flags);
+  const subject = end < text.length ? text.slice(0, end) : text;
+  const found = [];
+  regex.lastIndex = start;
+  while (regex.lastIndex <= subject.length) {
+    const at = regex.lastIndex;
+    const match = regex.exec(subject);
+    if (!match || (sticky && match.index !== at)) break;
+    found.push(reMatch(compiled, text, match));
+    if (!all) break;
+    if (match[0] === "") regex.lastIndex = match.index + (subject.codePointAt(match.index) > 0xffff ? 2 : 1);
+    if (regex.lastIndex > subject.length) break;
+  }
+  regex.lastIndex = 0;
+  return found;
+}
+
+/** A `re.Match`: its groups' text and character spans. */
+function reMatch(compiled, text, match) {
+  const position = rePositions(text);
+  const spans = match.indices.map((span) => (span ? [position(span[0]), position(span[1])] : [-1, -1]));
+  let lastindex = null;
+  for (let i = 1; i < match.length; i++) if (match[i] !== undefined && (lastindex === null || match.indices[i][1] >= match.indices[lastindex][1])) lastindex = i;
+  const values = [...match].map((value) => value ?? null);
+  const made = Object.assign(new ReMatch(), {
+    string: text,
+    re: compiled,
+    pos: 0,
+    endpos: [...text].length,
+    lastindex,
+    lastgroup: lastindex === null ? null : compiled.names.find((name) => compiled.groupindex[name] === lastindex) ?? null,
+  });
+  Object.defineProperties(made, {
+    values: { value: values },
+    spans: { value: spans },
+  });
+  // `m["word"]`: a named group, read as a key.
+  for (const name of compiled.names) {
+    if (!(name in made)) Object.defineProperty(made, name, { value: values[compiled.groupindex[name]] });
+  }
+  return Object.freeze(made);
+}
+
+/** A group's number, from its number or name, as CPython finds it. */
+function reGroup(m, group) {
+  const number = typeof group === "string" ? m.re.groupindex[group] : isInt(group) && typeof group !== "boolean" ? Number(group) : undefined;
+  if (number === undefined || number < 0 || number > m.re.groups) throw pyError("IndexError", "no such group");
+  return number;
+}
+
+/** `m.expand(template)`, and `re.sub`'s template: `\1`, `\g<name>`, `\n`, as CPython reads them. */
+function reExpand(template, m) {
+  const chars = [...template];
+  let out = "";
+  for (let i = 0; i < chars.length; i++) {
+    if (chars[i] !== "\\") {
+      out += chars[i];
+      continue;
+    }
+    const start = i;
+    const c = chars[++i];
+    if (c === undefined) throw reError("bad escape (end of pattern)", start);
+    if (c === "g") {
+      if (chars[i + 1] !== "<") throw reError("missing <", i + 1);
+      const close = chars.indexOf(">", i + 2);
+      if (close < 0) throw reError("missing >, unterminated name", i + 2);
+      const name = chars.slice(i + 2, close).join("");
+      if (!name) throw reError("missing group name", i + 2);
+      let number;
+      if (/^\d+$/.test(name)) {
+        number = Number(name);
+        if (number > m.re.groups) throw reError(`invalid group reference ${number}`, i + 2);
+      } else if (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name)) {
+        if (!Object.hasOwn(m.re.groupindex, name)) throw pyError("IndexError", `unknown group name ${repr(name)}`);
+        number = m.re.groupindex[name];
+      } else {
+        throw reError(`bad character in group name ${repr(name)}`, i + 2);
+      }
+      out += m.values[number] ?? "";
+      i = close;
+      continue;
+    }
+    if (c === "0" || (/[1-7]/.test(c) && /[0-7]/.test(chars[i + 1] ?? "") && /[0-7]/.test(chars[i + 2] ?? ""))) {
+      let digits = c;
+      while (digits.length < 3 && /[0-7]/.test(chars[i + 1] ?? "")) digits += chars[++i];
+      const code = parseInt(digits, 8);
+      if (code > 0o377) throw reError(`octal escape value \\${digits} outside of range 0-0o377`, start);
+      out += String.fromCodePoint(code);
+      continue;
+    }
+    if (/[0-9]/.test(c)) {
+      let digits = c;
+      if (/[0-9]/.test(chars[i + 1] ?? "")) digits += chars[++i];
+      if (Number(digits) > m.re.groups) throw reError(`invalid group reference ${Number(digits)}`, start + 1);
+      out += m.values[Number(digits)] ?? "";
+      continue;
+    }
+    const simple = { a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", "\\": "\\" };
+    if (Object.hasOwn(simple, c)) out += simple[c];
+    else if (/[A-Za-z]/.test(c)) throw reError(`bad escape \\${c}`, start);
+    else out += "\\" + c;
+  }
+  return out;
+}
+
+/** CPython's `_compile_template` check, for a template no match reaches: its errors come first. */
+function reCheckTemplate(template, compiled) {
+  const fake = { re: compiled, values: [] };
+  reExpand(template, fake);
+}
+
+const RE_PATTERN_FIELDS = ["pattern", "flags", "groups", "groupindex"];
+const RE_MATCH_FIELDS = ["string", "re", "pos", "endpos", "lastindex", "lastgroup"];
+
+const RePattern = dtClassLike("re.Pattern", "Pattern", RE_PATTERN_FIELDS, {
+  text: (p) => {
+    const shown = RE_NAMES.filter(([bit]) => p.flags & bit).map(([, name]) => `re.${name}`);
+    return `re.compile(${repr(p.pattern)}${shown.length ? ", " + shown.join("|") : ""})`;
+  },
+  eq: (a, b) => b instanceof RePattern && a.pattern === b.pattern && a.flags === b.flags,
+  hash: (p) => `${p.flags}:${p.pattern}`,
+  methods: {
+    search: (p, args, named) => reSearchAt(p, ...reArgs("search", args, named, [["string"], ["pos", 0], ["endpos", RE_END]]), false),
+    match: (p, args, named) => reSearchAt(p, ...reArgs("match", args, named, [["string"], ["pos", 0], ["endpos", RE_END]]), true),
+    fullmatch: (p, args, named) => reSearchAt(p, ...reArgs("fullmatch", args, named, [["string"], ["pos", 0], ["endpos", RE_END]]), true, true),
+    findall: (p, args, named) => reFindall(p, ...reArgs("findall", args, named, [["string"], ["pos", 0], ["endpos", RE_END]])),
+    finditer: (p, args, named) => reFinditer(p, ...reArgs("finditer", args, named, [["string"], ["pos", 0], ["endpos", RE_END]])),
+    sub: (p, args, named) => reSub(p, ...reArgs("sub", args, named, [["repl"], ["string"], ["count", 0]]), false),
+    subn: (p, args, named) => reSub(p, ...reArgs("subn", args, named, [["repl"], ["string"], ["count", 0]]), true),
+    split: (p, args, named) => reSplit(p, ...reArgs("split", args, named, [["string"], ["maxsplit", 0]])),
+  },
+});
+
+const ReMatch = dtClassLike("re.Match", "Match", RE_MATCH_FIELDS, {
+  text: (m) => `<re.Match object; span=(${m.spans[0][0]}, ${m.spans[0][1]}), match=${repr(m.values[0])}>`,
+  eq: (a, b) => a === b,
+  item: (m, group) => m.values[reGroup(m, group)],
+  methods: {
+    group: (m, args) => {
+      if (args.length <= 1) return m.values[reGroup(m, args[0] ?? 0)];
+      return tuple(args.map((group) => m.values[reGroup(m, group)]));
+    },
+    groups: (m, args, named) => {
+      const [fallback] = reArgs("groups", args, named, [["default", null]]);
+      return tuple(m.values.slice(1).map((value) => value ?? fallback));
+    },
+    groupdict: (m, args, named) => {
+      const [fallback] = reArgs("groupdict", args, named, [["default", null]]);
+      return Object.fromEntries(m.re.names.map((name) => [name, m.values[m.re.groupindex[name]] ?? fallback]));
+    },
+    start: (m, args) => m.spans[reGroup(m, args[0] ?? 0)][0],
+    end: (m, args) => m.spans[reGroup(m, args[0] ?? 0)][1],
+    span: (m, args) => tuple([...m.spans[reGroup(m, args[0] ?? 0)]]),
+    expand: (m, args) => reExpand(args[0], m),
+  },
+});
+
+// `m[0]`: a literal index, which the compiler writes as `.at(0)`.
+Object.defineProperty(ReMatch.prototype, "at", { value(group) { return this.values[reGroup(this, group)]; } });
+
+/** A class of records with its Python name, as `datetime`'s are made, for `re`'s. */
+function dtClassLike(name, short, fields, hooks) {
+  const made = class {};
+  Object.defineProperty(made, "name", { value: name });
+  made.prototype[RECORD] = { fields, short, ...hooks };
+  return made;
+}
+
+/** A method's arguments, by position then name, with defaults. */
+function reArgs(name, args, named, params) {
+  if (args.length > params.length) throw pyError("TypeError", `${name}() takes at most ${params.length} arguments (${args.length} given)`);
+  return params.map(([param, fallback], i) => {
+    if (i < args.length) return args[i];
+    if (Object.hasOwn(named, param)) return named[param];
+    if (fallback === undefined) throw pyError("TypeError", `${name}() missing required argument '${param}' (pos ${i + 1})`);
+    return fallback;
+  });
+}
+
+/** A UTF-16 range of `text` from character positions `pos` and `endpos`, as CPython clips them. */
+function reRange(text, pos, endpos) {
+  const count = [...text].length;
+  const clip = (value) => Math.max(0, Math.min(count, integer(value)));
+  return [reUnits(text, clip(pos)), reUnits(text, endpos === RE_END ? count : clip(endpos))];
+}
+
+/** `endpos` left out, which CPython tells from an `endpos` of None, an error. */
+const RE_END = Symbol("end");
+
+function reSearchAt(compiled, text, pos, endpos, sticky, whole = false) {
+  reSubject(text);
+  const [start, end] = reRange(text, pos, endpos);
+  return reExec(compiled, text, { start, end, sticky, whole })[0] ?? null;
+}
+
+/** `findall`: each match's text, its one group's, or a tuple of its groups', unmatched ones as "". */
+function reFindall(compiled, text, pos = 0, endpos = RE_END) {
+  reSubject(text);
+  const [start, end] = reRange(text, pos, endpos);
+  return reExec(compiled, text, { start, end, all: true }).map((m) => {
+    if (compiled.groups === 0) return m.values[0];
+    if (compiled.groups === 1) return m.values[1] ?? "";
+    return tuple(m.values.slice(1).map((value) => value ?? ""));
+  });
+}
+
+function reFinditer(compiled, text, pos = 0, endpos = RE_END) {
+  reSubject(text);
+  const [start, end] = reRange(text, pos, endpos);
+  return reExec(compiled, text, { start, end, all: true });
+}
+
+/** `sub` and `subn`: each match replaced by the template, or by what `repl(match)` gives. */
+function reSub(compiled, repl, text, count, withCount) {
+  reSubject(text);
+  count = integer(count);
+  if (typeof repl === "string") reCheckTemplate(repl, compiled);
+  else if (typeof repl !== "function") throw pyError("TypeError", `expected str instance, ${typeOf(repl)} found`);
+  let out = "";
+  let last = 0;
+  let made = 0;
+  for (const m of reExec(compiled, text, { all: true })) {
+    if (count > 0 && made >= count) break;
+    const [from, to] = [reUnits(text, m.spans[0][0]), reUnits(text, m.spans[0][1])];
+    const replacement = typeof repl === "string" ? reExpand(repl, m) : repl(m);
+    if (typeof replacement !== "string") throw pyError("TypeError", `expected str instance, ${typeOf(replacement)} found`);
+    out += text.slice(last, from) + replacement;
+    last = to;
+    made++;
+  }
+  out += text.slice(last);
+  return withCount ? tuple([out, made]) : out;
+}
+
+/** `split`: the text between matches, with each match's groups between them. */
+function reSplit(compiled, text, maxsplit) {
+  reSubject(text);
+  maxsplit = integer(maxsplit);
+  const out = [];
+  let last = 0;
+  let made = 0;
+  for (const m of reExec(compiled, text, { all: true })) {
+    if (maxsplit > 0 && made >= maxsplit) break;
+    const [from, to] = [reUnits(text, m.spans[0][0]), reUnits(text, m.spans[0][1])];
+    out.push(text.slice(last, from), ...m.values.slice(1));
+    last = to;
+    made++;
+  }
+  out.push(text.slice(last));
+  return out;
+}
+
+/** `re.compile(pattern, flags=0)`. */
+export function pyReCompile(pattern, flags = 0) {
+  return reCompile(pattern, flags);
+}
+
+/** `re.search`, `re.match` and `re.fullmatch(pattern, string, flags=0)`: a Match, or None. */
+export function pyReSearch(pattern, text, flags = 0) {
+  return reSearchAt(reCompile(pattern, flags), text, 0, RE_END, false);
+}
+export function pyReMatch(pattern, text, flags = 0) {
+  return reSearchAt(reCompile(pattern, flags), text, 0, RE_END, true);
+}
+export function pyReFullmatch(pattern, text, flags = 0) {
+  return reSearchAt(reCompile(pattern, flags), text, 0, RE_END, true, true);
+}
+
+/** `re.findall` and `re.finditer(pattern, string, flags=0)`: a list here, where CPython gives an iterator. */
+export function pyReFindall(pattern, text, flags = 0) {
+  return reFindall(reCompile(pattern, flags), text);
+}
+export function pyReFinditer(pattern, text, flags = 0) {
+  return reFinditer(reCompile(pattern, flags), text);
+}
+
+/** `re.sub` and `re.subn(pattern, repl, string, count=0, flags=0)`. */
+export function pyReSub(pattern, repl, text, count = 0, flags = 0) {
+  return reSub(reCompile(pattern, flags), repl, text, count, false);
+}
+export function pyReSubn(pattern, repl, text, count = 0, flags = 0) {
+  return reSub(reCompile(pattern, flags), repl, text, count, true);
+}
+
+/** `re.split(pattern, string, maxsplit=0, flags=0)`. */
+export function pyReSplit(pattern, text, maxsplit = 0, flags = 0) {
+  return reSplit(reCompile(pattern, flags), text, maxsplit);
+}
+
+/** `re.escape(pattern)`: CPython's, which escapes only what a pattern gives a meaning. */
+export function pyReEscape(pattern) {
+  if (typeof pattern !== "string") throw pyError("TypeError", `expected str instance, ${typeOf(pattern)} found`);
+  return [...pattern].map((char) => ("()[]{}?*+-|^$\\.&~# \t\n\r\v\f".includes(char) ? "\\" + char : char)).join("");
+}
+
 
 
 
@@ -5143,6 +5867,7 @@ function sequence(value, what) {
 
 /** Python `base[i]` for a position or key known only while running. */
 export function pyAt(base, index) {
+  if (isRecord(base) && base[RECORD].item) return base[RECORD].item(base, index); // record hook
   if (isDict(base)) {
     if (Object.hasOwn(base, index)) return base[index];
     if (base[COLLECTION]) return base[COLLECTION].missing(base, String(index)); // record hook

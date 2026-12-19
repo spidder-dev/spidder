@@ -719,7 +719,12 @@ impl<'a> Analyser<'a> {
     /// method if it has one by that name, else Python's AttributeError.
     fn library_method(&self, attribute: &ast::ExprAttribute, call: &ast::ExprCall) -> Result<Expr, CompileError> {
         let mut args = Vec::new();
-        for arg in call.arguments.args.iter() {
+        for (i, arg) in call.arguments.args.iter().enumerate() {
+            // `pattern.sub(lambda m: ..., text)`.
+            if i == 0 && matches!(attribute.attr.as_str(), "sub" | "subn") {
+                args.push(self.repl_value(attribute.attr.as_str(), arg)?);
+                continue;
+            }
             if matches!(arg, PyExpr::Starred(_)) {
                 return Err(CompileError::new(
                     ErrorKind::LibraryCall {
@@ -756,6 +761,10 @@ impl<'a> Analyser<'a> {
         if let Some(&(_, _, arity, none)) = FUNCTION_PARAMS.iter().find(|(runtime, name, ..)| *runtime == function.runtime && *name == param) {
             return self.function_value(function.name, arg, arity, none);
         }
+        // `re.sub(pattern, lambda m: ..., text)`: a function, or a template str.
+        if matches!(function.runtime, "pyReSub" | "pyReSubn") && param == "repl" {
+            return self.repl_value(function.name, arg);
+        }
         if function.runtime != "pyColDefaultdict" {
             return self.expr(arg);
         }
@@ -774,6 +783,21 @@ impl<'a> Analyser<'a> {
                 arg.range().start(),
             )),
         }
+    }
+
+    /// `re.sub`'s replacement: a lambda or a helper of one argument, given
+    /// each Match, or anything else, as the template str.
+    fn repl_value(&self, owner: &str, arg: &PyExpr) -> Result<Expr, CompileError> {
+        let function = match arg {
+            PyExpr::Lambda(_) => true,
+            // A helper of this app, or a `@js` function.
+            PyExpr::Name(name) => {
+                self.local(name.id.as_str()).is_none()
+                    && self.definition(name.id.as_str()).is_some_and(|found| matches!(found.defines, Defines::Function | Defines::Js(_)))
+            }
+            _ => false,
+        };
+        if function { self.function_value(owner, arg, 1, false) } else { self.expr(arg) }
     }
 
     /// A function given to a standard-library function, to be called with
@@ -1135,7 +1159,7 @@ fn constant_expr(constant: &LibraryConstant, name: &str, offset: TextSize) -> Re
         ConstantValue::Float(text) => Ok(Expr::Call { function: "pyFloat".into(), args: vec![Expr::Str(text.to_string())] }),
         ConstantValue::Call(function) => Ok(Expr::Call { function: function.into(), args: Vec::new() }),
         ConstantValue::Str(text) => Ok(Expr::Str(text.to_string())),
-        ConstantValue::Error => Err(CompileError::new(
+        ConstantValue::Error(_) => Err(CompileError::new(
             ErrorKind::LibraryValue {
                 name: name.to_string(),
                 problem: format!("is an error to catch: name it in an `except {name}:`"),
@@ -1160,7 +1184,10 @@ impl Analyser<'_> {
             }
             _ => return None,
         };
-        matches!(constant.value, ConstantValue::Error).then_some(constant.name)
+        match constant.value {
+            ConstantValue::Error(runtime) => Some(runtime),
+            _ => None,
+        }
     }
 }
 

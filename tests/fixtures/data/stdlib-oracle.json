@@ -9020,6 +9020,2742 @@
     ],
     "ok": "mean 99.3, median 101.5, spread 14.39, best 129"
    }
+  ],
+  "patterns": [
+   {
+    "call": "searched",
+    "args": [
+     "(?P<word>\\w+) (\\d+)?",
+     "hi there 42",
+     0
+    ],
+    "ok": [
+     "hi ",
+     [
+      "hi",
+      null
+     ],
+     {
+      "word": "hi"
+     },
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     1,
+     "word"
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\d+",
+     "no digits",
+     0
+    ],
+    "ok": null
+   },
+   {
+    "call": "searched",
+    "args": [
+     "b+",
+     "aabbbcc",
+     0
+    ],
+    "ok": [
+     "bbb",
+     [],
+     {},
+     [
+      2,
+      5
+     ],
+     2,
+     5,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "^b",
+     "a\nb",
+     0
+    ],
+    "ok": null
+   },
+   {
+    "call": "searched",
+    "args": [
+     "^b",
+     "a\nb",
+     8
+    ],
+    "ok": [
+     "b",
+     [],
+     {},
+     [
+      2,
+      3
+     ],
+     2,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a$",
+     "a\n",
+     0
+    ],
+    "ok": [
+     "a",
+     [],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a$",
+     "a\nb",
+     0
+    ],
+    "ok": null
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a$",
+     "a\nb",
+     8
+    ],
+    "ok": [
+     "a",
+     [],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\Aa",
+     "ba",
+     0
+    ],
+    "ok": null
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a\\Z",
+     "a\n",
+     0
+    ],
+    "ok": null
+   },
+   {
+    "call": "searched",
+    "args": [
+     ".",
+     "\r",
+     0
+    ],
+    "ok": [
+     "\r",
+     [],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     ".",
+     "\n",
+     0
+    ],
+    "ok": null
+   },
+   {
+    "call": "searched",
+    "args": [
+     ".",
+     "\n",
+     16
+    ],
+    "ok": [
+     "\n",
+     [],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\d+",
+     "x\u0661\u06623",
+     0
+    ],
+    "ok": [
+     "\u0661\u06623",
+     [],
+     {},
+     [
+      1,
+      4
+     ],
+     1,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\d+",
+     "x\u0661\u06623",
+     256
+    ],
+    "ok": [
+     "3",
+     [],
+     {},
+     [
+      3,
+      4
+     ],
+     3,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\w+",
+     "caf\u00e9",
+     0
+    ],
+    "ok": [
+     "caf\u00e9",
+     [],
+     {},
+     [
+      0,
+      4
+     ],
+     0,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\w+",
+     "caf\u00e9",
+     256
+    ],
+    "ok": [
+     "caf",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\b\u00e9",
+     "\u00e9",
+     0
+    ],
+    "ok": [
+     "\u00e9",
+     [],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\bb",
+     "ab b",
+     0
+    ],
+    "ok": [
+     "b",
+     [],
+     {},
+     [
+      3,
+      4
+     ],
+     3,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\Bb",
+     "ab b",
+     0
+    ],
+    "ok": [
+     "b",
+     [],
+     {},
+     [
+      1,
+      2
+     ],
+     1,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\s+",
+     "a\u001c\u0085b",
+     0
+    ],
+    "ok": [
+     "\u001c\u0085",
+     [],
+     {},
+     [
+      1,
+      3
+     ],
+     1,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\s",
+     "a\ufeffb",
+     0
+    ],
+    "ok": null
+   },
+   {
+    "call": "searched",
+    "args": [
+     "HELLO",
+     "say hello",
+     2
+    ],
+    "ok": [
+     "hello",
+     [],
+     {},
+     [
+      4,
+      9
+     ],
+     4,
+     9,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?i)hello",
+     "say HeLLo",
+     0
+    ],
+    "ok": [
+     "HeLLo",
+     [],
+     {},
+     [
+      4,
+      9
+     ],
+     4,
+     9,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?i)stra\u00dfe",
+     "STRASSE stra\u00dfe",
+     0
+    ],
+    "ok": [
+     "stra\u00dfe",
+     [],
+     {},
+     [
+      8,
+      14
+     ],
+     8,
+     14,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a b # comment",
+     "ab",
+     64
+    ],
+    "ok": [
+     "ab",
+     [],
+     {},
+     [
+      0,
+      2
+     ],
+     0,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?x) a \\  b",
+     "a b",
+     0
+    ],
+    "ok": [
+     "a b",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[ ]",
+     "a b",
+     64
+    ],
+    "ok": [
+     " ",
+     [],
+     {},
+     [
+      1,
+      2
+     ],
+     1,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?s:.)",
+     "\n",
+     0
+    ],
+    "ok": [
+     "\n",
+     [],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?m:^b)",
+     "a\nb",
+     0
+    ],
+    "ok": [
+     "b",
+     [],
+     {},
+     [
+      2,
+      3
+     ],
+     2,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?a)\\w+",
+     "\u00e9a",
+     0
+    ],
+    "ok": [
+     "a",
+     [],
+     {},
+     [
+      1,
+      2
+     ],
+     1,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a{2,3}",
+     "aaaa",
+     0
+    ],
+    "ok": [
+     "aaa",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a{,2}b",
+     "aaab",
+     0
+    ],
+    "ok": [
+     "aab",
+     [],
+     {},
+     [
+      1,
+      4
+     ],
+     1,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a{,}",
+     "aa",
+     0
+    ],
+    "ok": [
+     "aa",
+     [],
+     {},
+     [
+      0,
+      2
+     ],
+     0,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a{}",
+     "a{}",
+     0
+    ],
+    "ok": [
+     "a{}",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "{}x",
+     "{}x",
+     0
+    ],
+    "ok": [
+     "{}x",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a{3",
+     "a{3",
+     0
+    ],
+    "ok": [
+     "a{3",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "x(?#c)*",
+     "xxx",
+     0
+    ],
+    "ok": [
+     "xxx",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a*?b",
+     "aab",
+     0
+    ],
+    "ok": [
+     "aab",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a+?",
+     "aaa",
+     0
+    ],
+    "ok": [
+     "a",
+     [],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(a)|(b)",
+     "b",
+     0
+    ],
+    "ok": [
+     "b",
+     [
+      null,
+      "b"
+     ],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     2,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(a)(b)?",
+     "ac",
+     0
+    ],
+    "ok": [
+     "a",
+     [
+      "a",
+      null
+     ],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     1,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?:ab)+",
+     "ababc",
+     0
+    ],
+    "ok": [
+     "abab",
+     [],
+     {},
+     [
+      0,
+      4
+     ],
+     0,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?P<x>a)(?P=x)",
+     "aa",
+     0
+    ],
+    "ok": [
+     "aa",
+     [
+      "a"
+     ],
+     {
+      "x": "a"
+     },
+     [
+      0,
+      2
+     ],
+     0,
+     2,
+     1,
+     "x"
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(a)\\1",
+     "aa",
+     0
+    ],
+    "ok": [
+     "aa",
+     [
+      "a"
+     ],
+     {},
+     [
+      0,
+      2
+     ],
+     0,
+     2,
+     1,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(a)\\10",
+     "a\b",
+     0
+    ],
+    "error": "PatternError",
+    "message": "invalid group reference 10 at position 4"
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\08",
+     "\u00008",
+     0
+    ],
+    "ok": [
+     "\u00008",
+     [],
+     {},
+     [
+      0,
+      2
+     ],
+     0,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\101",
+     "A",
+     0
+    ],
+    "ok": [
+     "A",
+     [],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\x41\\u0042\\U00000043",
+     "ABC",
+     0
+    ],
+    "ok": [
+     "ABC",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[\\x41-\\x43]+",
+     "ABCD",
+     0
+    ],
+    "ok": [
+     "ABC",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?<=a)b",
+     "ab",
+     0
+    ],
+    "ok": [
+     "b",
+     [],
+     {},
+     [
+      1,
+      2
+     ],
+     1,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?<!a)b",
+     "ab cb",
+     0
+    ],
+    "ok": [
+     "b",
+     [],
+     {},
+     [
+      4,
+      5
+     ],
+     4,
+     5,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a(?=b)",
+     "ac ab",
+     0
+    ],
+    "ok": [
+     "a",
+     [],
+     {},
+     [
+      3,
+      4
+     ],
+     3,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a(?!b)",
+     "ab ac",
+     0
+    ],
+    "ok": [
+     "a",
+     [],
+     {},
+     [
+      3,
+      4
+     ],
+     3,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "(?=a)*b",
+     "b",
+     0
+    ],
+    "ok": [
+     "b",
+     [],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[]a]+",
+     "a]b",
+     0
+    ],
+    "ok": [
+     "a]",
+     [],
+     {},
+     [
+      0,
+      2
+     ],
+     0,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[^]a]+",
+     "a]bc",
+     0
+    ],
+    "ok": [
+     "bc",
+     [],
+     {},
+     [
+      2,
+      4
+     ],
+     2,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[a-]+",
+     "a-b",
+     0
+    ],
+    "ok": [
+     "a-",
+     [],
+     {},
+     [
+      0,
+      2
+     ],
+     0,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[\\d.]+",
+     "v1.2.3",
+     0
+    ],
+    "ok": [
+     "1.2.3",
+     [],
+     {},
+     [
+      1,
+      6
+     ],
+     1,
+     6,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[^\\d]+",
+     "12ab3",
+     0
+    ],
+    "ok": [
+     "ab",
+     [],
+     {},
+     [
+      2,
+      4
+     ],
+     2,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[\\W]+",
+     "ab, c",
+     0
+    ],
+    "ok": [
+     ", ",
+     [],
+     {},
+     [
+      2,
+      4
+     ],
+     2,
+     4,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[^\\W]+",
+     "-ab-",
+     0
+    ],
+    "ok": [
+     "ab",
+     [],
+     {},
+     [
+      1,
+      3
+     ],
+     1,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[\\w\\s]+",
+     "a b!",
+     0
+    ],
+    "ok": [
+     "a b",
+     [],
+     {},
+     [
+      0,
+      3
+     ],
+     0,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[^\\Wb]+",
+     "-abc-",
+     0
+    ],
+    "ok": [
+     "a",
+     [],
+     {},
+     [
+      1,
+      2
+     ],
+     1,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[\\b]",
+     "a\b",
+     0
+    ],
+    "ok": [
+     "\b",
+     [],
+     {},
+     [
+      1,
+      2
+     ],
+     1,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\ud83d\ude00+",
+     "a\ud83d\ude00\ud83d\ude00b",
+     0
+    ],
+    "ok": [
+     "\ud83d\ude00\ud83d\ude00",
+     [],
+     {},
+     [
+      1,
+      3
+     ],
+     1,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "b",
+     "\ud83d\ude00\ud83d\ude00b",
+     0
+    ],
+    "ok": [
+     "b",
+     [],
+     {},
+     [
+      2,
+      3
+     ],
+     2,
+     3,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "[\ud83d\ude00-\ud83d\ude02]",
+     "x\ud83d\ude01",
+     0
+    ],
+    "ok": [
+     "\ud83d\ude01",
+     [],
+     {},
+     [
+      1,
+      2
+     ],
+     1,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "\\.",
+     "a.b",
+     0
+    ],
+    "ok": [
+     ".",
+     [],
+     {},
+     [
+      1,
+      2
+     ],
+     1,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "searched",
+    "args": [
+     "a|",
+     "b",
+     0
+    ],
+    "ok": [
+     "",
+     [],
+     {},
+     [
+      0,
+      0
+     ],
+     0,
+     0,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "matched",
+    "args": [
+     "a",
+     "ba"
+    ],
+    "ok": null
+   },
+   {
+    "call": "matched",
+    "args": [
+     "b",
+     "ba"
+    ],
+    "ok": [
+     "b",
+     [],
+     {},
+     [
+      0,
+      1
+     ],
+     0,
+     1,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "matched",
+    "args": [
+     "\\w+",
+     "hi there"
+    ],
+    "ok": [
+     "hi",
+     [],
+     {},
+     [
+      0,
+      2
+     ],
+     0,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "whole",
+    "args": [
+     "a|ab",
+     "ab"
+    ],
+    "ok": [
+     "ab",
+     [],
+     {},
+     [
+      0,
+      2
+     ],
+     0,
+     2,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "whole",
+    "args": [
+     "a",
+     "ab"
+    ],
+    "ok": null
+   },
+   {
+    "call": "whole",
+    "args": [
+     "\\d{3}-\\d{4}",
+     "555-1234"
+    ],
+    "ok": [
+     "555-1234",
+     [],
+     {},
+     [
+      0,
+      8
+     ],
+     0,
+     8,
+     null,
+     null
+    ]
+   },
+   {
+    "call": "whole",
+    "args": [
+     "a$",
+     "a\n"
+    ],
+    "ok": null
+   },
+   {
+    "call": "found",
+    "args": [
+     "\\d+",
+     "a1b22c333",
+     0
+    ],
+    "ok": [
+     "1",
+     "22",
+     "333"
+    ]
+   },
+   {
+    "call": "found",
+    "args": [
+     "(a)(b)?",
+     "ab a",
+     0
+    ],
+    "ok": [
+     [
+      "a",
+      "b"
+     ],
+     [
+      "a",
+      ""
+     ]
+    ]
+   },
+   {
+    "call": "found",
+    "args": [
+     "(\\d+)",
+     "a1b22",
+     0
+    ],
+    "ok": [
+     "1",
+     "22"
+    ]
+   },
+   {
+    "call": "found",
+    "args": [
+     "x*",
+     "abxd",
+     0
+    ],
+    "ok": [
+     "",
+     "",
+     "x",
+     "",
+     ""
+    ]
+   },
+   {
+    "call": "found",
+    "args": [
+     "\\b",
+     "a b",
+     0
+    ],
+    "ok": [
+     "",
+     "",
+     "",
+     ""
+    ]
+   },
+   {
+    "call": "found",
+    "args": [
+     "(?i)A",
+     "aAa",
+     0
+    ],
+    "ok": [
+     "a",
+     "A",
+     "a"
+    ]
+   },
+   {
+    "call": "found",
+    "args": [
+     "a",
+     "AaA",
+     2
+    ],
+    "ok": [
+     "A",
+     "a",
+     "A"
+    ]
+   },
+   {
+    "call": "found",
+    "args": [
+     "^\\w",
+     "ab\ncd",
+     8
+    ],
+    "ok": [
+     "a",
+     "c"
+    ]
+   },
+   {
+    "call": "found",
+    "args": [
+     "",
+     "ab",
+     0
+    ],
+    "ok": [
+     "",
+     "",
+     ""
+    ]
+   },
+   {
+    "call": "found",
+    "args": [
+     "(a)|b",
+     "ab",
+     0
+    ],
+    "ok": [
+     "a",
+     ""
+    ]
+   },
+   {
+    "call": "found",
+    "args": [
+     "\ud83d\ude00|x",
+     "\ud83d\ude00x\ud83d\ude00",
+     0
+    ],
+    "ok": [
+     "\ud83d\ude00",
+     "x",
+     "\ud83d\ude00"
+    ]
+   },
+   {
+    "call": "every",
+    "args": [
+     "\\w+",
+     "hi there"
+    ],
+    "ok": [
+     [
+      "hi",
+      [],
+      {},
+      [
+       0,
+       2
+      ],
+      0,
+      2,
+      null,
+      null
+     ],
+     [
+      "there",
+      [],
+      {},
+      [
+       3,
+       8
+      ],
+      3,
+      8,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "call": "every",
+    "args": [
+     "x*",
+     "axb"
+    ],
+    "ok": [
+     [
+      "",
+      [],
+      {},
+      [
+       0,
+       0
+      ],
+      0,
+      0,
+      null,
+      null
+     ],
+     [
+      "x",
+      [],
+      {},
+      [
+       1,
+       2
+      ],
+      1,
+      2,
+      null,
+      null
+     ],
+     [
+      "",
+      [],
+      {},
+      [
+       2,
+       2
+      ],
+      2,
+      2,
+      null,
+      null
+     ],
+     [
+      "",
+      [],
+      {},
+      [
+       3,
+       3
+      ],
+      3,
+      3,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "call": "every",
+    "args": [
+     "(?P<n>\\d)",
+     "a1b2"
+    ],
+    "ok": [
+     [
+      "1",
+      [
+       "1"
+      ],
+      {
+       "n": "1"
+      },
+      [
+       1,
+       2
+      ],
+      1,
+      2,
+      1,
+      "n"
+     ],
+     [
+      "2",
+      [
+       "2"
+      ],
+      {
+       "n": "2"
+      },
+      [
+       3,
+       4
+      ],
+      3,
+      4,
+      1,
+      "n"
+     ]
+    ]
+   },
+   {
+    "call": "every",
+    "args": [
+     "b",
+     "\ud83d\ude00b\ud83d\ude00b"
+    ],
+    "ok": [
+     [
+      "b",
+      [],
+      {},
+      [
+       1,
+       2
+      ],
+      1,
+      2,
+      null,
+      null
+     ],
+     [
+      "b",
+      [],
+      {},
+      [
+       3,
+       4
+      ],
+      3,
+      4,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "call": "replaced",
+    "args": [
+     "x*",
+     "-",
+     "abxd",
+     0
+    ],
+    "ok": "-a-b--d-"
+   },
+   {
+    "call": "replaced",
+    "args": [
+     "(\\w)(\\d)",
+     "\\2\\1\\g<0>\\\\n\\&",
+     "a1 b2",
+     0
+    ],
+    "ok": "1aa1\\n\\& 2bb2\\n\\&"
+   },
+   {
+    "call": "replaced",
+    "args": [
+     "a",
+     "b",
+     "aaa",
+     2
+    ],
+    "ok": "bba"
+   },
+   {
+    "call": "replaced",
+    "args": [
+     "(?P<n>\\d)",
+     "<\\g<n>>",
+     "a1b2",
+     0
+    ],
+    "ok": "a<1>b<2>"
+   },
+   {
+    "call": "replaced",
+    "args": [
+     "(a)|b",
+     "[\\1]",
+     "ab",
+     0
+    ],
+    "ok": "[a][]"
+   },
+   {
+    "call": "replaced",
+    "args": [
+     "\\s+",
+     " ",
+     "a  b\n\tc",
+     0
+    ],
+    "ok": "a b c"
+   },
+   {
+    "call": "replaced",
+    "args": [
+     "",
+     "-",
+     "abc",
+     0
+    ],
+    "ok": "-a-b-c-"
+   },
+   {
+    "call": "replaced",
+    "args": [
+     "a",
+     "\\n\\t\\\\",
+     "a",
+     0
+    ],
+    "ok": "\n\t\\"
+   },
+   {
+    "call": "replaced",
+    "args": [
+     "(a)",
+     "\\g<1>0",
+     "a",
+     0
+    ],
+    "ok": "a0"
+   },
+   {
+    "call": "replaced",
+    "args": [
+     "o",
+     "0",
+     "\ud83d\ude00o\ud83d\ude00o",
+     1
+    ],
+    "ok": "\ud83d\ude000\ud83d\ude00o"
+   },
+   {
+    "call": "replaced_n",
+    "args": [
+     "a",
+     "b",
+     "aaa"
+    ],
+    "ok": [
+     "bbb",
+     3
+    ]
+   },
+   {
+    "call": "replaced_n",
+    "args": [
+     "z",
+     "b",
+     "aaa"
+    ],
+    "ok": [
+     "aaa",
+     0
+    ]
+   },
+   {
+    "call": "replaced_by",
+    "args": [
+     "\\w+",
+     "hi there"
+    ],
+    "ok": "[HI] [THERE]"
+   },
+   {
+    "call": "replaced_by_helper",
+    "args": [
+     "\\d",
+     "a1b2"
+    ],
+    "ok": "a11b22"
+   },
+   {
+    "call": "split_up",
+    "args": [
+     "x*",
+     "axbc",
+     0
+    ],
+    "ok": [
+     "",
+     "a",
+     "",
+     "b",
+     "c",
+     ""
+    ]
+   },
+   {
+    "call": "split_up",
+    "args": [
+     "\\b",
+     "a b",
+     0
+    ],
+    "ok": [
+     "",
+     "a",
+     " ",
+     "b",
+     ""
+    ]
+   },
+   {
+    "call": "split_up",
+    "args": [
+     "(-)",
+     "a-b-c",
+     1
+    ],
+    "ok": [
+     "a",
+     "-",
+     "b-c"
+    ]
+   },
+   {
+    "call": "split_up",
+    "args": [
+     ",\\s*",
+     "a, b,c",
+     0
+    ],
+    "ok": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   {
+    "call": "split_up",
+    "args": [
+     "(,)|(;)",
+     "a,b;c",
+     0
+    ],
+    "ok": [
+     "a",
+     ",",
+     null,
+     "b",
+     null,
+     ";",
+     "c"
+    ]
+   },
+   {
+    "call": "split_up",
+    "args": [
+     "\\d",
+     "abc",
+     0
+    ],
+    "ok": [
+     "abc"
+    ]
+   },
+   {
+    "call": "split_up",
+    "args": [
+     "",
+     "abc",
+     0
+    ],
+    "ok": [
+     "",
+     "a",
+     "b",
+     "c",
+     ""
+    ]
+   },
+   {
+    "call": "split_up",
+    "args": [
+     "b",
+     "\ud83d\ude00b\ud83d\ude00",
+     0
+    ],
+    "ok": [
+     "\ud83d\ude00",
+     "\ud83d\ude00"
+    ]
+   },
+   {
+    "call": "escaped",
+    "args": [
+     "a.b*c d-e\t#&~"
+    ],
+    "ok": "a\\.b\\*c\\ d\\-e\\\t\\#\\&\\~"
+   },
+   {
+    "call": "escaped",
+    "args": [
+     "h\u00e9llo_1"
+    ],
+    "ok": "h\u00e9llo_1"
+   },
+   {
+    "call": "escaped",
+    "args": [
+     "()[]{}?*+|^$\\"
+    ],
+    "ok": "\\(\\)\\[\\]\\{\\}\\?\\*\\+\\|\\^\\$\\\\"
+   },
+   {
+    "call": "compiled",
+    "args": [
+     "(a)(?P<b>b)",
+     0
+    ],
+    "ok": [
+     "(a)(?P<b>b)",
+     32,
+     2,
+     {
+      "b": 2
+     },
+     "re.compile('(a)(?P<b>b)')"
+    ]
+   },
+   {
+    "call": "compiled",
+    "args": [
+     "a+",
+     10
+    ],
+    "ok": [
+     "a+",
+     42,
+     0,
+     {},
+     "re.compile('a+', re.IGNORECASE|re.MULTILINE)"
+    ]
+   },
+   {
+    "call": "compiled",
+    "args": [
+     "x",
+     256
+    ],
+    "ok": [
+     "x",
+     256,
+     0,
+     {},
+     "re.compile('x', re.ASCII)"
+    ]
+   },
+   {
+    "call": "compiled",
+    "args": [
+     "(?i)(?m)a",
+     0
+    ],
+    "ok": [
+     "(?i)(?m)a",
+     42,
+     0,
+     {},
+     "re.compile('(?i)(?m)a', re.IGNORECASE|re.MULTILINE)"
+    ]
+   },
+   {
+    "call": "compiled",
+    "args": [
+     "a",
+     64
+    ],
+    "ok": [
+     "a",
+     96,
+     0,
+     {},
+     "re.compile('a', re.VERBOSE)"
+    ]
+   },
+   {
+    "call": "with_pattern",
+    "args": [
+     "  hello world "
+    ],
+    "ok": [
+     [
+      "hello",
+      "world"
+     ],
+     "  <hello> <world> ",
+     [
+      "  ",
+      "hello",
+      " world "
+     ],
+     "hello",
+     "hello",
+     [
+      "hello",
+      "hello"
+     ],
+     "<re.Match object; span=(2, 7), match='hello'>",
+     true,
+     [
+      [
+       2,
+       7
+      ],
+      [
+       8,
+       13
+      ]
+     ],
+     "hello"
+    ]
+   },
+   {
+    "call": "from_pos",
+    "args": [
+     "one two three",
+     4,
+     null
+    ],
+    "error": "TypeError",
+    "message": "'NoneType' object cannot be interpreted as an integer"
+   },
+   {
+    "call": "from_pos",
+    "args": [
+     "one two three",
+     4,
+     6
+    ],
+    "ok": [
+     "tw",
+     [
+      "tw"
+     ],
+     {
+      "word": "tw"
+     },
+     [
+      4,
+      6
+     ],
+     4,
+     6,
+     1,
+     "word"
+    ]
+   },
+   {
+    "call": "from_pos",
+    "args": [
+     "one two",
+     20,
+     null
+    ],
+    "error": "TypeError",
+    "message": "'NoneType' object cannot be interpreted as an integer"
+   },
+   {
+    "call": "match_parts",
+    "args": [
+     "(\\w+)@(\\w+)?",
+     "bob@ x"
+    ],
+    "ok": [
+     "bob@",
+     [
+      "bob",
+      null
+     ],
+     [
+      "bob",
+      "-"
+     ],
+     {},
+     ":bob",
+     [
+      -1,
+      -1
+     ],
+     3
+    ]
+   },
+   {
+    "call": "match_parts",
+    "args": [
+     "(?P<u>\\w+)@(?P<h>\\w+)",
+     "bob@host"
+    ],
+    "ok": [
+     "bob@host",
+     [
+      "bob",
+      "host"
+     ],
+     [
+      "bob",
+      "host"
+     ],
+     {
+      "u": "bob",
+      "h": "host"
+     },
+     "host:bob",
+     [
+      4,
+      8
+     ],
+     3
+    ]
+   },
+   {
+    "call": "group_error",
+    "args": [
+     5
+    ],
+    "error": "IndexError",
+    "message": "no such group"
+   },
+   {
+    "call": "group_error",
+    "args": [
+     "b"
+    ],
+    "error": "IndexError",
+    "message": "no such group"
+   },
+   {
+    "call": "group_error",
+    "args": [
+     "a"
+    ],
+    "ok": "x"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(a"
+    ],
+    "ok": "error: missing ), unterminated subpattern at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "a)"
+    ],
+    "ok": "error: unbalanced parenthesis at position 1"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "*a"
+    ],
+    "ok": "error: nothing to repeat at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "a**"
+    ],
+    "ok": "error: multiple repeat at position 2"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "[a"
+    ],
+    "ok": "error: unterminated character set at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "\\q"
+    ],
+    "ok": "error: bad escape \\q at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "[z-a]"
+    ],
+    "ok": "error: bad character range z-a at position 1"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?<x"
+    ],
+    "ok": "error: unknown extension ?<x at position 1"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?P<1x>a)"
+    ],
+    "ok": "error: bad character in group name '1x' at position 4"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?P<a>x)(?P<a>y)"
+    ],
+    "ok": "error: redefinition of group name 'a' as group 2; was group 1 at position 12"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "\\5"
+    ],
+    "ok": "error: invalid group reference 5 at position 1"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?P=nope)"
+    ],
+    "ok": "error: unknown group name 'nope' at position 4"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "a(?i)"
+    ],
+    "ok": "error: global flags not at the start of the expression at position 1"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "a{2,1}"
+    ],
+    "ok": "error: min repeat greater than max repeat at position 2"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?(1)a|b)"
+    ],
+    "ok": "error: invalid group reference 1 at position 3"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "[\\q]"
+    ],
+    "ok": "error: bad escape \\q at position 1"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?P<>a)"
+    ],
+    "ok": "error: missing group name at position 4"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "a|*"
+    ],
+    "ok": "error: nothing to repeat at position 2"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "\\"
+    ],
+    "ok": "error: bad escape (end of pattern) at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "[]"
+    ],
+    "ok": "error: unterminated character set at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "[^]"
+    ],
+    "ok": "error: unterminated character set at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?"
+    ],
+    "ok": "error: unexpected end of pattern at position 2"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?Px)"
+    ],
+    "ok": "error: unknown extension ?Px at position 1"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "{,}"
+    ],
+    "ok": "error: nothing to repeat at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "x{2}{3}"
+    ],
+    "ok": "error: multiple repeat at position 4"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(a)\\2"
+    ],
+    "ok": "error: invalid group reference 2 at position 4"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?P<a>(?P=a))"
+    ],
+    "ok": "error: cannot refer to an open group at position 10"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "\\777"
+    ],
+    "ok": "error: octal escape value \\777 outside of range 0-0o377 at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "[\\d-z]"
+    ],
+    "ok": "error: bad character range \\d-z at position 1"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "[a-\\d]"
+    ],
+    "ok": "error: bad character range a-\\d at position 1"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?i)a(?m)b"
+    ],
+    "ok": "error: global flags not at the start of the expression at position 5"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "\\x4"
+    ],
+    "ok": "error: incomplete escape \\x4 at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?au)a"
+    ],
+    "ok": "error: bad inline flags: flags 'a', 'u' and 'L' are incompatible at position 4"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?i)(?m)a"
+    ],
+    "ok": "compiled 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?x: a b )"
+    ],
+    "ok": "compiled 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?-s:.)"
+    ],
+    "ok": "compiled 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?#unclosed"
+    ],
+    "ok": "error: missing ), unterminated comment at position 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "a{3"
+    ],
+    "ok": "compiled 0"
+   },
+   {
+    "call": "bad",
+    "args": [
+     "(?P<a)"
+    ],
+    "ok": "error: missing >, unterminated name at position 4"
+   },
+   {
+    "call": "bad_template",
+    "args": [
+     "a",
+     "\\q"
+    ],
+    "ok": "PatternError: bad escape \\q at position 0"
+   },
+   {
+    "call": "bad_template",
+    "args": [
+     "a",
+     "\\3"
+    ],
+    "ok": "PatternError: invalid group reference 3 at position 1"
+   },
+   {
+    "call": "bad_template",
+    "args": [
+     "(a)",
+     "\\g<2>"
+    ],
+    "ok": "PatternError: invalid group reference 2 at position 3"
+   },
+   {
+    "call": "bad_template",
+    "args": [
+     "(a)",
+     "\\g<1x>"
+    ],
+    "ok": "PatternError: bad character in group name '1x' at position 3"
+   },
+   {
+    "call": "bad_template",
+    "args": [
+     "(a)",
+     "\\g<x>"
+    ],
+    "error": "IndexError",
+    "message": "unknown group name 'x'"
+   },
+   {
+    "call": "bad_template",
+    "args": [
+     "a",
+     "\\"
+    ],
+    "ok": "PatternError: bad escape (end of pattern) at position 0"
+   },
+   {
+    "call": "bad_template",
+    "args": [
+     "z",
+     "\\q"
+    ],
+    "ok": "PatternError: bad escape \\q at position 0"
+   },
+   {
+    "call": "flag_values",
+    "args": [],
+    "ok": [
+     2,
+     2,
+     8,
+     16,
+     64,
+     256,
+     32,
+     0,
+     10,
+     "re.compile('a', re.IGNORECASE|re.MULTILINE)"
+    ]
+   },
+   {
+    "call": "flag_errors",
+    "args": [
+     1
+    ],
+    "error": "ValueError",
+    "message": "cannot process flags argument with a compiled pattern"
+   },
+   {
+    "call": "flag_errors",
+    "args": [
+     2
+    ],
+    "error": "ValueError",
+    "message": "cannot use LOCALE flag with a str pattern"
+   },
+   {
+    "call": "flag_errors",
+    "args": [
+     3
+    ],
+    "error": "TypeError",
+    "message": "expected string or bytes-like object, got 'int'"
+   },
+   {
+    "call": "flag_errors",
+    "args": [
+     4
+    ],
+    "error": "ValueError",
+    "message": "ASCII and UNICODE flags are incompatible"
+   },
+   {
+    "call": "slugify",
+    "args": [
+     "Hello, World! It's 2024"
+    ],
+    "ok": "hello-world-it-s-2024"
+   },
+   {
+    "call": "slugify",
+    "args": [
+     ""
+    ],
+    "ok": ""
+   },
+   {
+    "call": "is_email",
+    "args": [
+     "ada@example.com"
+    ],
+    "ok": true
+   },
+   {
+    "call": "is_email",
+    "args": [
+     "ada@example"
+    ],
+    "ok": false
+   },
+   {
+    "call": "is_email",
+    "args": [
+     "a b@c.d"
+    ],
+    "ok": false
+   }
   ]
  }
 }
