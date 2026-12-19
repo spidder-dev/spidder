@@ -1870,8 +1870,12 @@ export function str(value) {
   if (value === null || value === undefined) return "None";
   if (isRecord(value) && value[RECORD].text) return value[RECORD].text(value, true); // record hook
   if (Array.isArray(value) || isDict(value) || isSet(value) || isRecord(value)) return repr(value);
-  // `inf` and `nan`, as Python writes them, not `Infinity` and `NaN`.
-  if (typeof value === "number" && !Number.isFinite(value)) return value > 0 ? "inf" : value < 0 ? "-inf" : "nan";
+  if (typeof value === "number") {
+    // `inf` and `nan`, as Python writes them, not `Infinity` and `NaN`.
+    if (!Number.isFinite(value)) return value > 0 ? "inf" : value < 0 ? "-inf" : "nan";
+    // Below 1e-4, an exponent of two digits or more: `1e-05`, not `0.00001`.
+    if (value % 1 && Math.abs(value) < 1e-4) return value.toExponential().replace(/e-(\d)$/, "e-0$1");
+  }
   return String(value);
 }
 

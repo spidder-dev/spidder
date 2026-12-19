@@ -28,6 +28,10 @@ INF, NINF, NAN = {"float": "inf"}, {"float": "-inf"}, {"float": "nan"}
 MATH = [
     ("constants", []), ("shown", [INF]), ("shown", [NINF]), ("shown", [NAN]), ("shown", [1.5]),
     ("in_list", [INF]), ("in_list", [NAN]),
+    # Floats below 1e-4 are written with an exponent, as Python's repr() writes them.
+    ("shown", [0.00001]), ("shown", [1.5e-07]), ("shown", [0.0001]), ("shown", [-2.5e-05]), ("shown", [9.99e-05]),
+    ("shown", [1e-100]), ("shown", [5e-324]), ("shown", [0.000123456789]), ("shown", [0.001]), ("in_list", [1e-05]),
+    ("in_fstring", [0.00002]), ("in_fstring", [-0.5]),
     ("ceil", [2.1]), ("ceil", [-0.5]), ("ceil", [3]), ("ceil", [True]), ("ceil", [INF]), ("ceil", [NAN]),
     ("ceil", ["a"]), ("ceil", [None]), ("ceil", [[1]]),
     ("floor", [2.9]), ("floor", [-0.5]), ("floor", [-2]), ("floor", [NINF]), ("floor", [NAN]), ("floor", ["2"]),
