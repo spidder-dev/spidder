@@ -71,6 +71,90 @@
     "ok": "[nan, 1.5]"
    },
    {
+    "call": "shown",
+    "args": [
+     1e-05
+    ],
+    "ok": "1e-05"
+   },
+   {
+    "call": "shown",
+    "args": [
+     1.5e-07
+    ],
+    "ok": "1.5e-07"
+   },
+   {
+    "call": "shown",
+    "args": [
+     0.0001
+    ],
+    "ok": "0.0001"
+   },
+   {
+    "call": "shown",
+    "args": [
+     -2.5e-05
+    ],
+    "ok": "-2.5e-05"
+   },
+   {
+    "call": "shown",
+    "args": [
+     9.99e-05
+    ],
+    "ok": "9.99e-05"
+   },
+   {
+    "call": "shown",
+    "args": [
+     1e-100
+    ],
+    "ok": "1e-100"
+   },
+   {
+    "call": "shown",
+    "args": [
+     5e-324
+    ],
+    "ok": "5e-324"
+   },
+   {
+    "call": "shown",
+    "args": [
+     0.000123456789
+    ],
+    "ok": "0.000123456789"
+   },
+   {
+    "call": "shown",
+    "args": [
+     0.001
+    ],
+    "ok": "0.001"
+   },
+   {
+    "call": "in_list",
+    "args": [
+     1e-05
+    ],
+    "ok": "[1e-05, 1.5]"
+   },
+   {
+    "call": "in_fstring",
+    "args": [
+     2e-05
+    ],
+    "ok": "2e-05 and 2e-05"
+   },
+   {
+    "call": "in_fstring",
+    "args": [
+     -0.5
+    ],
+    "ok": "-0.5 and -0.5"
+   },
+   {
     "call": "ceil",
     "args": [
      2.1

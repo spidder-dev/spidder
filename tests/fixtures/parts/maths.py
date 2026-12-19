@@ -26,6 +26,10 @@ def in_list(x):
     return str([x, 1.5])
 
 
+def in_fstring(x):
+    return f"{x} and {x!r}"
+
+
 def ceil(x):
     return math.ceil(x)
 

@@ -1702,7 +1702,8 @@ Known gaps worth knowing about:
   constant, because the child is compiled once for every caller.
 - **Whole-valued floats display as integers**: `8 / 2` shows as `4`, not
   `4.0`, because JavaScript has one number type. The value is right; use
-  `f"{x:.1f}"` when the decimal point matters.
+  `f"{x:.1f}"` when the decimal point matters. Every other float displays
+  as Python's `repr()` writes it, `2e-05` and `1.5e-07` included.
 - **Missing dict keys** with a literal key (`d["k"]`) give `None` rather
   than raising `KeyError`. A computed key (`d[key]`) raises, as in Python.
 
