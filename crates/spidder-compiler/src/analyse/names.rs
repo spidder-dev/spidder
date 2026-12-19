@@ -124,6 +124,7 @@ impl LibraryFunction {
 }
 
 const X: &[(&str, Option<ParamDefault>)] = &[("x", None)];
+const DATA: &[(&str, Option<ParamDefault>)] = &[("data", None)];
 const XY: &[(&str, Option<ParamDefault>)] = &[("x", None), ("y", None)];
 
 /// Python's own functions that spidder compiles, from the modules that
@@ -191,6 +192,7 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
     LibraryFunction::math("atanh", "pyMathAtanh", X),
     LibraryFunction::math("degrees", "pyMathDegrees", X),
     LibraryFunction::math("radians", "pyMathRadians", X),
+    LibraryFunction::math("fsum", "pyMathFsum", &[("seq", None)]),
     // `random`: CPython's generator and algorithms, so a seed gives CPython's numbers.
     LibraryFunction::random("random", "pyRandomRandom", &[]),
     LibraryFunction::random("uniform", "pyRandomUniform", &[("a", None), ("b", None)]),
@@ -331,6 +333,40 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
         "pyFtReduce",
         &[("function", None), ("iterable", None), ("initial", Some(ParamDefault::Missing))],
     ),
+    // `statistics`: exact fractions, rounded once, as CPython's.
+    LibraryFunction::new("statistics", "mean", "pyStatMean", DATA),
+    LibraryFunction::new("statistics", "fmean", "pyStatFmean", &[("data", None), ("weights", Some(ParamDefault::None))]),
+    LibraryFunction::new("statistics", "geometric_mean", "pyStatGeometricMean", DATA),
+    LibraryFunction::new("statistics", "harmonic_mean", "pyStatHarmonicMean", &[("data", None), ("weights", Some(ParamDefault::None))]),
+    LibraryFunction::new("statistics", "median", "pyStatMedian", DATA),
+    LibraryFunction::new("statistics", "median_low", "pyStatMedianLow", DATA),
+    LibraryFunction::new("statistics", "median_high", "pyStatMedianHigh", DATA),
+    LibraryFunction::new("statistics", "median_grouped", "pyStatMedianGrouped", &[("data", None), ("interval", Some(ParamDefault::Num("1.0")))]),
+    LibraryFunction::new("statistics", "mode", "pyStatMode", DATA),
+    LibraryFunction::new("statistics", "multimode", "pyStatMultimode", DATA),
+    LibraryFunction::new("statistics", "variance", "pyStatVariance", &[("data", None), ("xbar", Some(ParamDefault::None))]),
+    LibraryFunction::new("statistics", "pvariance", "pyStatPvariance", &[("data", None), ("mu", Some(ParamDefault::None))]),
+    LibraryFunction::new("statistics", "stdev", "pyStatStdev", &[("data", None), ("xbar", Some(ParamDefault::None))]),
+    LibraryFunction::new("statistics", "pstdev", "pyStatPstdev", &[("data", None), ("mu", Some(ParamDefault::None))]),
+    LibraryFunction::new("statistics", "covariance", "pyStatCovariance", &[("x", None), ("y", None)]),
+    LibraryFunction::new("statistics", "correlation", "pyStatCorrelation", &[("x", None), ("y", None), ("method", Some(ParamDefault::Str("linear")))])
+        .positional(2),
+    LibraryFunction::new(
+        "statistics",
+        "linear_regression",
+        "pyStatLinearRegression",
+        &[("x", None), ("y", None), ("proportional", Some(ParamDefault::False))],
+    )
+    .positional(2),
+    LibraryFunction::new(
+        "statistics",
+        "quantiles",
+        "pyStatQuantiles",
+        &[("data", None), ("n", Some(ParamDefault::Num("4"))), ("method", Some(ParamDefault::Str("exclusive")))],
+    )
+    .positional(1),
+    // `string`.
+    LibraryFunction::new("string", "capwords", "pyStringCapwords", &[("s", None), ("sep", Some(ParamDefault::None))]),
     // `collections`: dicts with Python's answer for a missing key.
     LibraryFunction::new("collections", "Counter", "pyColCounter", &[("iterable", Some(ParamDefault::None))]),
     LibraryFunction::new(
@@ -387,6 +423,8 @@ pub(super) enum ConstantValue {
     Error,
     /// A value a runtime function gives: `timezone.utc`.
     Call(&'static str),
+    /// A str: `string.digits`.
+    Str(&'static str),
 }
 
 pub(super) const LIBRARY_CONSTANTS: &[LibraryConstant] = &[
@@ -400,6 +438,26 @@ pub(super) const LIBRARY_CONSTANTS: &[LibraryConstant] = &[
     LibraryConstant { module: "datetime", name: "UTC", value: ConstantValue::Call("pyDtUtc") },
     LibraryConstant { module: "datetime", name: "MINYEAR", value: ConstantValue::Num("1") },
     LibraryConstant { module: "datetime", name: "MAXYEAR", value: ConstantValue::Num("9999") },
+    LibraryConstant { module: "statistics", name: "StatisticsError", value: ConstantValue::Error },
+    LibraryConstant { module: "string", name: "ascii_lowercase", value: ConstantValue::Str("abcdefghijklmnopqrstuvwxyz") },
+    LibraryConstant { module: "string", name: "ascii_uppercase", value: ConstantValue::Str("ABCDEFGHIJKLMNOPQRSTUVWXYZ") },
+    LibraryConstant {
+        module: "string",
+        name: "ascii_letters",
+        value: ConstantValue::Str("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+    },
+    LibraryConstant { module: "string", name: "digits", value: ConstantValue::Str("0123456789") },
+    LibraryConstant { module: "string", name: "hexdigits", value: ConstantValue::Str("0123456789abcdefABCDEF") },
+    LibraryConstant { module: "string", name: "octdigits", value: ConstantValue::Str("01234567") },
+    LibraryConstant { module: "string", name: "punctuation", value: ConstantValue::Str(r##"!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~"##) },
+    LibraryConstant { module: "string", name: "whitespace", value: ConstantValue::Str(" \t\n\r\x0b\x0c") },
+    LibraryConstant {
+        module: "string",
+        name: "printable",
+        value: ConstantValue::Str(
+            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ \t\n\r\x0b\x0c",
+        ),
+    },
 ];
 
 /// What a module of Python's standard library offers that spidder compiles:
@@ -483,6 +541,10 @@ pub(super) fn call_kind(function: &str) -> Kind {
         // Every itertools function gives a list here.
         name if name.starts_with("pyIt") => Kind::List,
         "pyFtReduce" => Kind::Unknown,
+        // A list, a tuple, or one of the data's own values.
+        "pyStatMultimode" | "pyStatQuantiles" => Kind::List,
+        "pyStatLinearRegression" => Kind::Tuple,
+        "pyStatMode" | "pyStatMedian" | "pyStatMedianLow" | "pyStatMedianHigh" => Kind::Unknown,
         "pyAsdict" => Kind::Dict,
         _ => Kind::Scalar,
     }

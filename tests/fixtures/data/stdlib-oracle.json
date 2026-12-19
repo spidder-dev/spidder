@@ -7567,6 +7567,1459 @@
      "day 3: Bo & Di, Cy & Di"
     ]
    }
+  ],
+  "stats": [
+   {
+    "call": "averages",
+    "args": [
+     [
+      1,
+      2,
+      3,
+      4
+     ]
+    ],
+    "ok": [
+     2.5,
+     2.5,
+     2.5,
+     2,
+     3
+    ]
+   },
+   {
+    "call": "averages",
+    "args": [
+     [
+      0.1,
+      0.2,
+      0.3
+     ]
+    ],
+    "ok": [
+     0.2,
+     0.19999999999999998,
+     0.2,
+     0.2,
+     0.2
+    ]
+   },
+   {
+    "call": "averages",
+    "args": [
+     [
+      2.5,
+      3.25,
+      5.5,
+      11.25,
+      11.75
+     ]
+    ],
+    "ok": [
+     6.85,
+     6.85,
+     5.5,
+     5.5,
+     5.5
+    ]
+   },
+   {
+    "call": "averages",
+    "args": [
+     [
+      105,
+      129,
+      87,
+      86,
+      111,
+      111,
+      89,
+      81,
+      108,
+      92,
+      110,
+      100,
+      75,
+      105,
+      103,
+      109,
+      76,
+      119,
+      99,
+      91
+     ]
+    ],
+    "ok": [
+     99.3,
+     99.3,
+     101.5,
+     100,
+     103
+    ]
+   },
+   {
+    "call": "averages",
+    "args": [
+     [
+      7
+     ]
+    ],
+    "ok": [
+     7,
+     7.0,
+     7,
+     7,
+     7
+    ]
+   },
+   {
+    "call": "averages",
+    "args": [
+     [
+      -1.5,
+      2,
+      true
+     ]
+    ],
+    "ok": [
+     0.5,
+     0.5,
+     true,
+     true,
+     true
+    ]
+   },
+   {
+    "call": "mean_of",
+    "args": [
+     [
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50,
+      1e+50,
+      1,
+      -1e+50
+     ]
+    ],
+    "ok": 0.3333333333333333
+   },
+   {
+    "call": "mean_of",
+    "args": [
+     []
+    ],
+    "error": "StatisticsError",
+    "message": "mean requires at least one data point"
+   },
+   {
+    "call": "mean_of",
+    "args": [
+     [
+      "a"
+     ]
+    ],
+    "error": "TypeError",
+    "message": "can't convert type 'str' to numerator/denominator"
+   },
+   {
+    "call": "mean_of",
+    "args": [
+     [
+      1,
+      {
+       "float": "inf"
+      }
+     ]
+    ],
+    "ok": {
+     "float": "inf"
+    }
+   },
+   {
+    "call": "mean_of",
+    "args": [
+     [
+      {
+       "float": "inf"
+      },
+      {
+       "float": "-inf"
+      }
+     ]
+    ],
+    "ok": {
+     "float": "nan"
+    }
+   },
+   {
+    "call": "mean_of",
+    "args": [
+     [
+      {
+       "float": "nan"
+      },
+      1
+     ]
+    ],
+    "ok": {
+     "float": "nan"
+    }
+   },
+   {
+    "call": "fmean_of",
+    "args": [
+     [
+      3.5,
+      4.0,
+      5.25
+     ],
+     [
+      1,
+      2,
+      3
+     ]
+    ],
+    "ok": 4.541666666666667
+   },
+   {
+    "call": "fmean_of",
+    "args": [
+     [
+      1,
+      2
+     ],
+     [
+      1
+     ]
+    ],
+    "error": "StatisticsError",
+    "message": "data and weights must be the same length"
+   },
+   {
+    "call": "fmean_of",
+    "args": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      -1
+     ]
+    ],
+    "error": "StatisticsError",
+    "message": "sum of weights must be non-zero"
+   },
+   {
+    "call": "fmean_of",
+    "args": [
+     [],
+     null
+    ],
+    "error": "StatisticsError",
+    "message": "fmean requires at least one data point"
+   },
+   {
+    "call": "spread",
+    "args": [
+     [
+      2.75,
+      1.75,
+      1.25,
+      0.25,
+      0.5,
+      1.25,
+      3.5
+     ]
+    ],
+    "ok": [
+     1.3720238095238095,
+     1.1760204081632653,
+     1.171334200612195,
+     1.084444746477784
+    ]
+   },
+   {
+    "call": "spread",
+    "args": [
+     [
+      1.5,
+      2.5,
+      2.5,
+      2.75,
+      3.25,
+      4.75
+     ]
+    ],
+    "ok": [
+     1.16875,
+     0.9739583333333334,
+     1.0810874155219827,
+     0.986893273527251
+    ]
+   },
+   {
+    "call": "spread",
+    "args": [
+     [
+      105,
+      129,
+      87,
+      86,
+      111,
+      111,
+      89,
+      81,
+      108,
+      92,
+      110,
+      100,
+      75,
+      105,
+      103,
+      109,
+      76,
+      119,
+      99,
+      91
+     ]
+    ],
+    "ok": [
+     206.9578947368421,
+     196.61,
+     14.386031236475267,
+     14.021768789992224
+    ]
+   },
+   {
+    "call": "spread",
+    "args": [
+     [
+      1,
+      2,
+      3,
+      4
+     ]
+    ],
+    "ok": [
+     1.6666666666666667,
+     1.25,
+     1.2909944487358056,
+     1.118033988749895
+    ]
+   },
+   {
+    "call": "spread",
+    "args": [
+     [
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.3
+     ]
+    ],
+    "ok": [
+     0.004999999999999999,
+     0.0043749999999999995,
+     0.07071067811865475,
+     0.06614378277661476
+    ]
+   },
+   {
+    "call": "spread",
+    "args": [
+     [
+      5,
+      5,
+      5
+     ]
+    ],
+    "ok": [
+     0,
+     0,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "call": "spread_about",
+    "args": [
+     [
+      1,
+      2,
+      3,
+      4
+     ],
+     2.5
+    ],
+    "ok": [
+     1.6666666666666667,
+     1.25,
+     1.2909944487358056,
+     1.118033988749895
+    ]
+   },
+   {
+    "call": "spread_about",
+    "args": [
+     [
+      1.5,
+      2.5,
+      2.5
+     ],
+     2
+    ],
+    "ok": [
+     0.375,
+     0.25,
+     0.6123724356957945,
+     0.5
+    ]
+   },
+   {
+    "call": "sample_spread",
+    "args": [
+     [
+      1
+     ]
+    ],
+    "error": "StatisticsError",
+    "message": "stdev requires at least two data points"
+   },
+   {
+    "call": "sample_spread",
+    "args": [
+     [
+      1,
+      {
+       "float": "inf"
+      }
+     ]
+    ],
+    "error": "ValueError",
+    "message": "inf or nan encountered in data"
+   },
+   {
+    "call": "population_spread",
+    "args": [
+     []
+    ],
+    "error": "StatisticsError",
+    "message": "pvariance requires at least one data point"
+   },
+   {
+    "call": "population_spread",
+    "args": [
+     [
+      3
+     ]
+    ],
+    "ok": 0
+   },
+   {
+    "call": "other_means",
+    "args": [
+     [
+      54,
+      24,
+      36
+     ]
+    ],
+    "ok": [
+     36.000000000000014,
+     34.10526315789474
+    ]
+   },
+   {
+    "call": "other_means",
+    "args": [
+     [
+      2.5,
+      3,
+      10
+     ]
+    ],
+    "ok": [
+     4.2171633265087465,
+     3.6
+    ]
+   },
+   {
+    "call": "other_means",
+    "args": [
+     [
+      40,
+      60
+     ]
+    ],
+    "ok": [
+     48.98979485566357,
+     48.0
+    ]
+   },
+   {
+    "call": "harmonic_weighted",
+    "args": [
+     [
+      40,
+      60
+     ],
+     [
+      5,
+      30
+     ]
+    ],
+    "ok": 56.0
+   },
+   {
+    "call": "harmonic_weighted",
+    "args": [
+     [
+      40,
+      60
+     ],
+     [
+      5
+     ]
+    ],
+    "error": "StatisticsError",
+    "message": "Number of weights does not match data size"
+   },
+   {
+    "call": "harmonic_weighted",
+    "args": [
+     [
+      40,
+      60
+     ],
+     [
+      -1,
+      2
+     ]
+    ],
+    "error": "StatisticsError",
+    "message": "harmonic mean does not support negative values"
+   },
+   {
+    "call": "geometric",
+    "args": [
+     [
+      1,
+      0,
+      4
+     ]
+    ],
+    "ok": 0.0
+   },
+   {
+    "call": "geometric",
+    "args": [
+     [
+      1,
+      -2
+     ]
+    ],
+    "error": "StatisticsError",
+    "message": "('No negative inputs allowed', -2)"
+   },
+   {
+    "call": "geometric",
+    "args": [
+     []
+    ],
+    "error": "StatisticsError",
+    "message": "Must have a non-empty dataset"
+   },
+   {
+    "call": "harmonic",
+    "args": [
+     [
+      1,
+      0,
+      4
+     ]
+    ],
+    "ok": 0
+   },
+   {
+    "call": "harmonic",
+    "args": [
+     [
+      -1,
+      2
+     ]
+    ],
+    "error": "StatisticsError",
+    "message": "harmonic mean does not support negative values"
+   },
+   {
+    "call": "harmonic",
+    "args": [
+     []
+    ],
+    "error": "StatisticsError",
+    "message": "harmonic_mean requires at least one data point"
+   },
+   {
+    "call": "harmonic",
+    "args": [
+     [
+      3
+     ]
+    ],
+    "ok": 3
+   },
+   {
+    "call": "harmonic",
+    "args": [
+     [
+      "a"
+     ]
+    ],
+    "error": "TypeError",
+    "message": "unsupported type"
+   },
+   {
+    "call": "grouped",
+    "args": [
+     [
+      52,
+      52,
+      53,
+      54
+     ],
+     1
+    ],
+    "ok": 52.5
+   },
+   {
+    "call": "grouped",
+    "args": [
+     [
+      1,
+      2,
+      2,
+      3,
+      4,
+      4,
+      4,
+      4,
+      4,
+      5
+     ],
+     1
+    ],
+    "ok": 3.7
+   },
+   {
+    "call": "grouped",
+    "args": [
+     [
+      1,
+      3,
+      3,
+      5,
+      7
+     ],
+     2
+    ],
+    "ok": 3.5
+   },
+   {
+    "call": "grouped",
+    "args": [
+     [],
+     1
+    ],
+    "error": "StatisticsError",
+    "message": "no median for empty data"
+   },
+   {
+    "call": "grouped",
+    "args": [
+     [
+      1,
+      2
+     ],
+     "x"
+    ],
+    "error": "TypeError",
+    "message": "Value cannot be converted to a float"
+   },
+   {
+    "call": "modes",
+    "args": [
+     [
+      "red",
+      "blue",
+      "blue",
+      "red",
+      "green",
+      "red"
+     ]
+    ],
+    "ok": [
+     "red",
+     [
+      "red"
+     ]
+    ]
+   },
+   {
+    "call": "modes",
+    "args": [
+     "aabbbbccddddeeffffgg"
+    ],
+    "ok": [
+     "b",
+     [
+      "b",
+      "d",
+      "f"
+     ]
+    ]
+   },
+   {
+    "call": "modes",
+    "args": [
+     [
+      1,
+      1,
+      2,
+      2
+     ]
+    ],
+    "ok": [
+     1,
+     [
+      1,
+      2
+     ]
+    ]
+   },
+   {
+    "call": "mode_of",
+    "args": [
+     []
+    ],
+    "error": "StatisticsError",
+    "message": "no mode for empty data"
+   },
+   {
+    "call": "mode_of",
+    "args": [
+     [
+      [
+       1
+      ]
+     ]
+    ],
+    "error": "TypeError",
+    "message": "unhashable type: 'list'"
+   },
+   {
+    "call": "cuts",
+    "args": [
+     [
+      105,
+      129,
+      87,
+      86,
+      111,
+      111,
+      89,
+      81,
+      108,
+      92,
+      110,
+      100,
+      75,
+      105,
+      103,
+      109,
+      76,
+      119,
+      99,
+      91
+     ],
+     4,
+     "exclusive"
+    ],
+    "ok": [
+     87.5,
+     101.5,
+     109.75
+    ]
+   },
+   {
+    "call": "cuts",
+    "args": [
+     [
+      105,
+      129,
+      87,
+      86,
+      111,
+      111,
+      89,
+      81,
+      108,
+      92,
+      110,
+      100,
+      75,
+      105,
+      103,
+      109,
+      76,
+      119,
+      99,
+      91
+     ],
+     10,
+     "inclusive"
+    ],
+    "ok": [
+     80.5,
+     86.8,
+     90.4,
+     96.2,
+     101.5,
+     105.0,
+     108.3,
+     110.2,
+     111.8
+    ]
+   },
+   {
+    "call": "cuts",
+    "args": [
+     [
+      1,
+      2
+     ],
+     4,
+     "exclusive"
+    ],
+    "ok": [
+     0.75,
+     1.5,
+     2.25
+    ]
+   },
+   {
+    "call": "cuts",
+    "args": [
+     [
+      7
+     ],
+     3,
+     "exclusive"
+    ],
+    "ok": [
+     7,
+     7
+    ]
+   },
+   {
+    "call": "cuts",
+    "args": [
+     [],
+     4,
+     "exclusive"
+    ],
+    "error": "StatisticsError",
+    "message": "must have at least one data point"
+   },
+   {
+    "call": "cuts",
+    "args": [
+     [
+      1,
+      2,
+      3
+     ],
+     0,
+     "exclusive"
+    ],
+    "error": "StatisticsError",
+    "message": "n must be at least 1"
+   },
+   {
+    "call": "cuts",
+    "args": [
+     [
+      1,
+      2,
+      3
+     ],
+     4,
+     "nearest"
+    ],
+    "error": "ValueError",
+    "message": "Unknown method: 'nearest'"
+   },
+   {
+    "call": "relations",
+    "args": [
+     [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     [
+      1,
+      2,
+      3,
+      1,
+      2,
+      3,
+      1,
+      2,
+      3
+     ]
+    ],
+    "ok": [
+     0.75,
+     0.31622776601683794,
+     0.31622776601683794,
+     [
+      0.1,
+      1.5
+     ],
+     [
+      0.3368421052631579,
+      0.0
+     ]
+    ]
+   },
+   {
+    "call": "relations",
+    "args": [
+     [
+      1971,
+      1975,
+      1979,
+      1982,
+      1983
+     ],
+     [
+      1,
+      2,
+      3,
+      4,
+      5
+     ]
+    ],
+    "ok": [
+     7.75,
+     0.9803060746521977,
+     1.0,
+     [
+      0.31,
+      -610.18
+     ],
+     [
+      0.0015182604286155363,
+      0.0
+     ]
+    ]
+   },
+   {
+    "call": "relations",
+    "args": [
+     [
+      0.5,
+      1.5,
+      2.5,
+      3.5
+     ],
+     [
+      2.1,
+      3.9,
+      6.2,
+      7.8
+     ]
+    ],
+    "ok": [
+     3.233333333333333,
+     0.9978283297548609,
+     1.0,
+     [
+      1.94,
+      1.12
+     ],
+     [
+      2.3666666666666667,
+      0.0
+     ]
+    ]
+   },
+   {
+    "call": "correlate",
+    "args": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      1,
+      1
+     ],
+     "linear"
+    ],
+    "error": "StatisticsError",
+    "message": "at least one of the inputs is constant"
+   },
+   {
+    "call": "correlate",
+    "args": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      1,
+      2
+     ],
+     "linear"
+    ],
+    "error": "StatisticsError",
+    "message": "correlation requires that both inputs have same number of data points"
+   },
+   {
+    "call": "correlate",
+    "args": [
+     [
+      1
+     ],
+     [
+      1
+     ],
+     "linear"
+    ],
+    "error": "StatisticsError",
+    "message": "correlation requires at least two data points"
+   },
+   {
+    "call": "correlate",
+    "args": [
+     [
+      1,
+      2
+     ],
+     [
+      3,
+      4
+     ],
+     "spearman"
+    ],
+    "error": "ValueError",
+    "message": "Unknown method: 'spearman'"
+   },
+   {
+    "call": "correlate",
+    "args": [
+     [
+      1,
+      2,
+      2,
+      3,
+      5
+     ],
+     [
+      5,
+      4,
+      4,
+      1,
+      2
+     ],
+     "ranked"
+    ],
+    "ok": -0.8947368421052632
+   },
+   {
+    "call": "regress",
+    "args": [
+     [
+      1,
+      1,
+      1
+     ],
+     [
+      1,
+      2,
+      3
+     ]
+    ],
+    "error": "StatisticsError",
+    "message": "x is constant"
+   },
+   {
+    "call": "caught",
+    "args": [
+     []
+    ],
+    "ok": "caught: mean requires at least one data point"
+   },
+   {
+    "call": "caught",
+    "args": [
+     [
+      1,
+      2
+     ]
+    ],
+    "ok": 1.5
+   },
+   {
+    "call": "caught_by_module",
+    "args": [
+     [
+      1
+     ]
+    ],
+    "ok": "caught by statistics.StatisticsError"
+   },
+   {
+    "call": "caught_as_value_error",
+    "args": [
+     []
+    ],
+    "ok": "a ValueError: no median for empty data"
+   },
+   {
+    "call": "exact_sum",
+    "args": [
+     [
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1
+     ]
+    ],
+    "ok": 1.0
+   },
+   {
+    "call": "exact_sum",
+    "args": [
+     [
+      1e+100,
+      1.0,
+      -1e+100,
+      1e-100,
+      1e+50,
+      -1.0,
+      -1e+50
+     ]
+    ],
+    "ok": 1e-100
+   },
+   {
+    "call": "exact_sum",
+    "args": [
+     []
+    ],
+    "ok": 0.0
+   },
+   {
+    "call": "exact_sum",
+    "args": [
+     [
+      {
+       "float": "inf"
+      },
+      1
+     ]
+    ],
+    "ok": {
+     "float": "inf"
+    }
+   },
+   {
+    "call": "exact_sum",
+    "args": [
+     [
+      {
+       "float": "inf"
+      },
+      {
+       "float": "-inf"
+      }
+     ]
+    ],
+    "error": "ValueError",
+    "message": "-inf + inf in fsum"
+   },
+   {
+    "call": "exact_sum",
+    "args": [
+     [
+      {
+       "float": "nan"
+      },
+      {
+       "float": "inf"
+      }
+     ]
+    ],
+    "ok": {
+     "float": "nan"
+    }
+   },
+   {
+    "call": "letters",
+    "args": [],
+    "ok": [
+     "abcdefghijklmnopqrstuvwxyz",
+     "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+     "0123456789",
+     "0123456789abcdefABCDEF",
+     "01234567",
+     "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",
+     " \t\n\r\u000b\f",
+     "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ \t\n\r\u000b\f"
+    ]
+   },
+   {
+    "call": "capitalised",
+    "args": [
+     "hello wORLD  of   python",
+     null
+    ],
+    "ok": [
+     "Hello World Of Python",
+     "Hello World Of Python"
+    ]
+   },
+   {
+    "call": "capitalised",
+    "args": [
+     "a-b-c d",
+     "-"
+    ],
+    "ok": [
+     "A-b-c D",
+     "A-B-C d"
+    ]
+   },
+   {
+    "call": "capitalised",
+    "args": [
+     "",
+     null
+    ],
+    "ok": [
+     "",
+     ""
+    ]
+   },
+   {
+    "call": "strong_password",
+    "args": [
+     "Hunter2!"
+    ],
+    "ok": "4 of 4 kinds, 8 characters"
+   },
+   {
+    "call": "strong_password",
+    "args": [
+     "password"
+    ],
+    "ok": "1 of 4 kinds, 8 characters"
+   },
+   {
+    "call": "report",
+    "args": [
+     [
+      105,
+      129,
+      87,
+      86,
+      111,
+      111,
+      89,
+      81,
+      108,
+      92,
+      110,
+      100,
+      75,
+      105,
+      103,
+      109,
+      76,
+      119,
+      99,
+      91
+     ]
+    ],
+    "ok": "mean 99.3, median 101.5, spread 14.39, best 129"
+   }
   ]
  }
 }

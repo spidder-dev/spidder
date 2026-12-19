@@ -399,7 +399,7 @@ def Invoice():
 | Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
-| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)), `import itertools` and `functools.reduce` (see [`itertools`](#pythons-itertools-and-functoolsreduce)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
+| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)), `import itertools` and `functools.reduce` (see [`itertools`](#pythons-itertools-and-functoolsreduce)), `import statistics` and `string` (see [`statistics`](#pythons-statistics-and-string)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
@@ -495,6 +495,7 @@ components, helpers and constants:
 | Rounding and signs | `ceil floor trunc fabs copysign fmod isclose isfinite isinf isnan` |
 | Whole numbers | `gcd lcm factorial comb perm isqrt prod` |
 | Roots, powers, logarithms | `sqrt cbrt exp exp2 expm1 log log2 log10 log1p pow` |
+| Sums | `fsum`, the exact sum of floats, rounded once |
 | Angles and distances | `sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh degrees radians hypot dist` |
 | Values | `pi e tau inf nan` |
 
@@ -516,7 +517,7 @@ differences:
 
 An app that does not import `math` ships none of it, and one that does
 ships only the functions it calls. A function spidder does not compile yet,
-such as `math.fsum` or `math.gamma`, is a compile error that lists the ones
+such as `math.gamma` or `math.erf`, is a compile error that lists the ones
 it does.
 
 ### Python's `random`
@@ -711,6 +712,40 @@ helper of the app. 64 cases are checked against CPython
   holds them. `range()` and `repeat(x, times)` do what a page needs of them.
 - **Not compiled yet:** `starmap`, `tee`, `operator` (`itemgetter` and the
   like), `functools.partial`, `lru_cache` and `cmp_to_key`.
+
+### Python's `statistics` and `string`
+
+```python
+import statistics
+import string
+from statistics import mean, median, stdev
+
+def report(scores):
+    return f"mean {mean(scores):.1f}, median {median(scores)}, spread {stdev(scores):.2f}"
+
+def strong(password):
+    return any([c in string.punctuation for c in password]) and len(password) >= 12
+```
+
+`mean`, `fmean` (with `weights`), `geometric_mean`, `harmonic_mean`
+(with `weights`), `median`, `median_low`, `median_high`, `median_grouped`,
+`mode`, `multimode`, `variance`, `pvariance`, `stdev`, `pstdev`,
+`quantiles` (with `n` and `method`), `covariance`, `correlation` (with
+`method="ranked"`) and `linear_regression` (with `proportional`) work, as
+does `StatisticsError` in `except` (it is a `ValueError`, as in Python).
+They work as CPython's do, in exact fractions rounded once, so
+`mean([0.1, 0.2, 0.3])` is `0.2` and `stdev()` is the correctly rounded
+square root, to the last digit; `math.fsum` is compiled too. From `string`:
+`ascii_letters`, `ascii_lowercase`, `ascii_uppercase`, `digits`,
+`hexdigits`, `octdigits`, `punctuation`, `whitespace`, `printable` and
+`capwords()`. 85 cases are checked against CPython (`tests/stdlib.mjs`).
+
+- **`geometric_mean` may differ in its last binary digit**, as `math.log`
+  and `math.exp` may: the browser's maths library is not the C one.
+- **`linear_regression` gives a tuple**, `slope, intercept =
+  linear_regression(x, y)`, not a named tuple with `.slope`.
+- **Not compiled yet:** `NormalDist`, `kde`, and `string.Template` and
+  `string.Formatter`.
 
 ## Lifetime and data
 
@@ -1615,7 +1650,7 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}`), indexing and slices, list
 comprehensions with `if` filters and unpacking, the common builtins and
-string and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `itertools` and `functools.reduce`, `@dataclass` records (fields, defaults, `replace`
+string and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `itertools` and `functools.reduce`, `statistics` and `string`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`; methods and inheritance not yet), computed values,
 constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,
@@ -1654,9 +1689,9 @@ Known gaps worth knowing about:
   [`datetime`](#pythons-datetime)), `Counter` and `defaultdict` from
   [`collections`](#pythons-counter-and-defaultdict), most of
   [`itertools`](#pythons-itertools-and-functoolsreduce) and
-  `functools.reduce`, and `quote`, `quote_plus` and `urlencode` from
-  `urllib.parse`. `statistics`, `re` and other modules aren't compiled
-  yet.
+  `functools.reduce`, [`statistics`](#pythons-statistics-and-string) and
+  `string`, and `quote`, `quote_plus` and `urlencode` from
+  `urllib.parse`. `re` and other modules aren't compiled yet.
 - **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
   with Tailwind's standalone program, which the first build downloads (about
   100 MB, checksum-verified, then cached); later builds work offline. Behind
@@ -1728,7 +1763,7 @@ cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
-node tests/stdlib.mjs                             # 685 standard-library calls (math to itertools) checked against CPython, both runtimes
+node tests/stdlib.mjs                             # 770 standard-library calls (math to statistics) checked against CPython, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release

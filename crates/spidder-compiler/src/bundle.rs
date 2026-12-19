@@ -264,9 +264,11 @@ fn declarations(runtime: &str) -> Vec<Declaration> {
 }
 
 /// Runtime names the modules call, as `__rt.name`, in first-use order.
-/// The runtime functions that make a value of the standard library with
-/// hooks, a `datetime.date` or a `Counter`, all named with one of these.
-const RECORD_LIBRARIES: &[&str] = &["pyDt", "pyCol"];
+/// The runtime functions of the standard library that need lines marked
+/// `// record hook`, all named with one of these: those that make a value
+/// with hooks (a `datetime.date`, a `Counter`), and those whose errors are
+/// kinds of another (a JSONDecodeError and a StatisticsError are ValueErrors).
+const RECORD_LIBRARIES: &[&str] = &["pyDt", "pyCol", "pyJson", "pyStat"];
 
 /// The runtime without its lines marked `// record hook`: the checks in its
 /// core functions (`+`, `<`, `str()`) that hand a library record to its own

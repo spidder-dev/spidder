@@ -2,7 +2,7 @@
 """Write the answers spidder's standard-library helpers must give, from CPython.
 
 Runs every case below on its module's helpers (tests/fixtures/parts/maths.py
-for math, randoms.py for random, jsons.py for json, dates.py for datetime, counters.py for collections, iters.py for itertools) in CPython, and writes what each returned,
+for math, randoms.py for random, jsons.py for json, dates.py for datetime, counters.py for collections, iters.py for itertools, stats.py for statistics) in CPython, and writes what each returned,
 or the exception it raised and its message. tests/stdlib.mjs then runs the
 same calls on what spidder compiled.
 
@@ -231,7 +231,39 @@ ITERS = [
     ("schedule", [["Ada", "Bo", "Cy", "Di"]]),
 ]
 
-MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES, "counters": COLLECTIONS, "iters": ITERS}
+# For statistics, string and math.fsum.
+SCORES = [105, 129, 87, 86, 111, 111, 89, 81, 108, 92, 110, 100, 75, 105, 103, 109, 76, 119, 99, 91]
+STATS = [
+    ("averages", [[1, 2, 3, 4]]), ("averages", [[0.1, 0.2, 0.3]]), ("averages", [[2.5, 3.25, 5.5, 11.25, 11.75]]), ("averages", [SCORES]),
+    ("averages", [[7]]), ("averages", [[-1.5, 2, True]]), ("mean_of", [[1e50, 1, -1e50] * 50]), ("mean_of", [[]]), ("mean_of", [["a"]]),
+    ("mean_of", [[1, {"float": "inf"}]]), ("mean_of", [[{"float": "inf"}, {"float": "-inf"}]]), ("mean_of", [[{"float": "nan"}, 1]]),
+    ("fmean_of", [[3.5, 4.0, 5.25], [1, 2, 3]]), ("fmean_of", [[1, 2], [1]]), ("fmean_of", [[1, 2], [1, -1]]), ("fmean_of", [[], None]),
+    ("spread", [[2.75, 1.75, 1.25, 0.25, 0.5, 1.25, 3.5]]), ("spread", [[1.5, 2.5, 2.5, 2.75, 3.25, 4.75]]), ("spread", [SCORES]),
+    ("spread", [[1, 2, 3, 4]]), ("spread", [[0.1] * 7 + [0.3]]), ("spread", [[5, 5, 5]]),
+    ("spread_about", [[1, 2, 3, 4], 2.5]), ("spread_about", [[1.5, 2.5, 2.5], 2]),
+    ("sample_spread", [[1]]), ("sample_spread", [[1, {"float": "inf"}]]), ("population_spread", [[]]), ("population_spread", [[3]]),
+    ("other_means", [[54, 24, 36]]), ("other_means", [[2.5, 3, 10]]), ("other_means", [[40, 60]]),
+    ("harmonic_weighted", [[40, 60], [5, 30]]), ("harmonic_weighted", [[40, 60], [5]]), ("harmonic_weighted", [[40, 60], [-1, 2]]),
+    ("geometric", [[1, 0, 4]]), ("geometric", [[1, -2]]), ("geometric", [[]]), ("harmonic", [[1, 0, 4]]), ("harmonic", [[-1, 2]]),
+    ("harmonic", [[]]), ("harmonic", [[3]]), ("harmonic", [["a"]]),
+    ("grouped", [[52, 52, 53, 54], 1]), ("grouped", [[1, 2, 2, 3, 4, 4, 4, 4, 4, 5], 1]), ("grouped", [[1, 3, 3, 5, 7], 2]),
+    ("grouped", [[], 1]), ("grouped", [[1, 2], "x"]),
+    ("modes", [["red", "blue", "blue", "red", "green", "red"]]), ("modes", ["aabbbbccddddeeffffgg"]), ("modes", [[1, 1, 2, 2]]),
+    ("mode_of", [[]]), ("mode_of", [[[1]]]),
+    ("cuts", [SCORES, 4, "exclusive"]), ("cuts", [SCORES, 10, "inclusive"]), ("cuts", [[1, 2], 4, "exclusive"]), ("cuts", [[7], 3, "exclusive"]),
+    ("cuts", [[], 4, "exclusive"]), ("cuts", [[1, 2, 3], 0, "exclusive"]), ("cuts", [[1, 2, 3], 4, "nearest"]),
+    ("relations", [[1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 1, 2, 3, 1, 2, 3]]), ("relations", [[1971, 1975, 1979, 1982, 1983], [1, 2, 3, 4, 5]]),
+    ("relations", [[0.5, 1.5, 2.5, 3.5], [2.1, 3.9, 6.2, 7.8]]), ("correlate", [[1, 2, 3], [1, 1, 1], "linear"]),
+    ("correlate", [[1, 2, 3], [1, 2], "linear"]), ("correlate", [[1], [1], "linear"]), ("correlate", [[1, 2], [3, 4], "spearman"]),
+    ("correlate", [[1, 2, 2, 3, 5], [5, 4, 4, 1, 2], "ranked"]), ("regress", [[1, 1, 1], [1, 2, 3]]),
+    ("caught", [[]]), ("caught", [[1, 2]]), ("caught_by_module", [[1]]), ("caught_as_value_error", [[]]),
+    ("exact_sum", [[0.1] * 10]), ("exact_sum", [[1e100, 1.0, -1e100, 1e-100, 1e50, -1.0, -1e50]]), ("exact_sum", [[]]),
+    ("exact_sum", [[{"float": "inf"}, 1]]), ("exact_sum", [[{"float": "inf"}, {"float": "-inf"}]]), ("exact_sum", [[{"float": "nan"}, {"float": "inf"}]]),
+    ("letters", []), ("capitalised", ["hello wORLD  of   python", None]), ("capitalised", ["a-b-c d", "-"]), ("capitalised", ["", None]),
+    ("strong_password", ["Hunter2!"]), ("strong_password", ["password"]), ("report", [SCORES]),
+]
+
+MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES, "counters": COLLECTIONS, "iters": ITERS, "stats": STATS}
 
 
 def decode(value):
