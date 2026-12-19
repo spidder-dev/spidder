@@ -50,7 +50,8 @@ uses it. No app code needs to change: `pip install -U spidder`.
 
 An app that does not use a module ships none of its code: each of the
 examples, and the benchmark app, builds to the same bytes as with 0.16.0,
-apart from the two lines of `str()` below, which every app has. 957 calls
+apart from the two lines of `str()` below, which every app has, and the
+`+` check below, which an app has when it needs it. 957 calls
 are checked against CPython 3.14, errors and messages included
 (`tests/stdlib.mjs`); the README lists, module by module, where spidder
 differs.
@@ -60,13 +61,15 @@ differs.
 - **A float below 1e-4 shows as Python writes it**: `str(0.00001)` is
   `1e-05`, not `0.00001`, and `1.5e-07` keeps its two exponent digits.
 - **`str(float("inf"))` is `inf`**, and `nan` is `nan`, not JavaScript's
-  `Infinity` and `NaN`. With the line above, this adds 191 bytes, 52 to 80
-  gzipped, to every app: the only growth for an app that uses none of the
-  new modules.
+  `Infinity` and `NaN`. With the line above, this adds 191 bytes, 52 to 86
+  gzipped, to every app.
 - **`+` is Python's wherever a side's type is not known**: `day + 1`, or a
   number plus a str from a helper, raises Python's `TypeError` rather than
   joining them as JavaScript would. Where both sides are known numbers or
-  strs, `+` is JavaScript's own, as before.
+  strs, `+` is JavaScript's own, as before. An app with a `+` whose side
+  the compiler can't type, such as `habit["streak"] + 1` on a dict from
+  state, ships the check once: 664 bytes, about 200 gzipped. None of the
+  examples has one; the tutorial's habit tracker does.
 
 ## 0.16.0
 
