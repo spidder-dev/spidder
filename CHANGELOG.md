@@ -13,7 +13,7 @@ uses it. No app code needs to change: `pip install -U spidder`.
 
 ### Added
 
-- **`import math`**: 44 functions (`sqrt`, `floor`, `log`, `sin`, `gcd`,
+- **`import math`**: 45 functions (`sqrt`, `floor`, `log`, `sin`, `gcd`,
   `factorial`, `isclose`, `fsum`...) and `pi`, `e`, `tau`, `inf`, `nan`. A
   logarithm, root or sine may differ from CPython in its last binary digit,
   as the browser's maths library is not the C one.
