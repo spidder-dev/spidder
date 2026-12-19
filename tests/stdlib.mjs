@@ -42,10 +42,14 @@ const encode = (value) =>
 const TRANSCENDENTAL = new Set([
   "cbrt", "exp", "exp2", "expm1", "log", "log_base", "log2", "log10", "log1p", "power", "sin", "cos", "tan",
   "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "hypot", "dist", "root",
+  // statistics.geometric_mean is exp(fsum(log(x)) / n).
+  "other_means", "geometric",
 ]);
-/** Two numbers within the last binary digit of each other. */
+/** Two numbers within the last binary digit of each other, or two lists of such numbers, item by item. */
 const lastDigit = (a, b) =>
-  typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
+  Array.isArray(a) && Array.isArray(b)
+    ? a.length === b.length && a.every((x, i) => JSON.stringify(x) === JSON.stringify(b[i]) || lastDigit(x, b[i]))
+    : typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
 
 /** Where spidder differs from CPython on purpose: the case, and the error spidder gives instead. */
 const DIFFERENT = {

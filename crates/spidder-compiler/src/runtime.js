@@ -4552,6 +4552,406 @@ export function pyFtReduce(func, iterable, initial) {
   }
   return items.reduce((total, item) => func(total, item), initial);
 }
+// --- statistics and string ---------------------------------------------------
+//
+// `import statistics`, as CPython's: sums, means and variances are worked
+// out in exact fractions (BigInts here) and rounded once, so they give
+// CPython's answer to the last digit, and `stdev` is the correctly rounded
+// square root of an exact fraction, as CPython's is. Errors are its
+// StatisticsError, a ValueError, with its messages.
+
+const statBits = (n) => (n === 0n ? 0 : n.toString(2).length);
+
+/** A number as an exact fraction [numerator, denominator]: CPython's `as_integer_ratio()`. */
+function statRatio(x) {
+  if (typeof x === "boolean") x = Number(x);
+  if (typeof x !== "number") throw pyError("TypeError", `can't convert type '${typeOf(x)}' to numerator/denominator`);
+  if (Number.isInteger(x)) return [BigInt(x), 1n];
+  let [m, d] = [x, 1n];
+  while (!Number.isInteger(m)) [m, d] = [m * 2, d * 2n];
+  return [BigInt(m), d];
+}
+
+/** `num / den` as the nearest float, ties to even: CPython's int / int, and `float(Fraction)`. */
+function statFloat(num, den) {
+  if (den < 0n) [num, den] = [-num, -den];
+  if (num === 0n) return 0;
+  const negative = num < 0n;
+  if (negative) num = -num;
+  // A quotient of at least 55 bits, with a sticky last bit for what is left,
+  // rounds once, correctly, when it becomes a float.
+  const shift = 55 - (statBits(num) - statBits(den));
+  let [q, r] = shift >= 0 ? [(num << BigInt(shift)) / den, (num << BigInt(shift)) % den] : [num / (den << BigInt(-shift)), num % (den << BigInt(-shift))];
+  if (r !== 0n) q |= 1n;
+  const result = Number(q) * 2 ** (-shift >> 1) * 2 ** (-shift - (-shift >> 1));
+  return negative ? -result : result;
+}
+
+/** The exact sum of numbers: [numerator, denominator, count], or the float sum of the infinite ones and NaNs, as `special`. */
+function statSum(values) {
+  let [num, den, count, special] = [0n, 1n, 0, null];
+  for (const x of values) {
+    count++;
+    if (typeof x === "number" && !Number.isFinite(x)) {
+      special = (special ?? 0) + x;
+      continue;
+    }
+    const [n, d] = statRatio(x);
+    if (d > den) [num, den] = [num * (d / den), d];
+    num += n * (den / d);
+  }
+  return { num, den, count, special };
+}
+
+const statError = (message) => pyError("StatisticsError", message);
+const statList = (data) => [...toList(data)];
+
+/** `math.fsum(iterable)`: the exact sum of the floats, rounded once. */
+export function pyMathFsum(iterable) {
+  const items = statList(iterable).map(mathReal);
+  if (items.some(Number.isNaN)) return NaN;
+  const [up, down] = [items.includes(Infinity), items.includes(-Infinity)];
+  if (up && down) throw pyError("ValueError", "-inf + inf in fsum");
+  if (up || down) return up ? Infinity : -Infinity;
+  const { num, den } = statSum(items);
+  const total = statFloat(num, den);
+  if (!Number.isFinite(total)) throw pyError("OverflowError", "intermediate overflow in fsum");
+  return total;
+}
+
+/** `math.sumprod(p, q)`, exactly, then rounded once. */
+function statSumprod(p, q) {
+  if (p.length !== q.length) throw pyError("ValueError", "Inputs are not the same length");
+  let [num, den, special] = [0n, 1n, null];
+  for (let i = 0; i < p.length; i++) {
+    const [a, b] = [mathReal(p[i]), mathReal(q[i])];
+    if (!Number.isFinite(a) || !Number.isFinite(b)) {
+      special = (special ?? 0) + a * b;
+      continue;
+    }
+    const [[n1, d1], [n2, d2]] = [statRatio(a), statRatio(b)];
+    const [n, d] = [n1 * n2, d1 * d2];
+    if (d > den) [num, den] = [num * (d / den), d];
+    num += n * (den / d);
+  }
+  return special ?? statFloat(num, den);
+}
+
+/** The integer square root of a BigInt. */
+function statIsqrt(n) {
+  if (n < 2n) return n;
+  let x = 1n << BigInt(Math.ceil(statBits(n) / 2));
+  for (;;) {
+    const y = (x + n / x) >> 1n;
+    if (y >= x) return x;
+    x = y;
+  }
+}
+
+/** CPython's `_float_sqrt_of_frac`: the square root of n/m, correctly rounded. */
+function statSqrtOfFrac(n, m) {
+  const rto = (a, b) => {
+    const root = statIsqrt(a / b);
+    return root | (root * root * b !== a ? 1n : 0n);
+  };
+  const q = Math.floor((statBits(n) - statBits(m) - 109) / 2);
+  return q >= 0 ? statFloat(rto(n, m << BigInt(2 * q)) << BigInt(q), 1n) : statFloat(rto(n << BigInt(-2 * q), m), 1n << BigInt(-q));
+}
+
+/** `mean(data)`. */
+export function pyStatMean(data) {
+  const { num, den, count, special } = statSum(statList(data));
+  if (count < 1) throw statError("mean requires at least one data point");
+  return special !== null ? special / count : statFloat(num, den * BigInt(count));
+}
+
+/** `fmean(data, weights=None)`. */
+export function pyStatFmean(data, weights = null) {
+  const items = statList(data);
+  if (weights === null) {
+    if (!items.length) throw statError("fmean requires at least one data point");
+    return pyMathFsum(items) / items.length;
+  }
+  const given = statList(weights);
+  if (given.length !== items.length) throw statError("data and weights must be the same length");
+  const num = statSumprod(items, given);
+  const den = pyMathFsum(given);
+  if (!den) throw statError("sum of weights must be non-zero");
+  return num / den;
+}
+
+/** `geometric_mean(data)`. */
+export function pyStatGeometricMean(data) {
+  let [n, zero] = [0, false];
+  const logs = [];
+  for (const x of toList(data)) {
+    n++;
+    if (pyGt(x, 0) || Number.isNaN(x)) logs.push(Math.log(mathReal(x)));
+    else if (eq(x, 0)) zero = true;
+    else throw statError(`('No negative inputs allowed', ${repr(x)})`);
+  }
+  const total = pyMathFsum(logs);
+  if (!n) throw statError("Must have a non-empty dataset");
+  if (Number.isNaN(total)) return NaN;
+  if (zero) return total === Infinity ? NaN : 0;
+  return Math.exp(total / n);
+}
+
+/** `harmonic_mean(data, weights=None)`. */
+export function pyStatHarmonicMean(data, weights = null) {
+  const items = statList(data);
+  const message = "harmonic mean does not support negative values";
+  const n = items.length;
+  if (n < 1) throw statError("harmonic_mean requires at least one data point");
+  if (n === 1 && weights === null) {
+    if (!isNum(items[0])) throw pyError("TypeError", "unsupported type");
+    if (items[0] < 0) throw statError(message);
+    return items[0];
+  }
+  let given;
+  let sumWeights;
+  if (weights === null) {
+    given = Array(n).fill(1);
+    sumWeights = [BigInt(n), 1n];
+  } else {
+    given = statList(weights);
+    if (given.length !== n) throw statError("Number of weights does not match data size");
+    for (const w of given) if (pyLt(w, 0)) throw statError(message);
+    const sum = statSum(given);
+    sumWeights = [sum.num, sum.den];
+  }
+  const parts = [];
+  for (let i = 0; i < n; i++) {
+    if (pyLt(items[i], 0)) throw statError(message);
+    if (!truthy(given[i])) parts.push(0);
+    else if (eq(items[i], 0)) return 0;
+    else parts.push(pyDiv(given[i], items[i]));
+  }
+  const total = statSum(parts);
+  if (total.special !== null ? total.special <= 0 : total.num <= 0n) throw statError("Weighted sum must be positive");
+  if (total.special !== null) return statFloat(sumWeights[0], sumWeights[1]) / total.special;
+  return statFloat(sumWeights[0] * total.den, sumWeights[1] * total.num);
+}
+
+/** `median(data)`, `median_low(data)` and `median_high(data)`. */
+export function pyStatMedian(data) {
+  const items = sorted(data);
+  const n = items.length;
+  if (!n) throw statError("no median for empty data");
+  if (n % 2) return items[(n - 1) / 2];
+  return pyDiv(pyAdd(items[n / 2 - 1], items[n / 2]), 2);
+}
+export function pyStatMedianLow(data) {
+  const items = sorted(data);
+  if (!items.length) throw statError("no median for empty data");
+  return items[items.length % 2 ? (items.length - 1) / 2 : items.length / 2 - 1];
+}
+export function pyStatMedianHigh(data) {
+  const items = sorted(data);
+  if (!items.length) throw statError("no median for empty data");
+  return items[Math.floor(items.length / 2)];
+}
+
+/** `median_grouped(data, interval=1.0)`. */
+export function pyStatMedianGrouped(data, interval = 1) {
+  const items = sorted(data);
+  const n = items.length;
+  if (!n) throw statError("no median for empty data");
+  let x = items[Math.floor(n / 2)];
+  let i = 0;
+  while (i < n && compare(items[i], x) < 0) i++;
+  let j = i;
+  while (j < n && compare(items[j], x) <= 0) j++;
+  try {
+    [interval, x] = [pyFloat(interval), pyFloat(x)];
+  } catch (error) {
+    if (error.name === "ValueError") throw pyError("TypeError", "Value cannot be converted to a float");
+    throw error;
+  }
+  return x - interval / 2 + (interval * (n / 2 - i)) / (j - i);
+}
+
+/** The items and how often each comes, in the order first seen. */
+function statCounts(data) {
+  const counts = new Map();
+  for (const item of toList(data)) {
+    const key = hashKey(item);
+    const known = counts.get(key);
+    if (known) known[1]++;
+    else counts.set(key, [item, 1]);
+  }
+  return [...counts.values()];
+}
+
+/** `mode(data)` and `multimode(data)`. */
+export function pyStatMode(data) {
+  const counts = statCounts(data);
+  if (!counts.length) throw statError("no mode for empty data");
+  return counts.reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0];
+}
+export function pyStatMultimode(data) {
+  const counts = statCounts(data);
+  const most = Math.max(0, ...counts.map((entry) => entry[1]));
+  return counts.filter((entry) => entry[1] === most).map((entry) => entry[0]);
+}
+
+/** CPython's `_ss`: the exact sum of squared deviations, as [numerator, denominator], or a float when it is not finite. */
+function statSs(data, c) {
+  const items = statList(data);
+  if (c !== null) {
+    const { num, den, count, special } = statSum(items.map((x) => {
+      const d = pySub(x, c);
+      return pyMul(d, d);
+    }));
+    return { num, den, count, special };
+  }
+  let [sx, sxx, den, special] = [0n, 0n, 1n, null];
+  for (const x of items) {
+    if (typeof x === "number" && !Number.isFinite(x)) {
+      special = (special ?? 0) + x;
+      continue;
+    }
+    const [n, d] = statRatio(x);
+    if (d > den) [sx, sxx, den] = [sx * (d / den), sxx * (d / den) * (d / den), d];
+    sx += n * (den / d);
+    sxx += n * n * (den / d) * (den / d);
+  }
+  const count = BigInt(items.length);
+  if (special !== null) return { special, count: items.length };
+  if (!items.length) return { num: 0n, den: 1n, count: 0, special: null };
+  return { num: count * sxx - sx * sx, den: den * den * count, count: items.length, special: null };
+}
+
+/** `variance(data, xbar=None)` and `pvariance(data, mu=None)`. */
+export function pyStatVariance(data, xbar = null) {
+  const ss = statSs(data, xbar);
+  if (ss.count < 2) throw statError("variance requires at least two data points");
+  return ss.special !== null ? ss.special / (ss.count - 1) : statFloat(ss.num, ss.den * BigInt(ss.count - 1));
+}
+export function pyStatPvariance(data, mu = null) {
+  const ss = statSs(data, mu);
+  if (ss.count < 1) throw statError("pvariance requires at least one data point");
+  return ss.special !== null ? ss.special / ss.count : statFloat(ss.num, ss.den * BigInt(ss.count));
+}
+
+/** `stdev(data, xbar=None)` and `pstdev(data, mu=None)`: correctly rounded square roots. */
+export function pyStatStdev(data, xbar = null) {
+  const ss = statSs(data, xbar);
+  if (ss.count < 2) throw statError("stdev requires at least two data points");
+  if (ss.special !== null) throw pyError("ValueError", "inf or nan encountered in data");
+  return statSqrtOfFrac(ss.num, ss.den * BigInt(ss.count - 1));
+}
+export function pyStatPstdev(data, mu = null) {
+  const ss = statSs(data, mu);
+  if (ss.count < 1) throw statError("pstdev requires at least one data point");
+  if (ss.special !== null) throw pyError("ValueError", "inf or nan encountered in data");
+  return statSqrtOfFrac(ss.num, ss.den * BigInt(ss.count));
+}
+
+/** Two equal-length inputs of at least two points, as CPython checks them. */
+function statPair(x, y, what) {
+  const [a, b] = [statList(x), statList(y)];
+  if (a.length !== b.length) throw statError(`${what} requires that both inputs have same number of data points`);
+  if (a.length < 2) throw statError(`${what} requires at least two data points`);
+  return [a, b];
+}
+
+/** `covariance(x, y)`. */
+export function pyStatCovariance(x, y) {
+  const [a, b] = statPair(x, y, "covariance");
+  const [abar, bbar] = [pyMathFsum(a) / a.length, pyMathFsum(b) / b.length];
+  return statSumprod(a.map((v) => v - abar), b.map((v) => v - bbar)) / (a.length - 1);
+}
+
+/** CPython's `_sqrtprod`: sqrt(x * y), more accurately. */
+function statSqrtprod(x, y) {
+  const h = Math.sqrt(x * y);
+  if (!Number.isFinite(h)) {
+    if (h === Infinity && Number.isFinite(x) && Number.isFinite(y)) return statSqrtprod(2 ** -512 * x, 2 ** -512 * y) / 2 ** -512;
+    return h;
+  }
+  if (!h) return x && y ? statSqrtprod(2 ** 537 * x, 2 ** 537 * y) / 2 ** 537 : h;
+  return h + statSumprod([x, h], [y, -h]) / (2 * h);
+}
+
+/** CPython's `_rank`: ranks from `start`, ties given their average. */
+function statRank(data, start) {
+  const order = data.map((value, i) => [value, i]);
+  const by = sorted(order, (pair) => pair[0]);
+  const ranks = Array(data.length).fill(0);
+  let i = start - 1;
+  for (let k = 0; k < by.length; ) {
+    let end = k;
+    while (end < by.length && eq(by[end][0], by[k][0])) end++;
+    const rank = i + (end - k + 1) / 2;
+    for (let m = k; m < end; m++) ranks[by[m][1]] = rank;
+    i += end - k;
+    k = end;
+  }
+  return ranks;
+}
+
+/** `correlation(x, y, *, method='linear')`: Pearson's, or Spearman's with `method='ranked'`. */
+export function pyStatCorrelation(x, y, method = "linear") {
+  let [a, b] = statPair(x, y, "correlation");
+  if (method !== "linear" && method !== "ranked") throw pyError("ValueError", `Unknown method: ${repr(method)}`);
+  if (method === "ranked") {
+    const start = (a.length - 1) / -2;
+    [a, b] = [statRank(a, start), statRank(b, start)];
+  } else {
+    const [abar, bbar] = [pyMathFsum(a) / a.length, pyMathFsum(b) / b.length];
+    [a, b] = [a.map((v) => v - abar), b.map((v) => v - bbar)];
+  }
+  const [sxy, sxx, syy] = [statSumprod(a, b), statSumprod(a, a), statSumprod(b, b)];
+  const root = statSqrtprod(sxx, syy);
+  if (root === 0) throw statError("at least one of the inputs is constant");
+  return sxy / root;
+}
+
+/** `linear_regression(x, y, *, proportional=False)`: (slope, intercept). */
+export function pyStatLinearRegression(x, y, proportional = false) {
+  let [a, b] = statPair(x, y, "linear regression");
+  let [abar, bbar] = [0, 0];
+  if (!truthy(proportional)) {
+    [abar, bbar] = [pyMathFsum(a) / a.length, pyMathFsum(b) / b.length];
+    [a, b] = [a.map((v) => v - abar), b.map((v) => v - bbar)];
+  }
+  const [sxy, sxx] = [statSumprod(a, b), statSumprod(a, a)];
+  if (sxx === 0) throw statError("x is constant");
+  const slope = sxy / sxx;
+  return tuple([slope, truthy(proportional) ? 0 : bbar - slope * abar]);
+}
+
+/** `quantiles(data, *, n=4, method='exclusive')`. */
+export function pyStatQuantiles(data, n = 4, method = "exclusive") {
+  n = integer(n);
+  if (n < 1) throw statError("n must be at least 1");
+  const items = sorted(data);
+  const ld = items.length;
+  if (ld < 2) {
+    if (ld === 1) return Array(n - 1).fill(items[0]);
+    throw statError("must have at least one data point");
+  }
+  const at = (j, delta) => pyDiv(pyAdd(pyMul(items[j], n - delta), pyMul(items[j + 1], delta)), n);
+  if (method === "inclusive") {
+    return Array.from({ length: n - 1 }, (_, k) => at(Math.floor(((k + 1) * (ld - 1)) / n), ((k + 1) * (ld - 1)) % n));
+  }
+  if (method === "exclusive") {
+    return Array.from({ length: n - 1 }, (_, k) => {
+      const m = ld + 1;
+      let j = Math.floor(((k + 1) * m) / n);
+      j = j < 1 ? 1 : j > ld - 1 ? ld - 1 : j;
+      return at(j - 1, (k + 1) * m - j * n);
+    });
+  }
+  throw pyError("ValueError", `Unknown method: ${repr(method)}`);
+}
+
+/** `string.capwords(s, sep=None)`. */
+export function pyStringCapwords(s, sep = null) {
+  return pyJoin(sep === null ? " " : sep, pySplit(s, sep).map((word) => pyCapitalize(word)));
+}
+
 
 
 
@@ -4712,7 +5112,8 @@ export function pyRaise(name, message) {
 
 // Which error is a kind of which, for `except`: a KeyError is a LookupError.
 const PARENT_ERRORS = {
-  JSONDecodeError: "ValueError",
+  JSONDecodeError: "ValueError", // record hook
+  StatisticsError: "ValueError", // record hook
   ZeroDivisionError: "ArithmeticError",
   OverflowError: "ArithmeticError",
   KeyError: "LookupError",

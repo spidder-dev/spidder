@@ -88,7 +88,7 @@ node tests/python-semantics.mjs || status=1
 echo "== tests/helpers.mjs"
 python3 tools/helpers-oracle.py --check || status=1
 node tests/helpers.mjs || status=1
-# Python's standard library (math, random, json, datetime, collections, itertools) against CPython's answers and messages.
+# Python's standard library (math, random, json, datetime, collections, itertools, statistics) against CPython's answers and messages.
 echo "== tests/stdlib.mjs"
 python3 tools/stdlib-oracle.py --check || status=1
 node tests/stdlib.mjs || status=1

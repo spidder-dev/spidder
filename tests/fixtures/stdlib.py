@@ -1,4 +1,4 @@
-"""Python's standard library, from parts/maths.py, randoms.py, jsons.py, dates.py, counters.py and iters.py.
+"""Python's standard library, from parts/maths.py, randoms.py, jsons.py, dates.py, counters.py, iters.py and stats.py.
 
 Compiling this compiles those files too; tests/stdlib.mjs then checks every
 helper there against CPython.
@@ -8,6 +8,7 @@ from parts.maths import constants, disc, root
 from parts.counters import word_report
 from parts.dates import countdown
 from parts.iters import schedule
+from parts.stats import report
 from parts.jsons import settings
 from parts.randoms import dice
 from spidder import component, li, ul
@@ -24,4 +25,5 @@ def Stdlib():
         li(countdown("2027-02-02", "2026-12-18"), className="countdown"),
         li(str(word_report("The cat, the hat. The end!")), className="words"),
         li(str(schedule(["Ada", "Bo", "Cy"])), className="schedule"),
+        li(report([3, 1, 4, 1, 5]), className="stats"),
     )

@@ -1134,6 +1134,7 @@ fn constant_expr(constant: &LibraryConstant, name: &str, offset: TextSize) -> Re
         // `inf` and `nan` are made as Python makes them, with `float()`.
         ConstantValue::Float(text) => Ok(Expr::Call { function: "pyFloat".into(), args: vec![Expr::Str(text.to_string())] }),
         ConstantValue::Call(function) => Ok(Expr::Call { function: function.into(), args: Vec::new() }),
+        ConstantValue::Str(text) => Ok(Expr::Str(text.to_string())),
         ConstantValue::Error => Err(CompileError::new(
             ErrorKind::LibraryValue {
                 name: name.to_string(),
