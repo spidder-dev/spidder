@@ -374,7 +374,7 @@ pub(super) fn check_waits(expr: &Expr) -> Result<(), CompileError> {
 
 fn waiting_inside(expr: &Expr) -> Option<((String, u32), &'static str)> {
     match expr {
-        Expr::Lambda { body, .. } => first_wait(body).map(|wait| (wait, "a lambda")),
+        Expr::Lambda { body, .. } | Expr::Function { body, .. } => first_wait(body).map(|wait| (wait, "a lambda")),
         other => other.children().into_iter().find_map(waiting_inside),
     }
 }

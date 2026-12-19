@@ -440,6 +440,16 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
 /// `name` is not one spidder compiles from the standard-library `module`:
 /// an error listing what it does compile, with the closest as a suggestion.
 pub(super) fn unsupported_library_name(module: &str, name: &str, at: TextSize) -> CompileError {
+    // Endless, so no list holds them, and spidder gives itertools' results as lists.
+    if module == "itertools" && matches!(name, "count" | "cycle") {
+        return CompileError::new(
+            ErrorKind::LibraryCall {
+                function: name.to_string(),
+                problem: "never ends, and spidder gives itertools' results as lists: use `range()`, or `repeat(x, times)`".into(),
+            },
+            at,
+        );
+    }
     let supported: Vec<String> = library_names(module).map(|name| format!("`{name}`")).collect();
     let suggestion = crate::error::closest(name, library_names(module));
     CompileError::new(

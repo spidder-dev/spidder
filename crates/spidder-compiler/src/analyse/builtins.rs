@@ -65,10 +65,40 @@ impl<'a> Analyser<'a> {
         })
     }
 
+    /// `function(a, b)` for a function named as a value and given two
+    /// arguments: `max` or `min`, or a helper or `@js` function that takes two.
+    pub(super) fn call_value_two(&self, function: &PyExpr, args: Vec<Expr>) -> Option<Result<Expr, CompileError>> {
+        let PyExpr::Name(name) = function else { return None };
+        let id = name.id.as_str();
+        if self.local(id).is_some() {
+            return None;
+        }
+        if let Some((_, runtime, fewest, most)) = FUNCTIONS.iter().find(|(python, ..)| *python == id) {
+            return (*fewest <= 2 && *most >= 2 && matches!(id, "max" | "min"))
+                .then(|| Ok(Expr::Call { function: runtime.to_string(), args }));
+        }
+        let function = self.definition(id)?;
+        if !matches!(function.defines, Defines::Function | Defines::Js(_)) {
+            return None;
+        }
+        let positional = function.params.iter().take_while(|param| !param.keyword_only).count();
+        if positional < 2 || function.params.iter().skip(2).any(|param| param.default.is_none()) {
+            return Some(Err(CompileError::new(
+                ErrorKind::HelperArguments { name: id.to_string(), problem: "is given two values here, so it must take two arguments".into() },
+                name.range().start(),
+            )));
+        }
+        let mut given: Vec<Option<Expr>> = args.into_iter().map(Some).collect();
+        if matches!(function.defines, Defines::Js(_)) {
+            given.extend(function.params.iter().skip(2).map(|param| param.default.clone()));
+        }
+        Some(Ok(Expr::Helper { name: id.to_string(), args: given }))
+    }
+
     /// `function(item)` for a function named as a value: a builtin (`str`,
     /// `len`), a `str` method (`str.upper`), a helper or a `@js` function.
     /// `None` if `function` is none of those.
-    fn call_value(&self, function: &PyExpr, item: Expr) -> Option<Result<Expr, CompileError>> {
+    pub(super) fn call_value(&self, function: &PyExpr, item: Expr) -> Option<Result<Expr, CompileError>> {
         let offset = function.range().start();
         match function {
             // `str.upper`: the method, on the item.

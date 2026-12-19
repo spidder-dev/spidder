@@ -89,6 +89,10 @@ pub enum Expr {
     /// `lambda row: row["name"]`, as `sorted()`'s `key=`. `param` is read
     /// with `VarRead` in the body.
     Lambda { param: String, body: Box<Expr> },
+    /// A function given to the standard library, of any number of
+    /// parameters: `lambda total, x: total + x` for `reduce()`, or a helper
+    /// or builtin named as a value, called with them.
+    Function { params: Vec<String>, body: Box<Expr> },
     /// In a test, a call to `spidder.testing`: `render(...)`, `click(el)`,
     /// `screen.find(text="+")`, or a read such as `el.text`.
     Test(Box<TestCall>),
@@ -132,7 +136,8 @@ impl Expr {
             | Expr::Neg(inner)
             | Expr::Format { value: inner, .. }
             | Expr::Builtin { arg: inner, .. }
-            | Expr::Lambda { body: inner, .. } => vec![inner],
+            | Expr::Lambda { body: inner, .. }
+            | Expr::Function { body: inner, .. } => vec![inner],
             Expr::Index { base, index } => {
                 let mut found = vec![&mut **base];
                 if let Index::Dynamic(index) = index {
@@ -188,7 +193,8 @@ impl Expr {
             | Expr::Neg(inner)
             | Expr::Format { value: inner, .. }
             | Expr::Builtin { arg: inner, .. }
-            | Expr::Lambda { body: inner, .. } => vec![inner],
+            | Expr::Lambda { body: inner, .. }
+            | Expr::Function { body: inner, .. } => vec![inner],
             Expr::Index { base, index } => {
                 let mut found = vec![&**base];
                 if let Index::Dynamic(index) = index {
@@ -314,7 +320,7 @@ impl Expr {
                 item.collect_deps(found);
                 container.collect_deps(found);
             }
-            Expr::Lambda { body, .. } => body.collect_deps(found),
+            Expr::Lambda { body, .. } | Expr::Function { body, .. } => body.collect_deps(found),
             Expr::Test(call) => {
                 for value in call.args.iter().chain(call.options.iter().map(|(_, value)| value)) {
                     value.collect_deps(found);

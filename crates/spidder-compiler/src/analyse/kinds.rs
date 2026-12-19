@@ -148,7 +148,8 @@ impl<'a> Analyser<'a> {
             | Expr::Index { .. }
             | Expr::Logical { .. }
             | Expr::Helper { .. }
-            | Expr::Lambda { .. } => {
+            | Expr::Lambda { .. }
+            | Expr::Function { .. } => {
                 Kind::Unknown
             }
         }

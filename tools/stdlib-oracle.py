@@ -2,7 +2,7 @@
 """Write the answers spidder's standard-library helpers must give, from CPython.
 
 Runs every case below on its module's helpers (tests/fixtures/parts/maths.py
-for math, randoms.py for random, jsons.py for json, dates.py for datetime, counters.py for collections) in CPython, and writes what each returned,
+for math, randoms.py for random, jsons.py for json, dates.py for datetime, counters.py for collections, iters.py for itertools) in CPython, and writes what each returned,
 or the exception it raised and its message. tests/stdlib.mjs then runs the
 same calls on what spidder compiled.
 
@@ -209,7 +209,29 @@ COLLECTIONS = [
     ("word_report", ["The cat, the hat. The end!"]), ("word_report", [""]),
 ]
 
-MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES, "counters": COLLECTIONS}
+# For itertools and functools.reduce: lists of what CPython's iterators give.
+ITERS = [
+    ("chained", ["ab", [1, 2]]), ("chained", [[], "xy"]), ("chain_error", []),
+    ("running", [[3, 1, 4, 1, 5]]), ("running", [[]]), ("running", [[2.5, 2]]),
+    ("runs", ["aabbbcaa"]), ("runs", [[1, 1, 2, 3, 3]]), ("runs", [[]]), ("runs_by", [["a", "b", "cc", "dd", "e"]]),
+    ("runs_lambda", [["bee", "ant", "asp", "cat", "cow"]]),
+    ("chosen", ["abcd", 2]), ("chosen", ["abc", 0]), ("chosen", ["abc", 3]), ("chosen", ["abc", 4]), ("chosen", ["", 1]),
+    ("chosen", [[1, 2, 3], -1]), ("chosen", ["abc", 1.5]), ("chosen_again", ["abc", 2]), ("chosen_again", ["", 2]),
+    ("chosen_again", ["ab", 0]), ("arranged", ["abc", 2]), ("arranged", ["abc", 4]), ("arranged", ["ab", -1]), ("arranged_all", [[1, 2, 3]]),
+    ("arranged_all", [[]]), ("crossed", ["ab", [1, 2]]), ("crossed", ["ab", []]), ("crossed_repeat", ["ab", 2]), ("crossed_repeat", ["ab", 0]),
+    ("crossed_repeat", ["ab", -1]), ("crossed_none", []),
+    ("sliced", ["abcdefg", 3]), ("sliced", ["abc", 10]), ("sliced", ["abc", None]), ("sliced", ["abc", -1]), ("sliced", ["abc", 1.5]),
+    ("sliced_from", ["abcdefg", 2, None, None]), ("sliced_from", ["abcdefg", None, 4, 2]), ("sliced_from", ["abcdefg", 1, 6, 2]),
+    ("sliced_from", ["abc", 0, 3, 0]), ("sliced_from", ["abc", -1, 3, None]),
+    ("longest", ["abc", "x"]), ("longest", ["", ""]), ("pairs", ["abcd"]), ("pairs", ["a"]),
+    ("batches", ["abcdefg", 3]), ("batches", ["", 2]), ("batches", ["abc", 0]), ("batches", ["abc", 1.5]), ("batches_strict", ["abcd", 2]),
+    ("batches_strict", ["abc", 2]), ("picked", ["abcdef", [1, 0, 1, 0, 1]]), ("picked", ["ab", [1, 1, 1, 1]]),
+    ("whiles", [[1, 3, 5, 2, 6]]), ("whiles", [[]]), ("repeated", ["x", 3]), ("repeated", ["x", 0]), ("repeated", ["x", -2]),
+    ("reduced", [[3, 1, 4, 1, 5]]), ("reduce_empty", []), ("reduce_words", [["ab", "cde", ""]]), ("mapped_helper", [[1, 3, 5, 7]]),
+    ("schedule", [["Ada", "Bo", "Cy", "Di"]]),
+]
+
+MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES, "counters": COLLECTIONS, "iters": ITERS}
 
 
 def decode(value):
