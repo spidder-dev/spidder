@@ -62,6 +62,11 @@ pub enum Statement {
     Block(Vec<Statement>),
     /// `assert test, message`, in a test file.
     Assert { check: Assertion, message: Option<Expr> },
+    /// `with Timer() as t: ...`: `manager`'s `__enter__` is set to `name`,
+    /// then the body runs, then its `__exit__`, told of an error the body
+    /// raised, which it stops by returning a true value. `id` names its
+    /// JavaScript locals.
+    With { manager: Expr, name: Option<String>, body: Vec<Statement>, id: u32 },
 }
 
 /// What an `assert` checks.
@@ -124,6 +129,9 @@ pub enum Change {
     SetItem { at: Expr, value: Expr },
     /// `del items[i]` or `del d[key]`.
     DeleteItem(Expr),
+    /// `self.count = 0` or `stack.limit = 5`: an attribute of an object
+    /// the function may change.
+    SetAttr { name: String, value: Expr },
 }
 
 impl Statement {
@@ -148,7 +156,7 @@ impl Statement {
         match self {
             Statement::If { then, otherwise, .. } => vec![then, otherwise],
             Statement::For { body, otherwise, .. } | Statement::While { body, otherwise, .. } => vec![body, otherwise],
-            Statement::Block(statements) => vec![statements],
+            Statement::Block(statements) | Statement::With { body: statements, .. } => vec![statements],
             Statement::Try { body, handlers, finally, otherwise, .. } => {
                 let mut blocks = vec![body, otherwise];
                 blocks.extend(handlers.iter().map(|handler| &handler.body));

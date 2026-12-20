@@ -215,6 +215,48 @@ pub(super) fn js(expr: &Expr) -> String {
         Expr::Await { value, .. } => format!("(await {})", js(value)),
         Expr::Walrus { name, value } => format!("({} = {})", js_ident(name), js(value)),
         Expr::Bind { name, value } => format!("(({} = {}), true)", js_ident(name), js(value)),
+        Expr::New { class, args } => format!("new {}({})", receiver(class), call_args(args)),
+        Expr::Method { target: None, method, args, .. } => format!("super.{method}({})", call_args(args)),
+        Expr::Method { target: Some(target), method, args, fallback: None, .. } => {
+            format!("{}.{method}({})", receiver(target), call_args(args))
+        }
+        // A method whose name a builtin value's method has too: the
+        // object's when it has one, else the builtin's.
+        Expr::Method { target: Some(target), method, args, fallback: Some(fallback), bound } => {
+            let name = js_string(method);
+            if *bound {
+                format!(
+                    "((__o) => __rt.hasMethod(__o, {name}) ? __o.{method}({}) : {})({})",
+                    call_args(args),
+                    js(fallback),
+                    js(target)
+                )
+            } else {
+                let target = receiver(target);
+                format!("(__rt.hasMethod({target}, {name}) ? {target}.{method}({}) : {})", call_args(args), js(fallback))
+            }
+        }
+    }
+}
+
+/// A call's arguments; one left out in the middle is `undefined`, so
+/// JavaScript uses the parameter's default, as Python would.
+fn call_args(args: &[Option<Expr>]) -> String {
+    args.iter().map(|arg| arg.as_ref().map_or("undefined".into(), js)).collect::<Vec<_>>().join(", ")
+}
+
+/// What a method is called on or `new` makes, in brackets unless it is
+/// one name or call.
+fn receiver(target: &Expr) -> String {
+    match target {
+        Expr::VarRead(_)
+        | Expr::PropRead(_)
+        | Expr::SignalRead(_)
+        | Expr::Index { .. }
+        | Expr::Call { .. }
+        | Expr::Helper { .. }
+        | Expr::Method { target: Some(_), fallback: None, .. } => js(target),
+        _ => format!("({})", js(target)),
     }
 }
 

@@ -656,7 +656,7 @@ def L():
 
 #[test]
 fn unsupported_calls_name_the_supported_builtins() {
-    let source = "@component\ndef U():\n    return p(hash(1))\n";
+    let source = "@component\ndef U():\n    return p(callable(1))\n";
     let err = compile(source).expect_err("should reject");
     assert!(err.to_string().contains("len, list, reversed, sorted"), "{err}");
     assert!(err.to_string().contains("range"), "{err}");
@@ -1647,7 +1647,7 @@ fn helper_statement_errors() {
     rejects(&helper_with("raise"), "a bare `raise` outside an `except`", 2);
     rejects(&helper_with("raise MyError()"), "`MyError` is not an error spidder knows", 2);
     rejects(&helper_with("try:\n    return 1\nexcept Oops:\n    return 2"), "`Oops` is not an error spidder knows", 4);
-    rejects(&helper_with("with x:\n    pass\nreturn 1"), "spidder knows `with suppress(...)`", 2);
+    rejects(&helper_with("with x as (a, b):\n    pass\nreturn 1"), "this `with ... as` target: name it", 2);
     rejects(&helper_with("x.upper()\nreturn 1"), "a line that computes a value and drops it", 2);
     rejects(&helper_with("a = b = 1\nreturn a"), "a chained assignment", 2);
     rejects(&helper_with("try:\n    return 1\nexcept:\n    return 2\nexcept ValueError:\n    return 3"), "a bare `except:` before another `except`", 4);
@@ -1771,7 +1771,7 @@ fn map_filter_and_isinstance_errors() {
     rejects(&with("list(map(print, xs))"), "`map()` takes a lambda, a builtin such as `str`", 2);
     rejects(&with("list(map(lambda a, b: a, xs))"), "`map()` takes a lambda of one argument", 2);
     rejects(&with("list(map(str, xs, xs))"), "`map()` takes a function and one list here", 2);
-    rejects(&with("isinstance(xs, frozenset)"), "`isinstance()` checks str, int, float, bool, list, tuple, set, dict and a `@dataclass`", 2);
+    rejects(&with("isinstance(xs, frozenset)"), "`isinstance()` checks str, int, float, bool, list, tuple, set, dict and a class of the app's", 2);
     rejects("def two(a, b):\n    return a\n\ndef f(xs):\n    return list(map(two, xs))\n\n@component\ndef E():\n    return p(str(f([1])))\n", "must take one argument", 5);
     // The names are Python's, so a helper cannot take them.
     rejects("def map(f, xs):\n    return xs\n\n@component\ndef E():\n    return p(\"x\")\n", "cannot be named `map`: that name is a Python builtin", 1);
@@ -1853,10 +1853,10 @@ fn dataclass_errors() {
     let class = |body: &str| format!("from dataclasses import dataclass\n\n@dataclass\nclass T:\n{body}\n\n@component\ndef E():\n    return p(\"x\")\n");
     rejects(&class("    tags: list = []"), "has a mutable default: use `field(default_factory=list)`", 5);
     rejects(&class("    a: int = 1\n    b: int"), "field `b` without a default follows one with a default", 6);
-    rejects(&class("    a: int\n    def show(self):\n        return 1"), "cannot have methods yet", 6);
-    rejects("class Plain:\n    a: int\n\n@component\ndef E():\n    return p(\"x\")\n", "a class is not supported: spidder compiles a class only as a `@dataclass`", 1);
-    rejects("from dataclasses import dataclass\n\n@dataclass(order=True)\nclass T:\n    a: int\n\n@component\ndef E():\n    return p(\"x\")\n", "takes `frozen=True` or nothing", 3);
-    rejects(&format!("{TODO}def f(t):\n    t.done = True\n    return t\n\n@component\ndef E():\n    return p(str(f(1)))\n"), "make a new one, `todo = replace(todo, done=True)`", 11);
+    rejects(&class("    a: int\n    def __init__(self):\n        self.a = 1"), "makes its own `__init__`", 4);
+    rejects("class Plain(Unknown):\n    a: int\n\n@component\ndef E():\n    return p(\"x\")\n", "inherits from `Unknown`, which spidder does not know", 1);
+    rejects("from dataclasses import dataclass\n\n@dataclass(eq=False)\nclass T:\n    a: int\n\n@component\ndef E():\n    return p(\"x\")\n", "takes `frozen=True` or `order=True`", 3);
+    rejects(&format!("{TODO}def f(t):\n    t.done = True\n    return t\n\n@component\ndef E():\n    return p(str(f(1)))\n"), "`t.done = ...` changes `t`, an object this function did not make", 11);
 }
 
 // --- Computed values (Phase 9) ----------------------------------------------

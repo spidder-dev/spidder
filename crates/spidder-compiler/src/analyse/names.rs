@@ -104,22 +104,22 @@ pub(super) const BUILTINS: &[&str] = &["len", "list", "reversed", "sorted"];
 /// Python builtins we do not support yet. Named so a call to one is reported
 /// as an unsupported function, not as an unknown HTML element.
 pub(super) const OTHER_PYTHON_BUILTINS: &[&str] = &[
-    "filter", "isinstance", "map", "set", "tuple", "type",
+    "filter", "isinstance", "map", "set", "tuple",
 ];
 
 /// Python builtins spidder does not have, named so a call to one is
 /// reported as one. An app may still name its own functions so.
 pub(super) const UNSUPPORTED_BUILTINS: &[&str] = &[
-    "callable", "hash", "id", "getattr", "setattr", "hasattr", "delattr", "frozenset", "ascii",
+    "callable", "id", "setattr", "delattr", "frozenset", "ascii",
     "vars", "dir", "slice", "bytes", "bytearray", "complex", "memoryview", "open", "exec", "eval", "compile",
-    "globals", "locals", "issubclass", "super", "object", "property", "staticmethod", "classmethod", "aiter",
+    "globals", "locals", "super", "object", "property", "staticmethod", "classmethod", "aiter",
     "anext", "breakpoint", "help",
 ];
 
 /// Builtins an app's own function, constant or local of the same name
 /// comes before: they came after apps could take their names.
 pub(super) const YIELDING_BUILTINS: &[&str] =
-    &["divmod", "chr", "ord", "hex", "oct", "bin", "pow", "repr", "format", "dict", "print", "iter", "next"];
+    &["divmod", "chr", "ord", "hex", "oct", "bin", "pow", "repr", "format", "dict", "print", "iter", "next", "type", "hash", "getattr", "hasattr", "issubclass"];
 
 /// More builtins: (Python name, runtime function, fewest and most
 /// arguments). Each behaves as CPython's does.
@@ -151,6 +151,11 @@ pub(super) const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
     ("pow", "pyPowMod", 2, 3),
     ("repr", "pyRepr", 1, 1),
     ("format", "pyFormatBuiltin", 1, 2),
+    ("type", "pyType", 1, 1),
+    ("hash", "pyHash", 1, 1),
+    ("getattr", "pyGetattr", 2, 3),
+    ("hasattr", "pyHasattr", 2, 2),
+    ("issubclass", "pyIssubclass", 2, 2),
     // Not Python builtins: imported from spidder. `merge_classes` is for
     // `className=` props, `preview` shows a picked file in an `img`.
     ("merge_classes", "mergeClasses", 1, 2),
@@ -699,6 +704,8 @@ pub(super) fn call_kind(function: &str) -> Kind {
         "pyDict" => Kind::Dict,
         "pyPrint" => Kind::Scalar,
         "pyIter" | "pyNext" => Kind::Unknown,
+        // A class, or a builtin type; an attribute's value.
+        "pyType" | "pyClassValue" | "pyGetattr" | "pyEnumValue" | "pyEnumName" => Kind::Unknown,
         "sorted" => Kind::List,
         // `(a, b)` and `tuple(...)`.
         "tuple" | "pyTuple" => Kind::Tuple,

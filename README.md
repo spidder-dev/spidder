@@ -422,9 +422,9 @@ def Invoice():
 | Kind | Supported |
 |---|---|
 | Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
-| Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted divmod pow chr ord hex oct bin repr format dict print`; `sorted(xs, key=len, reverse=True)`, `max(words, key=len, default="")`, `round(x, ndigits=2)`, `pow(b, e, mod)`, `dict(pairs, extra=1)`; `print(...)` writes to the browser's console. A builtin added since an app could define its own function by that name (`hex`, `format`, `print`, ...) gives way to the app's |
+| Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted divmod pow chr ord hex oct bin repr format dict print hash`; `sorted(xs, key=len, reverse=True)`, `max(words, key=len, default="")`, `round(x, ndigits=2)`, `pow(b, e, mod)`, `dict(pairs, extra=1)`; `print(...)` writes to the browser's console. A builtin added since an app could define its own function by that name (`hex`, `format`, `print`, ...) gives way to the app's |
 | Functions as arguments | `map(str, xs)`, `map(str.upper, words)`, `filter(lambda x: x > 0, xs)`, `filter(None, xs)`, with a lambda, a builtin, a `str` method, a helper or a `@js` function; they give lists |
-| Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list tuple set dict` and `@dataclass`es |
+| Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list tuple set dict` and your own classes; `issubclass(Square, Shape)`, `type(x).__name__`, `type(a) == type(b)`, `getattr(obj, "name", default)`, `hasattr(obj, "name")` |
 | Tuples | `(x, y)`, `(item,)`, `return low, high`, `tuple(xs)`; they print, compare and join as Python's do, `enumerate`, `zip` and `.items()` give them, and they cannot change |
 | Sets | `{1, 2}`, `set()`, `set(xs)`, `{t for t in tags}`, `in`, `len`, `| & - ^`, `<=` and `<` as subset, `union intersection difference symmetric_difference issubset issuperset isdisjoint`; a helper's own set can `add discard remove update clear`. `1` and `True`, or two equal tuples, are one item, and a list cannot be one. A set keeps the order items were added in, where Python's order is its own |
 | Methods | `upper lower casefold swapcase strip lstrip rstrip capitalize title split rsplit splitlines partition rpartition join replace removeprefix removesuffix startswith endswith find rfind index rindex count center ljust rjust zfill format`, the tests `isdigit isdecimal isnumeric isalpha isalnum isspace isupper islower istitle`, `index count copy` on lists and `get keys values items copy` on dicts. Positions count UTF-16 units, as `len()` and slices do; widths count characters, as format specs do |
@@ -472,8 +472,8 @@ A call is checked against the fields when it compiles (`Todo(1)` is missing
 to go in a set as Python's do, and reading a field they do not have raises
 `AttributeError`. A record is not changed in place: `todo.done = True` is an
 error that says to write `replace(todo, done=True)`, which is how a live
-value is updated anyway. Methods and inheritance are not supported yet; a
-helper that takes the record does what a method would.
+value is updated anyway. A record may have methods too; see
+[Classes](#classes).
 
 A helper is plain Python, run each time it is called: `if`/`elif`/`else`,
 `for` and `while` with `break`, `continue` and `else`,
@@ -525,7 +525,7 @@ Helpers also take:
 - **`match`**, with values, `None`/`True`/`False`, sequences
   (`case [first, *rest]:`, never a `str`), mappings
   (`case {"type": kind, **others}:`, string keys), classes
-  (`case int(n):`, `case Point(x=0, y=y):` for a `@dataclass`), `|`,
+  (`case int(n):`, `case Point(x=0, y=y):` for a class of yours), `|`,
   `as`, `_` and `if` guards;
 - **`*args`, `**kwargs` and `/`**: `def total(first, *rest, scale=1, **extra)`,
   called with `total(1, *xs, **options)`;
@@ -536,14 +536,92 @@ Helpers also take:
   a generator that ends;
 - **functions inside functions**, recursive ones included, with
   `nonlocal`, and `global` for a constant of the file the helper sets;
-- **`with suppress(KeyError):`** from `contextlib`. A context manager of
-  your own needs a class, which helpers cannot define yet.
+- **`with suppress(KeyError):`** from `contextlib`, and `with` on an
+  object of your own with `__enter__` and `__exit__` (see
+  [Classes](#classes)).
 
 Every helper in [tests/fixtures/parts/logic.py](tests/fixtures/parts/logic.py)
 is run in CPython and compiled by spidder, and the answers must match, errors
 included (`tests/helpers.mjs`). One difference from Python: JavaScript has
 one number type, so a whole-valued float shows as `4`, not `4.0`; format it
 (`f"{x:.1f}"`) when the decimal point matters.
+
+### Classes
+
+A class at the top of a file may have `__init__`, methods, `@property`,
+`@staticmethod`, `@classmethod`, class attributes and one base class, with
+`super()`; `ABC` and `@abstractmethod` stop an abstract class being made.
+
+```python
+class Stack:
+    LIMIT = 10
+
+    def __init__(self, items=None):
+        self.items = list(items) if items else []
+
+    def push(self, item):
+        if len(self.items) >= self.LIMIT:
+            raise OverflowError("full")
+        self.items.append(item)
+
+    @property
+    def top(self):
+        return self.items[-1] if self.items else None
+
+    def __len__(self):
+        return len(self.items)
+
+    @classmethod
+    def of(cls, *items):
+        return cls(items)
+```
+
+The dunder methods Python calls for you work too: `__str__` and `__repr__`,
+`__eq__` and `__hash__` (a class with neither compares and hashes by
+identity, as Python's does), `__lt__` or `__gt__` for `sorted` and `<`,
+`__add__`, `__sub__`, `__mul__`, `__truediv__`, `__floordiv__`, `__mod__`,
+`__or__` and `__and__` with their `__r...__` forms, `__neg__`, `__pos__` and
+`__abs__`, `__bool__`, `__len__`, `__contains__`, `__getitem__`, `__iter__`
+and `__next__`, and `__enter__` and `__exit__` for `with`.
+
+Also:
+
+- **`@dataclass`** records may have methods, `__post_init__`, a base class,
+  `ClassVar` attributes, `order=True` and `frozen=True`;
+- **`Enum`**, with `auto()`: `Color.RED`, `Color("red")`, `Color["RED"]`,
+  `.name`, `.value`, `for c in Color`, `len(Color)`, and an equal value
+  makes an alias;
+- **`TypedDict`** is a dict whose keys are checked when it compiles:
+  `Movie(title="Up")` is missing `year`;
+- **error classes**: `class NotFound(LookupError): pass`, raised and caught
+  as Python's are, `except LookupError` included.
+
+Spidder never changes a live value in place, so an object can be changed
+only where it is certain no one else holds it. A method that sets
+`self.x`, or changes it in place, changes the object. It may be called on
+`self` in a method, on an object the function made (`s = Stack()`), and on
+`self.attr` when the class always gives `attr` an object of its own.
+Elsewhere, for example on a parameter, the call is a compile error. That
+error says to give the class a method that returns a new object instead,
+which is what a component's state needs anyway:
+`set_stack(stack.pushed(4))`. For the same reason, a method may change
+`self.items` in place only when every assignment gives it a new list
+(`list(items)`, `[]`). A dataclass field it changes must be copied first, in
+`__post_init__`.
+
+Not compiled yet: `IntEnum`, `StrEnum` and `Flag`; `NamedTuple`; an error
+class's own attributes (`except NotFound as e` gives the message, as for
+every error); `__call__`, `__setitem__`, `__getattr__` and `__format__`;
+`NotImplemented`; and builtin types as values (`x = int`; use
+`type(x).__name__`). `__exit__` is given the error's name as its first
+argument, not the class. An object printed with no `__repr__` shows
+`<Stack object>`, with no address, and a class `<class 'Stack'>`, with no
+module. `obj["k"]` on an object whose class is
+not known where it is read does not call `__getitem__`, and an object
+`with Timer() as t:` gives is not one the function made, so `t` cannot be
+changed. A subclass this file does not import is not seen here: if it
+overrides a method with one that changes the object where the base's does
+not, a function here given one may change it.
 
 ### Python's `math`
 
@@ -656,8 +734,8 @@ It is not JavaScript's `JSON`, which spaces, escapes and fails differently.
   are not exact, and are written as the floats they are:
   `json.dumps(10**20)` is `1e+20`.
 - **`default=`, `cls=` and the file functions `dump` and `load` are not
-  compiled**: a page has no files, and spidder has no classes beyond
-  `@dataclass`. Turn a record into a dict first, with `asdict()`.
+  compiled**: a page has no files. Turn a record into a dict first, with
+  `asdict()`.
 
 ### Python's `datetime`
 
@@ -1776,7 +1854,8 @@ list, dict and set comprehensions and generator expressions with several
 `for` clauses, `if` filters and unpacking, `:=` in helpers, the common builtins (with
 their keyword arguments and `key=` functions), `str.format()` and most
 string, list and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `itertools` and `functools.reduce`, `statistics` and `string`, `re`, `@dataclass` records (fields, defaults, `replace`
-and `asdict`; methods and inheritance not yet), computed values,
+and `asdict`), classes (methods, properties, one base class, dunder methods, `Enum`,
+`TypedDict` and error classes), computed values,
 constants, helper functions with
 `if`, loops, `try`/`except`, `match`, generators, `*args`/`**kwargs`,
 functions inside functions and changes to their own lists and dicts,

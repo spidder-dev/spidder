@@ -3615,6 +3615,291 @@
     {},
     {}
    ]
+  },
+  {
+   "call": "stack_ops",
+   "args": [],
+   "ok": [
+    3,
+    3,
+    3,
+    "Stack([1, 2, 3])",
+    "Stack([1, 2, 3])",
+    [
+     3,
+     2,
+     1
+    ],
+    true,
+    false,
+    3,
+    "full",
+    false
+   ]
+  },
+  {
+   "call": "stack_static",
+   "args": [],
+   "ok": [
+    "Stack([0, 1])",
+    "Stack([7, 8])",
+    3
+   ]
+  },
+  {
+   "call": "shapes",
+   "args": [],
+   "ok": [
+    "square: 4.0",
+    true,
+    "Square",
+    "circle: 3.1",
+    true,
+    "Circle",
+    true,
+    false,
+    2,
+    false
+   ]
+  },
+  {
+   "call": "versions",
+   "args": [],
+   "ok": [
+    "v1.2",
+    "v1.3",
+    true,
+    [
+     "v1.0",
+     "v1.2",
+     "v1.3",
+     "v2.0"
+    ],
+    "Version(major=1, minor=2)",
+    true
+   ]
+  },
+  {
+   "call": "points",
+   "args": [],
+   "ok": [
+    "Point(x=4, y=6)",
+    "Point(x=-4, y=-6)",
+    1,
+    true
+   ]
+  },
+  {
+   "call": "bags",
+   "args": [
+    [
+     1,
+     2
+    ]
+   ],
+   "ok": [
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2
+    ],
+    "Bag(name='b', items=[1, 2, 3])",
+    0
+   ]
+  },
+  {
+   "call": "colors",
+   "args": [
+    "red"
+   ],
+   "ok": [
+    "Color.RED",
+    "<Color.RED: 'red'>",
+    "RED",
+    "red",
+    "RED",
+    true,
+    true,
+    [
+     "RED",
+     "GREEN",
+     "BLUE"
+    ],
+    3,
+    "blue",
+    2,
+    true
+   ]
+  },
+  {
+   "call": "colors",
+   "args": [
+    "blue"
+   ],
+   "ok": [
+    "Color.BLUE",
+    "<Color.BLUE: 'blue'>",
+    "BLUE",
+    "blue",
+    "BLUE",
+    false,
+    false,
+    [
+     "RED",
+     "GREEN",
+     "BLUE"
+    ],
+    3,
+    "blue",
+    2,
+    true
+   ]
+  },
+  {
+   "call": "bad_color",
+   "args": [],
+   "error": "ValueError"
+  },
+  {
+   "call": "movie",
+   "args": [],
+   "ok": [
+    {
+     "title": "Up",
+     "year": 2009
+    },
+    "Up"
+   ]
+  },
+  {
+   "call": "finder",
+   "args": [
+    "x"
+   ],
+   "ok": "caught no x"
+  },
+  {
+   "call": "finder",
+   "args": [
+    "y"
+   ],
+   "ok": "found"
+  },
+  {
+   "call": "uncaught_custom",
+   "args": [],
+   "error": "NotFound"
+  },
+  {
+   "call": "timed",
+   "args": [
+    "none"
+   ],
+   "ok": [
+    "Timer",
+    [
+     "enter",
+     "exit False"
+    ]
+   ]
+  },
+  {
+   "call": "timed",
+   "args": [
+    "key"
+   ],
+   "error": "KeyError"
+  },
+  {
+   "call": "timed_value",
+   "args": [],
+   "ok": [
+    "enter",
+    "exit True",
+    "raised"
+   ]
+  },
+  {
+   "call": "iterate_counter",
+   "args": [],
+   "ok": [
+    1,
+    [
+     2,
+     3
+    ],
+    1
+   ]
+  },
+  {
+   "call": "attrs",
+   "args": [],
+   "ok": [
+    [
+     1
+    ],
+    "default",
+    true,
+    false,
+    5,
+    "mine",
+    true,
+    false,
+    "int",
+    true,
+    true
+   ]
+  },
+  {
+   "call": "no_attr",
+   "args": [],
+   "error": "AttributeError"
+  },
+  {
+   "call": "quiet",
+   "args": [
+    0
+   ],
+   "ok": -1
+  },
+  {
+   "call": "quiet",
+   "args": [
+    2
+   ],
+   "ok": 5
+  },
+  {
+   "call": "sorted_stack",
+   "args": [
+    [
+     3,
+     1,
+     2
+    ]
+   ],
+   "ok": [
+    "Stack([1, 2, 3])",
+    3,
+    3,
+    true
+   ]
+  },
+  {
+   "call": "sorted_stack",
+   "args": [
+    [
+     3,
+     1,
+     2,
+     0
+    ]
+   ],
+   "error": "OverflowError"
   }
  ]
 }

@@ -1700,18 +1700,22 @@ export function make(cls, values) {
     }
     instance[field] = given[field];
   }
+  if (cls.prototype[RECORD].post) instance.__post_init__(); // class hook
   return instance;
 }
 
 /** `value.name`: a field of a record; Python's AttributeError for anything else. */
 export function pyAttr(value, name) {
   if (isRecord(value) && value[RECORD].fields.includes(name)) return value[name];
+  if (isRecord(value) && value[RECORD].object && name in value && !(name in Object.prototype)) return attrOf(value, name); // class hook
+  if (typeof value === "function" && name === "__name__") return value.name; // class hook
   throw pyError("AttributeError", `'${typeOf(value)}' object has no attribute '${name}'`);
 }
 
 /** `dataclasses.replace(record, **changes)`: a new record, with these fields changed. */
 export function pyDataclassReplace(value, changes) {
   if (!isRecord(value) || value[RECORD].short) throw pyError("TypeError", "replace() should be called on dataclass instances");
+  if (value[RECORD].plain) throw pyError("TypeError", "replace() should be called on dataclass instances"); // class hook
   const fields = Object.fromEntries(value[RECORD].fields.map((field) => [field, value[field]]));
   return make(Object.getPrototypeOf(value).constructor, { ...fields, ...changes });
 }
@@ -1719,6 +1723,7 @@ export function pyDataclassReplace(value, changes) {
 /** `dataclasses.asdict(record)`: its fields as a dict, records inside it too. */
 export function pyAsdict(value) {
   if (!isRecord(value) || value[RECORD].short) throw pyError("TypeError", "asdict() should be called on dataclass instances");
+  if (value[RECORD].plain) throw pyError("TypeError", "asdict() should be called on dataclass instances"); // class hook
   const plain = (item) =>
     isRecord(item)
       ? Object.fromEntries(item[RECORD].fields.map((field) => [field, plain(item[field])]))
@@ -1730,6 +1735,265 @@ export function pyAsdict(value) {
             ? Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, plain(inner)]))
             : item;
   return plain(value);
+}
+
+// --- classes ------------------------------------------------------------------
+//
+// A class of the app's compiles to a JavaScript class that extends
+// `PyObject`, Python's `object`, and is handed to `pyClass` with what Python
+// knows beside its methods: a record's fields, class attributes, an Enum's
+// members. `pyClass` gives it the hooks a library record has, from its
+// dunder methods: `__str__` and `__repr__` for `text`, `__eq__`, `__hash__`,
+// `__lt__`, `__add__` and the rest for `operate`, `__len__`, `__contains__`,
+// `__iter__`, `__getitem__`. A plain object prints as `<Stack object>`, is
+// equal only to itself, and is hashable by identity, as in Python.
+
+/** Python's `object`: what every class of the app's extends. */
+export class PyObject {
+  constructor(...args) {
+    this.__init__(...args);
+  }
+  __init__() {
+    return null;
+  }
+  /** `obj[0]`, which compiles to `.at(0)`: the object's `__getitem__`. */
+  at(index) {
+    return pyAt(this, index);
+  }
+}
+PyObject.prototype[NOT_DICT] = "record";
+
+/** An Enum's members, in order, on the class. */
+const MEMBERS = Symbol("members");
+
+// Each object's identity, for the hash of one with no `__eq__` of its own.
+const objectIds = new WeakMap();
+let lastObjectId = 0;
+const objectId = (value) => {
+  let id = objectIds.get(value);
+  if (id === undefined) objectIds.set(value, (id = ++lastObjectId));
+  return id;
+};
+
+/** The dunder method for each operator `operate` is asked for. */
+const DUNDERS = {
+  "+": "add", "-": "sub", "*": "mul", "/": "truediv", "//": "floordiv", "%": "mod", "|": "or", "&": "and",
+  neg: "neg", pos: "pos", abs: "abs",
+};
+
+/** A class of the app's, given what Python's class knows beside its methods: see above. */
+export function pyClass(cls, info) {
+  const proto = cls.prototype;
+  const has = (name) => typeof proto[name] === "function";
+  const kind = info.kind;
+  const base = Object.getPrototypeOf(proto)[RECORD];
+  const own = info.defaults;
+  const inherited = base?.defaults;
+  const fields = info.fields ?? [];
+  const hooks = {
+    fields,
+    defaults: own && inherited ? () => ({ ...inherited(), ...own() }) : own ?? inherited,
+    object: true,
+    plain: kind !== "record",
+    post: has("__post_init__"),
+  };
+  const [str, repr] = [has("__str__"), has("__repr__")];
+  if (str || repr || kind !== "record") {
+    hooks.text = (value, isStr) =>
+      isStr && str ? value.__str__() : repr ? value.__repr__() : objectText(value, kind, isStr);
+  }
+  if (has("__eq__")) hooks.eq = (a, b) => truthy(a.__eq__(b));
+  else if (kind !== "record") hooks.eq = (a, b) => a === b;
+  if (has("__hash__")) hooks.hash = (value) => "h" + pyHash(value.__hash__());
+  else if (kind === "record" ? info.frozen : !has("__eq__")) {
+    hooks.hash = kind === "record" ? (value) => "f" + JSON.stringify(fields.map((field) => hashKey(value[field]))) : (value) => "#" + objectId(value);
+  }
+  if (has("__bool__")) hooks.bool = (value) => truthy(value.__bool__());
+  else if (has("__len__")) hooks.bool = (value) => value.__len__() != 0;
+  if (info.order) {
+    hooks.compare = (a, b) => {
+      if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return undefined;
+      for (const field of fields) if (!eq(a[field], b[field])) return compare(a[field], b[field]);
+      return 0;
+    };
+  } else if (has("__lt__")) {
+    hooks.compare = (a, b) => (truthy(a.__lt__(b)) ? -1 : typeof b?.__lt__ === "function" && truthy(b.__lt__(a)) ? 1 : 0);
+  } else if (has("__gt__")) {
+    hooks.compare = (a, b) => (truthy(a.__gt__(b)) ? 1 : typeof b?.__gt__ === "function" && truthy(b.__gt__(a)) ? -1 : 0);
+  }
+  if (Object.values(DUNDERS).some((name) => has(`__${name}__`) || has(`__r${name}__`))) {
+    hooks.operate = (symbol, a, b, reflected) => {
+      const name = DUNDERS[symbol];
+      const method = name && a[reflected ? `__r${name}__` : `__${name}__`];
+      return typeof method === "function" ? method.call(a, b) : undefined;
+    };
+  }
+  if (has("__getitem__")) hooks.item = (value, index) => value.__getitem__(index);
+  if (has("__len__")) hooks.len = (value) => value.__len__();
+  if (has("__contains__")) hooks.contains = (value, item) => truthy(value.__contains__(item));
+  if (has("__iter__")) {
+    hooks.iter = (value) => {
+      const iterator = value.__iter__();
+      return isRecord(iterator) && typeof iterator.__next__ === "function" ? objectSteps(iterator) : iterator;
+    };
+  }
+  if (has("__next__")) hooks.next = true;
+  proto[RECORD] = hooks;
+  for (const name of info.generators ?? []) generating(Object.hasOwn(proto, name) ? proto[name] : cls[name]);
+  // A static or class method, called on an object too.
+  for (const name of info.statics ?? []) {
+    proto[name] = function (...args) {
+      return this.constructor[name](...args);
+    };
+  }
+  for (const [name, value] of Object.entries(info.attrs ?? {})) cls[name] = proto[name] = value;
+  if (info.members) {
+    const members = [];
+    for (const [name, value] of info.members) {
+      // A second name for a value is the first member's alias, as in Python.
+      const alias = members.find((member) => eq(member.value, value));
+      if (alias) {
+        cls[name] = alias;
+        continue;
+      }
+      const member = Object.create(proto);
+      member.name = name;
+      member.value = value;
+      members.push((cls[name] = Object.freeze(member)));
+    }
+    cls[MEMBERS] = members;
+  }
+  return cls;
+}
+
+/** How an object prints when its class says nothing: a record's fields, an Enum's member, or `<Stack object>`. */
+function objectText(value, kind, isStr) {
+  const name = typeOf(value);
+  if (kind === "enum") return isStr ? `${name}.${value.name}` : `<${name}.${value.name}: ${repr(value.value)}>`;
+  if (kind === "record") return `${name}(${value[RECORD].fields.map((field) => `${field}=${repr(value[field])}`).join(", ")})`;
+  return `<${name} object>`;
+}
+
+/** `obj.name`: an attribute, a property's value, or a method bound to the object. */
+function attrOf(value, name) {
+  const found = value[name];
+  return typeof found === "function" && !Object.hasOwn(value, name) ? found.bind(value) : found;
+}
+
+/** What `__iter__` gives when it is an object with `__next__`: its items, until StopIteration. */
+const objectSteps = generating(function* objectSteps(iterator) {
+  for (;;) {
+    let item;
+    try {
+      item = iterator.__next__();
+    } catch (error) {
+      if (error?.name === "StopIteration") return;
+      throw error;
+    }
+    yield item;
+  }
+});
+
+/** `next(obj)` on an object with `__next__`, or the default once it raises StopIteration. */
+function objectNext(iterator, fallback) {
+  try {
+    return iterator.__next__();
+  } catch (error) {
+    if (error?.name === "StopIteration" && fallback.length) return fallback[0];
+    throw error;
+  }
+}
+
+/** Whether `value` is an object of the app's with a method `name`, which a call by that name reaches. */
+export function hasMethod(value, name) {
+  return isRecord(value) && typeof value[name] === "function";
+}
+
+/** `Color("red")`: the member with that value. */
+export function pyEnumValue(cls, value) {
+  const found = cls[MEMBERS].find((member) => eq(member.value, value));
+  if (found === undefined) throw pyError("ValueError", `${repr(value)} is not a valid ${cls.name}`);
+  return found;
+}
+
+/** `Color["RED"]`: the member with that name. */
+export function pyEnumName(cls, name) {
+  const found = typeof name === "string" && Object.hasOwn(cls, name) ? cls[name] : undefined;
+  if (!cls[MEMBERS].includes(found)) throw pyError("KeyError", repr(name));
+  return found;
+}
+
+/** `class NotFound(LookupError): pass`: an error `except LookupError` catches too. */
+export function pyErrorClass(name, parent) {
+  PARENT_ERRORS[name] = parent;
+  return name;
+}
+
+/** For `__exit__`: the name of the error a `with` block raised. */
+export function pyErrorName(error) {
+  return error instanceof Error ? error.name : "Exception";
+}
+
+/** A builtin type, as `type()` gives it: `type(1).__name__` is `"int"`. */
+class PyType {
+  constructor(name) {
+    this.__name__ = name;
+  }
+}
+PyType.prototype[NOT_DICT] = "record";
+PyType.prototype[RECORD] = { fields: ["__name__"], text: (type) => `<class '${type.__name__}'>`, eq: (a, b) => a === b, hash: (type) => "t" + type.__name__ };
+const builtinTypes = {};
+
+/** A plain `@dataclass` read as a value: itself. Its name keeps the class
+ * hooks in a release, which `str()` of a class needs. */
+export function pyClassValue(cls) {
+  return cls;
+}
+
+/** Python `type(x)`: the class of an object of the app's; a builtin type, by its name, for anything else. */
+export function pyType(value) {
+  if (isRecord(value)) return Object.getPrototypeOf(value).constructor;
+  const name = typeOf(value);
+  return (builtinTypes[name] ??= new PyType(name));
+}
+
+/** Python `getattr(obj, name)`, or `getattr(obj, name, default)`. */
+export function pyGetattr(value, name, ...fallback) {
+  if (typeof name !== "string") throw pyError("TypeError", `attribute name must be string, not '${typeOf(name)}'`);
+  if (!fallback.length) return pyAttr(value, name);
+  try {
+    return pyAttr(value, name);
+  } catch (error) {
+    if (error?.name === "AttributeError") return fallback[0];
+    throw error;
+  }
+}
+
+/** Python `hasattr(obj, name)`. */
+export function pyHasattr(value, name) {
+  return pyGetattr(value, name, pyHasattr) !== pyHasattr;
+}
+
+/** `setattr(obj, name, value)`, on an object the function may change. */
+export function pySetattr(value, name, item) {
+  if (typeof name !== "string") throw pyError("TypeError", `attribute name must be string, not '${typeOf(name)}'`);
+  value[name] = item;
+  return null;
+}
+
+/** Python `issubclass(cls, classes)`. */
+export function pyIssubclass(cls, classes) {
+  if (typeof cls !== "function") throw pyError("TypeError", "issubclass() arg 1 must be a class");
+  return (Array.isArray(classes) ? classes : [classes]).some((other) => cls === other || cls.prototype instanceof other);
+}
+
+/** Python `hash(x)`: an int's own value; for anything else, a number from what a set keys it by. */
+export function pyHash(value) {
+  if (isInt(value)) return Number(value);
+  const key = hashKey(value);
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (Math.imul(hash, 31) + key.charCodeAt(i)) | 0;
+  return hash;
 }
 
 /**
@@ -1865,6 +2129,8 @@ export function len(value) {
   if (Array.isArray(value) || typeof value === "string") return value.length;
   if (isSet(value)) return value.size;
   if (isDict(value)) return Object.keys(value).length;
+  if (isRecord(value) && value[RECORD].len) return value[RECORD].len(value); // class hook
+  if (value?.[MEMBERS]) return value[MEMBERS].length; // class hook
   throw new TypeError(`object of type '${typeName(value)}' has no len()`);
 }
 
@@ -1875,6 +2141,9 @@ export function contains(container, item) {
   if (isSet(container)) return container.has(item);
   if (isDict(container)) return Object.hasOwn(container, item);
   if (isIterator(container)) return seek(container, (x) => eq(x, item));
+  if (isRecord(container) && container[RECORD].contains) return container[RECORD].contains(container, item); // class hook
+  if (isRecord(container) && container[RECORD].iter) return toList(container).some((x) => eq(x, item)); // class hook
+  if (container?.[MEMBERS]) return container[MEMBERS].includes(item); // class hook
   throw new TypeError(`argument of type '${typeName(container)}' is not iterable`);
 }
 
@@ -1914,7 +2183,10 @@ const walk = generating(function* walk(items) {
 
 /** Python `next(it)`, or `next(it, default)` when it is used up. */
 export function pyNext(iterator, ...fallback) {
-  if (!isIterator(iterator)) throw pyError("TypeError", `'${typeName(iterator)}' object is not an iterator`);
+  if (!isIterator(iterator)) {
+    if (isRecord(iterator) && iterator[RECORD].next) return objectNext(iterator, fallback); // class hook
+    throw pyError("TypeError", `'${typeName(iterator)}' object is not an iterator`);
+  }
   const step = iterator.next();
   if (!step.done) return step.value;
   if (fallback.length) return fallback[0];
@@ -1948,6 +2220,8 @@ function toList(value) {
   if (typeof value === "string") return [...value];
   if (isDict(value)) return Object.keys(value);
   if (isIterator(value)) return [...value];
+  if (isRecord(value) && value[RECORD].iter) return toList(value[RECORD].iter(value)); // class hook
+  if (value?.[MEMBERS]) return value[MEMBERS]; // class hook
   throw new TypeError(`'${typeName(value)}' object is not iterable`);
 }
 
@@ -1960,6 +2234,7 @@ export function str(value) {
   if (value === false) return "False";
   if (value === null || value === undefined) return "None";
   if (isRecord(value) && value[RECORD].text) return value[RECORD].text(value, true); // record hook
+  if (typeof value === "function" && value.prototype?.[RECORD]) return `<class '${value.name}'>`; // class hook
   if (Array.isArray(value) || isDict(value) || isSet(value) || isRecord(value)) return repr(value);
   if (typeof value === "number") {
     // `inf` and `nan`, as Python writes them, not `Infinity` and `NaN`.
@@ -6251,6 +6526,7 @@ export function pyMatchMappingRest(value, keys) {
 
 /** `case Point(x=0):` matches only a value that has the attribute. */
 export function pyMatchHas(value, name) {
+  if (isRecord(value) && value[RECORD].object && name in value) return true; // class hook
   return isRecord(value) && value[RECORD].fields.includes(name);
 }
 

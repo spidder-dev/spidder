@@ -209,6 +209,16 @@ pub enum ErrorKind {
     #[error("a class {problem}")]
     RecordClass { problem: String },
 
+    #[error("{problem}")]
+    ClassUse { problem: String },
+
+    #[error(
+        "`{what}` changes `{target}`, an object this function did not make: Python \
+         would change the caller's object too, and spidder never changes a live \
+         value in place. {fix}"
+    )]
+    ObjectChange { what: String, target: String, fix: String },
+
     #[error("`@js` {problem}")]
     JsDecorator { problem: &'static str },
 

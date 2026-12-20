@@ -122,6 +122,13 @@ CASES = [
     ("try_else", ["4"]), ("try_else", ["x"]),
     ("else_raises", ["0"]), ("else_raises", ["x"]), ("else_raises", ["5"]),
     ("group_words", [["apple", "avocado", "bean", "beet", "fig"]]), ("group_words", [[]]),
+    # Classes: methods, properties, static and class methods, inheritance,
+    # dunders, dataclass methods, Enum, TypedDict, error classes and `with`.
+    ("stack_ops", []), ("stack_static", []), ("shapes", []), ("versions", []), ("points", []),
+    ("bags", [[1, 2]]), ("colors", ["red"]), ("colors", ["blue"]), ("bad_color", []), ("movie", []),
+    ("finder", ["x"]), ("finder", ["y"]), ("uncaught_custom", []), ("timed", ["none"]), ("timed", ["key"]),
+    ("timed_value", []), ("iterate_counter", []), ("attrs", []), ("no_attr", []), ("quiet", [0]), ("quiet", [2]),
+    ("sorted_stack", [[3, 1, 2]]), ("sorted_stack", [[3, 1, 2, 0]]),
 ]
 
 

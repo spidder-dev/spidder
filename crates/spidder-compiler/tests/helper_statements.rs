@@ -168,7 +168,7 @@ fn global_sets_a_constant_of_the_file() {
 fn with_suppress_and_try_else() {
     let js = compiles(&helper("from contextlib import suppress\n", "n = 0\nwith suppress(KeyError, IndexError):\n    n = xs[n]\nreturn n"));
     assert!(js.contains(r#"if (__rt.pyCatches(__e1, ["KeyError", "IndexError"])) {"#), "{js}");
-    rejects(&helper("", "with open(xs) as fh:\n    pass\nreturn 1"), "spidder knows `with suppress(...)`", 4);
+    rejects(&helper("", "with open(xs) as fh:\n    pass\nreturn 1"), "`open()` is not supported", 4);
 
     // `else` runs when the `try` raised nothing; an error it raises is not caught here.
     let js = compiles(&helper("", "try:\n    n = int(xs)\nexcept ValueError:\n    return -1\nelse:\n    n += 1\nfinally:\n    xs = 0\nreturn n"));

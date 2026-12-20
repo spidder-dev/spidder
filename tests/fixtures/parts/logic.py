@@ -5,9 +5,12 @@ same calls on what spidder compiled, and requires the same answers, or the
 same exception. Plain Python: nothing here imports spidder.
 """
 
+from abc import ABC, abstractmethod
 from collections import Counter, defaultdict
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
+from enum import Enum, auto
+from typing import ClassVar, TypedDict
 
 LIMIT = 3
 
@@ -1175,3 +1178,338 @@ def group_words(words):
         by_letter.setdefault(word[0], []).append(word)
         by_length[str(len(word))].append(word)
     return [by_letter, dict(by_length)]
+
+
+# --- Classes ------------------------------------------------------------------
+
+
+class Stack:
+    """A stack."""
+
+    LIMIT = 3
+
+    def __init__(self, items=None):
+        self.items = list(items) if items else []
+
+    def push(self, item):
+        if len(self.items) >= self.LIMIT:
+            raise OverflowError("full")
+        self.items.append(item)
+        return self
+
+    def pop(self):
+        return self.items.pop()
+
+    def peek(self):
+        return self.items[-1] if self.items else None
+
+    def __len__(self):
+        return len(self.items)
+
+    def __repr__(self):
+        return f"Stack({self.items})"
+
+    def __iter__(self):
+        yield from reversed(self.items)
+
+    def __contains__(self, item):
+        return item in self.items
+
+    @property
+    def size(self):
+        return len(self.items)
+
+    @staticmethod
+    def make(n):
+        s = Stack()
+        for i in range(n):
+            s.push(i)
+        return s
+
+    @classmethod
+    def of(cls, *items):
+        return cls(items)
+
+
+class SortedStack(Stack):
+    """Changes `items`, which its base keeps new, in place."""
+
+    def push(self, item):
+        super().push(item)
+        self.items.sort()
+        return self
+
+
+def sorted_stack(values):
+    s = SortedStack()
+    for value in values:
+        s.push(value)
+    return [repr(s), s.peek(), len(s), isinstance(s, Stack)]
+
+
+class Shape(ABC):
+    def __init__(self, name):
+        self.name = name
+
+    @abstractmethod
+    def area(self): ...
+
+    def describe(self):
+        return f"{self.name}: {self.area():.1f}"
+
+
+class Square(Shape):
+    def __init__(self, side):
+        super().__init__("square")
+        self.side = side
+
+    def area(self):
+        return self.side**2
+
+
+class Circle(Shape):
+    def __init__(self, r):
+        super().__init__("circle")
+        self.r = r
+
+    def area(self):
+        return 3.14159 * self.r * self.r
+
+    def __eq__(self, other):
+        return isinstance(other, Circle) and other.r == self.r
+
+    def __hash__(self):
+        return hash(self.r)
+
+
+@dataclass(order=True)
+class Version:
+    major: int
+    minor: int = 0
+
+    def bump(self):
+        return replace(self, minor=self.minor + 1)
+
+    def __str__(self):
+        return f"v{self.major}.{self.minor}"
+
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+    y: int
+
+    def __add__(self, other):
+        return Point(self.x + other.x, self.y + other.y)
+
+    def __neg__(self):
+        return Point(-self.x, -self.y)
+
+
+@dataclass
+class Bag:
+    name: str
+    items: list = field(default_factory=list)
+    count: ClassVar[int] = 0
+
+    def __post_init__(self):
+        self.items = list(self.items)
+
+    def add(self, item):
+        self.items.append(item)
+
+
+class Color(Enum):
+    RED = "red"
+    GREEN = "green"
+    BLUE = "blue"
+
+    def label(self):
+        return self.value.upper()
+
+
+class Level(Enum):
+    LOW = auto()
+    MID = auto()
+    HIGH = auto()
+
+
+class Movie(TypedDict):
+    title: str
+    year: int
+
+
+class NotFound(LookupError):
+    pass
+
+
+class Timer:
+    def __init__(self):
+        self.log = []
+
+    def __enter__(self):
+        self.log.append("enter")
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.log.append(f"exit {exc_type is not None}")
+        return False
+
+
+class Quiet:
+    def __enter__(self):
+        return None
+
+    def __exit__(self, exc_type, exc, tb):
+        return True
+
+
+def quiet(n):
+    with Quiet():
+        if n == 0:
+            raise ValueError("zero")
+        return 10 // n
+    return -1
+
+
+class Counter2:
+    def __init__(self):
+        self.n = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self.n >= 3:
+            raise StopIteration
+        self.n += 1
+        return self.n
+
+
+def stack_ops():
+    s = Stack()
+    s.push(1)
+    s.push(2)
+    s.push(3)
+    out = [len(s), s.peek(), s.size, repr(s), str(s), list(s), 2 in s, 9 in s]
+    out.append(s.pop())
+    try:
+        s.push(4)
+        s.push(5)
+    except OverflowError as e:
+        out.append(str(e))
+    out.append(bool(Stack()))
+    return out
+
+
+def stack_static():
+    return [repr(Stack.make(2)), repr(Stack.of(7, 8)), Stack.LIMIT]
+
+
+def shapes():
+    out = []
+    for shape in [Square(2), Circle(1)]:
+        out.append(shape.describe())
+        out.append(isinstance(shape, Shape))
+        out.append(type(shape).__name__)
+    out.append(Circle(1) == Circle(1))
+    out.append(Circle(1) == Circle(2))
+    out.append(len({Circle(1), Circle(1), Circle(2)}))
+    out.append(Square(1) == Square(1))
+    return out
+
+
+def versions():
+    a = Version(1, 2)
+    b = a.bump()
+    vs = sorted([Version(2), b, a, Version(1)])
+    return [str(a), str(b), a < b, [str(v) for v in vs], repr(a), a == Version(1, 2)]
+
+
+def points():
+    p = Point(1, 2) + Point(3, 4)
+    return [repr(p), repr(-p), len({Point(1, 2), Point(1, 2)}), p == Point(4, 6)]
+
+
+def bags(given):
+    b = Bag("b", given)
+    b.add(3)
+    return [b.items, given, repr(b), Bag.count]
+
+
+def colors(name):
+    c = Color(name)
+    out = [str(c), repr(c), c.name, c.value, c.label(), c is Color.RED, c == Color.RED]
+    out.append([m.name for m in Color])
+    out.append(len(Color))
+    out.append(Color["BLUE"].value)
+    out.append(Level.MID.value)
+    out.append(Color.RED in Color)
+    return out
+
+
+def bad_color():
+    return Color("pink")
+
+
+def movie():
+    m = Movie(title="Up", year=2009)
+    return [m, m["title"]]
+
+
+def finder(key):
+    try:
+        if key == "x":
+            raise NotFound(f"no {key}")
+        return "found"
+    except LookupError as e:
+        return f"caught {e}"
+
+
+def uncaught_custom():
+    raise NotFound("gone")
+
+
+def timed(fail):
+    timer = Timer()
+    with timer as t:
+        name = type(t).__name__
+        if fail == "key":
+            raise KeyError("k")
+    return [name, timer.log]
+
+
+def timed_value():
+    timer = Timer()
+    try:
+        with timer:
+            raise ValueError("v")
+    except ValueError:
+        return timer.log + ["raised"]
+    return []
+
+
+def iterate_counter():
+    c = Counter2()
+    first = next(c)
+    return [first, list(c), next(Counter2(), "x")]
+
+
+def attrs():
+    s = Stack([1])
+    out = [getattr(s, "items"), getattr(s, "nope", "default"), hasattr(s, "items"), hasattr(s, "nope")]
+    setattr(s, "extra", 5)
+    out.append(s.extra)
+    s.label = "mine"
+    out.append(s.label)
+    out.append(issubclass(Square, Shape))
+    out.append(issubclass(Shape, Square))
+    out.append(type(5).__name__)
+    out.append(type("a") == type("b"))
+    out.append(type(s) == Stack)
+    return out
+
+
+def no_attr():
+    s = Stack()
+    return s.missing

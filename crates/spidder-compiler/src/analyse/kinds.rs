@@ -166,7 +166,9 @@ impl<'a> Analyser<'a> {
             | Expr::Logical { .. }
             | Expr::Helper { .. }
             | Expr::Lambda { .. }
-            | Expr::Function { .. } => {
+            | Expr::Function { .. }
+            | Expr::New { .. }
+            | Expr::Method { .. } => {
                 Kind::Unknown
             }
         }

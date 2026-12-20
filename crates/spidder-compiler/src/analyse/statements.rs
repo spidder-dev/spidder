@@ -42,6 +42,8 @@ pub(super) enum Made {
     List,
     Dict,
     Set,
+    /// An object of one of the app's classes: `stack = Stack()`.
+    Object,
 }
 
 impl Made {
@@ -50,6 +52,7 @@ impl Made {
             Made::List => "list",
             Made::Dict => "dict",
             Made::Set => "set",
+            Made::Object => "object",
         }
     }
 }
@@ -165,14 +168,21 @@ impl<'a> Analyser<'a> {
             self.nested.push((def.name.to_string(), std::rc::Rc::new(params)));
         }
         self.assignable = self.locals.len();
-        // `counts = Counter(words)` and `d = dict(pairs)` make a dict too.
-        let makes_dict = |call: &ast::ExprCall| {
-            self.library_function(call).is_some_and(|function| function.runtime.starts_with("pyCol"))
+        // `counts = Counter(words)` and `d = dict(pairs)` make a dict too;
+        // `stack = Stack()` an object.
+        let makes = |call: &ast::ExprCall| {
+            if self.library_function(call).is_some_and(|function| function.runtime.starts_with("pyCol"))
                 || (matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "dict")
                     && !self.builtin_yields("dict"))
+            {
+                return Some(Made::Dict);
+            }
+            self.made_by_class(call)
         };
-        let made = made_here(&func.body, &locals, &makes_dict);
+        let made = made_here(&func.body, &locals, &makes);
         let deep = deep_owned(&func.body, &made);
+        let typed = self.typed_names(func, &made);
+        self.typed.extend(typed);
         // A value of its own a helper may change where a value is read:
         // `return stack.pop()`.
         self.owned = made.iter().map(|(name, made)| (name.clone(), *made)).collect();
@@ -208,7 +218,9 @@ impl<'a> Analyser<'a> {
         let at = stmt.range().start();
         let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
         let statement = match stmt {
+            // `...`, as `pass`: an abstract method's body.
             Stmt::Pass(_) => return Ok(None),
+            Stmt::Expr(line) if matches!(line.value.as_ref(), PyExpr::EllipsisLiteral(_)) => return Ok(None),
             // `yield x` and `yield from xs`: the helper is a generator.
             Stmt::Expr(line) if matches!(line.value.as_ref(), PyExpr::Yield(_) | PyExpr::YieldFrom(_)) => {
                 if body.test {
@@ -283,6 +295,7 @@ impl<'a> Analyser<'a> {
                 let name = def.name.to_string();
                 let params = self.nested_function(&name).expect("every def inside is registered");
                 let mut inner = self.clone();
+                inner.nested_def = true;
                 for param in params.iter() {
                     inner.locals.push((param.name.clone(), LocalKind::Value));
                 }
@@ -420,9 +433,10 @@ impl<'a> Analyser<'a> {
                 let at = self.value(&subscript.slice, body, flow)?;
                 Ok(Statement::Change { target, change: Change::SetItem { at, value } })
             }
-            PyExpr::Attribute(_) => bad(
-                "an assignment to a field: a record is not changed in place here; make a new one, `todo = replace(todo, done=True)`",
-            ),
+            PyExpr::Attribute(attribute) => {
+                let value = self.value(&assign.value, body, flow)?;
+                self.set_attr(attribute, value, body, flow)
+            }
             _ => bad("an assignment to this target: assign to a name"),
         }
     }
@@ -459,6 +473,12 @@ impl<'a> Analyser<'a> {
                 let current = Expr::Index { base: Box::new(target.clone()), index: Index::Dynamic(Box::new(at.clone())) };
                 let value = combine(current, self.value(&aug.value, body, flow)?)?;
                 Ok(Statement::Change { target, change: Change::SetItem { at, value } })
+            }
+            // `self.count += 1`: the attribute set anew.
+            PyExpr::Attribute(attribute) => {
+                let current = self.value(&aug.target, body, flow)?;
+                let value = combine(current, self.value(&aug.value, body, flow)?)?;
+                self.set_attr(attribute, value, body, flow)
             }
             _ => Err(CompileError::new(ErrorKind::HelperStatement { found: "an `op=` to this target" }, at)),
         }
@@ -502,8 +522,17 @@ impl<'a> Analyser<'a> {
             Some("pyRandomShuffle") => return self.shuffle(call, body, flow),
             _ => {}
         }
+        // `setattr(stack, "limit", 5)`, on an object it may change.
+        if matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "setattr" && !self.builtin_yields("setattr")) {
+            return self.setattr_call(call, body, flow);
+        }
         let PyExpr::Attribute(attribute) = call.func.as_ref() else { return drops() };
         let method = attribute.attr.as_str();
+        // `stack.push(x)`: a method of one of the app's classes, called for
+        // what it does.
+        if self.object_method(call).is_some() {
+            return Ok(Statement::Call(self.value(line, body, flow)?));
+        }
         if !MUTATORS.contains(&method) {
             return drops();
         }
@@ -519,12 +548,14 @@ impl<'a> Analyser<'a> {
             Made::List => LIST_CHANGES,
             Made::Dict => DICT_CHANGES,
             Made::Set => SET_CHANGES,
+            Made::Object => return Ok(Statement::Call(self.value(line, body, flow)?)),
         };
         let Some(&(_, fewest, most)) = table.iter().find(|(name, ..)| *name == method) else {
             let supported = match made {
                 Made::List => "append, extend, insert, pop, remove, clear, sort, reverse",
                 Made::Dict => "update, pop, setdefault, popitem, clear, and a Counter's subtract",
                 Made::Set => "add, discard, remove, update, clear",
+                Made::Object => unreachable!("an object's methods are its own"),
             };
             return Err(CompileError::new(
                 ErrorKind::UnsupportedChange { method: method.to_string(), kind: made.describe(), supported },
@@ -630,15 +661,29 @@ impl<'a> Analyser<'a> {
     /// gives. A change that gives `None` belongs on a line of its own.
     pub(super) fn owned_change(&self, call: &ast::ExprCall) -> Option<Result<Expr, CompileError>> {
         let PyExpr::Attribute(attribute) = call.func.as_ref() else { return None };
-        let PyExpr::Name(name) = attribute.value.as_ref() else { return None };
-        let id = name.id.as_str();
         let method = attribute.attr.as_str();
-        // Not the helper's own when a comprehension's or lambda's name hides it.
-        if self.locals.iter().filter(|(local, _)| local == id).count() != 1 {
-            return None;
-        }
-        let made = self.owned.iter().find(|(owned, _)| owned == id).map(|(_, made)| *made)?;
-        if !MUTATORS.contains(&method) {
+        let (target, id, made) = match attribute.value.as_ref() {
+            // `self.items.pop()`: an attribute its class always gives a new list.
+            PyExpr::Attribute(inner) => {
+                let made = self.owned_attr(inner)?;
+                let target = match self.expr(&attribute.value) {
+                    Ok(target) => target,
+                    Err(err) => return Some(Err(err)),
+                };
+                (target, format!("{}.{}", name_of(&inner.value), inner.attr), made)
+            }
+            PyExpr::Name(name) => {
+                let id = name.id.as_str();
+                // Not the helper's own when a comprehension's or lambda's name hides it.
+                if self.locals.iter().filter(|(local, _)| local == id).count() != 1 {
+                    return None;
+                }
+                let made = self.owned.iter().find(|(owned, _)| owned == id).map(|(_, made)| *made)?;
+                (Expr::VarRead(id.to_string()), id.to_string(), made)
+            }
+            _ => return None,
+        };
+        if !MUTATORS.contains(&method) || made == Made::Object {
             return None;
         }
         let at = call.range().start();
@@ -660,7 +705,7 @@ impl<'a> Analyser<'a> {
                 at,
             )));
         }
-        let mut args = vec![Expr::VarRead(id.to_string())];
+        let mut args = vec![target];
         for arg in call.arguments.args.iter() {
             match self.expr(arg) {
                 Ok(arg) => args.push(arg),
@@ -693,6 +738,12 @@ impl<'a> Analyser<'a> {
         {
             return Ok((self.value(target, body, flow)?, hint.unwrap_or(Made::List)));
         }
+        // `self.items`, which its class always gives a new value.
+        if let PyExpr::Attribute(attribute) = target
+            && let Some(made) = self.owned_attr(attribute)
+        {
+            return Ok((self.value(target, body, flow)?, made));
+        }
         let PyExpr::Name(name) = target else {
             return Err(CompileError::new(
                 ErrorKind::HelperStatement {
@@ -709,7 +760,7 @@ impl<'a> Analyser<'a> {
                     Some(Made::List) => format!("mine = list({id})"),
                     Some(Made::Dict) => format!("mine = {{**{id}}}"),
                     Some(Made::Set) => format!("mine = set({id})"),
-                    None => format!("mine = list({id})` or `mine = {{**{id}}}"),
+                    Some(Made::Object) | None => format!("mine = list({id})` or `mine = {{**{id}}}"),
                 };
                 Err(CompileError::new(ErrorKind::ChangeOutside { what, target: id.to_string(), copy }, target.range().start()))
             }
@@ -811,19 +862,21 @@ impl<'a> Analyser<'a> {
             None if body.excepts == 0 => return bad("a bare `raise` outside an `except`"),
             None => None,
             Some(PyExpr::Name(name)) => {
-                Some(Raised { name: error_name(name.id.as_str(), at)?, message: Expr::Str(String::new()) })
+                Some(Raised { name: self.error_name(name.id.as_str(), at)?, message: Expr::Str(String::new()) })
             }
             Some(PyExpr::Call(call)) => {
                 let PyExpr::Name(name) = call.func.as_ref() else {
                     return bad("this `raise`: raise an error by its name, `raise ValueError(\"...\")`");
                 };
-                let name = error_name(name.id.as_str(), at)?;
+                let name = self.error_name(name.id.as_str(), at)?;
                 if !call.arguments.keywords.is_empty() {
                     return bad("an error with keyword arguments: give it one message");
                 }
+                // A KeyError shows its key as `repr()` does: `'id'`.
+                let shown = if self.is_key_error(&name) { "pyRepr" } else { "str" };
                 let message = match call.arguments.args.as_ref() {
                     [] => Expr::Str(String::new()),
-                    [message] => Expr::Call { function: "str".into(), args: vec![self.value(message, body, flow)?] },
+                    [message] => Expr::Call { function: shown.into(), args: vec![self.value(message, body, flow)?] },
                     _ => return bad("an error with more than one argument: give it one message"),
                 };
                 Some(Raised { name, message })
@@ -834,24 +887,101 @@ impl<'a> Analyser<'a> {
         Ok(Statement::Raise(raised))
     }
 
-    /// `with suppress(KeyError, ValueError): ...`: the block, those errors
-    /// stopped at its end, as a `try` that catches them and does nothing.
+    /// `with Timer() as t: ...`, or `with suppress(KeyError): ...`, whose
+    /// block becomes a `try` that catches those errors and does nothing.
     fn with_block(&self, with: &ast::StmtWith, body: &mut Body, flow: &mut Flow) -> Found {
         let at = with.range().start();
-        let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
         if with.is_async {
-            return bad("`async with`");
+            return Err(CompileError::new(ErrorKind::HelperStatement { found: "`async with`" }, at));
         }
+        self.with_items(&with.items, &with.body, body, flow)
+    }
+
+    /// The `with` items from the first, each around the rest, as Python
+    /// nests them.
+    fn with_items(&self, items: &[ast::WithItem], stmts: &[Stmt], body: &mut Body, flow: &mut Flow) -> Found {
+        let is_suppress = |item: &ast::WithItem| {
+            matches!(&item.context_expr, PyExpr::Call(call) if self.library_function(call).is_some_and(|function| function.runtime == "pySuppress"))
+        };
+        let Some(split) = items.iter().position(|item| !is_suppress(item)) else {
+            return self.suppress_block(items, stmts, body, flow);
+        };
+        if split > 0 {
+            // `with suppress(KeyError), Timer() as t:`: the suppress around the rest.
+            let (suppress, rest) = items.split_at(split);
+            let inner = self.with_items(rest, stmts, body, &mut flow.clone())?;
+            return self.suppressing(suppress, vec![inner]);
+        }
+        // `with Timer() as t:`: an object with `__enter__` and `__exit__`.
+        let (item, rest) = items.split_first().expect("found above");
+        let manager = self.value(&item.context_expr, body, flow)?;
+        let name = match item.optional_vars.as_deref() {
+            None => None,
+            Some(PyExpr::Name(name)) => Some(name.id.to_string()),
+            Some(other) => {
+                return Err(CompileError::new(
+                    ErrorKind::HelperStatement { found: "this `with ... as` target: name it, `with Timer() as t:`" },
+                    other.range().start(),
+                ));
+            }
+        };
+        if let Some(class) = self.object_class(&item.context_expr)
+            && (class.method("__enter__").is_none() || class.method("__exit__").is_none())
+        {
+            return Err(CompileError::new(
+                ErrorKind::RecordClass {
+                    problem: format!("`{}` is used in `with`, so needs `__enter__(self)` and `__exit__(self, exc_type, exc, tb)`", class.name),
+                },
+                item.context_expr.range().start(),
+            ));
+        }
+        let mut inside = flow.clone();
+        if let Some(name) = &name {
+            inside.assigned.insert(name.clone());
+        }
+        let statements = if rest.is_empty() {
+            self.block(stmts, body, &mut inside)?
+        } else {
+            vec![self.with_items(rest, stmts, body, &mut inside)?]
+        };
+        // An error may stop the block on any line, and `__exit__` may stop
+        // the error: only what was set before it is certain after it.
+        if let Some(name) = &name {
+            flow.assigned.insert(name.clone());
+        }
+        body.labels += 1;
+        Ok(Statement::With { manager, name, body: statements, id: body.labels })
+    }
+
+    /// `with suppress(KeyError, ValueError): ...`.
+    fn suppress_block(&self, items: &[ast::WithItem], stmts: &[Stmt], body: &mut Body, flow: &mut Flow) -> Found {
+        let mut inside = flow.clone();
+        let statements = self.block(stmts, body, &mut inside)?;
+        if self.suppressed(items)?.is_empty() {
+            // `suppress()` stops nothing.
+            *flow = inside;
+            return Ok(Statement::Block(statements));
+        }
+        self.suppressing(items, statements)
+    }
+
+    /// The statements as a `try` that stops the errors the items name.
+    fn suppressing(&self, items: &[ast::WithItem], statements: Vec<Statement>) -> Found {
+        let catches = self.suppressed(items)?;
+        if catches.is_empty() {
+            return Ok(Statement::Block(statements));
+        }
+        let handler = Except { catches, name: None, body: Vec::new() };
+        Ok(Statement::Try { body: statements, handlers: vec![handler], finally: Vec::new(), otherwise: Vec::new(), label: None })
+    }
+
+    /// The errors `suppress(...)` items stop.
+    fn suppressed(&self, items: &[ast::WithItem]) -> Result<Vec<String>, CompileError> {
         let mut catches = Vec::new();
-        for item in &with.items {
-            let suppress = match &item.context_expr {
-                PyExpr::Call(call) if self.library_function(call).is_some_and(|function| function.runtime == "pySuppress") => call,
-                _ => {
-                    return bad(
-                        "this `with`: spidder knows `with suppress(...)`, from `contextlib`; a context manager of your own needs a class",
-                    );
-                }
-            };
+        for item in items {
+            let PyExpr::Call(suppress) = &item.context_expr else { unreachable!("a suppress call") };
+            let at = item.range().start();
+            let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
             if item.optional_vars.is_some() {
                 return bad("`with suppress(...) as ...`: it gives nothing to name");
             }
@@ -860,7 +990,7 @@ impl<'a> Analyser<'a> {
                     _ if self.library_error(error).is_some() => {
                         catches.push(self.library_error(error).expect("checked").to_string());
                     }
-                    PyExpr::Name(name) => catches.push(error_name(name.id.as_str(), error.range().start())?),
+                    PyExpr::Name(name) => catches.push(self.error_name(name.id.as_str(), error.range().start())?),
                     other => {
                         return Err(CompileError::new(
                             ErrorKind::HelperStatement { found: "this error in `suppress(...)`: name it, `suppress(KeyError)`" },
@@ -870,17 +1000,7 @@ impl<'a> Analyser<'a> {
                 }
             }
         }
-        // An error may stop the block on any line: only what was set before
-        // it is certain after it.
-        let mut inside = flow.clone();
-        let statements = self.block(&with.body, body, &mut inside)?;
-        if catches.is_empty() {
-            // `suppress()` stops nothing.
-            *flow = inside;
-            return Ok(Statement::Block(statements));
-        }
-        let handler = Except { catches, name: None, body: Vec::new() };
-        Ok(Statement::Try { body: statements, handlers: vec![handler], finally: Vec::new(), otherwise: Vec::new(), label: None })
+        Ok(catches)
     }
 
     fn try_statement(&self, stmt: &ast::StmtTry, body: &mut Body, flow: &mut Flow) -> Found {
@@ -917,13 +1037,13 @@ impl<'a> Analyser<'a> {
                 Some(caught) if self.library_error(caught).is_some() => {
                     vec![self.library_error(caught).expect("checked").to_string()]
                 }
-                Some(PyExpr::Name(name)) => vec![error_name(name.id.as_str(), here)?],
+                Some(PyExpr::Name(name)) => vec![self.error_name(name.id.as_str(), here)?],
                 Some(PyExpr::Tuple(tuple)) => tuple
                     .elts
                     .iter()
                     .map(|elt| match elt {
                         _ if self.library_error(elt).is_some() => Ok(self.library_error(elt).expect("checked").to_string()),
-                        PyExpr::Name(name) => error_name(name.id.as_str(), elt.range().start()),
+                        PyExpr::Name(name) => self.error_name(name.id.as_str(), elt.range().start()),
                         other => Err(CompileError::new(
                             ErrorKind::HelperStatement { found: "this `except`: name the errors, `except (KeyError, ValueError):`" },
                             other.range().start(),
@@ -968,12 +1088,40 @@ impl<'a> Analyser<'a> {
     }
 }
 
-/// An error name `raise` and `except` accept.
-fn error_name(name: &str, at: TextSize) -> Result<String, CompileError> {
-    if ERRORS.contains(&name) {
-        Ok(name.to_string())
-    } else {
-        Err(CompileError::new(ErrorKind::UnknownError { name: name.to_string(), supported: ERRORS.join(", ") }, at))
+impl Analyser<'_> {
+    /// Whether the error `name` is a KeyError, or an error class of the
+    /// app's that is a kind of one.
+    fn is_key_error(&self, name: &str) -> bool {
+        if name == "KeyError" {
+            return true;
+        }
+        let mut class = self.classes_by_name(name);
+        while let Some(found) = class {
+            if found.parent_error.as_deref() == Some("KeyError") {
+                return true;
+            }
+            class = found.base.clone();
+        }
+        false
+    }
+
+    /// An error name `raise` and `except` accept: Python's, or an error
+    /// class of the app's, by the name it was defined with.
+    pub(super) fn error_name(&self, name: &str, at: TextSize) -> Result<String, CompileError> {
+        if let Some(class) = self.class_named(name) {
+            if class.form == super::classes::Form::Error {
+                return Ok(class.name.clone());
+            }
+            return Err(CompileError::new(
+                ErrorKind::RecordClass { problem: format!("`{name}` is raised, but is not an error: inherit from one, `class {name}(Exception)`") },
+                at,
+            ));
+        }
+        if ERRORS.contains(&name) {
+            Ok(name.to_string())
+        } else {
+            Err(CompileError::new(ErrorKind::UnknownError { name: name.to_string(), supported: ERRORS.join(", ") }, at))
+        }
     }
 }
 
@@ -1023,12 +1171,20 @@ fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
             Stmt::AugAssign(aug) => targets(&aug.target, &mut found),
             Stmt::For(stmt_for) => targets(&stmt_for.target, &mut found),
             Stmt::FunctionDef(def) => found.push(def.name.as_str()),
+            Stmt::With(with) => {
+                for item in &with.items {
+                    if let Some(name) = &item.optional_vars {
+                        targets(name, &mut found);
+                    }
+                }
+            }
             _ => {}
         }
         for name in found {
             add(name, out);
         }
         match stmt {
+            Stmt::With(with) => bound_names(&with.body, out),
             Stmt::If(stmt_if) => {
                 bound_names(&stmt_if.body, out);
                 for clause in &stmt_if.elif_else_clauses {
@@ -1200,7 +1356,7 @@ fn walrus_names(stmts: &[Stmt], out: &mut Vec<String>) {
 
 /// The locals every assignment of which makes a new list, or a new dict:
 /// the values the function owns, and may change in place.
-fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCall) -> bool) -> BTreeMap<String, Made> {
+fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCall) -> Option<Made>) -> BTreeMap<String, Made> {
     let mut seen: BTreeMap<String, Option<Made>> = BTreeMap::new();
     fn note(name: &str, made: Option<Made>, seen: &mut BTreeMap<String, Option<Made>>) {
         let entry = seen.entry(name.to_string()).or_insert(made);
@@ -1208,7 +1364,7 @@ fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCa
             *entry = None;
         }
     }
-    fn walk(stmts: &[Stmt], seen: &mut BTreeMap<String, Option<Made>>, makes_dict: &dyn Fn(&ast::ExprCall) -> bool) {
+    fn walk(stmts: &[Stmt], seen: &mut BTreeMap<String, Option<Made>>, makes_dict: &dyn Fn(&ast::ExprCall) -> Option<Made>) {
         for stmt in stmts {
             match stmt {
                 Stmt::Assign(assign) => match assign.targets.as_slice() {
@@ -1273,6 +1429,18 @@ fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCa
                     }
                     walk(&stmt_try.finalbody, seen, makes_dict);
                 }
+                Stmt::With(with) => {
+                    for item in &with.items {
+                        if let Some(target) = &item.optional_vars {
+                            let mut found = Vec::new();
+                            collect_names(target, &mut found);
+                            for name in found {
+                                note(&name, None, seen);
+                            }
+                        }
+                    }
+                    walk(&with.body, seen, makes_dict);
+                }
                 _ => {}
             }
         }
@@ -1312,7 +1480,7 @@ fn deep_owned(stmts: &[Stmt], made: &BTreeMap<String, Made>) -> BTreeSet<String>
             PyExpr::Set(_) | PyExpr::ListComp(_) | PyExpr::SetComp(_) | PyExpr::DictComp(_) => true,
             PyExpr::Call(call) => matches!(call.func.as_ref(), PyExpr::Name(name)
                 if matches!(name.id.as_str(), "list" | "dict" | "set" | "sorted") ),
-            other => fresh(other, &|_| false).is_some(),
+            other => fresh(other, &|_| None).is_some(),
         }
     };
     // How each dict is made.
@@ -1408,7 +1576,7 @@ fn copied(value: &PyExpr, seen: &BTreeMap<String, Option<Made>>) -> Option<Made>
     seen.get(name.id.as_str()).copied().flatten()
 }
 
-fn fresh(value: &PyExpr, makes_dict: &dyn Fn(&ast::ExprCall) -> bool) -> Option<Made> {
+pub(super) fn fresh(value: &PyExpr, makes_dict: &dyn Fn(&ast::ExprCall) -> Option<Made>) -> Option<Made> {
     match value {
         PyExpr::List(_) | PyExpr::ListComp(_) => Some(Made::List),
         PyExpr::Dict(_) | PyExpr::DictComp(_) => Some(Made::Dict),
@@ -1421,9 +1589,13 @@ fn fresh(value: &PyExpr, makes_dict: &dyn Fn(&ast::ExprCall) -> bool) -> Option<
                 Some(Made::List)
             }
             PyExpr::Name(name) if name.id.as_str() == "set" => Some(Made::Set),
-            _ if makes_dict(call) => Some(Made::Dict),
-            _ => None,
+            _ => makes_dict(call),
         },
+        // `list(items) if items else []`: new either way.
+        PyExpr::If(choice) => {
+            let made = fresh(&choice.body, makes_dict)?;
+            (fresh(&choice.orelse, makes_dict) == Some(made)).then_some(made)
+        }
         // `[] + items` is a new list.
         PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::Add) => {
             if fresh(&binop.left, makes_dict) == Some(Made::List) || fresh(&binop.right, makes_dict) == Some(Made::List) {

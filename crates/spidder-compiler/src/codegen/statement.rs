@@ -94,6 +94,7 @@ fn emit_statement(statement: &Statement, depth: usize, errors: &mut Vec<String>,
                 Change::SetUpdate(items) => format!("__rt.pySetUpdate({target}, {})", js(items)),
                 Change::SetItem { at, value } => format!("__rt.pySetAt({target}, {}, {})", js(at), js(value)),
                 Change::DeleteItem(at) => format!("__rt.pyDelAt({target}, {})", js(at)),
+                Change::SetAttr { name, value } => format!("{target}.{name} = {}", js(value)),
             };
             out.push_str(&format!("{pad}{line};\n"));
         }
@@ -134,6 +135,25 @@ fn emit_statement(statement: &Statement, depth: usize, errors: &mut Vec<String>,
             out.push_str(&format!("{pad}throw {error};\n"));
         }
         Statement::At(at) => out.push_str(&format!("{pad}__t.at({at});\n")),
+        // `__exit__` runs however the body ends; told of an error, it may
+        // stop it by returning a true value.
+        Statement::With { manager, name, body, id } => {
+            let (cm, failed) = (format!("__cm{id}"), format!("__failed{id}"));
+            out.push_str(&format!("{pad}{{\n{pad}  const {cm} = {};\n", js(manager)));
+            let entered = format!("{cm}.__enter__()");
+            match name {
+                Some(name) => out.push_str(&format!("{pad}  {} = {entered};\n", js_ident(name))),
+                None => out.push_str(&format!("{pad}  {entered};\n")),
+            }
+            out.push_str(&format!("{pad}  let {failed} = false;\n{pad}  try {{\n"));
+            emit_statements(body, depth + 2, errors, out);
+            out.push_str(&format!("{pad}  }} catch (__x{id}) {{\n"));
+            out.push_str(&format!("{pad}    {failed} = true;\n"));
+            out.push_str(&format!(
+                "{pad}    if (!__rt.truthy({cm}.__exit__(__rt.pyErrorName(__x{id}), __rt.pyMessage(__x{id}), null))) throw __x{id};\n"
+            ));
+            out.push_str(&format!("{pad}  }} finally {{\n{pad}    if (!{failed}) {cm}.__exit__(null, null, null);\n{pad}  }}\n{pad}}}\n"));
+        }
         // Each side worked out once, as Python does; the message only if it
         // fails. `$left` and `$right` are names no Python code can write.
         Statement::Assert { check, message } => {

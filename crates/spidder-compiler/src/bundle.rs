@@ -121,10 +121,12 @@ fn main_bundle(runtime: &str, modules: &[Module], elsewhere: &[&Module], share: 
     let mut all: Vec<&Module> = modules.iter().collect();
     all.extend(elsewhere);
     let used = runtime_calls(&all);
-    let (declarations, kept) = if used.iter().any(|name| RECORD_LIBRARIES.iter().any(|prefix| name.starts_with(prefix))) {
-        without_unused_entries(runtime, &all, &used)
+    let uses = |libraries: &[&str]| used.iter().any(|name| libraries.iter().any(|prefix| name.starts_with(prefix)));
+    let runtime = if uses(CLASS_LIBRARIES) { runtime.to_string() } else { without_marked(runtime, "// class hook") };
+    let (declarations, kept) = if uses(RECORD_LIBRARIES) {
+        without_unused_entries(&runtime, &all, &used)
     } else {
-        let declarations = declarations(&without_record_hooks(runtime));
+        let declarations = declarations(&without_marked(&runtime, "// record hook"));
         let kept = keep(&declarations, &used);
         (declarations, kept)
     };
@@ -266,16 +268,25 @@ fn declarations(runtime: &str) -> Vec<Declaration> {
 /// Runtime names the modules call, as `__rt.name`, in first-use order.
 /// The runtime functions of the standard library that need lines marked
 /// `// record hook`, all named with one of these: those that make a value
-/// with hooks (a `datetime.date`, a `Counter`), and those whose errors are
-/// kinds of another (a JSONDecodeError and a StatisticsError are ValueErrors).
-const RECORD_LIBRARIES: &[&str] = &["pyDt", "pyCol", "pyJson", "pyStat", "pyRe"];
+/// with hooks (a `datetime.date`, a `Counter`, an object of the app's own
+/// classes, a builtin type from `type()`), and those whose errors are kinds
+/// of another (a JSONDecodeError and a StatisticsError are ValueErrors, an
+/// error class of the app's is a kind of its base).
+const RECORD_LIBRARIES: &[&str] = &["pyDt", "pyCol", "pyJson", "pyStat", "pyRe", "pyClass", "pyType", "pyErrorClass"];
 
-/// The runtime without its lines marked `// record hook`: the checks in its
-/// core functions (`+`, `<`, `str()`) that hand a library record to its own
-/// hooks. An app that makes no such record never reaches them, so it ships
-/// the core functions as they are without them.
-fn without_record_hooks(runtime: &str) -> String {
-    runtime.lines().filter(|line| !line.trim_end().ends_with("// record hook")).map(|line| format!("{line}\n")).collect()
+/// The runtime functions that need lines marked `// class hook`, the checks
+/// only objects of the app's own classes reach (`len()` calling `__len__`,
+/// `str()` of a class): those that make a class, `type()`, and a class read
+/// as a value. Each is a record library too.
+const CLASS_LIBRARIES: &[&str] = &["pyClass", "pyType"];
+
+/// The runtime without its lines marked `marker` at their end: for
+/// `// record hook`, the checks in its core functions (`+`, `<`, `str()`)
+/// that hand a library record to its own hooks; for `// class hook`, those
+/// only an object of the app's own classes reaches. An app that makes no
+/// such value never reaches them, so it ships the core functions without them.
+fn without_marked(runtime: &str, marker: &str) -> String {
+    runtime.lines().filter(|line| !line.trim_end().ends_with(marker)).map(|line| format!("{line}\n")).collect()
 }
 
 /// A line of the runtime that an app may not need, marked at its end:

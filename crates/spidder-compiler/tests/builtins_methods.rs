@@ -233,8 +233,8 @@ def App():
 
 #[test]
 fn builtins_still_out_of_reach_say_so() {
-    let report = error(&app("p(hash(text))"));
-    assert!(report.contains("hash"), "{report}");
+    let report = error(&app("p(callable(text))"));
+    assert!(report.contains("callable"), "{report}");
 }
 
 #[test]

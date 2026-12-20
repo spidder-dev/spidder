@@ -195,14 +195,15 @@ impl<'a> Analyser<'a> {
             .into_iter()
             .map(|name| match name {
                 PyExpr::Name(name) if TYPES.contains(&name.id.as_str()) => Ok(Expr::Str(name.id.to_string())),
-                // A `@dataclass`: the class itself.
+                // One of the app's classes: the class itself.
                 PyExpr::Name(name)
-                    if self.local(name.id.as_str()).is_none()
-                        && self.definition(name.id.as_str()).is_some_and(|signature| signature.defines == Defines::Record) =>
+                    if self.class_named(name.id.as_str()).is_some_and(|class| {
+                        matches!(class.form, classes::Form::Plain | classes::Form::Record | classes::Form::Enum)
+                    }) =>
                 {
                     Ok(Expr::VarRead(name.id.to_string()))
                 }
-                _ => Err(bad("checks str, int, float, bool, list, tuple, set, dict and a `@dataclass`, or a tuple of them: `(int, float)`")),
+                _ => Err(bad("checks str, int, float, bool, list, tuple, set, dict and a class of the app's, or a tuple of them: `(int, float)`")),
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Expr::Call { function: "pyIsinstance".into(), args: vec![self.expr(value)?, Expr::List(names)] })
