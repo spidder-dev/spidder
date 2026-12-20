@@ -43,6 +43,8 @@ def Forms():
                 on_keydown=lambda key: set_last_key(key) if key != "Escape" else set_last_key("esc"),
             ),
             p(f"key {last_key}", className="key-out"),
+            # A custom widget: Enter and Space do nothing more than its handler.
+            div(tabindex="0", className="widget", on_keydown=lambda key: set_last_key(key)),
             # `value` before the bounds, as people write it: it must not be
             # clamped to the default 0..100 before they are set.
             input(type="range", className="level", value=level, min=100, max=500, step=50, on_input=set_level),
