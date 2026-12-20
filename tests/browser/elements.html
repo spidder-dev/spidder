@@ -58,7 +58,13 @@
     check(clip.hasAttribute("playsinline"), "playsinline is set");
 
     const code = $(".code");
-    check(code.inputMode === "numeric" && code.enterKeyHint === "done" && code.pattern === "[0-9]*", "inputmode, enterkeyhint and pattern reach the field");
+    // Read as attributes: WebKit in CI failed this check read through the
+    // `inputMode` and `enterKeyHint` properties, which not every engine has.
+    const hints = [code.getAttribute("inputmode"), code.getAttribute("enterkeyhint"), code.getAttribute("pattern")];
+    check(
+      JSON.stringify(hints) === JSON.stringify(["numeric", "done", "[0-9]*"]),
+      `inputmode, enterkeyhint and pattern reach the field (${JSON.stringify(hints)})`,
+    );
     check(code.spellcheck === false, "spellcheck=False turns spell checking off");
 
     check($(".board") instanceof HTMLCanvasElement && $(".board").width === 40, "canvas is a canvas of the given size");
