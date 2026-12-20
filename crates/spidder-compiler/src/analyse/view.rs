@@ -256,7 +256,7 @@ impl<'a> Analyser<'a> {
         }
         // `print(...)`, and `unique_id()` or `focus()` out of place: say what
         // they are for.
-        if OTHER_PYTHON_BUILTINS.contains(&tag.as_str()) || (matches!(tag.as_str(), "unique_id" | "focus") && self.spidders(&tag)) {
+        if OTHER_PYTHON_BUILTINS.contains(&tag.as_str()) || UNSUPPORTED_BUILTINS.contains(&tag.as_str()) || (matches!(tag.as_str(), "unique_id" | "focus") && self.spidders(&tag)) {
             return Err(self.call_error(call));
         }
         if !ELEMENTS.contains(&tag.as_str()) {

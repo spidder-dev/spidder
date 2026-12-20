@@ -149,8 +149,14 @@ pub enum ErrorKind {
     #[error("unsupported element `{tag}` (supported: {supported})")]
     UnknownElement { tag: String, supported: String },
 
-    #[error("unsupported expression in a view: {found}")]
+    #[error("unsupported expression: {found}")]
     UnsupportedExpr { found: &'static str },
+
+    #[error("`{name}` takes no keyword argument `{keyword}`{takes}")]
+    CallKeyword { name: String, keyword: String, takes: String },
+
+    #[error("`{what}()` changes the value and gives `None`: call it on a line of its own")]
+    ChangeGivesNone { what: String },
 
     #[error("`{name}` is not an attribute spidder knows for `{tag}(...)`: write `aria_...` or `data_...` for others, or name the attribute in an issue")]
     UnknownAttribute { name: String, tag: String },
@@ -167,8 +173,9 @@ pub enum ErrorKind {
     )]
     StateBinding,
 
-    #[error("`{name}` is not defined in this component")]
-    UnknownName { name: String },
+    /// `place` is "component", or "function" in a helper or test.
+    #[error("`{name}` is not defined in this {place}")]
+    UnknownName { name: String, place: &'static str },
 
     #[error(
         "`{name}` is a function: call it here (`{name}(...)`). Only lambdas \

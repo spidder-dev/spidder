@@ -104,8 +104,22 @@ pub(super) const BUILTINS: &[&str] = &["len", "list", "reversed", "sorted"];
 /// Python builtins we do not support yet. Named so a call to one is reported
 /// as an unsupported function, not as an unknown HTML element.
 pub(super) const OTHER_PYTHON_BUILTINS: &[&str] = &[
-    "dict", "filter", "format", "isinstance", "map", "print", "repr", "set", "tuple", "type",
+    "filter", "isinstance", "map", "set", "tuple", "type",
 ];
+
+/// Python builtins spidder does not have, named so a call to one is
+/// reported as one. An app may still name its own functions so.
+pub(super) const UNSUPPORTED_BUILTINS: &[&str] = &[
+    "callable", "hash", "id", "iter", "next", "getattr", "setattr", "hasattr", "delattr", "frozenset", "ascii",
+    "vars", "dir", "slice", "bytes", "bytearray", "complex", "memoryview", "open", "exec", "eval", "compile",
+    "globals", "locals", "issubclass", "super", "object", "property", "staticmethod", "classmethod", "aiter",
+    "anext", "breakpoint", "help",
+];
+
+/// Builtins an app's own function, constant or local of the same name
+/// comes before: they came after apps could take their names.
+pub(super) const YIELDING_BUILTINS: &[&str] =
+    &["divmod", "chr", "ord", "hex", "oct", "bin", "pow", "repr", "format", "dict", "print"];
 
 /// More builtins: (Python name, runtime function, fewest and most
 /// arguments). Each behaves as CPython's does.
@@ -126,10 +140,32 @@ pub(super) const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
     ("all", "pyAll", 1, 1),
     ("tuple", "pyTuple", 0, 1),
     ("set", "pySetOf", 0, 1),
+    ("divmod", "pyDivmod", 2, 2),
+    ("chr", "pyChr", 1, 1),
+    ("ord", "pyOrd", 1, 1),
+    ("hex", "pyHex", 1, 1),
+    ("oct", "pyOct", 1, 1),
+    ("bin", "pyBin", 1, 1),
+    ("pow", "pyPowMod", 2, 3),
+    ("repr", "pyRepr", 1, 1),
+    ("format", "pyFormatBuiltin", 1, 2),
     // Not Python builtins: imported from spidder. `merge_classes` is for
     // `className=` props, `preview` shows a picked file in an `img`.
     ("merge_classes", "mergeClasses", 1, 2),
     ("preview", "preview", 1, 1),
+];
+
+/// Keyword arguments a builtin or method takes, by position: `round(x,
+/// ndigits=2)` is `round(x, 2)`. A position a call leaves out before one it
+/// gives is `None`, which these take as their default.
+pub(super) const KEYWORDS: &[(&str, &[&str])] = &[
+    ("round", &["number", "ndigits"]),
+    ("enumerate", &["iterable", "start"]),
+    ("sum", &["", "start"]),
+    ("pow", &["base", "exp", "mod"]),
+    (".split", &["sep", "maxsplit"]),
+    (".rsplit", &["sep", "maxsplit"]),
+    (".splitlines", &["keepends"]),
 ];
 
 /// A parameter's default, when the call leaves it out.
@@ -607,7 +643,31 @@ pub(super) const METHODS: &[(&str, &str, usize, usize)] = &[
     ("replace", "pyReplace", 2, 3),
     ("startswith", "pyStartswith", 1, 1),
     ("endswith", "pyEndswith", 1, 1),
-    ("find", "pyFind", 1, 1),
+    ("find", "pyFind", 1, 3),
+    ("rfind", "pyRfind", 1, 3),
+    ("index", "pyIndex", 1, 3),
+    ("rindex", "pyRindex", 1, 3),
+    ("count", "pyCount", 1, 3),
+    ("partition", "pyPartition", 1, 1),
+    ("rpartition", "pyRpartition", 1, 1),
+    ("rsplit", "pyRsplit", 0, 2),
+    ("splitlines", "pySplitlines", 0, 1),
+    ("removeprefix", "pyRemoveprefix", 1, 1),
+    ("removesuffix", "pyRemovesuffix", 1, 1),
+    ("isalpha", "pyIsalpha", 0, 0),
+    ("isalnum", "pyIsalnum", 0, 0),
+    ("isdecimal", "pyIsdecimal", 0, 0),
+    ("isnumeric", "pyIsnumeric", 0, 0),
+    ("isspace", "pyIsspace", 0, 0),
+    ("isupper", "pyIsupper", 0, 0),
+    ("islower", "pyIslower", 0, 0),
+    ("istitle", "pyIstitle", 0, 0),
+    ("swapcase", "pySwapcase", 0, 0),
+    ("casefold", "pyCasefold", 0, 0),
+    ("center", "pyCenter", 1, 2),
+    ("ljust", "pyLjust", 1, 2),
+    ("rjust", "pyRjust", 1, 2),
+    ("copy", "pyCopy", 0, 0),
     ("zfill", "pyZfill", 1, 1),
     ("isdigit", "pyIsdigit", 0, 0),
     ("get", "pyGet", 1, 2),
@@ -627,10 +687,13 @@ pub(super) const METHODS: &[(&str, &str, usize, usize)] = &[
 /// What a runtime function returns, for kind inference.
 pub(super) fn call_kind(function: &str) -> Kind {
     match function {
-        "pyRange" | "pyEnumerate" | "pyZip" | "pySplit" | "pyKeys" | "pyValues" | "pyItems" => {
-            Kind::List
-        }
-        "pyMin" | "pyMax" | "pyGet" => Kind::Unknown,
+        "pyRange" | "pyEnumerate" | "pyZip" | "pySplit" | "pyKeys" | "pyValues" | "pyItems" | "pyRsplit"
+        | "pySplitlines" => Kind::List,
+        "pyMin" | "pyMax" | "pyGet" | "pyMinBy" | "pyMaxBy" | "pyCopy" | "pySetdefault" | "pyPop" | "pyDictPop"
+        | "pyPowMod" => Kind::Unknown,
+        "pyPartition" | "pyRpartition" | "pyDivmod" | "pyPopitem" => Kind::Tuple,
+        "pyDict" => Kind::Dict,
+        "pyPrint" => Kind::Scalar,
         "sorted" => Kind::List,
         // `(a, b)` and `tuple(...)`.
         "tuple" | "pyTuple" => Kind::Tuple,
@@ -678,7 +741,7 @@ pub(super) fn is_python_function(call: &ast::ExprCall) -> bool {
     special_builtin(call).is_some()
         || builtin_name(call).is_some()
         || matches!(call.func.as_ref(), PyExpr::Name(name)
-            if FUNCTIONS.iter().any(|(python, ..)| *python == name.id.as_str()))
+            if FUNCTIONS.iter().any(|(python, ..)| *python == name.id.as_str()) || matches!(name.id.as_str(), "dict" | "print"))
 }
 
 /// Methods that change a list, dict or set in place.

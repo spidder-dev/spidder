@@ -86,6 +86,12 @@ CASES = [
     ("maybe", [True]), ("maybe", [False]),
     ("previous", [[1, 2, 3]]), ("shadow", []), ("unbound_constant", []),
     ("in_comprehension", [[1, 10, 2]]), ("recurse", [5]), ("uses_helper", [[99, 60, 3]]),
+    ("list_methods", [["a", "ccc", "bb", "a"]]), ("list_methods", [[]]), ("dict_methods", []), ("popitem_empty", []), ("pop_returned", []),
+    ("text_methods", ["Re: hello there\nsee: you"]), ("text_methods", [""]),
+    ("text_index", ["hello", "l"]), ("text_index", ["hello", "z"]),
+    ("formatting", ["Ann", 1234.5]), ("formatting", ["it's", 7]),
+    ("keyword_calls", [["pear", "fig", "banana"]]), ("keyword_calls", [[]]), ("empty_max", []),
+    ("dict_builtin", [[["a", 1], ["b", 2]]]), ("dict_builtin", [[["a", 1, 2]]]), ("dict_builtin", [5]),
 ]
 
 

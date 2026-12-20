@@ -1955,6 +1955,294 @@
     "C",
     "F"
    ]
+  },
+  {
+   "call": "list_methods",
+   "args": [
+    [
+     "a",
+     "ccc",
+     "bb",
+     "a"
+    ]
+   ],
+   "ok": [
+    "a",
+    [
+     "ccc",
+     "bb",
+     "a"
+    ],
+    [
+     "a",
+     "bb",
+     "ccc"
+    ],
+    1,
+    1
+   ]
+  },
+  {
+   "call": "list_methods",
+   "args": [
+    []
+   ],
+   "error": "IndexError"
+  },
+  {
+   "call": "dict_methods",
+   "args": [],
+   "ok": [
+    1,
+    0,
+    [
+     3
+    ],
+    [
+     "c",
+     [
+      3
+     ]
+    ],
+    {
+     "b": 2
+    }
+   ]
+  },
+  {
+   "call": "popitem_empty",
+   "args": [],
+   "error": "KeyError"
+  },
+  {
+   "call": "pop_returned",
+   "args": [],
+   "ok": [
+    3,
+    1,
+    [
+     2
+    ]
+   ]
+  },
+  {
+   "call": "text_methods",
+   "args": [
+    "Re: hello there\nsee: you"
+   ],
+   "ok": [
+    "Re",
+    ":",
+    " hello there\nsee: you",
+    [
+     "Re: hello there\nsee:",
+     "you"
+    ],
+    [
+     "Re: hello there",
+     "see: you"
+    ],
+    "hello there\nsee: you",
+    true,
+    "Re: hello there\nsee: you",
+    6,
+    18,
+    "rE: HELLO THERE\nSEE: YOU",
+    5,
+    "Re: hello there\nsee: you",
+    false
+   ]
+  },
+  {
+   "call": "text_methods",
+   "args": [
+    ""
+   ],
+   "ok": [
+    "",
+    "",
+    "",
+    [
+     ""
+    ],
+    [],
+    "",
+    false,
+    "********************",
+    0,
+    -1,
+    "",
+    -1,
+    "   ",
+    false
+   ]
+  },
+  {
+   "call": "text_index",
+   "args": [
+    "hello",
+    "l"
+   ],
+   "ok": 2
+  },
+  {
+   "call": "text_index",
+   "args": [
+    "hello",
+    "z"
+   ],
+   "error": "ValueError"
+  },
+  {
+   "call": "formatting",
+   "args": [
+    "Ann",
+    1234.5
+   ],
+   "ok": [
+    "Ann owes 1234.50",
+    "Ann: 1234.5",
+    "1,234.5",
+    "'Ann'",
+    "0xff",
+    "0o10",
+    "0b101",
+    [
+     3,
+     2
+    ],
+    "b",
+    1,
+    "ab-ab"
+   ]
+  },
+  {
+   "call": "formatting",
+   "args": [
+    "it's",
+    7
+   ],
+   "ok": [
+    "it's owes 7.00",
+    "it's:     7",
+    "7.0",
+    "\"it's\"",
+    "0xff",
+    "0o10",
+    "0b101",
+    [
+     3,
+     2
+    ],
+    "b",
+    1,
+    "ab-ab"
+   ]
+  },
+  {
+   "call": "keyword_calls",
+   "args": [
+    [
+     "pear",
+     "fig",
+     "banana"
+    ]
+   ],
+   "ok": [
+    2.6,
+    [
+     "fig",
+     "pear",
+     "banana"
+    ],
+    "banana",
+    "fig",
+    null,
+    13,
+    [
+     [
+      1,
+      "pear"
+     ],
+     [
+      2,
+      "fig"
+     ],
+     [
+      3,
+      "banana"
+     ]
+    ],
+    [
+     "a",
+     "b c"
+    ],
+    1,
+    "pear"
+   ]
+  },
+  {
+   "call": "keyword_calls",
+   "args": [
+    []
+   ],
+   "error": "ValueError"
+  },
+  {
+   "call": "empty_max",
+   "args": [],
+   "error": "ValueError"
+  },
+  {
+   "call": "dict_builtin",
+   "args": [
+    [
+     [
+      "a",
+      1
+     ],
+     [
+      "b",
+      2
+     ]
+    ]
+   ],
+   "ok": [
+    {
+     "a": 1,
+     "b": 2,
+     "extra": 1
+    },
+    {
+     "a": 1,
+     "b": 2
+    },
+    {
+     "x": 1,
+     "y": 2
+    },
+    {}
+   ]
+  },
+  {
+   "call": "dict_builtin",
+   "args": [
+    [
+     [
+      "a",
+      1,
+      2
+     ]
+    ]
+   ],
+   "error": "ValueError"
+  },
+  {
+   "call": "dict_builtin",
+   "args": [
+    5
+   ],
+   "error": "TypeError"
   }
  ]
 }

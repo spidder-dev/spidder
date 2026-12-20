@@ -32,6 +32,14 @@ pub(super) fn expr_label(expr: &PyExpr) -> &'static str {
         PyExpr::Generator(_) => "a generator expression (use a list comprehension)",
         PyExpr::Tuple(_) => "a tuple",
         PyExpr::BinOp(_) => "an operator other than `+`",
+        PyExpr::BytesLiteral(_) => "a bytes literal: strings here are text, `\"...\"`",
+        PyExpr::NumberLiteral(_) => "a complex number",
+        PyExpr::Await(_) => "`await`: a request's value arrives by itself, as `data, loading, error = fetch(url)`",
+        PyExpr::Yield(_) | PyExpr::YieldFrom(_) => "`yield`",
+        PyExpr::Starred(_) => "`*` here: spread a list inside a list, `[*items, item]`",
+        PyExpr::Slice(_) => "a slice outside `[...]`",
+        PyExpr::EllipsisLiteral(_) => "`...`",
+        PyExpr::FString(_) | PyExpr::TString(_) => "this f-string",
         _ => "this expression",
     }
 }
@@ -58,6 +66,18 @@ impl<'a> Analyser<'a> {
                 call.range().start(),
             ));
         }
+        // In a helper there is no setter: a value it did not make is the caller's.
+        if self.in_helper {
+            let copy = match method {
+                "add" | "discard" => format!("mine = set({target})"),
+                "update" | "setdefault" | "popitem" | "subtract" => format!("mine = {{**{target}}}"),
+                _ => format!("mine = list({target})"),
+            };
+            return Some(CompileError::new(
+                ErrorKind::ChangeOutside { what: format!("{target}.{method}()"), target, copy },
+                call.range().start(),
+            ));
+        }
         // Shared state's setter is a signal of its own, so a value without
         // one here falls back to the usual name.
         let setter = self
@@ -68,7 +88,13 @@ impl<'a> Analyser<'a> {
             .map(|signal| signal.setter.clone())
             .filter(|setter| !setter.is_empty())
             .unwrap_or_else(|| format!("set_{target}"));
+        // A set's changes have set operators; a dict's, a dict written out.
+        let is_set = self.signals.iter().rev().find(|signal| signal.name == target).is_some_and(|signal| self.kind(&signal.initial) == Kind::Set);
         let hint = match method {
+            "add" => format!("`{setter}({target} | {{item}})`"),
+            "update" if is_set => format!("`{setter}({target} | more)`"),
+            "discard" | "remove" if is_set => format!("`{setter}({target} - {{item}})`"),
+            "clear" if is_set => format!("`{setter}(set())`"),
             "append" => format!("`{setter}({target} + [item])`"),
             "extend" => format!("`{setter}({target} + more)`"),
             "remove" | "pop" | "discard" => {
@@ -77,8 +103,9 @@ impl<'a> Analyser<'a> {
             "sort" => format!("`{setter}(sorted({target}))`"),
             "reverse" => format!("`{setter}(list(reversed({target})))`"),
             "update" => format!("`{setter}({{**{target}, \"key\": value}})`"),
+            "setdefault" => format!("`{setter}({{\"key\": value, **{target}}})`"),
             "clear" => format!("`{setter}([])`"),
-            _ => format!("build the new value, then call `{setter}(...)`"),
+            _ => format!("`{setter}(new_value)`"),
         };
         Some(CompileError::new(
             ErrorKind::Mutation { target, method: method.to_string(), hint },

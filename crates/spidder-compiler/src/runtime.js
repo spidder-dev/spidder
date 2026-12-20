@@ -2253,6 +2253,37 @@ function extreme(name, args, better) {
   return items.reduce((best, item) => (better(compare(item, best)) ? item : best));
 }
 
+/**
+ * `min()` and `max()` with `key=` or `default=`: `args` are the positional
+ * arguments, and `fallback` the default, when `hasDefault`.
+ */
+function pyExtremeBy(name, args, key, hasDefault, fallback, better) {
+  if (hasDefault && args.length !== 1) {
+    throw pyError("TypeError", `Cannot specify a default for ${name}() with multiple positional arguments`);
+  }
+  const items = args.length === 1 ? toList(args[0]) : args;
+  if (items.length === 0) {
+    if (hasDefault) return fallback;
+    throw pyError("ValueError", `${name}() iterable argument is empty`);
+  }
+  if (key === null || key === undefined) return items.reduce((best, item) => (better(compare(item, best)) ? item : best));
+  let best = items[0];
+  let bestKey = key(best);
+  for (const item of items.slice(1)) {
+    const itemKey = key(item);
+    if (better(compare(itemKey, bestKey))) [best, bestKey] = [item, itemKey];
+  }
+  return best;
+}
+
+export function pyMinBy(args, key, hasDefault, fallback) {
+  return pyExtremeBy("min", args, key, hasDefault, fallback, (order) => order < 0);
+}
+
+export function pyMaxBy(args, key, hasDefault, fallback) {
+  return pyExtremeBy("max", args, key, hasDefault, fallback, (order) => order > 0);
+}
+
 /** Python `min()`: of one iterable, or of several arguments. */
 export function pyMin(...args) {
   return extreme("min", args, (order) => order < 0);
@@ -2261,6 +2292,119 @@ export function pyMin(...args) {
 /** Python `max()`: of one iterable, or of several arguments. */
 export function pyMax(...args) {
   return extreme("max", args, (order) => order > 0);
+}
+
+/** Python `divmod()`: `(a // b, a % b)`. */
+export function pyDivmod(a, b) {
+  return tuple([pyFloordiv(a, b), pyMod(a, b)]);
+}
+
+/** Python `chr()`: the character with this code point. */
+export function pyChr(code) {
+  code = integer(code);
+  if (code < 0 || code > 0x10ffff) throw pyError("ValueError", "chr() arg not in range(0x110000)");
+  return String.fromCodePoint(code);
+}
+
+/** Python `ord()`: the code point of one character. */
+export function pyOrd(text) {
+  if (typeof text !== "string") {
+    throw pyError("TypeError", `ord() expected string of length 1, but ${typeOf(text)} found`);
+  }
+  const units = [...text];
+  if (units.length !== 1) {
+    throw pyError("TypeError", `ord() expected a character, but string of length ${units.length} found`);
+  }
+  return units[0].codePointAt(0);
+}
+
+function intRadix(value, base, prefix) {
+  const n = BigInt(typeof value === "bigint" ? value : integer(value));
+  return (n < 0n ? "-" : "") + prefix + (n < 0n ? -n : n).toString(base);
+}
+
+/** Python `hex()`, `oct()` and `bin()`. */
+export const pyHex = (value) => intRadix(value, 16, "0x");
+export const pyOct = (value) => intRadix(value, 8, "0o");
+export const pyBin = (value) => intRadix(value, 2, "0b");
+
+/** Python `pow(base, exp)`, and `pow(base, exp, mod)` of integers. */
+export function pyPowMod(base, exp, mod) {
+  if (mod === undefined || mod === null) return pyPow(base, exp);
+  if (![base, exp, mod].every(isInt)) {
+    throw pyError("TypeError", "pow() 3rd argument not allowed unless all arguments are integers");
+  }
+  let [b, e, m] = [base, exp, mod].map((n) => BigInt(n));
+  if (m === 0n) throw pyError("ValueError", "pow() 3rd argument cannot be 0");
+  // Worked out modulo |mod|; the result then takes the modulus's sign.
+  const size = m < 0n ? -m : m;
+  const wrap = (n) => ((n % size) + size) % size;
+  if (e < 0n) {
+    // The inverse of `base`, raised to `-exp`: Python's modular inverse.
+    let [r0, r1, s0, s1] = [wrap(b), size, 1n, 0n];
+    while (r1 !== 0n) {
+      const q = r0 / r1;
+      [r0, r1, s0, s1] = [r1, r0 - q * r1, s1, s0 - q * s1];
+    }
+    if (r0 !== 1n) throw pyError("ValueError", "base is not invertible for the given modulus");
+    [b, e] = [s0, -e];
+  }
+  let result = 1n;
+  b = wrap(b);
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % size;
+    b = (b * b) % size;
+    e >>= 1n;
+  }
+  result = wrap(result);
+  if (m < 0n && result !== 0n) result -= size;
+  return Number(result);
+}
+
+/** Python `repr()`. */
+export function pyRepr(value) {
+  return repr(value);
+}
+
+/** Python `format(value, spec)`. */
+export function pyFormatBuiltin(value, spec = "") {
+  if (typeof spec !== "string") throw pyError("TypeError", `format() argument 2 must be str, not ${typeOf(spec)}`);
+  return pyFormat(value, spec, false);
+}
+
+/** Python `dict()`: of another dict, or of key and value pairs, then the keywords. */
+export function pyDict(source, keywords = {}) {
+  const dict = {};
+  if (source !== undefined) {
+    if (isDict(source)) {
+      Object.assign(dict, source);
+    } else {
+      if (!(Array.isArray(source) || typeof source === "string" || isSet(source))) {
+        throw pyError("TypeError", `'${typeOf(source)}' object is not iterable`);
+      }
+      toList(source).forEach((pair, i) => {
+        if (!(Array.isArray(pair) || typeof pair === "string")) {
+          throw pyError("TypeError", `cannot convert dictionary update sequence element #${i} to a sequence`);
+        }
+        const parts = [...pair];
+        if (parts.length !== 2) {
+          throw pyError("ValueError", `dictionary update sequence element #${i} has length ${parts.length}; 2 is required`);
+        }
+        if (typeof parts[0] !== "string") {
+          throw pyError("TypeError", `dict keys are strings in spidder for now, not ${typeOf(parts[0])}: write str(key)`);
+        }
+        dict[parts[0]] = parts[1];
+      });
+    }
+  }
+  return Object.assign(dict, keywords);
+}
+
+/** Python `print()`, to the browser's console. */
+export function pyPrint(args, sep = " ", end = "\n") {
+  const text = args.map(str).join(sep === null ? " " : sep);
+  console.log(end === "\n" || end === null ? text : text + end);
+  return null;
 }
 
 /** Python `sum()`: numbers, or lists when `start` is a list. */
@@ -2549,9 +2693,13 @@ export function pyEndswith(text, suffix) {
 }
 
 /** `str.find()`: the position, or -1. */
-export function pyFind(text, part) {
+export function pyFind(text, part, start, end) {
   receiver(text, "str", "find");
-  return text.indexOf(strArg(part, "find"));
+  strArg(part, "find");
+  if (start === undefined && end === undefined) return text.indexOf(part);
+  const area = strArea(text, start, end, part);
+  const at = area ? area.part.indexOf(part) : -1;
+  return at < 0 ? -1 : area.from + at;
 }
 
 /** `str.zfill()`: pads with zeros after any sign. */
@@ -2566,6 +2714,290 @@ export function pyZfill(text, width) {
 /** `str.isdigit()`. */
 export function pyIsdigit(text) {
   return /^\p{Nd}+$/u.test(receiver(text, "str", "isdigit"));
+}
+
+// More of str's methods. Positions count UTF-16 units, as `len()` and
+// slicing do, so `text[:text.find(x)]` holds for any text; widths count
+// characters, as `format()`'s do.
+
+/** Python's bounds for `start` and `end`: negative counts from the end. */
+function strBounds(length, start, end) {
+  const at = (value, fallback) => {
+    if (value === undefined || value === null) return fallback;
+    const n = integer(value);
+    return n < 0 ? Math.max(0, length + n) : n;
+  };
+  return [at(start, 0), Math.min(at(end, length), length)];
+}
+
+/** `text[start:end]` and where it begins, to look for `sub` in; null when `sub` can't fit, as in CPython. */
+function strArea(text, start, end, sub) {
+  const [from, to] = strBounds(text.length, start, end);
+  return to - from < sub.length ? null : { from, part: text.slice(from, to) };
+}
+
+/** `str.rfind()`: the last position, or -1. */
+export function pyRfind(text, sub, start, end) {
+  receiver(text, "str", "rfind");
+  const area = strArea(text, start, end, strArg(sub, "rfind"));
+  const at = area ? area.part.lastIndexOf(sub) : -1;
+  return at < 0 ? -1 : area.from + at;
+}
+
+/** `str.index()` and `list.index()`: the first position, or ValueError. */
+export function pyIndex(value, item, start, end) {
+  if (Array.isArray(value)) {
+    const [from, to] = strBounds(value.length, start, end);
+    for (let i = from; i < to; i++) if (eq(value[i], item)) return i;
+    const kind = isTuple(value) ? "tuple" : "list";
+    throw pyError("ValueError", `${kind}.index(x): x not in ${kind}`);
+  }
+  receiver(value, "str", "index");
+  const area = strArea(value, start, end, strArg(item, "index"));
+  const at = area ? area.part.indexOf(item) : -1;
+  if (at < 0) throw pyError("ValueError", "substring not found");
+  return area.from + at;
+}
+
+/** `str.rindex()`: the last position, or ValueError. */
+export function pyRindex(text, sub, start, end) {
+  const at = pyRfind(text, sub, start, end);
+  if (at < 0) throw pyError("ValueError", "substring not found");
+  return at;
+}
+
+/** `str.count()` of a part, not overlapping, and `list.count()` of an item. */
+export function pyCount(value, item, start, end) {
+  if (Array.isArray(value)) return value.filter((x) => eq(x, item)).length;
+  receiver(value, "str", "count");
+  const area = strArea(value, start, end, strArg(item, "count"));
+  if (!area) return 0;
+  if (item === "") return [...area.part].length + 1;
+  return area.part.split(item).length - 1;
+}
+
+/** `str.partition()`: before, the separator, after; or the text and two empties. */
+export function pyPartition(text, sep) {
+  receiver(text, "str", "partition");
+  if (typeof sep !== "string") throw pyError("TypeError", `must be str, not ${typeOf(sep)}`);
+  if (sep === "") throw pyError("ValueError", "empty separator");
+  const at = text.indexOf(sep);
+  return at < 0 ? tuple([text, "", ""]) : tuple([text.slice(0, at), sep, text.slice(at + sep.length)]);
+}
+
+/** `str.rpartition()`: at the last separator; or two empties and the text. */
+export function pyRpartition(text, sep) {
+  receiver(text, "str", "rpartition");
+  if (typeof sep !== "string") throw pyError("TypeError", `must be str, not ${typeOf(sep)}`);
+  if (sep === "") throw pyError("ValueError", "empty separator");
+  const at = text.lastIndexOf(sep);
+  return at < 0 ? tuple(["", "", text]) : tuple([text.slice(0, at), sep, text.slice(at + sep.length)]);
+}
+
+/** `str.rsplit()`: as `split()`, with the most splits taken from the right. */
+export function pyRsplit(text, separator = null, limit = -1) {
+  receiver(text, "str", "rsplit");
+  limit = integer(limit);
+  if (separator === null || separator === undefined) {
+    const parts = [];
+    let rest = text.replace(/\s+$/, "");
+    while (rest !== "") {
+      // Past the limit, the rest is one part, its leading space kept.
+      if (limit >= 0 && parts.length === limit) {
+        parts.push(rest);
+        break;
+      }
+      const gap = /\s+(?=\S*$)/.exec(rest);
+      if (!gap) {
+        parts.push(rest);
+        break;
+      }
+      parts.push(rest.slice(gap.index + gap[0].length));
+      rest = rest.slice(0, gap.index);
+    }
+    return parts.reverse();
+  }
+  separator = strArg(separator, "rsplit");
+  if (separator === "") throw pyError("ValueError", "empty separator");
+  const parts = text.split(separator);
+  if (limit < 0 || parts.length <= limit + 1) return parts;
+  const kept = parts.length - limit;
+  return [parts.slice(0, kept).join(separator), ...parts.slice(kept)];
+}
+
+/** `str.splitlines()`, at every line boundary Python knows. */
+export function pySplitlines(text, keepends = false) {
+  receiver(text, "str", "splitlines");
+  const keep = truthy(keepends);
+  const lines = [];
+  let last = 0;
+  for (const end of text.matchAll(/\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]/g)) {
+    lines.push(text.slice(last, end.index + (keep ? end[0].length : 0)));
+    last = end.index + end[0].length;
+  }
+  if (last < text.length) lines.push(text.slice(last));
+  return lines;
+}
+
+/** `str.removeprefix()`. */
+export function pyRemoveprefix(text, prefix) {
+  receiver(text, "str", "removeprefix");
+  if (typeof prefix !== "string") {
+    throw pyError("TypeError", `removeprefix() argument must be str, not ${typeOf(prefix)}`);
+  }
+  return prefix !== "" && text.startsWith(prefix) ? text.slice(prefix.length) : text;
+}
+
+/** `str.removesuffix()`. */
+export function pyRemovesuffix(text, suffix) {
+  receiver(text, "str", "removesuffix");
+  if (typeof suffix !== "string") {
+    throw pyError("TypeError", `removesuffix() argument must be str, not ${typeOf(suffix)}`);
+  }
+  return suffix !== "" && text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
+}
+
+const strCharacters = (pattern) => (text, method) => pattern.test(receiver(text, "str", method));
+
+/** `str.isalpha()`, `isalnum()`, `isdecimal()`, `isspace()`. `isnumeric()`
+ * takes Unicode's numbers; Python also counts some CJK ideographs, as `一`. */
+const strIsAlpha = strCharacters(/^\p{L}+$/u);
+const strIsAlnum = strCharacters(/^[\p{L}\p{N}]+$/u);
+const strIsDecimal = strCharacters(/^\p{Nd}+$/u);
+const strIsNumeric = strCharacters(/^\p{N}+$/u);
+export const pyIsalpha = (text) => strIsAlpha(text, "isalpha");
+export const pyIsalnum = (text) => strIsAlnum(text, "isalnum");
+export const pyIsdecimal = (text) => strIsDecimal(text, "isdecimal");
+export const pyIsnumeric = (text) => strIsNumeric(text, "isnumeric");
+export function pyIsspace(text) {
+  receiver(text, "str", "isspace");
+  return text !== "" && [...text].every((c) => WHITESPACE.includes(c));
+}
+
+const CASED_UPPER = /\p{Uppercase}/u;
+const CASED_LOWER = /\p{Lowercase}/u;
+const CASED_TITLE = /\p{Lt}/u;
+
+/** `str.isupper()`: a cased character, and none lower case. */
+export function pyIsupper(text) {
+  receiver(text, "str", "isupper");
+  return CASED_UPPER.test(text) && !CASED_LOWER.test(text) && !CASED_TITLE.test(text);
+}
+
+/** `str.islower()`: a cased character, and none upper case. */
+export function pyIslower(text) {
+  receiver(text, "str", "islower");
+  return CASED_LOWER.test(text) && !CASED_UPPER.test(text) && !CASED_TITLE.test(text);
+}
+
+/** `str.istitle()`: each word starts upper case, and goes on lower case. */
+export function pyIstitle(text) {
+  receiver(text, "str", "istitle");
+  let cased = false;
+  let previous = false;
+  for (const c of text) {
+    if (CASED_UPPER.test(c) || CASED_TITLE.test(c)) {
+      if (previous) return false;
+      previous = cased = true;
+    } else if (CASED_LOWER.test(c)) {
+      if (!previous) return false;
+      previous = cased = true;
+    } else {
+      previous = false;
+    }
+  }
+  return cased;
+}
+
+/** `str.swapcase()`: upper case to lower, lower to upper. */
+export function pySwapcase(text) {
+  receiver(text, "str", "swapcase");
+  let out = "";
+  for (const c of text) out += CASED_UPPER.test(c) ? c.toLowerCase() : CASED_LOWER.test(c) ? c.toUpperCase() : c;
+  return out;
+}
+
+/** `str.casefold()`: lower case for comparing, `ß` as `ss`. */
+export function pyCasefold(text) {
+  receiver(text, "str", "casefold");
+  let out = "";
+  for (const c of text) out += c.toUpperCase().toLowerCase();
+  return out;
+}
+
+function strPadded(text, width, fill, method, side) {
+  receiver(text, "str", method);
+  if (typeof fill !== "string") {
+    throw pyError("TypeError", `The fill character must be a unicode character, not ${typeOf(fill)}`);
+  }
+  if ([...fill].length !== 1) throw pyError("TypeError", "The fill character must be exactly one character long");
+  width = integer(width);
+  const room = width - [...text].length;
+  if (room <= 0) return text;
+  // Python's centring: the odd space goes left when the width is odd.
+  const left = side === "left" ? 0 : side === "right" ? room : Math.floor(room / 2) + (room & width & 1);
+  return fill.repeat(left) + text + fill.repeat(room - left);
+}
+
+/** `str.center()`, `ljust()` and `rjust()`, with an optional fill character. */
+export const pyCenter = (text, width, fill = " ") => strPadded(text, width, fill, "center", "center");
+export const pyLjust = (text, width, fill = " ") => strPadded(text, width, fill, "ljust", "left");
+export const pyRjust = (text, width, fill = " ") => strPadded(text, width, fill, "rjust", "right");
+
+/** `str.format()`: `{}`, `{0}`, `{name}`, `{0[key]}`, `{x.field}`, `!r`, `:spec`. */
+export function pyStrFormat(template, args, kwargs) {
+  receiver(template, "str", "format");
+  let next = 0;
+  let numbering = null;
+  const field = (name) => {
+    const [, first, rest] = /^([^.[]*)(.*)$/s.exec(name);
+    let value;
+    if (first === "" || /^\d+$/.test(first)) {
+      const mode = first === "" ? "automatic" : "manual";
+      if (numbering && numbering !== mode) {
+        throw pyError(
+          "ValueError",
+          mode === "automatic"
+            ? "cannot switch from manual field specification to automatic field numbering"
+            : "cannot switch from automatic field numbering to manual field specification",
+        );
+      }
+      numbering = mode;
+      const at = first === "" ? next++ : Number(first);
+      if (at >= args.length) {
+        throw pyError("IndexError", `Replacement index ${at} out of range for positional args tuple`);
+      }
+      value = args[at];
+    } else {
+      if (!Object.hasOwn(kwargs, first)) throw pyError("KeyError", repr(first));
+      value = kwargs[first];
+    }
+    for (const [, member, key] of rest.matchAll(/\.([^.[]+)|\[([^\]]*)\]/g)) {
+      value = member !== undefined ? pyAttr(value, member) : pyAt(value, /^\d+$/.test(key) ? Number(key) : key);
+    }
+    return value;
+  };
+  return template.replace(/\{\{|\}\}|\{((?:[^{}]|\{[^{}]*\})*)\}|[{}]/g, (whole, inside) => {
+    if (whole === "{{") return "{";
+    if (whole === "}}") return "}";
+    if (inside === undefined) throw pyError("ValueError", `Single '${whole}' encountered in format string`);
+    const [, name, conversion, spec = ""] = /^([^!:]*)(?:!(.))?(?::(.*))?$/s.exec(inside);
+    if (conversion !== undefined && !"rsa".includes(conversion)) {
+      throw pyError("ValueError", `Unknown conversion specifier ${conversion}`);
+    }
+    const value = field(name);
+    // `{:{width}}`: a spec may take its parts from the arguments too.
+    const fullSpec = spec.replace(/\{([^{}]*)\}/g, (_, inner) => str(field(inner)));
+    return pyFormat(conversion === "s" ? str(value) : value, fullSpec, conversion === "r" || conversion === "a");
+  });
+}
+
+/** `list.copy()` and `dict.copy()`: a new one, holding the same items. */
+export function pyCopy(value) {
+  if (Array.isArray(value) && !isTuple(value)) return [...value];
+  if (isDict(value)) return { ...value };
+  if (isSet(value)) return pySetOf(value.values());
+  throw pyError("AttributeError", `'${typeOf(value)}' object has no attribute 'copy'`);
 }
 
 /** `dict.get()`: the value, or `default` (None) when the key is missing. */
@@ -5810,12 +6242,45 @@ export function pyPop(items, index = -1) {
   return items.splice(position(items, index, "pop index out of range"), 1)[0];
 }
 
-/** `d.pop(key)`. */
-export function pyDictPop(dict, key) {
-  if (!Object.hasOwn(dict, key)) throw pyError("KeyError", repr(key));
+/** `d.pop(key)`, or `d.pop(key, default)`, which gives the default for a missing key. */
+export function pyDictPop(dict, key, ...fallback) {
+  if (!Object.hasOwn(dict, key)) {
+    if (fallback.length) return fallback[0];
+    throw pyError("KeyError", repr(key));
+  }
   const value = dict[key];
   delete dict[key];
   return value;
+}
+
+/** `d.setdefault(key, default)`: the value, set to the default first if missing. */
+export function pySetdefault(dict, key, fallback = null) {
+  if (typeof key !== "string") {
+    throw pyError("TypeError", `dict keys are strings in spidder for now, not ${typeOf(key)}: write str(key)`);
+  }
+  if (!Object.hasOwn(dict, key)) dict[key] = fallback;
+  return dict[key];
+}
+
+/** `d.popitem()`: the last key and value put in, taken out. */
+export function pyPopitem(dict) {
+  const keys = Object.keys(dict);
+  if (keys.length === 0) throw pyError("KeyError", "'popitem(): dictionary is empty'");
+  const key = keys[keys.length - 1];
+  const value = dict[key];
+  delete dict[key];
+  return tuple([key, value]);
+}
+
+/** `items.sort(key=..., reverse=...)`, in place, stable, as Python sorts. */
+export function pySortInPlace(items, key = null, reverse = false) {
+  const order = sorted(items, key, reverse);
+  items.splice(0, items.length, ...order);
+}
+
+/** `items.reverse()`, in place. */
+export function pyReverseInPlace(items) {
+  items.reverse();
 }
 
 /** `items.remove(x)`: the first item equal to `x`, as Python compares. */
