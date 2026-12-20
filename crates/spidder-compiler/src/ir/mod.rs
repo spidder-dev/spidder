@@ -181,6 +181,71 @@ pub enum Definition {
     /// `def test_counts_up(): ...` in a test file: run by `spidder test`,
     /// never by an app. Its locals and statements, as a helper's.
     Test { name: String, locals: Vec<String>, body: Vec<Statement>, at: u32 },
+    /// A class with methods, a base or class attributes; an Enum; or an error.
+    Class(Box<ClassDef>),
+}
+
+/// What kind of class a `ClassDef` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassKind {
+    /// `class Stack:`, made by its `__init__`.
+    Plain,
+    /// A `@dataclass`, made from its fields.
+    Record,
+    /// `class Color(Enum):`, whose members are its only instances.
+    Enum,
+    /// `class NotFound(LookupError): pass`, raised by name.
+    Error,
+}
+
+/// A class at the top of a file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClassDef {
+    pub name: String,
+    pub kind: ClassKind,
+    /// The class it inherits from, by the name this file knows it by.
+    pub base: Option<String>,
+    /// A record's fields, its base's first.
+    pub fields: Vec<String>,
+    /// A record's own defaults, made anew for each instance.
+    pub defaults: Vec<(String, Expr)>,
+    /// Class attributes, `LIMIT = 10`.
+    pub attrs: Vec<(String, Expr)>,
+    /// An Enum's members and their values, in order.
+    pub members: Vec<(String, Expr)>,
+    pub methods: Vec<MethodDef>,
+    pub frozen: bool,
+    /// `@dataclass(order=True)`: ordered by its fields.
+    pub order: bool,
+    /// An error class's parent error, by its Python name.
+    pub parent_error: Option<String>,
+    /// Byte offset of the `class`, for the source map.
+    pub at: u32,
+}
+
+/// How a method is reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MethodForm {
+    Instance,
+    Static,
+    Class,
+    /// A `@property`.
+    Getter,
+    /// Its `@name.setter`.
+    Setter,
+}
+
+/// One method of a class: as a helper is, with `this` set to the name its
+/// first parameter gives it, `self` or `cls`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MethodDef {
+    pub name: String,
+    pub form: MethodForm,
+    pub this: Option<String>,
+    pub params: Vec<(String, Option<Expr>)>,
+    pub locals: Vec<String>,
+    pub body: Vec<Statement>,
+    pub at: u32,
 }
 
 impl Definition {
@@ -193,6 +258,7 @@ impl Definition {
             | Definition::Js { name, .. }
             | Definition::Record { name, .. }
             | Definition::Test { name, .. } => name,
+            Definition::Class(class) => &class.name,
         }
     }
 }

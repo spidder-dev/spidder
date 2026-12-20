@@ -188,7 +188,26 @@ impl<'a> Analyser<'a> {
                     }
                     // A constant from the top of this file, or imported.
                     None if self.definition(&id).is_some() => {
-                        match self.definition(&id).expect("checked").defines {
+                        let definition = self.definition(&id).expect("checked");
+                        if let Some(class) = &definition.class {
+                            return match class.form {
+                                // A plain dataclass has no class hooks of its own: read
+                                // as a value, it keeps the runtime's (`str()` of it).
+                                classes::Form::Record if class.plain_record() => {
+                                    Ok(Expr::Call { function: "pyClassValue".into(), args: vec![Expr::VarRead(id)] })
+                                }
+                                classes::Form::Plain | classes::Form::Record | classes::Form::Enum => Ok(Expr::VarRead(id)),
+                                classes::Form::TypedDict => Err(CompileError::new(
+                                    ErrorKind::ClassUse { problem: format!("`{id}` is a TypedDict, which is a dict when it runs: call it, `{id}(...)`, to make one") },
+                                    offset,
+                                )),
+                                classes::Form::Error => Err(CompileError::new(
+                                    ErrorKind::ClassUse { problem: format!("`{id}` is an error: raise it, `raise {id}(\"...\")`, or catch it, `except {id}:`") },
+                                    offset,
+                                )),
+                            };
+                        }
+                        match definition.defines {
                             Defines::Constant(_) => Ok(Expr::VarRead(id)),
                             // Seen here only outside a component.
                             Defines::SharedValue(_) | Defines::SharedSetter => {
@@ -393,6 +412,10 @@ impl<'a> Analyser<'a> {
                     step: part(&slice.step)?,
                 })
             }
+            // `Color["RED"]`, and `deck[0]` on an object with `__getitem__`.
+            PyExpr::Subscript(subscript) if self.class_subscript(subscript).is_some() => {
+                self.class_subscript(subscript).expect("checked")
+            }
             // `item["name"]` and `items[0]` as before; `items[i]` at run time.
             PyExpr::Subscript(subscript) => Ok(Expr::Index {
                 base: Box::new(self.expr(&subscript.value)?),
@@ -435,6 +458,19 @@ impl<'a> Analyser<'a> {
                 Ok(Expr::Walrus { name: name.to_string(), value: Box::new(self.expr(&named.value)?) })
             }
 
+            // `stack.push(x)`: a method of one of the app's classes.
+            PyExpr::Call(call) if self.object_method(call).is_some() => {
+                let how = self.object_method(call).expect("checked");
+                self.object_call(expr, call, how)
+            }
+            // `cls(...)` in a class method.
+            PyExpr::Call(call) if self.this_class_call(call).is_some() => self.this_class_call(call).expect("checked"),
+            // `Stack()`, `Color("red")`, `Movie(title="Up")`.
+            PyExpr::Call(call)
+                if self.class_call(call).is_some_and(|class| class.form != classes::Form::Record) =>
+            {
+                self.class_construct(call)
+            }
             // `name.upper()`, `", ".join(tags)`, `user.get("name", "-")`.
             PyExpr::Call(call) if is_method_call(call) => {
                 // `stack.pop()`, `counts.setdefault(key, 0)`: a helper's own list or dict.
@@ -616,6 +652,10 @@ impl<'a> Analyser<'a> {
                     return Err(library_function_as_value(&format!("{module}.{name}"), function, offset));
                 }
                 Err(unsupported_library_name(&module, name, offset))
+            }
+            // `Color.RED`, `Stack.LIMIT`, `self.items`.
+            PyExpr::Attribute(attribute) if self.class_attribute(attribute).is_some() => {
+                self.class_attribute(attribute).expect("checked")
             }
             // `todo.text`: a record's field; Python's AttributeError for any other value.
             PyExpr::Attribute(attribute) => Ok(Expr::Call {

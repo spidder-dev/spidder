@@ -25,6 +25,7 @@ use crate::ir::{
 };
 
 mod builtins;
+mod classes;
 mod component;
 mod component_call;
 mod errors;
@@ -136,6 +137,7 @@ struct FirstPass<'s> {
     waiting: Vec<String>,
     /// Each top-level definition's value, and where its first signature is.
     values: Vec<Option<Expr>>,
+    class_values: Vec<Option<classes::ClassValues>>,
     first: Vec<usize>,
     shared: Vec<Signal>,
     unresolved: Vec<(String, String)>,
@@ -285,6 +287,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
     // For each top-level definition: its value (a constant's, or shared
     // state's initial value), and where its first signature is.
     let mut values: Vec<Option<Expr>> = Vec::new();
+    // A class's defaults, class attributes and members.
+    let mut class_values: Vec<Option<classes::ClassValues>> = Vec::new();
     let mut first: Vec<usize> = Vec::new();
     let mut defined = 0;
     for top in &tops {
@@ -310,6 +314,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
             returns: None,
             single: false,
             defines,
+            class: None,
         };
         let mut analyser = Analyser::new(&signatures);
         analyser.library = &library;
@@ -330,42 +335,18 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
             Top::Function(func) => {
                 let params = helper_params(func, &analyser).map_err(above)?;
                 let name = func.name.to_string();
-                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Function }])
+                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Function, class: None }])
             }
             // Run by `spidder test`, not called.
             Top::Test(func) => (None, vec![signature(func.name.as_str(), Defines::Test)]),
-            Top::Record { class, fields } => {
-                // Each field is a parameter of the constructor, so calls are
-                // checked as a helper's are; a default makes it optional.
-                let mut params = Vec::new();
-                let mut defaults = Vec::new();
-                for field in fields {
-                    let default = match &field.default {
-                        FieldDefault::None => None,
-                        FieldDefault::Value(value) => Some(analyser.expr(value).map_err(above)?),
-                        FieldDefault::Factory(kind) => Some(match *kind {
-                            "list" => Expr::List(Vec::new()),
-                            "dict" => Expr::Dict(Vec::new()),
-                            other => Expr::Call { function: other.to_string(), args: vec![Expr::List(Vec::new())] },
-                        }),
-                    };
-                    if let Some(default) = &default {
-                        defaults.push((field.name.clone(), default.clone()));
-                    }
-                    params.push(Param {
-                        name: field.name.clone(),
-                        role: PropRole::Value,
-                        kind: annotation_kind(field.annotation),
-                        arity: None,
-                        hint: None,
-                        default,
-                        keyword_only: false,
-                        collects: Collects::One,
-                    });
-                }
-                let name = class.name.to_string();
-                (Some(Expr::Dict(defaults.into_iter().map(|(name, value)| DictEntry::Pair(name, value)).collect())),
-                 vec![Signature { name, params, returns: None, single: false, defines: Defines::Record }])
+            // A call to the class is checked as a helper's: against its
+            // `__init__`, or a record's fields.
+            Top::Class(top) => {
+                let (info, params, made) = analyser.resolve_class(top).map_err(above)?;
+                let defines = if info.form == classes::Form::Record { Defines::Record } else { Defines::Class };
+                class_values.push(Some(made));
+                let name = top.class.name.to_string();
+                (None, vec![Signature { name, params, returns: None, single: false, defines, class: Some(info) }])
             }
             Top::Js { func, .. } => {
                 let params = helper_params(func, &analyser).map_err(above)?;
@@ -373,7 +354,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 // `-> list` says what it returns, so `+` and `if` on its
                 // result follow Python without asking at run time.
                 let kind = func.returns.as_deref().map_or(Kind::Unknown, annotation_kind);
-                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Js(kind) }])
+                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Js(kind), class: None }])
             }
             Top::Shared { name, setter, call, at } => {
                 if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
@@ -390,6 +371,9 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
             }
         };
         defined += made.len();
+        if class_values.len() == values.len() {
+            class_values.push(None);
+        }
         values.push(value);
         first.push(signatures.len());
         signatures.extend(made);
@@ -444,6 +428,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         tests,
         waiting,
         values,
+        class_values,
         first,
         shared,
         unresolved,
@@ -493,6 +478,7 @@ impl FirstPass<'_> {
             tests,
             waiting,
             values,
+            class_values,
             first,
             shared,
             unresolved,
@@ -539,7 +525,7 @@ impl FirstPass<'_> {
             }
         }
         let mut definitions = Vec::new();
-        for ((top, value), at) in tops.iter().zip(values).zip(first) {
+        for (index, ((top, value), at)) in tops.iter().zip(values).zip(first).enumerate() {
             match (top, value) {
                 (Top::Constant { .. }, Some(value)) => {
                     let name = signatures[at].name.clone();
@@ -554,19 +540,24 @@ impl FirstPass<'_> {
                     Ok(test) => definitions.push(test),
                     Err(error) => errors.push(error),
                 },
-                (Top::Record { class, fields }, Some(Expr::Dict(defaults))) => {
-                    let defaults = defaults
-                        .into_iter()
-                        .map(|entry| match entry {
-                            DictEntry::Pair(name, value) => (name, value),
-                            DictEntry::Spread(_) => unreachable!("defaults are named"),
-                        })
-                        .collect();
-                    definitions.push(Definition::Record {
-                        name: class.name.to_string(),
-                        fields: fields.iter().map(|field| field.name.clone()).collect(),
-                        defaults,
-                    });
+                (Top::Class(top), _) => {
+                    let signature = &signatures[at];
+                    let info = signature.class.clone().expect("a class's signature");
+                    let made = class_values[index].clone().expect("a class's values");
+                    match info.form {
+                        // Nothing at run time: a dict.
+                        classes::Form::TypedDict => {}
+                        // A `@dataclass` of fields only, as before classes had methods.
+                        classes::Form::Record if info.plain_record() => definitions.push(Definition::Record {
+                            name: signature.name.clone(),
+                            fields: info.fields.clone(),
+                            defaults: made.defaults,
+                        }),
+                        _ => match analyser().class_definition(top, signature, made) {
+                            Ok(class) => definitions.push(class),
+                            Err(error) => errors.push(error),
+                        },
+                    }
                 }
                 (Top::Js { func, module, export }, _) => {
                     definitions.push(Definition::Js {
@@ -587,6 +578,10 @@ impl FirstPass<'_> {
         // One import per module, for the code generator.
         let mut imports: Vec<ModuleImport> = Vec::new();
         for import in imported {
+            // A TypedDict is a dict when it runs: nothing to import.
+            if import.signature.class.as_ref().is_some_and(|class| class.form == classes::Form::TypedDict) {
+                continue;
+            }
             let pair = (import.name.clone(), import.local.clone());
             match imports.iter_mut().find(|existing| existing.module == import.module) {
                 Some(existing) => existing.names.push(pair),
@@ -683,6 +678,18 @@ struct Analyser<'a> {
     in_helper: bool,
     /// In a helper, the lists, dicts and sets it made itself, which it may change.
     owned: Vec<(String, statements::Made)>,
+    /// In a method: its class, the name its first parameter gives the
+    /// object or class (`self`, `cls`), and how the method is reached.
+    this_class: Option<std::sync::Arc<classes::ClassInfo>>,
+    this: Option<String>,
+    this_kind: Option<classes::MethodKind>,
+    /// Locals and parameters of a known class: `stack = Stack()`, `s: Stack`.
+    typed: Vec<(String, std::sync::Arc<classes::ClassInfo>)>,
+    /// Inside a `def` inside a function, where `super()` cannot reach.
+    nested_def: bool,
+    /// Set while compiling a builtin method's call as the fallback of an
+    /// object's: the object's methods are not looked for again.
+    plain_methods: bool,
     /// The functions a helper defines inside itself, and their parameters,
     /// innermost last.
     nested: Vec<(String, std::rc::Rc<Vec<Param>>)>,
@@ -711,6 +718,12 @@ impl<'a> Analyser<'a> {
             waiting: &[],
             in_helper: false,
             owned: Vec::new(),
+            this_class: None,
+            this: None,
+            this_kind: None,
+            typed: Vec::new(),
+            nested_def: false,
+            plain_methods: false,
             nested: Vec::new(),
             assignable: 0,
         }

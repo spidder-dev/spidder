@@ -193,15 +193,22 @@ impl<'a> Analyser<'a> {
                     .filter(|signature| signature.defines == Defines::Record)
                     .map(|signature| signature.params.iter().map(|param| param.name.as_str()).collect());
                 let record = fields.is_some();
-                let kind = if record {
+                // Any other class of the app's: matched by its attributes' names.
+                let object = self
+                    .class_named(id)
+                    .is_some_and(|class| matches!(class.form, classes::Form::Plain | classes::Form::Enum));
+                let kind = if record || object {
                     Expr::VarRead(id.to_string())
                 } else if builtins::TYPES.contains(&id) {
                     Expr::Str(id.to_string())
                 } else {
-                    return bad("this class pattern: match str, int, float, bool, list, tuple, set, dict or a `@dataclass`");
+                    return bad("this class pattern: match str, int, float, bool, list, tuple, set, dict or a class of the app's");
                 };
                 checks.push(call("pyIsinstance", vec![value.clone(), Expr::List(vec![kind])]));
                 let positional = &class.arguments.patterns;
+                if object && !positional.is_empty() {
+                    return bad("a positional pattern on a class that is not a `@dataclass`: name the attribute, `case Stack(items=[]):`");
+                }
                 if !record && positional.len() > 1 {
                     return bad("more than one positional pattern on a builtin type: `case int(n):` matches the value itself");
                 }

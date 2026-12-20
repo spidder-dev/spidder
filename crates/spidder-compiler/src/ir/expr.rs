@@ -105,6 +105,16 @@ pub enum Expr {
     /// A name a `case` pattern binds: sets the local, and is true, so it
     /// can stand in the pattern's test.
     Bind { name: String, value: Box<Expr> },
+    /// `Stack(1, 2)`: a new object of one of the app's classes, `class`
+    /// being the read of the class. A left-out argument in the middle is
+    /// `None`, for its default.
+    New { class: Box<Expr>, args: Vec<Option<Expr>> },
+    /// `stack.push(x)`: a method of one of the app's classes. `target` is
+    /// `None` for `super().push(x)`. With a `fallback`, the method's name
+    /// is also one of a builtin value's (`.get()`, `.add()`): the object's
+    /// method when the value is an object that has it, the fallback
+    /// otherwise. When `bound`, the fallback reads the value as `__o`.
+    Method { target: Option<Box<Expr>>, method: String, args: Vec<Option<Expr>>, fallback: Option<Box<Expr>>, bound: bool },
 }
 
 /// A call to the test runtime, `testing.js`, from a test function.
@@ -176,6 +186,17 @@ impl Expr {
                 args.iter_mut().chain(options.iter_mut().map(|(_, value)| value)).collect()
             }
             Expr::Await { value, .. } => vec![value],
+            Expr::New { class, args } => {
+                let mut found = vec![&mut **class];
+                found.extend(args.iter_mut().flatten());
+                found
+            }
+            Expr::Method { target, args, fallback, .. } => {
+                let mut found: Vec<&mut Expr> = target.as_deref_mut().into_iter().collect();
+                found.extend(args.iter_mut().flatten());
+                found.extend(fallback.as_deref_mut());
+                found
+            }
             Expr::Str(_)
             | Expr::Num(_)
             | Expr::Bool(_)
@@ -235,6 +256,17 @@ impl Expr {
                 args.iter().chain(options.iter().map(|(_, value)| value)).collect()
             }
             Expr::Await { value, .. } => vec![value],
+            Expr::New { class, args } => {
+                let mut found = vec![&**class];
+                found.extend(args.iter().flatten());
+                found
+            }
+            Expr::Method { target, args, fallback, .. } => {
+                let mut found: Vec<&Expr> = target.as_deref().into_iter().collect();
+                found.extend(args.iter().flatten());
+                found.extend(fallback.as_deref());
+                found
+            }
             Expr::Str(_)
             | Expr::Num(_)
             | Expr::Bool(_)
@@ -337,6 +369,23 @@ impl Expr {
             }
             Expr::Await { value, .. } | Expr::Walrus { value, .. } | Expr::Bind { value, .. } => {
                 value.collect_deps(found)
+            }
+            Expr::New { class, args } => {
+                class.collect_deps(found);
+                for arg in args.iter().flatten() {
+                    arg.collect_deps(found);
+                }
+            }
+            Expr::Method { target, args, fallback, .. } => {
+                if let Some(target) = target {
+                    target.collect_deps(found);
+                }
+                for arg in args.iter().flatten() {
+                    arg.collect_deps(found);
+                }
+                if let Some(fallback) = fallback {
+                    fallback.collect_deps(found);
+                }
             }
             Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None | Expr::VarRead(_) => {}
         }

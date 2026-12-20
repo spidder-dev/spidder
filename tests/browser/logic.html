@@ -32,6 +32,7 @@
     check(text("finally") === "['try', 'caught boom', 'finally']", "raise, except as, and finally");
     check(text("sets") === "['a', 'b'] {1, (1, 2)}", `sets: built up in a helper, and one item for 1 and True (${text("sets")})`);
     check(text("record") === "Item(name='tea', price=2.5, qty=1, tags=['hot'])", `a dataclass, imported from another file (${text("record")})`);
+    check(text("classes") === "Stack([1, 2]) GREEN v1.3 Point(x=4, y=6)", `classes with methods, an Enum and dunders, imported from another file (${text("classes")})`);
   } catch (error) {
     check(false, `threw ${error.name}: ${error.message}`);
   }

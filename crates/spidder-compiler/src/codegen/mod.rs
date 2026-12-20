@@ -24,7 +24,7 @@
 //! are untouched by that change, which is the point of the split.
 
 use crate::ir::{
-    Action, Arg, Builder, Builtin, Choice, Callback, CompareOp, ComponentIR, Definition, DictEntry, Expr, Index, LifecycleKind,
+    Action, Arg, Builder, Builtin, Choice, Callback, ClassDef, ClassKind, CompareOp, ComponentIR, Definition, MethodForm, DictEntry, Expr, Index, LifecycleKind,
     LogicalOp, ModuleIR, Node, Origin, PropRole,
 };
 
@@ -179,6 +179,7 @@ fn emit_definition(definition: &Definition, export: &str, keep: bool, out: &mut 
                 out.push_str(&format!("__rt.generating({});\n", js_ident(name)));
             }
         }
+        Definition::Class(class) => emit_class(class, export, out),
         // A test: async, since what acts on the page waits for it to settle.
         Definition::Test { name, locals, body, at } => {
             out.push_str(&crate::sourcemap::marker(*at));
@@ -191,6 +192,99 @@ fn emit_definition(definition: &Definition, export: &str, keep: bool, out: &mut 
             out.push_str("}\n");
         }
     }
+}
+
+/// A class: a JavaScript class of its methods, handed to the runtime with
+/// what Python's class knows beside them (see `__rt.pyClass`). An error
+/// class is only a name, with the error it is a kind of.
+fn emit_class(class: &ClassDef, export: &str, out: &mut String) {
+    let name = js_ident(&class.name);
+    out.push_str(&crate::sourcemap::marker(class.at));
+    if class.kind == ClassKind::Error {
+        let parent = class.parent_error.as_deref().unwrap_or("Exception");
+        out.push_str(&format!("{export}const {name} = __rt.pyErrorClass({}, {});\n", js_string(&class.name), js_string(parent)));
+        return;
+    }
+    let base = class.base.as_deref().map_or("__rt.PyObject".to_string(), js_ident);
+    out.push_str(&format!("{export}const {name} = __rt.pyClass(class {name} extends {base} {{\n"));
+    let mut generators = Vec::new();
+    let mut statics = Vec::new();
+    for method in &class.methods {
+        let generator = crate::ir::Statement::yields(&method.body);
+        if generator {
+            generators.push(js_string(&method.name));
+        }
+        let head = match method.form {
+            MethodForm::Instance => String::new(),
+            MethodForm::Static | MethodForm::Class => {
+                statics.push(js_string(&method.name));
+                "static ".to_string()
+            }
+            MethodForm::Getter => "get ".to_string(),
+            MethodForm::Setter => "set ".to_string(),
+        };
+        let star = if generator { "*" } else { "" };
+        let params: Vec<String> = method
+            .params
+            .iter()
+            .map(|(param, default)| match default {
+                Some(default) => format!("{} = {}", js_ident(param), js(default)),
+                None => js_ident(param),
+            })
+            .collect();
+        out.push_str(&crate::sourcemap::marker(method.at));
+        out.push_str(&format!("  {head}{star}{}({}) {{\n", method.name, params.join(", ")));
+        if let Some(this) = &method.this {
+            out.push_str(&format!("    const {} = this;\n", js_ident(this)));
+        }
+        if !method.locals.is_empty() {
+            let locals: Vec<String> = method.locals.iter().map(|local| js_ident(local)).collect();
+            out.push_str(&format!("    let {};\n", locals.join(", ")));
+        }
+        statement::emit_statements(&method.body, 2, &mut Vec::new(), out);
+        if method.form != MethodForm::Setter && statement::falls_through(&method.body) {
+            out.push_str("    return null;\n");
+        }
+        out.push_str("  }\n");
+    }
+    let mut info = vec![format!("kind: {}", js_string(match class.kind {
+        ClassKind::Plain => "class",
+        ClassKind::Record => "record",
+        ClassKind::Enum => "enum",
+        ClassKind::Error => unreachable!("emitted above"),
+    }))];
+    if class.kind == ClassKind::Record {
+        let fields: Vec<String> = class.fields.iter().map(|field| js_string(field)).collect();
+        info.push(format!("fields: [{}]", fields.join(", ")));
+    }
+    if !class.defaults.is_empty() {
+        let pairs: Vec<String> =
+            class.defaults.iter().map(|(field, value)| format!("{}: {}", js_string(field), js(value))).collect();
+        info.push(format!("defaults: () => ({{{}}})", pairs.join(", ")));
+    }
+    if !class.attrs.is_empty() {
+        let pairs: Vec<String> =
+            class.attrs.iter().map(|(attr, value)| format!("{}: {}", js_string(attr), js(value))).collect();
+        info.push(format!("attrs: {{{}}}", pairs.join(", ")));
+    }
+    if !class.members.is_empty() {
+        let pairs: Vec<String> =
+            class.members.iter().map(|(member, value)| format!("[{}, {}]", js_string(member), js(value))).collect();
+        info.push(format!("members: [{}]", pairs.join(", ")));
+    }
+    if !generators.is_empty() {
+        info.push(format!("generators: [{}]", generators.join(", ")));
+    }
+    if !statics.is_empty() {
+        info.push(format!("statics: [{}]", statics.join(", ")));
+    }
+    if class.frozen {
+        info.push("frozen: true".to_string());
+    }
+    if class.order {
+        info.push("order: true".to_string());
+    }
+    out.push_str(&format!("}}, {{{}}});\n", info.join(", ")));
 }
 
 /// Whether `name` can be written bare in an import: `drawChart`, `default`.
