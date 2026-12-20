@@ -241,7 +241,7 @@ impl<'a> Analyser<'a> {
     pub(super) fn renders(&self, call: &ast::ExprCall) -> bool {
         match call.func.as_ref() {
             PyExpr::Name(name) => {
-                ELEMENTS.contains(&name.id.as_str()) || self.signature(name.id.as_str()).is_some()
+                self.is_element(name.id.as_str()) || self.signature(name.id.as_str()).is_some()
             }
             _ => false,
         }

@@ -3,13 +3,37 @@
 
 use super::*;
 
-/// HTML elements supported in V1.
+/// HTML and SVG elements. A call to one of these names builds the element.
 pub(super) const ELEMENTS: &[&str] = &[
     "div", "span", "p", "h1", "h2", "h3", "h4", "h5", "h6", "button", "input", "textarea", "label",
     "a", "ul", "ol", "li", "section", "header", "footer", "nav", "main", "form", "img", "table",
     "thead", "tbody", "tr", "td", "th", "select", "option", "fieldset", "legend", "strong", "em",
     "small", "code", "pre", "hr", "article", "aside", "dialog", "kbd", "svg", "path", "circle",
+    // Since 0.19. Each of these gives way to a name the app defines (see `YIELDING_ELEMENTS`).
+    "details", "summary", "figure", "figcaption", "blockquote", "address", "dl", "dt", "dd", "br",
+    "wbr", "sup", "sub", "mark", "time", "abbr", "cite", "ins", "progress", "meter", "output",
+    "optgroup", "tfoot", "caption", "colgroup", "col", "picture", "source", "video", "audio",
+    "track", "canvas", "iframe",
+    // SVG shapes, text and gradients, for charts and icons.
+    "g", "rect", "line", "polyline", "polygon", "ellipse", "text", "tspan", "title", "defs",
+    "linear_gradient", "radial_gradient", "stop", "clip_path",
 ];
+
+/// The elements added after the first ones. Several are ordinary words an app may already use for
+/// its own helper, constant, import or callable prop (`progress`, `time`, `text`, `title`), so the
+/// app's meaning wins: the name is an element only where the app has not given it one. The first
+/// elements stay reserved, as they always were.
+pub(super) const YIELDING_ELEMENTS: &[&str] = &[
+    "details", "summary", "figure", "figcaption", "blockquote", "address", "dl", "dt", "dd", "br",
+    "wbr", "sup", "sub", "mark", "time", "abbr", "cite", "ins", "progress", "meter", "output",
+    "optgroup", "tfoot", "caption", "colgroup", "col", "picture", "source", "video", "audio",
+    "track", "canvas", "iframe", "g", "rect", "line", "polyline", "polygon", "ellipse", "text",
+    "tspan", "title", "defs", "linear_gradient", "radial_gradient", "stop", "clip_path",
+];
+
+/// Elements that hold no children: a child given to one is an error.
+pub(super) const VOID_ELEMENTS: &[&str] =
+    &["br", "wbr", "hr", "img", "input", "col", "source", "track"];
 
 /// Events whose handler can take a parameter, and what it receives.
 pub(super) const VALUE_EVENTS: &[&str] = &["input", "change", "keydown", "keyup", "drop"];
@@ -25,10 +49,54 @@ pub(super) const PASSTHROUGH_ATTRS: &[&str] = &[
     "rowspan", "scope", "style", "width", "height",
     // File inputs: `input(type="file", accept="image/*", multiple=True)`.
     "accept", "multiple", "capture",
-    // SVG, for icons: `svg(view_box="0 0 24 24", children=[path(d="M5 12h14")])`.
+    // Forms on phones and keyboards: the keyboard to show, what the Enter key says, checks the
+    // browser makes, and fields that can be read but not changed.
+    "inputmode", "enterkeyhint", "pattern", "minlength", "readonly", "spellcheck",
+    // Any element: hidden, editable, draggable, its language and direction, a disclosure's state.
+    "hidden", "contenteditable", "draggable", "lang", "dir", "open",
+    // Links and images: a download's file name, lazy loading, and responsive images.
+    "download", "loading", "decoding", "srcset", "sizes", "media",
+    // Video, audio and their tracks.
+    "controls", "autoplay", "muted", "loop", "playsinline", "poster", "preload", "kind", "srclang",
+    "label", "default",
+    // Frames: what an embedded page may do.
+    "allow", "allowfullscreen", "sandbox", "referrerpolicy",
+    // Dates, quotes, lists, meters and columns.
+    "datetime", "cite", "start", "reversed", "low", "high", "optimum", "span",
+    // SVG, for icons and charts: `svg(view_box="0 0 24 24", children=[path(d="M5 12h14")])`.
     "view_box", "d", "fill", "stroke", "stroke_width", "stroke_linecap", "stroke_linejoin", "cx",
-    "cy", "r",
+    "cy", "r", "x", "y", "x1", "y1", "x2", "y2", "rx", "ry", "dx", "dy", "points", "transform",
+    "opacity", "fill_opacity", "fill_rule", "clip_rule", "stroke_opacity", "stroke_dasharray",
+    "stroke_dashoffset", "stroke_miterlimit", "text_anchor", "dominant_baseline", "font_size",
+    "font_family", "font_weight", "offset", "stop_color", "stop_opacity", "gradient_units",
+    "gradient_transform", "preserve_aspect_ratio", "path_length", "vector_effect", "clip_path",
 ];
+
+/// SVG attributes written in camel case, by their Python name. The rest of the `_`-names are
+/// written with `-` (`stroke_width` is `stroke-width`).
+pub(super) const CAMEL_ATTRS: &[(&str, &str)] = &[
+    ("view_box", "viewBox"),
+    ("gradient_units", "gradientUnits"),
+    ("gradient_transform", "gradientTransform"),
+    ("preserve_aspect_ratio", "preserveAspectRatio"),
+    ("path_length", "pathLength"),
+];
+
+/// Attributes whose value is the word `true` or `false`, not there or not: `draggable=False`
+/// stops an image being dragged, which leaving the attribute off would not.
+pub const ENUMERATED_ATTRS: &[&str] = &["draggable", "contenteditable", "spellcheck"];
+
+/// Attributes that hold an address, by element: checked for `javascript:`, and put under the
+/// app's folder when they start with `/`.
+pub fn is_url_attr(tag: &str, attr: &str) -> bool {
+    matches!(
+        (tag, attr),
+        ("a", "href")
+            | ("img" | "video" | "audio" | "source" | "track" | "iframe", "src")
+            | ("video", "poster")
+            | ("blockquote" | "ins", "cite")
+    )
+}
 
 /// Builtins callable from a view.
 pub(super) const BUILTINS: &[&str] = &["len", "list", "reversed", "sorted"];

@@ -4,7 +4,20 @@
 use super::*;
 
 /// Elements created in the SVG namespace.
-pub(super) const SVG_TAGS: &[&str] = &["svg", "path", "circle"];
+pub(super) const SVG_TAGS: &[&str] = &[
+    "svg", "path", "circle", "g", "rect", "line", "polyline", "polygon", "ellipse", "text", "tspan",
+    "title", "defs", "linear_gradient", "radial_gradient", "stop", "clip_path",
+];
+
+/// The DOM's name for an element: SVG's are camel case where Python's take `_`.
+fn dom_tag(tag: &str) -> &str {
+    match tag {
+        "linear_gradient" => "linearGradient",
+        "radial_gradient" => "radialGradient",
+        "clip_path" => "clipPath",
+        other => other,
+    }
+}
 
 /// Elements whose keys do something of their own (typing, clicking), so a
 /// keydown handler on them leaves the browser's behaviour alone.
@@ -20,7 +33,7 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
             if svg {
                 out.push_str(&format!(
                     "  const {var} = document.createElementNS(\"http://www.w3.org/2000/svg\", {tag});\n",
-                    tag = js_string(tag),
+                    tag = js_string(dom_tag(tag)),
                 ));
             } else {
                 out.push_str(&format!(
@@ -69,10 +82,38 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                         emit_attr(&var, name, value, out);
                         out.push_str(&format!("  __rt.focusSoon({var});\n"));
                     }
-                    // A link or an image at `/...` is within the app, which
-                    // may be served from a sub-folder (`--base`).
-                    ("href", _) if tag == "a" && within_app(value) => emit_url_attr(&var, name, value, out),
-                    ("src", _) if tag == "img" && within_app(value) => emit_url_attr(&var, name, value, out),
+                    // An address at `/...` is within the app, which may be
+                    // served from a sub-folder (`--base`): a link's, an
+                    // image's or a video's, a poster's or a quote's source.
+                    (_, _) if crate::analyse::is_url_attr(tag, name) && within_app(value) => {
+                        emit_url_attr(&var, name, value, out)
+                    }
+                    // Each address in a responsive image's list, likewise.
+                    ("srcset", Expr::Str(list)) if list.split(',').any(|entry| entry.trim_start().starts_with('/')) => {
+                        out.push_str(&format!("  {var}.setAttribute(\"srcset\", {});\n", srcset_js(list)));
+                    }
+                    // The word `true` or `false`, which leaving it off is not.
+                    (_, Expr::Bool(on)) if crate::analyse::ENUMERATED_ATTRS.contains(&name.as_str()) => {
+                        out.push_str(&format!("  {var}.setAttribute({}, \"{on}\");\n", js_string(name)));
+                    }
+                    (_, value) if crate::analyse::ENUMERATED_ATTRS.contains(&name.as_str()) && value.is_dynamic() => {
+                        out.push_str(&format!(
+                            "  __rt.effect(() => __rt.attr({var}, {}, __rt.truthy({}) ? \"true\" : \"false\"));\n",
+                            js_string(name),
+                            js(value),
+                        ));
+                    }
+                    // Whether a video or audio plays without sound is a
+                    // property: the attribute only sets how it starts.
+                    ("muted", Expr::Bool(on)) => {
+                        emit_attr(&var, name, value, out);
+                        if *on {
+                            out.push_str(&format!("  {var}.muted = true;\n"));
+                        }
+                    }
+                    ("muted", value) if value.is_dynamic() => {
+                        out.push_str(&format!("  __rt.effect(() => {{ {var}.muted = __rt.truthy({}); }});\n", js(value)));
+                    }
                     _ => emit_attr(&var, name, value, out),
                 }
             }
@@ -302,6 +343,25 @@ fn within_app(value: &Expr) -> bool {
         Expr::Num(_) | Expr::Bool(_) | Expr::None => false,
         _ => true,
     }
+}
+
+/// A `srcset` whose addresses at `/...` are put under the app's folder, each
+/// with its width or density after it: `"/a.png 1x, /a@2x.png 2x"`.
+fn srcset_js(list: &str) -> String {
+    let entries: Vec<String> = list
+        .split(',')
+        .map(|entry| {
+            let entry = entry.trim();
+            let (url, rest) = entry.split_once(char::is_whitespace).unwrap_or((entry, ""));
+            let url = if url.starts_with('/') && !url.starts_with("//") {
+                format!("__rt.appUrl({})", js_string(url))
+            } else {
+                js_string(url)
+            };
+            if rest.trim().is_empty() { url } else { format!("{url} + {}", js_string(&format!(" {}", rest.trim()))) }
+        })
+        .collect();
+    format!("[{}].join(\", \")", entries.join(", "))
 }
 
 /// Write an address through `__rt.appUrl`, which puts the app's folder in

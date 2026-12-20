@@ -59,6 +59,53 @@ __all__ = [
     "svg",
     "path",
     "circle",
+    "details",
+    "summary",
+    "figure",
+    "figcaption",
+    "blockquote",
+    "address",
+    "dl",
+    "dt",
+    "dd",
+    "br",
+    "wbr",
+    "sup",
+    "sub",
+    "mark",
+    "time",
+    "abbr",
+    "cite",
+    "ins",
+    "progress",
+    "meter",
+    "output",
+    "optgroup",
+    "tfoot",
+    "caption",
+    "colgroup",
+    "col",
+    "picture",
+    "source",
+    "video",
+    "audio",
+    "track",
+    "canvas",
+    "iframe",
+    "g",
+    "rect",
+    "line",
+    "polyline",
+    "polygon",
+    "ellipse",
+    "text",
+    "tspan",
+    "title",
+    "defs",
+    "linear_gradient",
+    "radial_gradient",
+    "stop",
+    "clip_path",
 ]
 
 
@@ -138,3 +185,52 @@ kbd = _declaration("kbd")
 svg = _declaration("svg")
 path = _declaration("path")
 circle = _declaration("circle")
+# Since 0.19. Each gives way to a name of the app's own: a helper called `progress` stays the helper.
+details = _declaration("details")
+summary = _declaration("summary")
+figure = _declaration("figure")
+figcaption = _declaration("figcaption")
+blockquote = _declaration("blockquote")
+address = _declaration("address")
+dl = _declaration("dl")
+dt = _declaration("dt")
+dd = _declaration("dd")
+br = _declaration("br")
+wbr = _declaration("wbr")
+sup = _declaration("sup")
+sub = _declaration("sub")
+mark = _declaration("mark")
+time = _declaration("time")
+abbr = _declaration("abbr")
+cite = _declaration("cite")
+ins = _declaration("ins")
+progress = _declaration("progress")
+meter = _declaration("meter")
+output = _declaration("output")
+optgroup = _declaration("optgroup")
+tfoot = _declaration("tfoot")
+caption = _declaration("caption")
+colgroup = _declaration("colgroup")
+col = _declaration("col")
+picture = _declaration("picture")
+source = _declaration("source")
+video = _declaration("video")
+audio = _declaration("audio")
+track = _declaration("track")
+canvas = _declaration("canvas")
+iframe = _declaration("iframe")
+# SVG shapes, text and gradients, for charts. `linear_gradient` is <linearGradient>.
+g = _declaration("g")
+rect = _declaration("rect")
+line = _declaration("line")
+polyline = _declaration("polyline")
+polygon = _declaration("polygon")
+ellipse = _declaration("ellipse")
+text = _declaration("text")
+tspan = _declaration("tspan")
+title = _declaration("title")
+defs = _declaration("defs")
+linear_gradient = _declaration("linearGradient")
+radial_gradient = _declaration("radialGradient")
+stop = _declaration("stop")
+clip_path = _declaration("clipPath")

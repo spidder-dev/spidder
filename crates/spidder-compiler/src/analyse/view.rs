@@ -357,32 +357,44 @@ impl<'a> Analyser<'a> {
                     || attr.starts_with("aria_")
                     || attr.starts_with("data_") =>
                 {
-                    // `for_` exists because `for` is a Python keyword.
-                    // SVG's one camel-case attribute.
-                    let rendered = if attr == "view_box" {
-                        "viewBox".to_string()
-                    } else {
-                        attr.trim_end_matches('_').replace('_', "-")
+                    // `for_` exists because `for` is a Python keyword. A few
+                    // SVG attributes are camel case; the rest take `-`.
+                    let rendered = match CAMEL_ATTRS.iter().find(|(python, _)| *python == attr) {
+                        Some((_, camel)) => camel.to_string(),
+                        None => attr.trim_end_matches('_').replace('_', "-"),
                     };
                     let value = self.expr(&keyword.value)?;
                     // A literal one; one worked out while the app runs is
                     // left off by the runtime's `appUrl`.
-                    if matches!(attr, "href" | "src")
+                    if (is_url_attr(&tag, attr) || matches!(attr, "href" | "src"))
                         && matches!(&value, Expr::Str(text) if is_script_url(text))
                     {
                         return Err(CompileError::new(ErrorKind::ScriptUrl, keyword.range().start()));
                     }
                     attrs.push((rendered, value));
                 }
-                _ => {
+                other => {
+                    let known = PASSTHROUGH_ATTRS.iter().copied().chain(["className", "children", "key", "use"]);
                     return Err(CompileError::new(
-                        ErrorKind::UnsupportedExpr { found: "unknown attribute" },
+                        ErrorKind::UnknownAttribute { name: other.to_string(), tag: tag.clone() },
                         keyword.range().start(),
-                    ));
+                    )
+                    .suggest(crate::error::closest(other, known)));
                 }
             }
         }
 
+        if VOID_ELEMENTS.contains(&tag.as_str()) && !children.is_empty() {
+            let example = match tag.as_str() {
+                "img" => "src=\"/logo.png\", alt=\"spidder\"",
+                "input" => "value=name, on_input=set_name",
+                "source" => "src=\"/clip.webm\", type=\"video/webm\"",
+                "track" => "src=\"/clip.vtt\", kind=\"captions\", srclang=\"en\"",
+                "col" => "span=2",
+                _ => "",
+            };
+            return Err(CompileError::new(ErrorKind::VoidChildren { tag, example }, offset));
+        }
         Ok((Node::Element { at: offset.to_u32(), tag, class_name, attrs, handlers, uses, children }, key))
     }
 

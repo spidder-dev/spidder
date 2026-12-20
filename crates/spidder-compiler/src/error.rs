@@ -152,6 +152,12 @@ pub enum ErrorKind {
     #[error("unsupported expression in a view: {found}")]
     UnsupportedExpr { found: &'static str },
 
+    #[error("`{name}` is not an attribute spidder knows for `{tag}(...)`: write `aria_...` or `data_...` for others, or name the attribute in an issue")]
+    UnknownAttribute { name: String, tag: String },
+
+    #[error("`{tag}` holds no children: it is a void element, so give it attributes only, as in `{tag}({example})`")]
+    VoidChildren { tag: String, example: &'static str },
+
     #[error("`state()` takes exactly one initial value, found {found}")]
     StateArity { found: usize },
 
