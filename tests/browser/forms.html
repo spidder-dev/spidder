@@ -91,6 +91,14 @@
     $(".keys").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await settle();
     check($(".key-out").textContent === "key esc", "the `else` branch of a handler runs when the test is false");
+    const press = (el, name) => {
+      const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+      el.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    check(press($(".widget"), "Enter") && press($(".widget"), " "),
+      "Enter and Space on a custom widget do only what its handler does");
+    check(!press($(".keys"), "Enter"), "an input keeps Enter");
 
     // ---- State back into the controls -------------------------------------
     agree.click();

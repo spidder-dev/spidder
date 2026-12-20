@@ -232,10 +232,11 @@
     await wait(0);
     key("ArrowDown");
     await wait(0);
-    key("Enter");
+    const enter = key("Enter");
     await wait(0);
     check(!menu() && text(".out-picked") === "picked=Copy", "Enter picks the active item and closes the Menu");
     check(document.activeElement === trigger, "focus returns to the Menu's button");
+    check(enter.defaultPrevented, "and Enter does not go on to click that button, opening the Menu again");
 
     trigger.click();
     await wait(0);

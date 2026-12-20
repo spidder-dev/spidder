@@ -1157,10 +1157,15 @@ function giveFocusBack(previous, el) {
 }
 
 const NAV_KEYS = new Set([
-  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", " ",
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", " ", "Enter",
 ]);
 
-/** Keep navigation keys pressed on a custom widget from scrolling the page. */
+/**
+ * Keep navigation keys pressed on a custom widget from scrolling the page,
+ * and Enter from going on to click what has the focus once the handler is
+ * done: a menu that Enter closes gives the focus back to its button, which
+ * would otherwise open it again.
+ */
 export function widgetKeys(event) {
   if (event.target === event.currentTarget && NAV_KEYS.has(event.key)) event.preventDefault();
 }

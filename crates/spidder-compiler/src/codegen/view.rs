@@ -98,7 +98,8 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 };
                 // A submitted form must not reload the page.
                 // Arrow keys and Space on a custom widget (a menu, say) must
-                // not scroll the page; form controls and buttons keep theirs.
+                // not scroll the page, nor Enter click the button that gets
+                // the focus back; form controls and buttons keep theirs.
                 // A dropped file must not be opened in place of the app.
                 // Entering and leaving count only at the element's edge,
                 // not between its children.
