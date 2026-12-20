@@ -328,21 +328,11 @@ impl<'a> Analyser<'a> {
                 })
             }
 
-            PyExpr::List(list) => Ok(Expr::List(
-                list.elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?,
-            )),
+            // `[a, b]`, and `[*a, b]`, which spreads `a`'s items.
+            PyExpr::List(list) => self.items(&list.elts),
 
             // `{"a", "b"}`: a set. (`{}` is a dict, as in Python.)
-            PyExpr::Set(set) => {
-                if let Some(starred) = set.elts.iter().find(|elt| matches!(elt, PyExpr::Starred(_))) {
-                    return Err(CompileError::new(
-                        ErrorKind::UnsupportedExpr { found: "`*` in a set: build it with `|`" },
-                        starred.range().start(),
-                    ));
-                }
-                let items = set.elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?;
-                Ok(Expr::Call { function: "set".into(), args: vec![Expr::List(items)] })
-            }
+            PyExpr::Set(set) => Ok(Expr::Call { function: "set".into(), args: vec![self.items(&set.elts)?] }),
 
             // `{tag for tag in tags}`: a set, made like a list comprehension.
             PyExpr::SetComp(comp) => {
@@ -368,16 +358,7 @@ impl<'a> Analyser<'a> {
             }
 
             // `(x, y)`, `(item,)`, `()`, and `return a, b`: a tuple.
-            PyExpr::Tuple(tuple) => {
-                if let Some(starred) = tuple.elts.iter().find(|elt| matches!(elt, PyExpr::Starred(_))) {
-                    return Err(CompileError::new(
-                        ErrorKind::UnsupportedExpr { found: "`*` in a tuple: build it with `+`" },
-                        starred.range().start(),
-                    ));
-                }
-                let items = tuple.elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?;
-                Ok(Expr::Call { function: "tuple".into(), args: vec![Expr::List(items)] })
-            }
+            PyExpr::Tuple(tuple) => Ok(Expr::Call { function: "tuple".into(), args: vec![self.items(&tuple.elts)?] }),
 
             PyExpr::Dict(dict) => {
                 let mut entries = Vec::new();
@@ -421,20 +402,37 @@ impl<'a> Analyser<'a> {
                 },
             }),
 
-            PyExpr::ListComp(comp) => {
-                let (var, unpack, source, conditions) = self.generator(comp)?;
-                let mut scope = self.with_local(&var, LocalKind::Value);
-                for name in &unpack {
-                    scope = scope.with_local(name, LocalKind::Value);
+            PyExpr::ListComp(comp) => self.comprehension(&comp.generators, &|scope| scope.expr(&comp.elt)),
+            // `sum(x for x in xs)`: the list, made at once.
+            PyExpr::Generator(generator) => {
+                self.comprehension(&generator.generators, &|scope| scope.expr(&generator.elt))
+            }
+            // `{k: v for k, v in pairs}`: a dict made from key and value pairs.
+            PyExpr::DictComp(comp) => {
+                let pairs = self.comprehension(&comp.generators, &|scope| {
+                    let key = comp.key.as_deref().ok_or_else(|| {
+                        CompileError::new(ErrorKind::UnsupportedExpr { found: "`**` in a dict comprehension" }, offset)
+                    })?;
+                    Ok(Expr::List(vec![scope.expr(key)?, scope.expr(&comp.value)?]))
+                })?;
+                Ok(Expr::Call { function: "pyDictFrom".into(), args: vec![pairs] })
+            }
+            // `(n := len(items)) > 3`: sets a helper's local name.
+            PyExpr::Named(named) => {
+                let PyExpr::Name(name) = named.target.as_ref() else {
+                    unreachable!("Python's parser allows only a name before `:=`")
+                };
+                let name = name.id.as_str();
+                let own = self.locals.iter().rposition(|(local, _)| local == name).is_some_and(|at| at < self.assignable);
+                if !own {
+                    return Err(CompileError::new(
+                        ErrorKind::UnsupportedExpr {
+                            found: "`:=` here: it sets a name only in a helper function's body",
+                        },
+                        offset,
+                    ));
                 }
-                let elt = scope.expr(&comp.elt)?;
-                Ok(Expr::Comprehension {
-                    elt: Box::new(elt),
-                    var,
-                    unpack,
-                    source: Box::new(self.iterable(source)),
-                    conditions,
-                })
+                Ok(Expr::Walrus { name: name.to_string(), value: Box::new(self.expr(&named.value)?) })
             }
 
             // `name.upper()`, `", ".join(tags)`, `user.get("name", "-")`.
@@ -1206,6 +1204,53 @@ impl<'a> Analyser<'a> {
             }
         }
         Ok(Expr::Call { function: "sorted".to_string(), args: vec![items, key, reverse] })
+    }
+
+    /// The items of a list, tuple or set written out. `*items` spreads
+    /// another's items in its place, as Python does.
+    fn items(&self, elts: &[PyExpr]) -> Result<Expr, CompileError> {
+        if !elts.iter().any(|elt| matches!(elt, PyExpr::Starred(_))) {
+            return Ok(Expr::List(elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?));
+        }
+        let mut parts = Vec::new();
+        let mut run = Vec::new();
+        for elt in elts {
+            match elt {
+                PyExpr::Starred(starred) => {
+                    if !run.is_empty() {
+                        parts.push(Expr::List(std::mem::take(&mut run)));
+                    }
+                    let spread = self.expr(&starred.value)?;
+                    // A string, set or dict gives its items, as `list()` does.
+                    parts.push(if self.kind(&spread) == Kind::List { spread } else { self.iterable(spread) });
+                }
+                other => run.push(self.expr(other)?),
+            }
+        }
+        if !run.is_empty() {
+            parts.push(Expr::List(run));
+        }
+        Ok(Expr::ListConcat(parts))
+    }
+
+    /// `[item for a in xs if test for b in a]` in value position. A clause
+    /// after the first runs inside the one before it, and their lists are
+    /// joined, in the order Python makes the items.
+    pub(super) fn comprehension(
+        &self,
+        generators: &[ast::Comprehension],
+        item: &dyn Fn(&Self) -> Result<Expr, CompileError>,
+    ) -> Result<Expr, CompileError> {
+        let (first, rest) = generators.split_first().expect("a comprehension has a `for`");
+        let (var, unpack, source, conditions, scope) = self.clause(first)?;
+        let elt = if rest.is_empty() { item(&scope)? } else { scope.comprehension(rest, item)? };
+        let comprehension =
+            Expr::Comprehension { elt: Box::new(elt), var, unpack, source: Box::new(self.iterable(source)), conditions };
+        Ok(if rest.is_empty() {
+            comprehension
+        } else {
+            Expr::Call { function: "pyFlat".into(), args: vec![comprehension] }
+        })
     }
 
     /// Flatten nested `+` so `a + b + c` yields one list of parts, not a tree.

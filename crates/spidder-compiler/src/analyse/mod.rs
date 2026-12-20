@@ -38,6 +38,7 @@ mod records;
 mod router;
 mod signature;
 mod statements;
+mod targets;
 mod testing;
 mod view;
 
@@ -51,6 +52,7 @@ use imports::*;
 use kinds::*;
 use names::*;
 use signature::*;
+use targets::*;
 
 /// Parse `source` and analyse every `@component` function it contains.
 ///
@@ -650,6 +652,9 @@ struct Analyser<'a> {
     in_helper: bool,
     /// In a helper, the lists, dicts and sets it made itself, which it may change.
     owned: Vec<(String, statements::Made)>,
+    /// How many of `locals`, from the first, are a helper's own parameters
+    /// and variables, which `:=` may set. None outside a helper's body.
+    assignable: usize,
 }
 
 impl<'a> Analyser<'a> {
@@ -672,6 +677,7 @@ impl<'a> Analyser<'a> {
             waiting: &[],
             in_helper: false,
             owned: Vec::new(),
+            assignable: 0,
         }
     }
 

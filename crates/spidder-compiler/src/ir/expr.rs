@@ -100,6 +100,8 @@ pub enum Expr {
     /// function, so the call is awaited. `name` and `at` (the call's byte
     /// offset) are for errors.
     Await { value: Box<Expr>, name: String, at: u32 },
+    /// `(name := value)` in a helper: sets the local, and is its value.
+    Walrus { name: String, value: Box<Expr> },
 }
 
 /// A call to the test runtime, `testing.js`, from a test function.
@@ -137,7 +139,8 @@ impl Expr {
             | Expr::Format { value: inner, .. }
             | Expr::Builtin { arg: inner, .. }
             | Expr::Lambda { body: inner, .. }
-            | Expr::Function { body: inner, .. } => vec![inner],
+            | Expr::Function { body: inner, .. }
+            | Expr::Walrus { value: inner, .. } => vec![inner],
             Expr::Index { base, index } => {
                 let mut found = vec![&mut **base];
                 if let Index::Dynamic(index) = index {
@@ -194,7 +197,8 @@ impl Expr {
             | Expr::Format { value: inner, .. }
             | Expr::Builtin { arg: inner, .. }
             | Expr::Lambda { body: inner, .. }
-            | Expr::Function { body: inner, .. } => vec![inner],
+            | Expr::Function { body: inner, .. }
+            | Expr::Walrus { value: inner, .. } => vec![inner],
             Expr::Index { base, index } => {
                 let mut found = vec![&**base];
                 if let Index::Dynamic(index) = index {
@@ -326,7 +330,7 @@ impl Expr {
                     value.collect_deps(found);
                 }
             }
-            Expr::Await { value, .. } => value.collect_deps(found),
+            Expr::Await { value, .. } | Expr::Walrus { value, .. } => value.collect_deps(found),
             Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None | Expr::VarRead(_) => {}
         }
     }

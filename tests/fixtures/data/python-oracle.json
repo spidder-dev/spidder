@@ -3676,6 +3676,29 @@
      "fast2"
     ],
     "squares": "1, 4, 9",
+    "generators": "12 False UI, PYTHON, FAST",
+    "comprehensions": "{'ui': 2, 'python': 6, 'fast': 4} [(0, 'python'), (0, 'fast'), (1, 'python'), (1, 'fast')]",
+    "unpacking": "['ui', 'python', 'fast', 7] ('ui', 7) 6 ui|['python', 'fast'] long:6",
+    "product": [
+     "ui0",
+     "python0",
+     "fast0"
+    ],
+    "nested": [
+     "0:ui-0",
+     "1:python-1",
+     "2:fast-2"
+    ],
+    "joined": [
+     "first",
+     "ui",
+     "python",
+     "fast"
+    ],
+    "generated": [
+     "python",
+     "fast"
+    ],
     "helpers": "AL · $1,234.50 · $7.00 · kg",
     "clamp": "3 0 6 3",
     "shout": "ADA_LOVELACE! UI?"
@@ -3710,6 +3733,25 @@
      "fast2"
     ],
     "squares": "1, 4, 9",
+    "generators": "12 False UI, PYTHON, FAST",
+    "comprehensions": "{'ui': 2, 'python': 6, 'fast': 4} [(0, 'python'), (0, 'fast'), (1, 'python'), (1, 'fast')]",
+    "unpacking": "['ui', 'python', 'fast', 9] ('ui', 9) 6 ui|['python', 'fast'] long:6",
+    "product": [],
+    "nested": [
+     "0:ui-0",
+     "1:python-1",
+     "2:fast-2"
+    ],
+    "joined": [
+     "first",
+     "ui",
+     "python",
+     "fast"
+    ],
+    "generated": [
+     "python",
+     "fast"
+    ],
     "helpers": "AL · $1,234.50 · $9.00 · kg",
     "clamp": "3 0 6 3",
     "shout": "ADA_LOVELACE! UI?"
@@ -3744,6 +3786,25 @@
      "fast2"
     ],
     "squares": "1, 4, 9",
+    "generators": "12 False UI, PYTHON, FAST",
+    "comprehensions": "{'ui': 2, 'python': 6, 'fast': 4} [(0, 'python'), (0, 'fast'), (1, 'python'), (1, 'fast')]",
+    "unpacking": "['ui', 'python', 'fast', 9] ('ui', 9) 6 ui|['python', 'fast'] long:6",
+    "product": [],
+    "nested": [
+     "0:ui-0",
+     "1:python-1",
+     "2:fast-2"
+    ],
+    "joined": [
+     "first",
+     "ui",
+     "python",
+     "fast"
+    ],
+    "generated": [
+     "python",
+     "fast"
+    ],
     "helpers": "AL · $1,234.50 · $9.00 · g",
     "clamp": "3 0 6 3",
     "shout": "ADA_LOVELACE! PYTHON?"
@@ -3780,6 +3841,28 @@
      "new3"
     ],
     "squares": "1, 4, 9",
+    "generators": "15 True UI, PYTHON, FAST, NEW",
+    "comprehensions": "{'ui': 2, 'python': 6, 'fast': 4, 'new': 3} [(0, 'python'), (0, 'fast'), (0, 'new'), (1, 'python'), (1, 'fast')]",
+    "unpacking": "['ui', 'python', 'fast', 'new', 9] ('ui', 9) 6 ui|['python', 'fast', 'new'] long:6",
+    "product": [],
+    "nested": [
+     "0:ui-0",
+     "1:python-1",
+     "2:fast-2",
+     "3:new-3"
+    ],
+    "joined": [
+     "first",
+     "ui",
+     "python",
+     "fast",
+     "new"
+    ],
+    "generated": [
+     "python",
+     "fast",
+     "new"
+    ],
     "helpers": "AL · $1,234.50 · $9.00 · g",
     "clamp": "3 0 6 3",
     "shout": "ADA_LOVELACE! PYTHON?"
@@ -3816,6 +3899,28 @@
      "new3"
     ],
     "squares": "1, 4, 9",
+    "generators": "15 True UI, PYTHON, FAST, NEW",
+    "comprehensions": "{'ui': 2, 'python': 6, 'fast': 4, 'new': 3} [(0, 'python'), (0, 'fast'), (0, 'new'), (1, 'python'), (1, 'fast')]",
+    "unpacking": "['ui', 'python', 'fast', 'new', 9] ('ui', 9) 6 ui|['python', 'fast', 'new'] long:6",
+    "product": [],
+    "nested": [
+     "0:ui-0",
+     "1:python-1",
+     "2:fast-2",
+     "3:new-3"
+    ],
+    "joined": [
+     "first",
+     "ui",
+     "python",
+     "fast",
+     "new"
+    ],
+    "generated": [
+     "python",
+     "fast",
+     "new"
+    ],
     "helpers": "AL · $1,234.50 · $9.00 · kg",
     "clamp": "3 0 6 3",
     "shout": "ADA_LOVELACE! FAST?"
@@ -3852,6 +3957,28 @@
      "new3"
     ],
     "squares": "1, 4, 9",
+    "generators": "15 True UI, PYTHON, FAST, NEW",
+    "comprehensions": "{'ui': 2, 'python': 6, 'fast': 4, 'new': 3} [(0, 'python'), (0, 'fast'), (0, 'new'), (1, 'python'), (1, 'fast')]",
+    "unpacking": "['ui', 'python', 'fast', 'new', 9] ('ui', 9) 6 ui|['python', 'fast', 'new'] long:6",
+    "product": [],
+    "nested": [
+     "0:ui-0",
+     "1:python-1",
+     "2:fast-2",
+     "3:new-3"
+    ],
+    "joined": [
+     "first",
+     "ui",
+     "python",
+     "fast",
+     "new"
+    ],
+    "generated": [
+     "python",
+     "fast",
+     "new"
+    ],
     "helpers": "AL · $1,234.50 · $9.00 · g",
     "clamp": "3 0 6 3",
     "shout": "ADA_LOVELACE! NEW?"

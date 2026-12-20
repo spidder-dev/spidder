@@ -113,6 +113,11 @@ impl Flow {
 
 type Found = Result<Statement, CompileError>;
 
+/// A generator kept in a name would be a list here, read as often as
+/// wanted, where Python's is used up by the first loop over it.
+const KEPT_GENERATOR: &str =
+    "a generator expression kept in a name: spidder makes its whole list at once, so write a list comprehension, `[...]`";
+
 impl<'a> Analyser<'a> {
     /// Read a helper's body. Its parameters are already in scope; its locals
     /// are put in scope here, before any statement is read, as Python does.
@@ -124,12 +129,14 @@ impl<'a> Analyser<'a> {
     ) -> Result<(Vec<String>, Vec<Statement>), CompileError> {
         let mut locals = Vec::new();
         bound_names(&func.body, &mut locals);
+        walrus_names(&func.body, &mut locals);
         locals.retain(|name| !params.contains(name));
         let recorders = if self.in_test { self.recorders(&func.body) } else { Vec::new() };
         for name in &locals {
             let kind = if recorders.contains(name) { LocalKind::Recorder } else { LocalKind::Value };
             self.locals.push((name.clone(), kind));
         }
+        self.assignable = self.locals.len();
         // `counts = Counter(words)` and `d = dict(pairs)` make a dict too.
         let makes_dict = |call: &ast::ExprCall| {
             self.library_function(call).is_some_and(|function| function.runtime.starts_with("pyCol"))
@@ -177,6 +184,9 @@ impl<'a> Analyser<'a> {
             Stmt::Assign(assign) => self.assign(assign, body, flow)?,
             Stmt::AnnAssign(assign) => match (assign.target.as_ref(), assign.value.as_deref()) {
                 (PyExpr::Name(target), Some(value)) => {
+                    if matches!(value, PyExpr::Generator(_)) {
+                        return bad(KEPT_GENERATOR);
+                    }
                     let value = self.value(value, body, flow)?;
                     flow.assigned.insert(target.id.to_string());
                     Statement::Assign { target: target.id.to_string(), value }
@@ -290,13 +300,23 @@ impl<'a> Analyser<'a> {
         };
         match target {
             PyExpr::Name(name) => {
+                if matches!(assign.value.as_ref(), PyExpr::Generator(_)) {
+                    return bad(KEPT_GENERATOR);
+                }
                 let value = self.value(&assign.value, body, flow)?;
                 flow.assigned.insert(name.id.to_string());
                 Ok(Statement::Assign { target: name.id.to_string(), value })
             }
             PyExpr::Tuple(ast::ExprTuple { elts, .. }) | PyExpr::List(ast::ExprList { elts, .. }) => {
                 let Some(targets) = names(elts) else {
-                    return bad("this unpacking: unpack into names, `a, b = ...`");
+                    // `a, (b, c) = ...` or `first, *rest = ...`.
+                    let Some(Target::Shaped(targets, shape)) = targets::target(target) else {
+                        return bad("this unpacking: unpack into names, `a, b = ...` or `first, *rest = ...`");
+                    };
+                    let value = self.value(&assign.value, body, flow)?;
+                    let value = Expr::Call { function: "pyDestructure".into(), args: vec![value, shape] };
+                    flow.assigned.extend(targets.iter().cloned());
+                    return Ok(Statement::Unpack { targets, value, written_out: true });
                 };
                 let written = match assign.value.as_ref() {
                     PyExpr::Tuple(ast::ExprTuple { elts, .. }) | PyExpr::List(ast::ExprList { elts, .. })
@@ -635,17 +655,20 @@ impl<'a> Analyser<'a> {
         if !stmt.orelse.is_empty() {
             return bad("an `else` on a loop");
         }
-        let (var, unpack) = match stmt.target.as_ref() {
-            PyExpr::Name(name) => (name.id.to_string(), Vec::new()),
-            PyExpr::Tuple(ast::ExprTuple { elts, .. }) | PyExpr::List(ast::ExprList { elts, .. }) => match names(elts) {
-                Some(names) if names.len() >= 2 => (String::new(), names),
-                _ => return bad("this loop target: use a name, or names, `for i, item in ...`"),
-            },
-            _ => return bad("this loop target: use a name, or names, `for i, item in ...`"),
+        let (var, unpack, shape) = match target(&stmt.target) {
+            Some(Target::Name(name)) => (name, Vec::new(), None),
+            Some(Target::Names(names)) => (String::new(), names, None),
+            // `for i, (a, b) in ...`: each item taken apart into the names.
+            Some(Target::Shaped(names, shape)) => (String::new(), names, Some(shape)),
+            None => return bad("this loop target: use a name, or names, `for i, item in ...`"),
         };
         let source = self.expr(&stmt.iter)?;
         testing::check_waits(&source)?;
-        let source = self.guarded(self.iterable(source), body, flow);
+        let source = match shape {
+            Some(shape) => Expr::Call { function: "pyDestructureAll".into(), args: vec![source, shape] },
+            None => self.iterable(source),
+        };
+        let source = self.guarded(source, body, flow);
         let mut inside = flow.clone();
         if unpack.is_empty() {
             inside.assigned.insert(var.clone());
@@ -855,6 +878,37 @@ fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
     }
 }
 
+/// The names `:=` sets anywhere in the statements, a comprehension's
+/// included, as Python decides: they are the function's locals too.
+fn walrus_names(stmts: &[Stmt], out: &mut Vec<String>) {
+    use ruff_python_ast::visitor::{self, Visitor};
+    struct Walrus<'o>(&'o mut Vec<String>);
+    impl<'a> Visitor<'a> for Walrus<'_> {
+        fn visit_stmt(&mut self, stmt: &'a Stmt) {
+            // A nested function or class has names of its own.
+            if !matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_)) {
+                visitor::walk_stmt(self, stmt);
+            }
+        }
+        fn visit_expr(&mut self, expr: &'a PyExpr) {
+            if let PyExpr::Named(named) = expr
+                && let PyExpr::Name(name) = named.target.as_ref()
+                && !self.0.iter().any(|known| known == name.id.as_str())
+            {
+                self.0.push(name.id.to_string());
+            }
+            // So has a lambda.
+            if !matches!(expr, PyExpr::Lambda(_)) {
+                visitor::walk_expr(self, expr);
+            }
+        }
+    }
+    let mut walrus = Walrus(out);
+    for stmt in stmts {
+        walrus.visit_stmt(stmt);
+    }
+}
+
 /// The locals every assignment of which makes a new list, or a new dict:
 /// the values the function owns, and may change in place.
 fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCall) -> bool) -> BTreeMap<String, Made> {
@@ -955,7 +1009,7 @@ fn copied(value: &PyExpr, seen: &BTreeMap<String, Option<Made>>) -> Option<Made>
 fn fresh(value: &PyExpr, makes_dict: &dyn Fn(&ast::ExprCall) -> bool) -> Option<Made> {
     match value {
         PyExpr::List(_) | PyExpr::ListComp(_) => Some(Made::List),
-        PyExpr::Dict(_) => Some(Made::Dict),
+        PyExpr::Dict(_) | PyExpr::DictComp(_) => Some(Made::Dict),
         PyExpr::Set(_) | PyExpr::SetComp(_) => Some(Made::Set),
         // These copy, or build a new list.
         PyExpr::Call(call) => match call.func.as_ref() {

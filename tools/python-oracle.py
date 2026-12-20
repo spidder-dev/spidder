@@ -200,7 +200,7 @@ def page_answers():
         out = {}
         for label, (kind, source) in lines.items():
             result = eval(source, scope)
-            out[label] = result if kind == "ul" else str(result)
+            out[label] = list(result) if kind == "ul" else str(result)
         return out
 
     steps = [{"click": None, "expect": read()}]

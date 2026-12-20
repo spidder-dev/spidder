@@ -6219,6 +6219,68 @@ export function pyUnpack(value, count) {
   return items;
 }
 
+/**
+ * `a, (b, c) = value` and `first, *rest = value`: the names' values, in
+ * order, checked as Python checks them. In `shape`, `null` is one name,
+ * `"*"` the starred one, which gets a list, and a list a part taken apart
+ * again.
+ */
+export function pyDestructure(value, shape) {
+  const out = [];
+  destructureInto(value, shape, out);
+  return out;
+}
+
+function destructureInto(value, shape, out) {
+  const star = shape.indexOf("*");
+  let items;
+  if (star < 0) {
+    items = pyUnpack(value, shape.length);
+  } else {
+    if (!(typeof value === "string" || Array.isArray(value) || isDict(value))) {
+      throw pyError("TypeError", `cannot unpack non-iterable ${typeOf(value)} object`);
+    }
+    const all = toList(value);
+    const after = shape.length - star - 1;
+    if (all.length < shape.length - 1) {
+      throw pyError(
+        "ValueError",
+        `not enough values to unpack (expected at least ${shape.length - 1}, got ${all.length})`,
+      );
+    }
+    items = [...all.slice(0, star), all.slice(star, all.length - after), ...all.slice(all.length - after)];
+  }
+  for (let i = 0; i < shape.length; i++) {
+    if (Array.isArray(shape[i])) destructureInto(items[i], shape[i], out);
+    else out.push(items[i]);
+  }
+}
+
+/** `for i, (a, b) in items`: each item taken apart, as `pyDestructure` does. */
+export function pyDestructureAll(items, shape) {
+  return list(items).map((item) => pyDestructure(item, shape));
+}
+
+/** The lists of a comprehension's later `for` clauses, joined. */
+export function pyFlat(lists) {
+  return lists.flat();
+}
+
+/**
+ * `{k: v for ...}`: a dict from key and value pairs. A dict's keys are
+ * strings here, so a key of another kind is refused, not turned into one.
+ */
+export function pyDictFrom(pairs) {
+  const dict = {};
+  for (const [key, value] of pairs) {
+    if (typeof key !== "string") {
+      throw pyError("TypeError", `dict keys are strings in spidder for now, not ${typeOf(key)}: write str(key)`);
+    }
+    dict[key] = value;
+  }
+  return dict;
+}
+
 /** A list position for `items[i] = x`, `del items[i]` and `pop(i)`. */
 function position(items, index, problem) {
   if (!isInt(index)) {
