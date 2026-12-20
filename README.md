@@ -963,11 +963,11 @@ Card("Profile", children=[
 | For | Components |
 |---|---|
 | Actions and labels | `Button` (with `icon=`, `loading=`), `Badge`, `Avatar`, `Icon` |
-| Layout | `Card`, `Stack`, `Tabs` |
-| Form input | `TextField`, `Checkbox`, `Switch`, `Select` |
+| Layout | `Card`, `Stack`, `Tabs`, `Accordion` |
+| Form input | `TextField`, `Textarea`, `Checkbox`, `RadioGroup`, `Switch`, `Slider`, `Select`, `Combobox` (type to find an option), `DatePicker` (a calendar) |
 | Feedback | `Alert`, `Toast` (closes itself), `Spinner` (a ring, or bouncing dots), `Progress`, `Skeleton` |
-| Overlays | `Dialog` (modal), `Menu` (a button that opens a list of actions) |
-| Data | `Table` (click a header to sort; avatar and status-badge columns), `AsyncView`: a Spinner while loading, an Alert on error, then your content |
+| Overlays | `Dialog` (modal), `Drawer` (a panel from the edge of the screen, with `DrawerFooter`), `Menu` (a button that opens a list of actions), `Tooltip` |
+| Data | `Table` (click a header to sort; avatar and status-badge columns; `page_size=`), `Pagination`, `AsyncView`: a Spinner while loading, an Alert on error, then your content |
 | Files | `FilePicker` (one file, chosen or dropped, shown with its picture), `MultiFilePicker` (several, as rows or a photo grid, with limits and upload progress), `FileThumbnail` |
 
 ```python
@@ -979,9 +979,11 @@ Table([{"key": "name", "label": "Name"}, {"key": "age", "label": "Age", "align":
 Dialog("Delete project?", on_close=lambda: set_asking(False), children=[...]) if asking else None
 ```
 
-The dialog and menu do the work that is easy to get wrong: focus moves into
-them and back out, Escape closes them, the page behind a dialog is inert,
-and the arrow keys move through a menu without scrolling the page.
+The dialog, drawer, menu, combobox and date picker do the work that is
+easy to get wrong: focus moves into them and back out, Escape closes them,
+the page behind a dialog or drawer is inert, and the arrow keys move
+through a menu, a list of matches or a calendar without scrolling the
+page.
 
 It is written in the same Python you write, so every call is checked, and a
 release build includes only the components you use, and only the helpers

@@ -4,6 +4,22 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- The built-in `spidder.ui` is taken from components v0.5.1 (54a48bf),
+  spidder-ui 0.5.1: ten new components, each in two looks picked with
+  `variant=`: `Textarea`, `RadioGroup`, `Slider`, `Tooltip`, `Accordion`,
+  `Pagination`, `Combobox`, `Drawer` and `DrawerFooter`, and
+  `DatePicker`; `Table(page_size=)`; and an accessibility pass over the
+  rest, which uses `unique_id()` and `focus()` from 0.18.0. Its
+  [changelog](https://github.com/spidder-dev/components/blob/main/CHANGELOG.md#051)
+  has the details.
+- `pip install spidder` now needs spidder-ui 0.5.1 or newer, the
+  components this compiler ships a copy of, so upgrading spidder brings
+  them too.
+
 ## 0.18.0
 
 Ids and keyboard focus, for components that screen readers and keyboards
