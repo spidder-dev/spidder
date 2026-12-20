@@ -8,15 +8,15 @@ What changed in each release of spidder on
 
 ### Changed
 
-- The built-in `spidder.ui` is taken from components v0.5.0 (2447297),
-  spidder-ui 0.5.0: ten new components, each in two looks picked with
+- The built-in `spidder.ui` is taken from components v0.5.1 (54a48bf),
+  spidder-ui 0.5.1: ten new components, each in two looks picked with
   `variant=`: `Textarea`, `RadioGroup`, `Slider`, `Tooltip`, `Accordion`,
   `Pagination`, `Combobox`, `Drawer` and `DrawerFooter`, and
   `DatePicker`; `Table(page_size=)`; and an accessibility pass over the
   rest, which uses `unique_id()` and `focus()` from 0.18.0. Its
-  [changelog](https://github.com/spidder-dev/components/blob/main/CHANGELOG.md#050)
+  [changelog](https://github.com/spidder-dev/components/blob/main/CHANGELOG.md#051)
   has the details.
-- `pip install spidder` now needs spidder-ui 0.5.0 or newer, the
+- `pip install spidder` now needs spidder-ui 0.5.1 or newer, the
   components this compiler ships a copy of, so upgrading spidder brings
   them too.
 

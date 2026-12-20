@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (2447297)
+# Generated from https://github.com/spidder-dev/components (54a48bf)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -2714,12 +2714,18 @@ def Table(
                         f"{start + 1}–{end} of {len(rows)}" if end > start + 1 else f"{end} of {len(rows)}",
                         className="text-sm text-zinc-500 tabular-nums",
                     ),
-                    Pagination(
-                        current,
-                        pages,
-                        on_change=set_page,
-                        label=f"{label} pages" if label else "Table pages",
+                    # The margin is on a wrapper: a className on Pagination would
+                    # ship class merging to every app with a Table.
+                    div(
                         className="-my-1",
+                        children=[
+                            Pagination(
+                                current,
+                                pages,
+                                on_change=set_page,
+                                label=f"{label} pages" if label else "Table pages",
+                            ),
+                        ],
                     ),
                 ],
             )
