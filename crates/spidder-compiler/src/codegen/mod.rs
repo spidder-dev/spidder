@@ -140,7 +140,7 @@ fn emit_definition(definition: &Definition, export: &str, keep: bool, out: &mut 
             ));
         }
         Definition::SharedSetter { name, value } => {
-            out.push_str(&format!("{export}const {} = (v) => {}.set(v);\n", js_ident(name), js_ident(value)));
+            out.push_str(&format!("{export}const {};\n", setter(name, value)));
         }
         Definition::Function { name, params, locals, body, at, waits } => {
             out.push_str(&crate::sourcemap::marker(*at));
@@ -297,11 +297,7 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, out: &mut String) 
         };
         out.push_str(&format!("  const {name} = {made};\n", name = js_ident(&sig.name)));
         if !sig.setter.is_empty() {
-            out.push_str(&format!(
-                "  const {setter} = (v) => {name}.set(v);\n",
-                name = js_ident(&sig.name),
-                setter = js_ident(&sig.setter),
-            ));
+            out.push_str(&format!("  const {};\n", setter(&sig.setter, &sig.name)));
         }
     }
     for fetch in &ir.fetches {
@@ -362,4 +358,12 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, out: &mut String) 
     let root = emit_node(&ir.root, out, &mut counter);
     out.push_str(&format!("  return {root};\n"));
     out.push_str("}\n");
+}
+
+/// `set_count = (v) => count.set(v)`: a state's setter. Its parameter is
+/// `v`, unless the state is itself called `v`, which it would hide.
+fn setter(setter: &str, state: &str) -> String {
+    let state = js_ident(state);
+    let param = if state == "v" { "value" } else { "v" };
+    format!("{} = ({param}) => {state}.set({param})", js_ident(setter))
 }
