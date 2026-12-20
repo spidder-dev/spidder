@@ -374,6 +374,22 @@ def Doc():
 }
 
 #[test]
+fn a_state_named_v_keeps_a_setter_that_works() {
+    // A setter's parameter is `v`: for a state called `v`, it would hide it,
+    // and `set_v(2)` would call `.set` on 2.
+    let source = r#"
+@component
+def Count():
+    v, set_v = state(1)
+    n, set_n = state(1)
+    return button(str(v), on_click=lambda: (set_v(v + 1), set_n(n + 1)))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("const set_v = (value) => v.set(value);"), "{js}");
+    assert!(js.contains("const set_n = (v) => n.set(v);"), "{js}");
+}
+
+#[test]
 fn fstrings_format_values_like_python() {
     let source = r#"
 @component
