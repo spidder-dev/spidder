@@ -87,6 +87,22 @@ def App():
     // `day - other` is a timedelta, not a number: no JavaScript `<`, `==` or truthiness on it.
     assert!(js.contains("__rt.pyLt(__rt.pySub(day, other), __rt.pyDtTimedelta(7, 0, 0, 0, 0, 0, 0))"), "{js}");
     assert!(js.contains("__rt.eq(__rt.pySub(day, other), __rt.pySub(other, day))"), "{js}");
+    // Nor on a date plus a timedelta, `abs()` of a timedelta, or `sum()` from one.
+    let js = compiles(
+        r#"from datetime import date, timedelta
+from spidder import component, p
+
+def checks(day, spans):
+    return [day + timedelta(days=1) > day, abs(day - day) < timedelta(1), sum(spans, timedelta()) >= timedelta(0)]
+
+@component
+def App():
+    return p(str(checks(date(2024, 1, 1), [timedelta(1)])))
+"#,
+    );
+    assert!(js.contains("__rt.pyGt(__rt.pyAdd(day, __rt.pyDtTimedelta(1, 0, 0, 0, 0, 0, 0)), day)"), "{js}");
+    assert!(js.contains("__rt.pyLt(__rt.pyAbs(__rt.pySub(day, day)), "), "{js}");
+    assert!(js.contains("__rt.pyGe(__rt.pySum(spans, "), "{js}");
 }
 
 #[test]

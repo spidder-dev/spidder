@@ -2265,6 +2265,7 @@ export function pySum(iterable, start = 0) {
   }
   return toList(iterable).reduce((total, item) => {
     if (Array.isArray(total) && Array.isArray(item)) return [...total, ...item];
+    if (hooked(total) || hooked(item)) return operate("+", total, item); // record hook
     const [x, y] = operands("+", total, item);
     return x + y;
   }, start);

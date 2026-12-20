@@ -68,6 +68,15 @@ def plus_days(y, m, d, n):
     return f"{date(y, m, d) + timedelta(days=n)!r}"
 
 
+def ordered(y, m, d, n):
+    # A date plus a timedelta, abs() of one and sum() from one are not
+    # numbers: comparing them is Python's comparison, not JavaScript's.
+    day = date(y, m, d)
+    later = day + timedelta(days=n)
+    total = sum([timedelta(hours=1), timedelta(minutes=n)], timedelta())
+    return [later > day, later < day, later == day, abs(day - later) <= timedelta(days=1), total > timedelta(hours=1)]
+
+
 def days_between(a, b):
     return (date.fromisoformat(b) - date.fromisoformat(a)).days
 
