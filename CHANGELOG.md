@@ -4,6 +4,20 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- The built-in `spidder.ui` is taken from components v0.5.3 (2509e8f),
+  spidder-ui 0.5.3: in Windows High Contrast mode, cards, tables, alerts,
+  fields, filled buttons, dialogs, menus and toasts have a border, as
+  the mode drops the rings and shadows that drew their edges. Outside
+  High Contrast they look the same. Its
+  [changelog](https://github.com/spidder-dev/components/blob/main/CHANGELOG.md#053)
+  has the details.
+- `pip install spidder` now needs spidder-ui 0.5.3 or newer, so upgrading
+  spidder brings the fix too.
+
 ## 0.18.2
 
 The built-in `spidder.ui` from spidder-ui 0.5.2, which makes an app with a
