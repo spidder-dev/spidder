@@ -110,10 +110,13 @@ impl<'a> Analyser<'a> {
             PropRole::Children => Ok(Arg::Children(match value {
                 // Nothing to place, not the text "None".
                 PyExpr::NoneLiteral(_) => Vec::new(),
-                PyExpr::List(list) => {
-                    list.elts.iter().map(|child| self.node(child)).collect::<Result<_, _>>()?
+                other => {
+                    let mut children = Vec::new();
+                    if !self.child_list(other, &mut children)? {
+                        children.push(self.node(other)?);
+                    }
+                    children
                 }
-                other => vec![self.node(other)?],
             })),
 
             PropRole::Callback => match value {

@@ -496,6 +496,15 @@ impl<'a> Analyser<'a> {
         {
             return Err(CompileError::new(ErrorKind::ComputedRedefined { name: id }, at));
         }
+        // Python's would be used up by the first read; this one would not.
+        if matches!(value, PyExpr::Generator(_)) {
+            return Err(CompileError::new(
+                ErrorKind::UnsupportedExpr {
+                    found: "a generator expression kept in a name: spidder makes its whole list at once, so write a list comprehension, `[...]`",
+                },
+                value.range().start(),
+            ));
+        }
         Ok(Signal {
             name: id,
             setter: String::new(),

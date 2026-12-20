@@ -662,7 +662,9 @@ pub(super) fn call_kind(function: &str) -> Kind {
         "pyReSubn" => Kind::Tuple,
         // A match is a Match or None; a pattern is a Pattern.
         "pyReSearch" | "pyReMatch" | "pyReFullmatch" | "pyReCompile" => Kind::Unknown,
-        "pyAsdict" => Kind::Dict,
+        "pyAsdict" | "pyDictFrom" => Kind::Dict,
+        // A comprehension of several `for` clauses, and items taken apart.
+        "pyFlat" | "pyDestructureAll" => Kind::List,
         _ => Kind::Scalar,
     }
 }

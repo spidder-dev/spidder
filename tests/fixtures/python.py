@@ -1,7 +1,8 @@
 """Everyday Python inside a component: arithmetic, builtins, string and
-dict methods, slices, unpacking and format specs. tests/browser/python.html
-checks every line against what CPython prints for the same code, before
-and after each button (tools/python-oracle.py runs this file in CPython).
+dict methods, slices, comprehensions, unpacking and format specs.
+tests/browser/python.html checks every line against what CPython prints
+for the same code, before and after each button (tools/python-oracle.py
+runs this file in CPython).
 
 JavaScript has one number type, so whole-valued floats would show as `4`,
 not `4.0`: the values here avoid them.
@@ -33,6 +34,25 @@ def clamp(value, low=0, *, high=LIMIT):
     return max(low, min(value, high))
 
 
+def pairs_total(pairs):
+    """A loop target taken apart in two levels."""
+    total = 0
+    for i, (a, b) in enumerate(pairs):
+        total += i * a + b
+    return total
+
+
+def split_first(words):
+    first, *rest = words
+    return f"{first}|{rest}"
+
+
+def longest(words):
+    if (n := max(len(word) for word in words)) > 4:
+        return f"long:{n}"
+    return f"short:{n}"
+
+
 @component
 def Python():
     n, set_n = state(7)
@@ -57,6 +77,13 @@ def Python():
         ul([li(f"{who}={score}", key=who) for who, score in scores.items() if score > 1], className="items"),
         ul([li(f"{a}{b}", key=a) for a, b in zip(tags, range(10))], className="zip"),
         p(", ".join([f"{i * i}" for i in range(1, 4)]), className="squares"),
+        p(f"{sum(len(t) for t in tags)} {any(t.startswith('n') for t in tags)} {', '.join(t.upper() for t in tags)}", className="generators"),
+        p(f"{ {t: len(t) for t in tags} } {[(i, t) for i in range(2) for t in tags if i < len(t) - 2]}", className="comprehensions"),
+        p(f"{[*tags, n]} {(*tags[:1], n)} {pairs_total([[n, 1], [2, 3]])} {split_first(tags)} {longest(tags)}", className="unpacking"),
+        ul([li(f"{t}{i}", key=f"{t}{i}") for t in tags for i in range(2) if i < n % 3], className="product"),
+        ul([li(f"{i}:{a}-{b}", key=f"{i}{a}") for i, (a, b) in enumerate(zip(tags, range(9)))], className="nested"),
+        ul([li("first")] + [li(t, key=t) for t in tags], className="joined"),
+        ul((li(t, key=t) for t in tags if len(t) > 2), className="generated"),
         p(initials(name) + SEP + money(price) + SEP + money(n, 0) + SEP + UNITS[at % 2], className="helpers"),
         p(f"{clamp(n)} {clamp(-n, high=9)} {clamp(n, 5, high=6)} {LIMIT}", className="clamp"),
         p(shout(name) + " " + shout(tags[at], mark="?"), className="shout"),

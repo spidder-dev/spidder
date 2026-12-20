@@ -151,7 +151,7 @@ impl<'a> Analyser<'a> {
             },
             // `has` gives a bool, `find_all` a list; what `find` gives is not
             // a Python value, and a read may be a record's field of any kind.
-            Expr::Await { value, .. } => self.kind(value),
+            Expr::Await { value, .. } | Expr::Walrus { value, .. } => self.kind(value),
             Expr::Test(call) => match call.function.as_str() {
                 "has" => Kind::Scalar,
                 "findAll" => Kind::List,

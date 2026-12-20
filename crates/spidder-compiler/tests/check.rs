@@ -48,7 +48,7 @@ def App():
 const PARTS: &str = r#"from spidder import component, div
 
 def total(items: list) -> int:
-    return sum(item for item in items)
+    return len(itmes)
 
 @component
 def Card(title: str):

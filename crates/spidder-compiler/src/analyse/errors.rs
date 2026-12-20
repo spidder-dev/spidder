@@ -28,8 +28,6 @@ pub(super) fn expr_label(expr: &PyExpr) -> &'static str {
         PyExpr::Attribute(_) => "an attribute access (use `item[\"field\"]` for dicts)",
         PyExpr::Lambda(_) => "a lambda",
         PyExpr::Set(_) | PyExpr::SetComp(_) => "a set",
-        PyExpr::DictComp(_) => "a dict comprehension",
-        PyExpr::Generator(_) => "a generator expression (use a list comprehension)",
         PyExpr::Tuple(_) => "a tuple",
         PyExpr::BinOp(_) => "an operator other than `+`",
         _ => "this expression",
