@@ -147,6 +147,17 @@ pub(super) fn js(expr: &Expr) -> String {
         }
         Expr::Arith { op, left, right } => format!("__rt.{}({}, {})", op.function(), js(left), js(right)),
         Expr::Neg(inner) => format!("__rt.pyNeg({})", js(inner)),
+        // `[x for row in rows for x in row]`: each item of the outer list is
+        // a list; `flatMap` joins them as it goes.
+        Expr::Call { function, args } if function == "pyFlat" => match args.as_slice() {
+            [Expr::Comprehension { elt, var, unpack, source, conditions }]
+                if !elt.waits() && !conditions.iter().any(Expr::waits) =>
+            {
+                comprehension(elt, var, unpack, source, conditions, true)
+            }
+            _ => format!("__rt.pyFlat({})", args.iter().map(js).collect::<Vec<_>>().join(", ")),
+        },
+
         Expr::Call { function, args } => {
             let args: Vec<String> = args.iter().map(js).collect();
             format!("__rt.{function}({})", args.join(", "))
@@ -163,31 +174,8 @@ pub(super) fn js(expr: &Expr) -> String {
         }
 
         Expr::Comprehension { elt, var, unpack, source, conditions } => {
-            // `for i, t in ...` destructures the item: `([i, t]) => ...`.
-            let param = pattern(var, unpack);
-            // In a test, an item or condition that waits: one item at a
-            // time, in order, as Python runs it.
-            if elt.waits() || conditions.iter().any(Expr::waits) {
-                let test = if conditions.is_empty() {
-                    "null".to_string()
-                } else {
-                    let tests: Vec<String> = conditions.iter().map(js).collect();
-                    format!("async ({param}) => {}", tests.join(" && "))
-                };
-                return format!("(await __t.comprehension({}, {test}, async ({param}) => {}))", js(source), js(elt));
-            }
-            let mut out = js(source);
-            if !conditions.is_empty() {
-                let tests: Vec<String> = conditions.iter().map(js).collect();
-                out.push_str(&format!(".filter(({param}) => {})", tests.join(" && ")));
-            }
-            // `[t for t in items if ...]` keeps items as they are.
-            if !matches!(elt.as_ref(), Expr::VarRead(name) if name == var) {
-                out.push_str(&format!(".map(({param}) => {})", js(elt)));
-            }
-            out
+            comprehension(elt, var, unpack, source, conditions, false)
         }
-
         Expr::Builtin { func, arg } => {
             let name = match func {
                 Builtin::Len => "len",
@@ -225,17 +213,54 @@ pub(super) fn js(expr: &Expr) -> String {
             if call.waits { format!("(await {called})") } else { called }
         }
         Expr::Await { value, .. } => format!("(await {})", js(value)),
+        Expr::Walrus { name, value } => format!("({} = {})", js_ident(name), js(value)),
     }
+}
+
+/// `source.filter(...).map(...)`, or `.flatMap(...)` when each item is a
+/// list to join.
+fn comprehension(elt: &Expr, var: &str, unpack: &[String], source: &Expr, conditions: &[Expr], flat: bool) -> String {
+    // `for i, t in ...` destructures the item: `([i, t]) => ...`.
+    let param = pattern(var, unpack);
+    // In a test, an item or condition that waits: one item at a
+    // time, in order, as Python runs it.
+    if elt.waits() || conditions.iter().any(Expr::waits) {
+        let test = if conditions.is_empty() {
+            "null".to_string()
+        } else {
+            let tests: Vec<String> = conditions.iter().map(js).collect();
+            format!("async ({param}) => {}", tests.join(" && "))
+        };
+        return format!("(await __t.comprehension({}, {test}, async ({param}) => {}))", js(source), js(elt));
+    }
+    let mut out = js(source);
+    if !conditions.is_empty() {
+        let tests: Vec<String> = conditions.iter().map(js).collect();
+        out.push_str(&format!(".filter(({param}) => {})", tests.join(" && ")));
+    }
+    if flat {
+        out.push_str(&format!(".flatMap(({param}) => {})", js(elt)));
+    } else if !matches!(elt, Expr::VarRead(name) if name == var) {
+        // `[t for t in items if ...]` keeps items as they are.
+        out.push_str(&format!(".map(({param}) => {})", js(elt)));
+    }
+    out
 }
 
 /// The JavaScript parameter for a loop variable: `todo`, or `[i, todo]`
 /// when the item is unpacked.
 pub(super) fn pattern(var: &str, unpack: &[String]) -> String {
     if unpack.is_empty() {
-        js_ident(var)
-    } else {
-        format!("[{}]", unpack.iter().map(|name| js_ident(name)).collect::<Vec<_>>().join(", "))
+        return js_ident(var);
     }
+    // `for _, (_, b) in ...`: Python binds a name given twice to the last
+    // value. A parameter can't be named twice, so earlier ones are holes.
+    let names: Vec<String> = unpack
+        .iter()
+        .enumerate()
+        .map(|(at, name)| if unpack[at + 1..].contains(name) { String::new() } else { js_ident(name) })
+        .collect();
+    format!("[{}]", names.join(", "))
 }
 
 pub(super) fn next_var(counter: &mut usize, prefix: &str) -> String {

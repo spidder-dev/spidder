@@ -712,3 +712,71 @@ def uses_helper(scores):
     for score in scores:
         out.append(grade(score))
     return out
+
+
+# Comprehensions, unpacking and `:=`.
+
+
+def generated(xs):
+    words = [str(x) for x in xs]
+    return [sum(x * 2 for x in xs if x > 1), any(x > 2 for x in xs), all(x > 0 for x in xs),
+            "-".join(w + w for w in words), sorted(x % 5 for x in xs)]
+
+
+def counted(words):
+    counts = {word: 0 for word in words}
+    for word in words:
+        counts[word] += 1
+    return [counts, {word: n for word, n in counts.items() if n > 1}]
+
+
+def products(rows):
+    return {f"{r}{c}": r * c for r in rows for c in rows if c >= r}
+
+
+def flattened(rows):
+    return [[x for row in rows for x in row],
+            [x * 10 for row in rows if len(row) > 1 for x in row if x % 2 == 0],
+            [[a, b, c] for a in range(4) for b in range(a) for c in range(b)],
+            [[x, x] for row in rows for x in row]]
+
+
+def numbered(pairs):
+    out = []
+    for i, (a, b) in enumerate(pairs):
+        out.append(f"{i}:{a + b}")
+    return [out, [a * b for _, (a, b) in enumerate(pairs)]]
+
+
+def starred(xs):
+    first, *rest = xs
+    head, *middle, tail = xs
+    return [first, rest, head, middle, tail]
+
+
+def starred_nested(rows):
+    (a, *b), c = rows
+    return [a, b, c, [len(rest) for _, *rest in rows[0:1]]]
+
+
+def starred_text(text):
+    first, *rest = text
+    return [first, rest, [*text, "!"]]
+
+
+def spreads(a, b):
+    return [[*a, 0, *b], sorted({*a, *b}), list((*a, "end"))]
+
+
+def walrus(xs):
+    if (n := len(xs)) > 2:
+        label = f"long {n}"
+    else:
+        label = f"short {n}"
+    out = []
+    i = 0
+    while (i := i + 1) <= len(xs):
+        out.append(xs[i - 1])
+    total = 0
+    sums = [total := total + x for x in xs]
+    return [label, out, sums, total, [(y := n * 2), y + 1]]

@@ -1797,7 +1797,6 @@ fn tuples_are_marked_arrays() {
 fn tuple_errors() {
     let with = |body: &str| format!("def f(xs: list):\n    return {body}\n\n@component\ndef E():\n    return p(str(f([1])))\n");
     rejects(&with("(1, 2) + [3]"), "can only concatenate a list to a list, and a tuple to a tuple", 2);
-    rejects(&with("(*xs, 1)"), "`*` in a tuple", 2);
     // A tuple is not a list this function made: it cannot change.
     rejects("def f():\n    t = (1, 2)\n    t[0] = 5\n    return t\n\n@component\ndef E():\n    return p(str(f()))\n", "which this function did not make", 3);
 }
@@ -1824,7 +1823,6 @@ fn sets_compile_to_the_runtimes_set() {
 fn set_errors() {
     let with = |body: &str| format!("def f(tags):\n    {body}\n\n@component\ndef E():\n    return p(str(f([1])))\n");
     rejects(&with("return {1} + {2}"), "sets join with `|`", 2);
-    rejects(&with("return {*tags}"), "`*` in a set", 2);
     rejects(&with("tags.add(1)"), "Change a copy: `mine = set(tags)`", 2);
     rejects("def f():\n    s = set()\n    s.append(1)\n    return s\n\n@component\ndef E():\n    return p(str(f()))\n", "a set this function made can do here (it can: add, discard, remove, update, clear)", 3);
 }

@@ -50,6 +50,8 @@ impl<'a> Analyser<'a> {
             }),
             // `[li(t) for t in todos]` in child position renders a keyed list.
             PyExpr::ListComp(comp) => self.each(comp),
+            // `ul(li(t) for t in todos)`: the same, written without brackets.
+            PyExpr::Generator(generator) => self.each(&list_comp(generator)),
             // A bare literal or name in child position is text.
             _ => Ok(Node::Text(self.expr(expr)?)),
         }
@@ -70,7 +72,7 @@ impl<'a> Analyser<'a> {
 
     /// Analyse `[row for var in source if cond]` in child position.
     pub(super) fn each(&self, comp: &ast::ExprListComp) -> Result<Node, CompileError> {
-        let (var, unpack, source, conditions) = self.generator(comp)?;
+        let (var, unpack, source, conditions) = self.clauses(comp)?;
 
         // Filters run over plain items as part of computing the visible list.
         let source = if conditions.is_empty() {
@@ -118,7 +120,7 @@ impl<'a> Analyser<'a> {
                     comp.elt.range().start(),
                 ));
             }
-            PyExpr::ListComp(_) => {
+            PyExpr::ListComp(_) | PyExpr::Generator(_) => {
                 return Err(CompileError::new(
                     ErrorKind::RowRoot { found: "a nested list" },
                     comp.elt.range().start(),
@@ -156,67 +158,112 @@ impl<'a> Analyser<'a> {
         })
     }
 
-    /// Validate a comprehension's single `for` clause.
+    /// One `for` clause of a comprehension.
     ///
     /// Returns the loop variable, the names it is unpacked into (if any),
-    /// the source, and the `if` filters analysed with the loop variable bound
-    /// to a plain value.
+    /// the source, the `if` filters, and the scope that reads the clauses
+    /// after it and the item, where the loop's names are plain values.
     #[allow(clippy::type_complexity)]
-    pub(super) fn generator(
+    pub(super) fn clause(
         &self,
-        comp: &ast::ExprListComp,
-    ) -> Result<(String, Vec<String>, Expr, Vec<Expr>), CompileError> {
-        let offset = comp.range().start();
-        let [generator] = comp.generators.as_slice() else {
-            return Err(CompileError::new(
-                ErrorKind::ComprehensionShape { found: "more than one `for` clause" },
-                offset,
-            ));
-        };
+        generator: &ast::Comprehension,
+    ) -> Result<(String, Vec<String>, Expr, Vec<Expr>, Self), CompileError> {
         if generator.is_async {
             return Err(CompileError::new(
                 ErrorKind::ComprehensionShape { found: "`async for`" },
-                offset,
+                generator.range().start(),
             ));
         }
-        // `for todo in ...` or `for i, todo in ...`.
-        let (var, unpack) = match &generator.target {
-            PyExpr::Name(target) => (target.id.to_string(), Vec::new()),
-            PyExpr::Tuple(tuple)
-                if tuple.elts.len() >= 2 && tuple.elts.iter().all(|elt| matches!(elt, PyExpr::Name(_))) =>
-            {
-                let names = tuple
-                    .elts
-                    .iter()
-                    .map(|elt| match elt {
-                        PyExpr::Name(name) => name.id.to_string(),
-                        _ => unreachable!("checked"),
-                    })
-                    .collect();
-                // A name no Python code can write, unique per nesting depth.
-                (format!("__item{}", self.locals.len()), names)
-            }
-            _ => {
-                return Err(CompileError::new(
-                    ErrorKind::ComprehensionShape {
-                        found: "this loop target (use a name, or names: `for i, todo in ...`)",
-                    },
-                    generator.target.range().start(),
-                ));
-            }
+        // `for todo in ...`, `for i, todo in ...`, or `for i, (a, *b) in ...`.
+        let Some(target) = target(&generator.target) else {
+            return Err(CompileError::new(
+                ErrorKind::ComprehensionShape {
+                    found: "this loop target (use a name, or names: `for i, todo in ...`)",
+                },
+                generator.target.range().start(),
+            ));
         };
-
         let source = self.expr(&generator.iter)?;
-        let mut filter_scope = self.with_local(&var, LocalKind::Value);
+        // A name no Python code can write, unique per nesting depth.
+        let item = || format!("__item{}", self.locals.len());
+        let (var, unpack, source) = match target {
+            Target::Name(name) => (name, Vec::new(), source),
+            Target::Names(names) => (item(), names, source),
+            // Each item is taken apart, checked as Python checks, into its
+            // names in order.
+            Target::Shaped(names, shape) => (
+                item(),
+                names,
+                Expr::Call { function: "pyDestructureAll".into(), args: vec![source, shape] },
+            ),
+        };
+        let mut scope = self.with_local(&var, LocalKind::Value);
         for name in &unpack {
-            filter_scope = filter_scope.with_local(name, LocalKind::Value);
+            scope = scope.with_local(name, LocalKind::Value);
         }
         let conditions = generator
             .ifs
             .iter()
-            .map(|condition| Ok(filter_scope.truthy(filter_scope.expr(condition)?)))
+            .map(|condition| Ok(scope.truthy(scope.expr(condition)?)))
             .collect::<Result<_, CompileError>>()?;
-        Ok((var, unpack, source, conditions))
+        Ok((var, unpack, source, conditions, scope))
+    }
+
+    /// Every clause of a comprehension, for a list row: one clause as it is;
+    /// several as one list of the names they bind, each item those names'
+    /// values, in the order Python makes them.
+    #[allow(clippy::type_complexity)]
+    fn clauses(&self, comp: &ast::ExprListComp) -> Result<(String, Vec<String>, Expr, Vec<Expr>), CompileError> {
+        if let [generator] = comp.generators.as_slice() {
+            let (var, unpack, source, conditions, _) = self.clause(generator)?;
+            return Ok((var, unpack, source, conditions));
+        }
+        let mut names: Vec<String> = Vec::new();
+        for generator in &comp.generators {
+            let bound = match target(&generator.target) {
+                Some(Target::Name(name)) => vec![name],
+                Some(Target::Names(bound) | Target::Shaped(bound, _)) => bound,
+                // `clause` says what is wrong with it.
+                None => Vec::new(),
+            };
+            for name in bound {
+                if names.contains(&name) {
+                    return Err(CompileError::new(
+                        ErrorKind::ComprehensionShape {
+                            found: "a name two `for` clauses bind, in a list row: give each its own name",
+                        },
+                        generator.target.range().start(),
+                    ));
+                }
+                names.push(name);
+            }
+        }
+        let source = self.comprehension(&comp.generators, &|_| {
+            Ok(Expr::List(names.iter().map(|name| Expr::VarRead(name.clone())).collect()))
+        })?;
+        Ok((format!("__item{}", self.locals.len()), names, source, Vec::new()))
+    }
+
+    /// Children written as a list: `[a, b]`, a comprehension, or lists
+    /// joined with `+`, `[header] + [row(r) for r in rows]`, each part in
+    /// its place. False, adding nothing, for anything else.
+    pub(super) fn child_list(&self, expr: &PyExpr, children: &mut Vec<Node>) -> Result<bool, CompileError> {
+        if !is_child_list(expr) {
+            return Ok(false);
+        }
+        match expr {
+            PyExpr::List(list) => {
+                for child in &list.elts {
+                    children.push(self.node(child)?);
+                }
+            }
+            PyExpr::BinOp(binop) => {
+                self.child_list(&binop.left, children)?;
+                self.child_list(&binop.right, children)?;
+            }
+            comprehension => children.push(self.node(comprehension)?),
+        }
+        Ok(true)
     }
 
     /// Analyse a call in the view: a component, or an element.
@@ -295,13 +342,8 @@ impl<'a> Analyser<'a> {
         // literal is several children, as with `children=[...]`:
         // `ul([li("a"), li("b")])`.
         for arg in &call.arguments.args {
-            match arg {
-                PyExpr::List(list) => {
-                    for child in &list.elts {
-                        children.push(self.node(child)?);
-                    }
-                }
-                other => children.push(self.node(other)?),
+            if !self.child_list(arg, &mut children)? {
+                children.push(self.node(arg)?);
             }
         }
 
@@ -324,12 +366,7 @@ impl<'a> Analyser<'a> {
                     class_name = Some(self.expr(&keyword.value)?);
                 }
                 "children" => match &keyword.value {
-                    PyExpr::List(list) => {
-                        for child in &list.elts {
-                            children.push(self.node(child)?);
-                        }
-                    }
-                    comp @ PyExpr::ListComp(_) => children.push(self.node(comp)?),
+                    list if self.child_list(list, &mut children)? => {}
                     PyExpr::Name(name) if self.is_slot(name.id.as_str()) => {
                         children.push(Node::Slot(name.id.to_string()));
                     }
@@ -454,6 +491,18 @@ pub(super) fn renders_nothing(expr: &PyExpr) -> bool {
     match expr {
         PyExpr::NoneLiteral(_) => true,
         PyExpr::List(list) => list.elts.is_empty(),
+        _ => false,
+    }
+}
+
+/// Whether children are written as a list: a list, a comprehension, or
+/// such lists joined with `+`.
+fn is_child_list(expr: &PyExpr) -> bool {
+    match expr {
+        PyExpr::List(_) | PyExpr::ListComp(_) | PyExpr::Generator(_) => true,
+        PyExpr::BinOp(binop) if matches!(binop.op, ast::Operator::Add) => {
+            is_child_list(&binop.left) && is_child_list(&binop.right)
+        }
         _ => false,
     }
 }

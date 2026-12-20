@@ -38,6 +38,7 @@ mod records;
 mod router;
 mod signature;
 mod statements;
+mod targets;
 mod testing;
 mod view;
 
@@ -51,6 +52,7 @@ use imports::*;
 use kinds::*;
 use names::*;
 use signature::*;
+use targets::*;
 
 /// Parse `source` and analyse every `@component` function it contains.
 ///
@@ -646,6 +648,9 @@ struct Analyser<'a> {
     in_test: bool,
     /// The helpers of a test file that wait, so are awaited.
     waiting: &'a [String],
+    /// How many of `locals`, from the first, are a helper's own parameters
+    /// and variables, which `:=` may set. None outside a helper's body.
+    assignable: usize,
 }
 
 impl<'a> Analyser<'a> {
@@ -666,6 +671,7 @@ impl<'a> Analyser<'a> {
             test_file: false,
             in_test: false,
             waiting: &[],
+            assignable: 0,
         }
     }
 
