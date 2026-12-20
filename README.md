@@ -656,7 +656,7 @@ with its message: `date(2023, 2, 30)` raises `ValueError: day 30 must be in
 range 1..28 for month 2 in year 2023`, and a naive datetime minus an aware
 one raises `TypeError: can't subtract offset-naive and offset-aware
 datetimes`. `strftime()` writes what CPython on Linux writes, `%c` and `%e`
-included. 151 cases are checked against CPython, and local time against the
+included. 154 cases are checked against CPython, and local time against the
 browser (`tests/stdlib.mjs`).
 
 A release bundle ships only what the app uses: one that only makes dates
@@ -1841,14 +1841,14 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 427 Rust tests
+cargo test                                        # 433 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1455 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1455 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 1493 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1493 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 434 answers checked against CPython
 node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
-node tests/stdlib.mjs                             # 957 standard-library calls (math to re) checked against CPython, both runtimes
+node tests/stdlib.mjs                             # 972 standard-library calls (math to re) checked against CPython, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release
