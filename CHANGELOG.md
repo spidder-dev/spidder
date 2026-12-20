@@ -4,7 +4,11 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.18.2
+
+The built-in `spidder.ui` from spidder-ui 0.5.2, which makes an app with a
+file picker 1.8 to 2.0 KB smaller, gzipped. No change to the compiler
+itself. Other apps compile to the same code.
 
 ### Changed
 
