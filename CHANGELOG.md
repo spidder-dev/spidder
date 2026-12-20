@@ -4,10 +4,19 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.18.3
+
+Smaller release builds for apps that use dates, five fixes, and the
+built-in `spidder.ui` from spidder-ui 0.5.3. No app code needs to change:
+`pip install -U spidder`.
 
 ### Changed
 
+- A release build ships only the parts of `datetime`, `collections.Counter`
+  and `re` an app uses: a method only when the app calls it, and no
+  `datetime`, `time` or `timezone` in an app that only uses dates. An app
+  with a `DatePicker` is 3.1 KB smaller, gzipped, and one that only works
+  with dates 3.8 KB. Other apps compile to the same code (#126).
 - The built-in `spidder.ui` is taken from components v0.5.3 (2509e8f),
   spidder-ui 0.5.3: in Windows High Contrast mode, cards, tables, alerts,
   fields, filled buttons, dialogs, menus and toasts have a border, as
@@ -17,6 +26,24 @@ What changed in each release of spidder on
   has the details.
 - `pip install spidder` now needs spidder-ui 0.5.3 or newer, so upgrading
   spidder brings the fix too.
+
+### Fixed
+
+- Comparing the result of `+`, `abs()` or `sum(..., start)` with `<`,
+  `>`, `<=` or `>=` compared them as JavaScript does, not as Python does:
+  `day + timedelta(days=1) < other_day` was always `False`. And
+  `sum(deltas, timedelta())` raised a `TypeError` (#127).
+- A range input written as `input(type="range", value=..., min=..., max=...)`,
+  with `value` before its bounds, showed the value clamped to the default
+  0 to 100 first: a value of 250 with `min=100, max=500` showed as 100
+  (#128).
+- A `state()` named `v` had a setter that raised
+  `v.set is not a function` (#129).
+- Picking an item of a `spidder.ui` `Menu` with Enter opened the menu
+  again at once: Enter went on to click its button, which had the focus
+  back. Enter on a custom widget (a `keydown` handler on an element that
+  isn't a control, button or link) now does only what the handler does,
+  as the arrow keys and Space already did (#130).
 
 ## 0.18.2
 
