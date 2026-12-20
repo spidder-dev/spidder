@@ -42,7 +42,8 @@ pub fn minify(source: &str) -> String {
 /// The words in `source` that can name a top-level declaration: every
 /// identifier in its code, including the code inside a template literal's
 /// `${...}`, but not the text of strings, templates and regexes, and not a
-/// property after `.`, as in `a.every(...)`. A spread, `...list`, is a name.
+/// property after `.`, as in `a.every(...)`, nor an object's key, as in
+/// `{ eq: same }`. A spread, `...list`, is a name, and so is `{ eq }`.
 /// The bundler keeps a runtime declaration whose name is one of these.
 pub fn identifiers(source: &str) -> std::collections::BTreeSet<&str> {
     let mut found = std::collections::BTreeSet::new();
@@ -66,6 +67,13 @@ fn add_identifiers<'a>(source: &'a str, found: &mut std::collections::BTreeSet<&
         let dot = |back: usize| index >= back && all[index - back].text == ".";
         // `a.name` is a property; `...name` is a spread of the variable.
         if dot(1) && !(dot(2) && dot(3)) {
+            continue;
+        }
+        // `{ name: value }` and `, name: value` name a key (or a label), not
+        // the variable; `{ name }` is the variable. Neither a `?` before nor
+        // a `case`, so `a ? name : b` and `case name:` still count.
+        let after_brace_or_comma = index >= 1 && matches!(all[index - 1].text, "{" | ",");
+        if after_brace_or_comma && all.get(index + 1).is_some_and(|next| next.text == ":") {
             continue;
         }
         found.insert(token.text);
@@ -324,6 +332,18 @@ mod tests {
         );
         let words: Vec<&str> = found.into_iter().collect();
         assert_eq!(words, ["a", "b", "const", "eq", "f", "k", "list", "log", "rest", "str", "x"]);
+    }
+
+    #[test]
+    fn identifiers_leave_out_object_keys() {
+        let found = identifiers(
+            "const r = { eq: (a, b) => compare(a, b), str, hash: x ? keys : list }; switch (k) { case FILE: y(); } f({ a, b: c });",
+        );
+        let words: Vec<&str> = found.into_iter().collect();
+        assert_eq!(
+            words,
+            ["FILE", "a", "b", "c", "case", "compare", "const", "f", "k", "keys", "list", "r", "str", "switch", "x", "y"]
+        );
     }
 
     #[test]

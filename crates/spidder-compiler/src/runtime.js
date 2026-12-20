@@ -3647,9 +3647,9 @@ const DtTimedelta = dtClass("timedelta", ["days", "seconds", "microseconds"], {
   compare: (a, b) => (isDtDelta(b) ? Number(dtMicros(a) - dtMicros(b)) : undefined),
   hash: (delta) => String(dtMicros(delta)),
   operate: dtDeltaOperate,
-  format: (delta, spec) => (spec === "" ? dtDeltaText(delta, true) : undefined),
+  format: (delta, spec) => (spec === "" ? dtDeltaText(delta, true) : undefined), // hook for pyFormat
   methods: {
-    total_seconds: (delta) => dtQuotient(dtMicros(delta), 1000000n),
+    total_seconds: (delta) => dtQuotient(dtMicros(delta), 1000000n), // method
   },
 });
 
@@ -3686,9 +3686,9 @@ const DtTimezone = dtClass("timezone", [], {
   eq: (a, b) => b instanceof DtTimezone && a.offset === b.offset,
   hash: (zone) => String(zone.offset),
   methods: {
-    utcoffset: (zone) => dtDelta(BigInt(zone.offset)),
-    tzname: (zone) => zone.name ?? dtOffsetText(zone.offset, ":", true),
-    dst: () => null,
+    utcoffset: (zone) => dtDelta(BigInt(zone.offset)), // method
+    tzname: (zone) => zone.name ?? dtOffsetText(zone.offset, ":", true), // method
+    dst: () => null, // method
   },
 });
 
@@ -4045,15 +4045,15 @@ const DtDate = dtClass("date", DT_DATE_FIELDS, {
     if (symbol === "-" && isDtDate(other) && !reflected) return pyDtTimedelta(dtDayOf(value) - dtDayOf(other));
     return undefined;
   },
-  format: (value, spec) => (spec === "" ? dtDateText(value) : dtStrftime(value, spec)),
+  format: (value, spec) => (spec === "" ? dtDateText(value) : dtStrftime(value, spec)), // hook for pyFormat
   methods: {
-    isoformat: (value, args, named) => (dtArgs("isoformat", args, named, []), dtDateText(value)),
-    strftime: (value, args, named) => dtStrftime(value, ...dtArgs("strftime", args, named, [["format"]])),
-    weekday: (value) => (dtDayOf(value) + 6) % 7,
-    isoweekday: (value) => ((dtDayOf(value) + 6) % 7) + 1,
-    toordinal: (value) => dtDayOf(value),
-    ctime: (value) => dtStrftime(value, "%a %b %e %H:%M:%S %Y"),
-    replace: (value, args, named) => dtReplace(value, args, named, DT_DATE_FIELDS, pyDtDate),
+    isoformat: (value, args, named) => (dtArgs("isoformat", args, named, []), dtDateText(value)), // method
+    strftime: (value, args, named) => dtStrftime(value, ...dtArgs("strftime", args, named, [["format"]])), // method
+    weekday: (value) => (dtDayOf(value) + 6) % 7, // method
+    isoweekday: (value) => ((dtDayOf(value) + 6) % 7) + 1, // method
+    toordinal: (value) => dtDayOf(value), // method
+    ctime: (value) => dtStrftime(value, "%a %b %e %H:%M:%S %Y"), // method
+    replace: (value, args, named) => dtReplace(value, args, named, DT_DATE_FIELDS, pyDtDate), // method
   },
 });
 
@@ -4077,32 +4077,32 @@ const DtDatetime = dtClass("datetime", [...DT_DATE_FIELDS, ...DT_TIME_FIELDS], {
     }
     return undefined;
   },
-  format: (value, spec) => (spec === "" ? `${dtDateText(value)} ${dtClockText(value)}` : dtStrftime(value, spec)),
+  format: (value, spec) => (spec === "" ? `${dtDateText(value)} ${dtClockText(value)}` : dtStrftime(value, spec)), // hook for pyFormat
   methods: {
-    isoformat: (value, args, named) => {
+    isoformat: (value, args, named) => { // method
       const [sep, timespec] = dtArgs("isoformat", args, named, [["sep", "T"], ["timespec", "auto"]]);
       if (typeof sep !== "string" || [...sep].length !== 1) {
         throw pyError("TypeError", `isoformat() argument 1 must be a unicode character, not ${typeOf(sep)}`);
       }
       return dtDateText(value) + sep + dtClockText(value, timespec);
     },
-    strftime: (value, args, named) => dtStrftime(value, ...dtArgs("strftime", args, named, [["format"]])),
-    date: (value) => dtNew(DtDate, { year: value.year, month: value.month, day: value.day }),
-    time: (value) => pyDtTime(value.hour, value.minute, value.second, value.microsecond, null),
-    timetz: (value) => pyDtTime(value.hour, value.minute, value.second, value.microsecond, value.tzinfo),
-    weekday: (value) => (dtDayOf(value) + 6) % 7,
-    isoweekday: (value) => ((dtDayOf(value) + 6) % 7) + 1,
-    toordinal: (value) => dtDayOf(value),
-    timestamp: (value) => dtEpoch(value) / 1e6,
-    utcoffset: (value) => (value.tzinfo ? dtDelta(BigInt(value.tzinfo.offset)) : null),
-    tzname: (value) => (value.tzinfo ? value.tzinfo.name ?? dtOffsetText(value.tzinfo.offset, ":", true) : null),
-    ctime: (value) => dtStrftime(value, "%a %b %e %H:%M:%S %Y"),
-    astimezone: (value, args, named) => {
+    strftime: (value, args, named) => dtStrftime(value, ...dtArgs("strftime", args, named, [["format"]])), // method
+    date: (value) => dtNew(DtDate, { year: value.year, month: value.month, day: value.day }), // method
+    time: (value) => pyDtTime(value.hour, value.minute, value.second, value.microsecond, null), // method
+    timetz: (value) => pyDtTime(value.hour, value.minute, value.second, value.microsecond, value.tzinfo), // method
+    weekday: (value) => (dtDayOf(value) + 6) % 7, // method
+    isoweekday: (value) => ((dtDayOf(value) + 6) % 7) + 1, // method
+    toordinal: (value) => dtDayOf(value), // method
+    timestamp: (value) => dtEpoch(value) / 1e6, // method
+    utcoffset: (value) => (value.tzinfo ? dtDelta(BigInt(value.tzinfo.offset)) : null), // method
+    tzname: (value) => (value.tzinfo ? value.tzinfo.name ?? dtOffsetText(value.tzinfo.offset, ":", true) : null), // method
+    ctime: (value) => dtStrftime(value, "%a %b %e %H:%M:%S %Y"), // method
+    astimezone: (value, args, named) => { // method
       const [zone] = dtArgs("astimezone", args, named, [["tz", null]]);
       const micros = dtEpoch(value);
       return dtAt(micros, zone ?? dtLocalZone(Math.floor(micros / 1000)));
     },
-    replace: (value, args, named) => dtReplace(value, args, named, [...DT_DATE_FIELDS, ...DT_TIME_FIELDS], pyDtDatetime),
+    replace: (value, args, named) => dtReplace(value, args, named, [...DT_DATE_FIELDS, ...DT_TIME_FIELDS], pyDtDatetime), // method
   },
 });
 
@@ -4111,13 +4111,13 @@ const DtTime = dtClass("time", DT_TIME_FIELDS, {
   compare: dtTimeCompare,
   eq: (a, b) => isDtTime(b) && !a.tzinfo === !b.tzinfo && dtTimeCompare(a, b) === 0,
   hash: (value) => "c" + (dtClockOf(value) - (value.tzinfo?.offset ?? 0)),
-  format: (value, spec) => (spec === "" ? dtClockText(value) : dtStrftime(value, spec)),
+  format: (value, spec) => (spec === "" ? dtClockText(value) : dtStrftime(value, spec)), // hook for pyFormat
   methods: {
-    isoformat: (value, args, named) => dtClockText(value, ...dtArgs("isoformat", args, named, [["timespec", "auto"]])),
-    strftime: (value, args, named) => dtStrftime(value, ...dtArgs("strftime", args, named, [["format"]])),
-    utcoffset: (value) => (value.tzinfo ? dtDelta(BigInt(value.tzinfo.offset)) : null),
-    tzname: (value) => (value.tzinfo ? value.tzinfo.name ?? dtOffsetText(value.tzinfo.offset, ":", true) : null),
-    replace: (value, args, named) => dtReplace(value, args, named, DT_TIME_FIELDS, pyDtTime),
+    isoformat: (value, args, named) => dtClockText(value, ...dtArgs("isoformat", args, named, [["timespec", "auto"]])), // method
+    strftime: (value, args, named) => dtStrftime(value, ...dtArgs("strftime", args, named, [["format"]])), // method
+    utcoffset: (value) => (value.tzinfo ? dtDelta(BigInt(value.tzinfo.offset)) : null), // method
+    tzname: (value) => (value.tzinfo ? value.tzinfo.name ?? dtOffsetText(value.tzinfo.offset, ":", true) : null), // method
+    replace: (value, args, named) => dtReplace(value, args, named, DT_TIME_FIELDS, pyDtTime), // method
   },
 });
 
@@ -4142,7 +4142,10 @@ export function pyDtTime(hour = 0, minute = 0, second = 0, microsecond = 0, tzin
 
 /** `date.today()`: the browser's local date. */
 export function pyDtToday() {
-  return pyDtDateOf(dtLocal(Date.now()));
+  // As the date of a local datetime, but without making one: an app that
+  // only uses dates then ships no datetime.
+  const at = new Date(Date.now());
+  return pyDtDate(at.getFullYear(), at.getMonth() + 1, at.getDate());
 }
 
 /** `datetime.now(tz=None)`: the browser's local time, or the time in `tz`. */
@@ -4349,15 +4352,15 @@ const COUNTER = {
   update: (counter, other) => counterAdd(counter, other, 1),
   operate: counterOperate,
   methods: {
-    most_common: (counter, args) => {
+    most_common: (counter, args) => { // method
       const n = args[0] ?? null;
       const order = counterOrder(counter);
       return n === null ? order : order.slice(0, Math.max(0, integer(n)));
     },
-    total: (counter) => Object.values(counter).reduce((sum, count) => pyAdd(sum, count), 0),
-    elements: (counter) => Object.entries(counter).flatMap(([key, count]) => Array(Math.max(0, integer(count))).fill(key)),
-    update: (counter, args) => counterAdd(counter, args[0], 1),
-    subtract: (counter, args) => counterAdd(counter, args[0], -1),
+    total: (counter) => Object.values(counter).reduce((sum, count) => pyAdd(sum, count), 0), // method
+    elements: (counter) => Object.entries(counter).flatMap(([key, count]) => Array(Math.max(0, integer(count))).fill(key)), // method
+    update: (counter, args) => counterAdd(counter, args[0], 1), // method
+    subtract: (counter, args) => counterAdd(counter, args[0], -1), // method
   },
 };
 
@@ -5533,14 +5536,14 @@ const RePattern = dtClassLike("re.Pattern", "Pattern", RE_PATTERN_FIELDS, {
   eq: (a, b) => b instanceof RePattern && a.pattern === b.pattern && a.flags === b.flags,
   hash: (p) => `${p.flags}:${p.pattern}`,
   methods: {
-    search: (p, args, named) => reSearchAt(p, ...reArgs("search", args, named, [["string"], ["pos", 0], ["endpos", RE_END]]), false),
-    match: (p, args, named) => reSearchAt(p, ...reArgs("match", args, named, [["string"], ["pos", 0], ["endpos", RE_END]]), true),
-    fullmatch: (p, args, named) => reSearchAt(p, ...reArgs("fullmatch", args, named, [["string"], ["pos", 0], ["endpos", RE_END]]), true, true),
-    findall: (p, args, named) => reFindall(p, ...reArgs("findall", args, named, [["string"], ["pos", 0], ["endpos", RE_END]])),
-    finditer: (p, args, named) => reFinditer(p, ...reArgs("finditer", args, named, [["string"], ["pos", 0], ["endpos", RE_END]])),
-    sub: (p, args, named) => reSub(p, ...reArgs("sub", args, named, [["repl"], ["string"], ["count", 0]]), false),
-    subn: (p, args, named) => reSub(p, ...reArgs("subn", args, named, [["repl"], ["string"], ["count", 0]]), true),
-    split: (p, args, named) => reSplit(p, ...reArgs("split", args, named, [["string"], ["maxsplit", 0]])),
+    search: (p, args, named) => reSearchAt(p, ...reArgs("search", args, named, [["string"], ["pos", 0], ["endpos", RE_END]]), false), // method
+    match: (p, args, named) => reSearchAt(p, ...reArgs("match", args, named, [["string"], ["pos", 0], ["endpos", RE_END]]), true), // method
+    fullmatch: (p, args, named) => reSearchAt(p, ...reArgs("fullmatch", args, named, [["string"], ["pos", 0], ["endpos", RE_END]]), true, true), // method
+    findall: (p, args, named) => reFindall(p, ...reArgs("findall", args, named, [["string"], ["pos", 0], ["endpos", RE_END]])), // method
+    finditer: (p, args, named) => reFinditer(p, ...reArgs("finditer", args, named, [["string"], ["pos", 0], ["endpos", RE_END]])), // method
+    sub: (p, args, named) => reSub(p, ...reArgs("sub", args, named, [["repl"], ["string"], ["count", 0]]), false), // method
+    subn: (p, args, named) => reSub(p, ...reArgs("subn", args, named, [["repl"], ["string"], ["count", 0]]), true), // method
+    split: (p, args, named) => reSplit(p, ...reArgs("split", args, named, [["string"], ["maxsplit", 0]])), // method
   },
 });
 
@@ -5549,22 +5552,22 @@ const ReMatch = dtClassLike("re.Match", "Match", RE_MATCH_FIELDS, {
   eq: (a, b) => a === b,
   item: (m, group) => m.values[reGroup(m, group)],
   methods: {
-    group: (m, args) => {
+    group: (m, args) => { // method
       if (args.length <= 1) return m.values[reGroup(m, args[0] ?? 0)];
       return tuple(args.map((group) => m.values[reGroup(m, group)]));
     },
-    groups: (m, args, named) => {
+    groups: (m, args, named) => { // method
       const [fallback] = reArgs("groups", args, named, [["default", null]]);
       return tuple(m.values.slice(1).map((value) => value ?? fallback));
     },
-    groupdict: (m, args, named) => {
+    groupdict: (m, args, named) => { // method
       const [fallback] = reArgs("groupdict", args, named, [["default", null]]);
       return Object.fromEntries(m.re.names.map((name) => [name, m.values[m.re.groupindex[name]] ?? fallback]));
     },
-    start: (m, args) => m.spans[reGroup(m, args[0] ?? 0)][0],
-    end: (m, args) => m.spans[reGroup(m, args[0] ?? 0)][1],
-    span: (m, args) => tuple([...m.spans[reGroup(m, args[0] ?? 0)]]),
-    expand: (m, args) => reExpand(args[0], m),
+    start: (m, args) => m.spans[reGroup(m, args[0] ?? 0)][0], // method
+    end: (m, args) => m.spans[reGroup(m, args[0] ?? 0)][1], // method
+    span: (m, args) => tuple([...m.spans[reGroup(m, args[0] ?? 0)]]), // method
+    expand: (m, args) => reExpand(args[0], m), // method
   },
 });
 

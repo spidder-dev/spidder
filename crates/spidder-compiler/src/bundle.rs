@@ -8,7 +8,9 @@
 //!    declarations. Starting from what the generated code calls (`__rt.name`)
 //!    and the public API (`mount`, `signal`, `effect`), declarations are kept
 //!    only if something kept refers to them. An app without lists ships no
-//!    list-update code.
+//!    list-update code. The methods of the standard library's types are
+//!    called by name, so each is kept only when the app names it (see
+//!    `Marked`): an app that never calls `strftime` ships none of it.
 //! 2. **Wraps each part in its own scope.** The runtime and every module
 //!    become an immediately-run function returning what they export. Names
 //!    can then never collide: a component named `run`, or two files that both
@@ -119,15 +121,13 @@ fn main_bundle(runtime: &str, modules: &[Module], elsewhere: &[&Module], share: 
     let mut all: Vec<&Module> = modules.iter().collect();
     all.extend(elsewhere);
     let used = runtime_calls(&all);
-    let without_hooks;
-    let runtime = if used.iter().any(|name| RECORD_LIBRARIES.iter().any(|prefix| name.starts_with(prefix))) {
-        runtime
+    let (declarations, kept) = if used.iter().any(|name| RECORD_LIBRARIES.iter().any(|prefix| name.starts_with(prefix))) {
+        without_unused_entries(runtime, &all, &used)
     } else {
-        without_hooks = without_record_hooks(runtime);
-        &without_hooks
+        let declarations = declarations(&without_record_hooks(runtime));
+        let kept = keep(&declarations, &used);
+        (declarations, kept)
     };
-    let declarations = declarations(runtime);
-    let kept = keep(&declarations, &used);
 
     let mut out = String::from("// Built by spidder (release). Do not edit.\n");
     // `@js` functions: one import each at the top, where imports must be,
@@ -278,6 +278,110 @@ fn without_record_hooks(runtime: &str) -> String {
     runtime.lines().filter(|line| !line.trim_end().ends_with("// record hook")).map(|line| format!("{line}\n")).collect()
 }
 
+/// A line of the runtime that an app may not need, marked at its end:
+///
+/// - `// method`: an entry of a library type's `methods`, such as a date's
+///   `strftime`. Methods are called by name (`__rt.pyMethod(day, "strftime",
+///   ...)`), so one is kept only when its name is a string in the app's code,
+///   or in a `pyMethod` call of the runtime that the app keeps.
+/// - `// hook for NAME`: kept only when the runtime function NAME is, such
+///   as a date's `format`, which only `pyFormat` reads.
+///
+/// A marked line that opens a block (`group: (m, args) => {`) takes the
+/// lines after it, up to the one at its own indentation that closes it.
+struct Marked {
+    /// Its lines, as indices into the runtime's lines: [first, last].
+    lines: (usize, usize),
+    need: Need,
+}
+
+enum Need {
+    /// A method's name.
+    Method(String),
+    /// A runtime function's name.
+    Function(String),
+}
+
+fn marked_entries(lines: &[&str]) -> Vec<Marked> {
+    let mut marked = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let line = line.trim_end();
+        let (code, need) = if let Some(code) = line.strip_suffix("// method") {
+            let name: String = code.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            (code, Need::Method(name))
+        } else if let Some((code, name)) = line.rsplit_once("// hook for ") {
+            (code, Need::Function(name.to_string()))
+        } else {
+            continue;
+        };
+        let mut last = index;
+        if code.trim_end().ends_with('{') {
+            let indent = code.len() - code.trim_start().len();
+            last = (index + 1..lines.len())
+                .find(|&next| {
+                    let text = lines[next];
+                    !text.trim().is_empty() && text.len() - text.trim_start().len() == indent
+                })
+                .expect("a marked block closes at its own indentation");
+        }
+        marked.push(Marked { lines: (index, last), need });
+    }
+    marked
+}
+
+/// The declarations of the runtime without the marked entries the app
+/// doesn't need (see `Marked`), and those of them it keeps. Keeping one can
+/// make another needed (a method that calls `pyFormat`), so this goes on
+/// until nothing more is.
+fn without_unused_entries(runtime: &str, modules: &[&Module], used: &[String]) -> (Vec<Declaration>, BTreeSet<String>) {
+    let lines: Vec<&str> = runtime.lines().collect();
+    let marked = marked_entries(&lines);
+    let quoted = |code: &str, name: &str| code.contains(&format!("\"{name}\"")) || code.contains(&format!("'{name}'"));
+    let mut methods: BTreeSet<&str> = BTreeSet::new();
+    for entry in &marked {
+        if let Need::Method(name) = &entry.need
+            && modules.iter().any(|module| quoted(&module.code, name))
+        {
+            methods.insert(name);
+        }
+    }
+    let mut functions: BTreeSet<&str> = BTreeSet::new();
+    loop {
+        let mut dropped = vec![false; lines.len()];
+        for entry in &marked {
+            let needed = match &entry.need {
+                Need::Method(name) => methods.contains(name.as_str()),
+                Need::Function(name) => functions.contains(name.as_str()),
+            };
+            if !needed {
+                dropped[entry.lines.0..=entry.lines.1].fill(true);
+            }
+        }
+        let trimmed: String =
+            lines.iter().zip(&dropped).filter(|(_, dropped)| !**dropped).map(|(line, _)| format!("{line}\n")).collect();
+        let declarations = declarations(&trimmed);
+        let kept = keep(&declarations, used);
+        let mut more = false;
+        for entry in &marked {
+            match &entry.need {
+                Need::Function(name) if kept.contains(name) => more |= functions.insert(name),
+                Need::Method(name) => {
+                    let calls = declarations
+                        .iter()
+                        .any(|d| kept.contains(&d.name) && d.code.contains("pyMethod(") && quoted(&d.code, name));
+                    if calls {
+                        more |= methods.insert(name);
+                    }
+                }
+                Need::Function(_) => {}
+            }
+        }
+        if !more {
+            return (declarations, kept);
+        }
+    }
+}
+
 fn runtime_calls(modules: &[&Module]) -> Vec<String> {
     let mut used = Vec::new();
     for module in modules {
@@ -368,6 +472,63 @@ function schedule(n) { /* uses each? no: comments do not count */ return n; }
         let bundle = release(&runtime, &[module("function App() { return __rt.check([], 1); }\n")]);
         assert!(!bundle.contains("function each"), "`each` is only named, never used:\n{bundle}");
         assert!(bundle.contains("function longest"), "`longest` is called inside a template:\n{bundle}");
+    }
+
+    /// A library type, as the runtime writes one: `pyDtMake` makes it (a
+    /// name of a library with records, so the app uses one), and
+    /// its methods and format hook are marked.
+    const LIBRARY: &str = "\
+export function pyDtMake() { return { [RECORD]: HOOKS }; }
+
+const HOOKS = {
+  format: (value, spec) => formatted(spec), // hook for pyFormat
+  methods: {
+    short: (value) => one(value), // method
+    long: (value, args) => { // method
+      const n = args[0];
+      return two(n);
+    },
+    other: (value) => three(value), // method
+  },
+};
+
+export function pyFormat(value, spec) { return HOOKS.format(value, spec); }
+
+export function pySplit(text) { return pyMethod(text, \"other\", [], {}); }
+
+export function pyMethod(value, name, args, named) { return value[RECORD].methods[name](value, args, named); }
+
+const RECORD = Symbol(\"record\");
+function formatted(spec) { return spec; }
+function one(v) { return 1; }
+function two(v) { return 2; }
+function three(v) { return 3; }
+";
+
+    fn library_bundle(app: &str) -> String {
+        release(&format!("{RUNTIME}\n{LIBRARY}"), &[module(app)])
+    }
+
+    #[test]
+    fn keeps_only_the_methods_an_app_calls_by_name() {
+        let bundle = library_bundle("function App() { return __rt.pyMethod(__rt.pyDtMake(), \"long\", [1], {}); }\n");
+        // The whole of a method of several lines, and what it calls.
+        assert!(bundle.contains("long:(value,args)=>{\nconst n=args[0];\nreturn two(n);\n},"), "{bundle}");
+        assert!(bundle.contains("function two"), "{bundle}");
+        for dropped in ["short:", "function one", "other:", "function three", "format:", "function formatted"] {
+            assert!(!bundle.contains(dropped), "`{dropped}` is unused:\n{bundle}");
+        }
+    }
+
+    #[test]
+    fn keeps_a_method_the_runtime_calls_by_name_and_a_hook_its_function_needs() {
+        let bundle = library_bundle(
+            "function App() { const v = __rt.pyDtMake(); return [__rt.pySplit(v), __rt.pyFormat(v, \"x\")]; }\n",
+        );
+        for kept in ["other:", "function three", "format:", "function formatted"] {
+            assert!(bundle.contains(kept), "`{kept}` is needed:\n{bundle}");
+        }
+        assert!(!bundle.contains("short:") && !bundle.contains("long:"), "{bundle}");
     }
 
     #[test]
