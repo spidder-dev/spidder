@@ -51,6 +51,9 @@ pub(super) enum LocalKind {
     /// A test's `saved = calls()`: a value that is also a callback, so it
     /// can be given to a component's callback prop.
     Recorder,
+    /// A function a helper defines inside itself, `def inner(x): ...`: its
+    /// parameters are in the analyser's `nested`, by name.
+    Function,
 }
 
 impl<'a> Analyser<'a> {
@@ -152,6 +155,7 @@ impl<'a> Analyser<'a> {
             // `has` gives a bool, `find_all` a list; what `find` gives is not
             // a Python value, and a read may be a record's field of any kind.
             Expr::Await { value, .. } | Expr::Walrus { value, .. } => self.kind(value),
+            Expr::Bind { .. } => Kind::Scalar,
             Expr::Test(call) => match call.function.as_str() {
                 "has" => Kind::Scalar,
                 "findAll" => Kind::List,
@@ -182,6 +186,16 @@ impl<'a> Analyser<'a> {
 
     /// Ensure a comprehension source is a list, converting strings and dicts
     /// the way Python iterates them.
+    /// What a `for` loop walks: a list or tuple as it is, anything else
+    /// through `iterate`, which walks a generator lazily.
+    pub(super) fn loop_source(&self, source: Expr) -> Expr {
+        if matches!(self.kind(&source), Kind::List | Kind::Tuple) {
+            source
+        } else {
+            Expr::Call { function: "iterate".into(), args: vec![source] }
+        }
+    }
+
     pub(super) fn iterable(&self, source: Expr) -> Expr {
         if matches!(self.kind(&source), Kind::List | Kind::Tuple) {
             source

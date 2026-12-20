@@ -99,8 +99,9 @@ fn emit_module(module: &ModuleIR, runtime: &str, path_of: &dyn Fn(&str) -> Strin
 /// With `keep`, shared state keeps its value when `spidder dev` reloads.
 fn emit_definition(definition: &Definition, export: &str, keep: bool, out: &mut String) {
     match definition {
-        Definition::Constant { name, value } => {
-            out.push_str(&format!("{export}const {} = {};\n", js_ident(name), js(value)));
+        Definition::Constant { name, value, changes } => {
+            let declare = if *changes { "let" } else { "const" };
+            out.push_str(&format!("{export}{declare} {} = {};\n", js_ident(name), js(value)));
         }
         // Shared state: one signal for the whole app, made when the file
         // loads, and a setter any component can call.
@@ -153,7 +154,14 @@ fn emit_definition(definition: &Definition, export: &str, keep: bool, out: &mut 
                     None => js_ident(param),
                 })
                 .collect();
-            let kind = if *waits { "async function" } else { "function" };
+            let generator = !*waits && crate::ir::Statement::yields(body);
+            let kind = if *waits {
+                "async function"
+            } else if generator {
+                "function*"
+            } else {
+                "function"
+            };
             out.push_str(&format!("{export}{kind} {}({}) {{\n", js_ident(name), params.join(", ")));
             // Every local at the top, unset: a Python local belongs to the
             // whole function, and reading one before it is set raises.
@@ -166,6 +174,10 @@ fn emit_definition(definition: &Definition, export: &str, keep: bool, out: &mut 
                 out.push_str("  return null;\n");
             }
             out.push_str("}\n");
+            // What it makes is never read as a dict.
+            if generator {
+                out.push_str(&format!("__rt.generating({});\n", js_ident(name)));
+            }
         }
         // A test: async, since what acts on the page waits for it to settle.
         Definition::Test { name, locals, body, at } => {

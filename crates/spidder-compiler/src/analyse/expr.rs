@@ -155,7 +155,7 @@ impl<'a> Analyser<'a> {
                 match self.local(&id) {
                     // A row's item is reactive; a plain loop value is not.
                     Some(LocalKind::Row) => Ok(Expr::SignalRead(id)),
-                    Some(LocalKind::Value | LocalKind::Recorder) => Ok(Expr::VarRead(id)),
+                    Some(LocalKind::Value | LocalKind::Recorder | LocalKind::Function) => Ok(Expr::VarRead(id)),
                     Some(LocalKind::RowPart(item, position)) => Ok(Expr::Index {
                         base: Box::new(Expr::SignalRead(item)),
                         index: Index::Position(position as i64),
@@ -638,6 +638,15 @@ impl<'a> Analyser<'a> {
                     "filter" => self.map_or_filter(call, true),
                     _ => self.isinstance(call),
                 }
+            }
+
+            // `inner(x)`: a function this helper defined inside itself.
+            PyExpr::Call(call)
+                if matches!(call.func.as_ref(), PyExpr::Name(name) if self.nested_function(name.id.as_str()).is_some()) =>
+            {
+                let PyExpr::Name(name) = call.func.as_ref() else { unreachable!("checked") };
+                let params = self.nested_function(name.id.as_str()).expect("checked");
+                Ok(Expr::Helper { name: name.id.to_string(), args: self.bind_args(call, name.id.as_str(), &params)? })
             }
 
             // `money(total)`: a helper defined at the top of a file.
@@ -1208,7 +1217,7 @@ impl<'a> Analyser<'a> {
 
     /// The items of a list, tuple or set written out. `*items` spreads
     /// another's items in its place, as Python does.
-    fn items(&self, elts: &[PyExpr]) -> Result<Expr, CompileError> {
+    pub(super) fn items(&self, elts: &[PyExpr]) -> Result<Expr, CompileError> {
         if !elts.iter().any(|elt| matches!(elt, PyExpr::Starred(_))) {
             return Ok(Expr::List(elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?));
         }

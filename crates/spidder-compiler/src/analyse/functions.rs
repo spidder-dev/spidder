@@ -63,38 +63,81 @@ impl<'a> Analyser<'a> {
         call: &ast::ExprCall,
         helper: &Signature,
     ) -> Result<Vec<Option<Expr>>, CompileError> {
+        self.bind_args(call, &helper.name, &helper.params)
+    }
+
+    /// A call's arguments, in the order of `params`, the function's.
+    pub(super) fn bind_args(
+        &self,
+        call: &ast::ExprCall,
+        name: &str,
+        params: &[Param],
+    ) -> Result<Vec<Option<Expr>>, CompileError> {
         let offset = call.range().start();
         let problem = |problem: String| {
-            CompileError::new(ErrorKind::HelperArguments { name: helper.name.clone(), problem }, offset)
+            CompileError::new(ErrorKind::HelperArguments { name: name.to_string(), problem }, offset)
         };
-        let positional = helper.params.iter().filter(|param| !param.keyword_only).count();
-        let mut args: Vec<Option<Expr>> = vec![None; helper.params.len()];
-        for (index, arg) in call.arguments.args.iter().enumerate() {
-            if matches!(arg, PyExpr::Starred(_)) {
-                return Err(problem("cannot take `*args` here: pass each argument".into()));
-            }
+        let positional = params.iter().filter(|param| !param.keyword_only).count();
+        let rest = params.iter().position(|param| param.collects == Collects::Positional);
+        let keywords = params.iter().position(|param| param.collects == Collects::Keywords);
+        let mut args: Vec<Option<Expr>> = vec![None; params.len()];
+        let given = &call.arguments.args;
+        for (index, arg) in given.iter().enumerate() {
             if index >= positional {
+                // The rest, `*xs` among them, are `*args`.
+                if let Some(rest) = rest {
+                    let extra = self.items(&given[index..])?;
+                    args[rest] = Some(Expr::Call { function: "tuple".into(), args: vec![extra] });
+                    break;
+                }
+                if matches!(arg, PyExpr::Starred(_)) {
+                    return Err(problem("cannot take `*args` here: pass each argument".into()));
+                }
                 return Err(problem(format!(
                     "takes {positional} positional argument{} but {} were given",
                     if positional == 1 { "" } else { "s" },
-                    call.arguments.args.len()
+                    given.len()
                 )));
+            }
+            if matches!(arg, PyExpr::Starred(_)) {
+                return Err(problem("cannot take `*xs` before its named parameters are given: pass each argument".into()));
             }
             args[index] = Some(self.expr(arg)?);
         }
+        // Keywords no parameter is named for are `**kwargs`.
+        let mut extra = Vec::new();
         for keyword in &call.arguments.keywords {
+            let value = self.expr(&keyword.value)?;
             let Some(name) = &keyword.arg else {
-                return Err(problem("cannot take `**kwargs` here: pass each argument".into()));
+                if keywords.is_none() {
+                    return Err(problem("cannot take `**kwargs` here: pass each argument".into()));
+                }
+                extra.push(DictEntry::Spread(value));
+                continue;
             };
-            let Some(index) = helper.params.iter().position(|param| param.name == name.as_str()) else {
+            let named = params.iter().position(|param| param.name == name.as_str() && param.collects == Collects::One);
+            let Some(index) = named else {
+                // As Python, a positional-only name may still be a `**kwargs` key.
+                if keywords.is_some() {
+                    extra.push(DictEntry::Pair(name.to_string(), value));
+                    continue;
+                }
+                if params.iter().any(|param| param.name == name.as_str() && param.collects == Collects::ByPosition) {
+                    return Err(problem(format!("takes `{name}` by position only: pass it without `{name}=`")));
+                }
                 return Err(problem(format!("has no parameter `{name}`")));
             };
             if args[index].is_some() {
                 return Err(problem(format!("got two values for `{name}`")));
             }
-            args[index] = Some(self.expr(&keyword.value)?);
+            args[index] = Some(value);
         }
-        for (param, arg) in helper.params.iter().zip(&args) {
+        if let Some(keywords) = keywords
+            && !extra.is_empty()
+        {
+            args[keywords] = Some(Expr::Dict(extra));
+        }
+        for (param, arg) in params.iter().zip(&args) {
             if arg.is_none() && param.default.is_none() {
                 return Err(problem(format!("is missing its argument `{}`", param.name)));
             }

@@ -102,6 +102,9 @@ pub enum Expr {
     Await { value: Box<Expr>, name: String, at: u32 },
     /// `(name := value)` in a helper: sets the local, and is its value.
     Walrus { name: String, value: Box<Expr> },
+    /// A name a `case` pattern binds: sets the local, and is true, so it
+    /// can stand in the pattern's test.
+    Bind { name: String, value: Box<Expr> },
 }
 
 /// A call to the test runtime, `testing.js`, from a test function.
@@ -140,7 +143,8 @@ impl Expr {
             | Expr::Builtin { arg: inner, .. }
             | Expr::Lambda { body: inner, .. }
             | Expr::Function { body: inner, .. }
-            | Expr::Walrus { value: inner, .. } => vec![inner],
+            | Expr::Walrus { value: inner, .. }
+            | Expr::Bind { value: inner, .. } => vec![inner],
             Expr::Index { base, index } => {
                 let mut found = vec![&mut **base];
                 if let Index::Dynamic(index) = index {
@@ -198,7 +202,8 @@ impl Expr {
             | Expr::Builtin { arg: inner, .. }
             | Expr::Lambda { body: inner, .. }
             | Expr::Function { body: inner, .. }
-            | Expr::Walrus { value: inner, .. } => vec![inner],
+            | Expr::Walrus { value: inner, .. }
+            | Expr::Bind { value: inner, .. } => vec![inner],
             Expr::Index { base, index } => {
                 let mut found = vec![&**base];
                 if let Index::Dynamic(index) = index {
@@ -330,7 +335,9 @@ impl Expr {
                     value.collect_deps(found);
                 }
             }
-            Expr::Await { value, .. } | Expr::Walrus { value, .. } => value.collect_deps(found),
+            Expr::Await { value, .. } | Expr::Walrus { value, .. } | Expr::Bind { value, .. } => {
+                value.collect_deps(found)
+            }
             Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None | Expr::VarRead(_) => {}
         }
     }

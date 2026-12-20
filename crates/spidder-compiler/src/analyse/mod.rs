@@ -33,6 +33,7 @@ mod expr;
 mod functions;
 mod imports;
 mod kinds;
+mod matching;
 mod names;
 mod records;
 mod router;
@@ -274,6 +275,13 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
     // Shared state defines two names, its value and its setter.
     let later: Vec<String> = tops.iter().flat_map(|top| top.names()).map(str::to_string).collect();
     let waiting = if tests { testing::waiting_helpers(&tops, &testing) } else { Vec::new() };
+    // `global COUNT` in a helper: a constant of this file, which it sets.
+    let mut globals = Vec::new();
+    for top in &tops {
+        if let Top::Function(func) = top {
+            statements::global_names(&func.body, &mut globals);
+        }
+    }
     // For each top-level definition: its value (a constant's, or shared
     // state's initial value), and where its first signature is.
     let mut values: Vec<Option<Expr>> = Vec::new();
@@ -314,7 +322,9 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         let (value, made) = match top {
             Top::Constant { name, value, .. } => {
                 let value = analyser.expr(value).map_err(above)?;
-                let kind = analyser.kind(&value);
+                // A helper may set it to a value of another kind.
+                let changes = globals.iter().any(|(global, _)| global == name);
+                let kind = if changes { Kind::Unknown } else { analyser.kind(&value) };
                 (Some(value), vec![signature(name, Defines::Constant(kind))])
             }
             Top::Function(func) => {
@@ -350,6 +360,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                         hint: None,
                         default,
                         keyword_only: false,
+                        collects: Collects::One,
                     });
                 }
                 let name = class.name.to_string();
@@ -509,11 +520,31 @@ impl FirstPass<'_> {
                 Err(error) => errors.push(error),
             }
         }
+        // `global COUNT` in a helper: a constant of this file, which it sets.
+        let mut globals = Vec::new();
+        for top in &tops {
+            if let Top::Function(func) = top {
+                statements::global_names(&func.body, &mut globals);
+            }
+        }
+        for (name, at) in &globals {
+            let own = tops.iter().any(|top| matches!(top, Top::Constant { name: constant, .. } if constant == name));
+            if !own {
+                errors.push(CompileError::new(
+                    ErrorKind::HelperStatement {
+                        found: "a `global` name that is not a constant set at the top of this file: set `NAME = ...` there first",
+                    },
+                    *at,
+                ));
+            }
+        }
         let mut definitions = Vec::new();
         for ((top, value), at) in tops.iter().zip(values).zip(first) {
             match (top, value) {
                 (Top::Constant { .. }, Some(value)) => {
-                    definitions.push(Definition::Constant { name: signatures[at].name.clone(), value });
+                    let name = signatures[at].name.clone();
+                    let changes = globals.iter().any(|(global, _)| *global == name);
+                    definitions.push(Definition::Constant { name, value, changes });
                 }
                 (Top::Function(func), _) => match analyser().helper(func, &signatures[at]) {
                     Ok(helper) => definitions.push(helper),
@@ -652,6 +683,9 @@ struct Analyser<'a> {
     in_helper: bool,
     /// In a helper, the lists, dicts and sets it made itself, which it may change.
     owned: Vec<(String, statements::Made)>,
+    /// The functions a helper defines inside itself, and their parameters,
+    /// innermost last.
+    nested: Vec<(String, std::rc::Rc<Vec<Param>>)>,
     /// How many of `locals`, from the first, are a helper's own parameters
     /// and variables, which `:=` may set. None outside a helper's body.
     assignable: usize,
@@ -677,6 +711,7 @@ impl<'a> Analyser<'a> {
             waiting: &[],
             in_helper: false,
             owned: Vec::new(),
+            nested: Vec::new(),
             assignable: 0,
         }
     }
@@ -792,6 +827,15 @@ impl<'a> Analyser<'a> {
         let mut inner = self.clone();
         inner.locals.push((name.to_string(), kind));
         inner
+    }
+
+    /// The parameters of the function a helper defined inside itself by
+    /// this name, when that is what the name is here.
+    fn nested_function(&self, name: &str) -> Option<std::rc::Rc<Vec<Param>>> {
+        if self.local(name) != Some(LocalKind::Function) {
+            return None;
+        }
+        self.nested.iter().rev().find(|(nested, _)| nested == name).map(|(_, params)| params.clone())
     }
 
     fn local(&self, name: &str) -> Option<LocalKind> {

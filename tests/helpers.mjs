@@ -8,6 +8,13 @@
 //     node tests/helpers.mjs
 import { existsSync, readFileSync } from "node:fs";
 
+// Browsers from before 2025 lack iterator helpers (`.map` on a generator);
+// without them here, a runtime that leans on them fails.
+const iterators = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+for (const name of ["map", "filter", "take", "drop", "flatMap", "reduce", "toArray", "forEach", "some", "every", "find"]) {
+  delete iterators[name];
+}
+
 const root = new URL("..", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const oracle = JSON.parse(read("tests/fixtures/data/helpers-oracle.json"));

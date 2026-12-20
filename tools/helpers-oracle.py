@@ -101,6 +101,27 @@ CASES = [
     ("formatting", ["Ann", 1234.5]), ("formatting", ["it's", 7]),
     ("keyword_calls", [["pear", "fig", "banana"]]), ("keyword_calls", [[]]), ("empty_max", []),
     ("dict_builtin", [[["a", 1], ["b", 2]]]), ("dict_builtin", [[["a", 1, 2]]]), ("dict_builtin", [5]),
+    # Loop else, assert, match, *args, generators, nested functions, global,
+    # with suppress, try with else, and grouping.
+    ("find_index", [["a", "b"], "b"]), ("find_index", [["a"], "z"]), ("find_index", [[], "z"]),
+    ("smallest_factor", [91]), ("smallest_factor", [13]), ("smallest_factor", [1]),
+    ("rows_until_negative", [[[1, 2], [3, -1, 4], [], [5]]]),
+    ("checked", [2, "no"]), ("checked", [0, "must be positive"]), ("checked", [5, ""]),
+    ("shape", [None]), ("shape", [True]), ("shape", [0]), ("shape", [1]), ("shape", [-4]), ("shape", [7]),
+    ("shape", [2.5]), ("shape", [""]), ("shape", ["hi"]), ("shape", [[]]), ("shape", [["x"]]),
+    ("shape", [["cmd", "a", "b"]]), ("shape", [["cmd"]]), ("shape", [[1, 2]]), ("shape", [[1, 2, 3, 4]]),
+    ("shape", [{"type": "point", "x": 1, "y": 2}]), ("shape", [{"type": "point", "x": 1}]),
+    ("shape", [{"type": "box", "w": 1, "h": 2}]), ("shape", [{}]), ("shape", [{"a": 1}]),
+    ("pair_or_not", [[1, 2]]), ("pair_or_not", [[1, 2, 3]]), ("pair_or_not", [[]]), ("pairs_and_strings", []),
+    ("item_kinds", []),
+    ("positional_only", []), ("gathered", [[7, 8], {"c": 3}]), ("gathered", [[], {}]),
+    ("generator_use", [[1, 2, 3]]), ("generator_use", [[]]), ("iter_kinds", ["ab", {"k": 1}]), ("generator_values", []), ("resume_after_break", [[1, 2, 3, 4]]), ("resume_after_break", [[1]]), ("short_circuits", []), ("generator_builtins", []), ("generator_len", []), ("next_of_empty", []), ("next_of_list", [[1]]),
+    ("ticks", []), ("counter_demo", [3]), ("counter_demo", [0]),
+    ("quiet_ints", [["1", "x", "3"]]), ("quiet_lookup", [[1, 2], 1]), ("quiet_lookup", [[1, 2], 5]),
+    ("quiet_lookup", [{"a": 1}, "a"]), ("quiet_lookup", [{"a": 1}, "b"]), ("quiet_lookup", [[1], "a"]),
+    ("try_else", ["4"]), ("try_else", ["x"]),
+    ("else_raises", ["0"]), ("else_raises", ["x"]), ("else_raises", ["5"]),
+    ("group_words", [["apple", "avocado", "bean", "beet", "fig"]]), ("group_words", [[]]),
 ]
 
 

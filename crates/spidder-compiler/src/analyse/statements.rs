@@ -32,6 +32,8 @@ pub(super) const ERRORS: &[&str] = &[
     "NotImplementedError",
     "NameError",
     "UnboundLocalError",
+    "AssertionError",
+    "StopIteration",
 ];
 
 /// A list or dict a helper made itself, so it may change it in place.
@@ -75,13 +77,19 @@ const SET_CHANGES: &[(&str, usize, usize)] =
     &[("add", 1, 1), ("discard", 1, 1), ("remove", 1, 1), ("update", 1, 1), ("clear", 0, 0)];
 
 /// What is known about the body being read.
-struct Body {
+pub(super) struct Body {
     /// Every name the body assigns: its local variables.
-    locals: Vec<String>,
+    pub(super) locals: Vec<String>,
     /// The locals whose every assignment makes a new list, or a new dict.
     made: BTreeMap<String, Made>,
-    /// How many loops, and `except` clauses, the statement read is inside.
-    loops: usize,
+    /// Of those, the dicts whose every value is new too, so a value in one
+    /// may be changed: `groups[key].append(x)`.
+    deep: BTreeSet<String>,
+    /// The loops the statement read is inside, innermost last: each one's
+    /// label, when it has an `else`. And how many `except` clauses.
+    loops: Vec<Option<u32>>,
+    /// Labels given out so far, for loops with an `else`.
+    pub(super) labels: u32,
     excepts: usize,
     /// Whether it is a test's body, whose statements say where they are.
     test: bool,
@@ -90,10 +98,10 @@ struct Body {
 /// Whether a point in the body can be reached, and which locals are
 /// certainly set there.
 #[derive(Debug, Clone)]
-struct Flow {
+pub(super) struct Flow {
     /// False after `return`, `raise`, `break` or `continue`.
     reachable: bool,
-    assigned: BTreeSet<String>,
+    pub(super) assigned: BTreeSet<String>,
 }
 
 impl Flow {
@@ -118,6 +126,9 @@ type Found = Result<Statement, CompileError>;
 const KEPT_GENERATOR: &str =
     "a generator expression kept in a name: spidder makes its whole list at once, so write a list comprehension, `[...]`";
 
+/// A loop's body, its `else`, and the label a `break` leaves both by.
+type LoopParts = (Vec<Statement>, Vec<Statement>, Option<u32>);
+
 impl<'a> Analyser<'a> {
     /// Read a helper's body. Its parameters are already in scope; its locals
     /// are put in scope here, before any statement is read, as Python does.
@@ -131,10 +142,27 @@ impl<'a> Analyser<'a> {
         bound_names(&func.body, &mut locals);
         walrus_names(&func.body, &mut locals);
         locals.retain(|name| !params.contains(name));
+        // `nonlocal x` and `global X`: names of an outer scope, set from here.
+        let mut outer = Vec::new();
+        declared_outer(&func.body, &mut outer);
+        locals.retain(|name| !outer.contains(name));
+        let mut defined = Vec::new();
+        nested_defs(&func.body, &mut defined);
         let recorders = if self.in_test { self.recorders(&func.body) } else { Vec::new() };
         for name in &locals {
-            let kind = if recorders.contains(name) { LocalKind::Recorder } else { LocalKind::Value };
+            let kind = if recorders.contains(name) {
+                LocalKind::Recorder
+            } else if defined.iter().any(|def| def.name.as_str() == name) {
+                LocalKind::Function
+            } else {
+                LocalKind::Value
+            };
             self.locals.push((name.clone(), kind));
+        }
+        // A function defined inside: its parameters, its defaults read here.
+        for def in &defined {
+            let params = signature::helper_params(def, &self)?;
+            self.nested.push((def.name.to_string(), std::rc::Rc::new(params)));
         }
         self.assignable = self.locals.len();
         // `counts = Counter(words)` and `d = dict(pairs)` make a dict too.
@@ -144,11 +172,12 @@ impl<'a> Analyser<'a> {
                     && !self.builtin_yields("dict"))
         };
         let made = made_here(&func.body, &locals, &makes_dict);
+        let deep = deep_owned(&func.body, &made);
         // A value of its own a helper may change where a value is read:
         // `return stack.pop()`.
         self.owned = made.iter().map(|(name, made)| (name.clone(), *made)).collect();
         self.in_helper = true;
-        let mut body = Body { locals, made, loops: 0, excepts: 0, test: self.in_test };
+        let mut body = Body { locals, made, deep, loops: Vec::new(), labels: 0, excepts: 0, test: self.in_test };
         let mut flow = Flow { reachable: true, assigned: BTreeSet::new() };
         // A docstring first is documentation, not a statement.
         let statements = match func.body.split_first() {
@@ -160,7 +189,7 @@ impl<'a> Analyser<'a> {
         Ok((body.locals, statements))
     }
 
-    fn block(&self, stmts: &[Stmt], body: &mut Body, flow: &mut Flow) -> Result<Vec<Statement>, CompileError> {
+    pub(super) fn block(&self, stmts: &[Stmt], body: &mut Body, flow: &mut Flow) -> Result<Vec<Statement>, CompileError> {
         let mut out = Vec::new();
         for stmt in stmts {
             if let Some(statement) = self.statement(stmt, body, flow)? {
@@ -180,6 +209,20 @@ impl<'a> Analyser<'a> {
         let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
         let statement = match stmt {
             Stmt::Pass(_) => return Ok(None),
+            // `yield x` and `yield from xs`: the helper is a generator.
+            Stmt::Expr(line) if matches!(line.value.as_ref(), PyExpr::Yield(_) | PyExpr::YieldFrom(_)) => {
+                if body.test {
+                    return bad("`yield` in a test");
+                }
+                match line.value.as_ref() {
+                    PyExpr::Yield(item) => {
+                        let value = item.value.as_deref().map(|value| self.value(value, body, flow)).transpose()?;
+                        Statement::Yield(value.unwrap_or(Expr::None))
+                    }
+                    PyExpr::YieldFrom(from) => Statement::YieldFrom(self.value(&from.value, body, flow)?),
+                    _ => unreachable!("checked"),
+                }
+            }
             Stmt::Expr(line) => self.change_call(&line.value, body, flow)?,
             Stmt::Assign(assign) => self.assign(assign, body, flow)?,
             Stmt::AnnAssign(assign) => match (assign.target.as_ref(), assign.value.as_deref()) {
@@ -199,23 +242,17 @@ impl<'a> Analyser<'a> {
             Stmt::If(stmt_if) => self.if_chain(&stmt_if.test, &stmt_if.body, &stmt_if.elif_else_clauses, body, flow)?,
             Stmt::For(stmt_for) => self.for_loop(stmt_for, body, flow)?,
             Stmt::While(stmt_while) => {
-                if !stmt_while.orelse.is_empty() {
-                    return bad("an `else` on a loop");
-                }
                 let test = self.test(&stmt_while.test, body, flow)?;
-                let mut inside = flow.clone();
-                body.loops += 1;
-                let statements = self.block(&stmt_while.body, body, &mut inside);
-                body.loops -= 1;
-                // The loop may run no times, so what it sets is not certain after it.
-                Statement::While { test, body: statements? }
+                let (statements, otherwise, label) =
+                    self.loop_body(&stmt_while.body, &stmt_while.orelse, body, flow, flow)?;
+                Statement::While { test, body: statements, otherwise, label }
             }
             Stmt::Break(_) | Stmt::Continue(_) => {
-                if body.loops == 0 {
+                let Some(&label) = body.loops.last() else {
                     return bad("`break` or `continue` outside a loop");
-                }
+                };
                 flow.reachable = false;
-                if matches!(stmt, Stmt::Break(_)) { Statement::Break } else { Statement::Continue }
+                if matches!(stmt, Stmt::Break(_)) { Statement::Break(label) } else { Statement::Continue }
             }
             Stmt::Return(ret) => {
                 let value = match ret.value.as_deref() {
@@ -236,12 +273,43 @@ impl<'a> Analyser<'a> {
                 let at = self.value(&subscript.slice, body, flow)?;
                 Statement::Change { target, change: Change::DeleteItem(at) }
             }
-            Stmt::FunctionDef(_) => return bad("a function inside a function: define it at the top of the file"),
+            Stmt::FunctionDef(def) => {
+                if def.is_async {
+                    return bad("an `async def` inside a function");
+                }
+                if !def.decorator_list.is_empty() {
+                    return bad("a decorator on a function inside a function");
+                }
+                let name = def.name.to_string();
+                let params = self.nested_function(&name).expect("every def inside is registered");
+                let mut inner = self.clone();
+                for param in params.iter() {
+                    inner.locals.push((param.name.clone(), LocalKind::Value));
+                }
+                let names: Vec<String> = params.iter().map(|param| param.name.clone()).collect();
+                let (locals, statements) = inner.helper_body(def, &names)?;
+                flow.assigned.insert(name.clone());
+                let params = params.iter().map(|param| (param.name.clone(), param.default.clone())).collect();
+                Statement::Function { name, params, locals, body: statements }
+            }
+            // Their names were taken off the locals: what remains is to check them.
+            Stmt::Nonlocal(nonlocal) => {
+                for name in &nonlocal.names {
+                    if !matches!(self.local(name.as_str()), Some(LocalKind::Value | LocalKind::Function)) {
+                        return Err(CompileError::new(
+                            ErrorKind::HelperStatement { found: "a `nonlocal` name no function around it has: set it there first" },
+                            name.range().start(),
+                        ));
+                    }
+                }
+                return Ok(None);
+            }
             Stmt::ClassDef(_) => return bad("a class"),
             Stmt::Import(_) | Stmt::ImportFrom(_) => return bad("an import: import at the top of the file"),
-            Stmt::Global(_) | Stmt::Nonlocal(_) => return bad("`global` or `nonlocal`: return the new value instead"),
-            Stmt::With(_) => return bad("a `with` block"),
-            Stmt::Match(_) => return bad("a `match` statement: use `if` and `elif`"),
+            // A constant of this file, checked where the file's constants are.
+            Stmt::Global(_) => return Ok(None),
+            Stmt::With(with) => self.with_block(with, body, flow)?,
+            Stmt::Match(stmt_match) => self.match_statement(stmt_match, body, flow)?,
             Stmt::Assert(assert) if self.in_test => {
                 let check = match assert.test.as_ref() {
                     // `assert a == b`: both sides shown if it fails.
@@ -255,10 +323,17 @@ impl<'a> Analyser<'a> {
                 let message = assert.msg.as_deref().map(|message| self.value(message, body, flow)).transpose()?;
                 self.assertion(check, message)
             }
-            Stmt::Assert(_) if self.test_file => {
-                return bad("`assert` outside a test: assert in the test, `def test_...():`, or raise an error");
+            // Outside a test, Python's `assert`: an `AssertionError` with the
+            // message, if any, when the test is false.
+            Stmt::Assert(assert) => {
+                let test = self.test(&assert.test, body, flow)?;
+                let message = match assert.msg.as_deref() {
+                    Some(message) => Expr::Call { function: "str".into(), args: vec![self.value(message, body, flow)?] },
+                    None => Expr::Str(String::new()),
+                };
+                let raise = Statement::Raise(Some(Raised { name: "AssertionError".into(), message }));
+                Statement::If { test: Expr::Not(Box::new(test)), then: vec![raise], otherwise: Vec::new() }
             }
-            Stmt::Assert(_) => return bad("`assert`: raise an error instead, `if not ok: raise ValueError(\"...\")`"),
             _ => return bad("this statement"),
         };
         Ok(Some(statement))
@@ -268,14 +343,14 @@ impl<'a> Analyser<'a> {
 
     /// An expression, with each read of a local that might not be set yet
     /// guarded, so it raises `UnboundLocalError` as Python does.
-    fn value(&self, expr: &PyExpr, body: &Body, flow: &Flow) -> Result<Expr, CompileError> {
+    pub(super) fn value(&self, expr: &PyExpr, body: &Body, flow: &Flow) -> Result<Expr, CompileError> {
         let value = self.expr(expr)?;
         testing::check_waits(&value)?;
         Ok(self.guarded(value, body, flow))
     }
 
     /// The test of an `if` or `while`, with Python's truthiness.
-    fn test(&self, expr: &PyExpr, body: &Body, flow: &Flow) -> Result<Expr, CompileError> {
+    pub(super) fn test(&self, expr: &PyExpr, body: &Body, flow: &Flow) -> Result<Expr, CompileError> {
         let test = self.expr(expr)?;
         testing::check_waits(&test)?;
         Ok(self.guarded(self.truthy(test), body, flow))
@@ -405,6 +480,14 @@ impl<'a> Analyser<'a> {
         // A JavaScript function, called for what it does; in a test, the test
         // runtime: `click(button)`, or `screen.find(...)` to say it is there.
         if self.js_of(call).is_some() || self.is_testing_call(line) {
+            return Ok(Statement::Call(self.value(line, body, flow)?));
+        }
+        // `check(order)` or `bump()`: a helper, or a function defined inside
+        // this one, called for what it does: it may raise, print or set a
+        // `nonlocal`.
+        let own_function =
+            matches!(call.func.as_ref(), PyExpr::Name(name) if self.nested_function(name.id.as_str()).is_some());
+        if own_function || self.helper_of(call).is_some() {
             return Ok(Statement::Call(self.value(line, body, flow)?));
         }
         // `print(...)`, called for what it writes to the console.
@@ -595,10 +678,25 @@ impl<'a> Analyser<'a> {
         body: &Body,
         flow: &Flow,
     ) -> Result<(Expr, Made), CompileError> {
+        // `groups[key]` or `groups.setdefault(key, [])`, of a dict whose
+        // every value this function made.
+        let inside = match target {
+            PyExpr::Subscript(subscript) => Some(subscript.value.as_ref()),
+            PyExpr::Call(call) => match call.func.as_ref() {
+                PyExpr::Attribute(attribute) if attribute.attr.as_str() == "setdefault" => Some(attribute.value.as_ref()),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(PyExpr::Name(dict)) = inside
+            && body.deep.contains(dict.id.as_str())
+        {
+            return Ok((self.value(target, body, flow)?, hint.unwrap_or(Made::List)));
+        }
         let PyExpr::Name(name) = target else {
             return Err(CompileError::new(
                 ErrorKind::HelperStatement {
-                    found: "a change to part of a value: change a list or dict this function made, by its name",
+                    found: "a change to part of a value: change a list or dict this function made, by its name, or a value in a dict it filled with new values only, `groups.setdefault(key, []).append(x)`",
                 },
                 target.range().start(),
             ));
@@ -652,9 +750,6 @@ impl<'a> Analyser<'a> {
         if stmt.is_async {
             return bad("`async for`");
         }
-        if !stmt.orelse.is_empty() {
-            return bad("an `else` on a loop");
-        }
         let (var, unpack, shape) = match target(&stmt.target) {
             Some(Target::Name(name)) => (name, Vec::new(), None),
             Some(Target::Names(names)) => (String::new(), names, None),
@@ -666,7 +761,7 @@ impl<'a> Analyser<'a> {
         testing::check_waits(&source)?;
         let source = match shape {
             Some(shape) => Expr::Call { function: "pyDestructureAll".into(), args: vec![source, shape] },
-            None => self.iterable(source),
+            None => self.loop_source(source),
         };
         let source = self.guarded(source, body, flow);
         let mut inside = flow.clone();
@@ -674,11 +769,36 @@ impl<'a> Analyser<'a> {
             inside.assigned.insert(var.clone());
         }
         inside.assigned.extend(unpack.iter().cloned());
-        body.loops += 1;
-        let statements = self.block(&stmt.body, body, &mut inside);
-        body.loops -= 1;
-        // The loop may run no times, so what it sets is not certain after it.
-        Ok(Statement::For { var, unpack, source, body: statements? })
+        let (statements, otherwise, label) = self.loop_body(&stmt.body, &stmt.orelse, body, &inside, flow)?;
+        Ok(Statement::For { var, unpack, source, body: statements, otherwise, label })
+    }
+
+    /// A loop's body, and its `else`, run when the loop ends without a
+    /// `break`. `start` is what is certain as the body starts, and `before`
+    /// as the loop starts: the loop may run no times, so the `else` is sure
+    /// of no more than that. What either sets is not certain after the loop.
+    fn loop_body(
+        &self,
+        stmts: &[Stmt],
+        orelse: &[Stmt],
+        body: &mut Body,
+        start: &Flow,
+        before: &Flow,
+    ) -> Result<LoopParts, CompileError> {
+        let label = if orelse.is_empty() {
+            None
+        } else {
+            body.labels += 1;
+            Some(body.labels)
+        };
+        let mut inside = start.clone();
+        body.loops.push(label);
+        let statements = self.block(stmts, body, &mut inside);
+        body.loops.pop();
+        let statements = statements?;
+        let mut after = before.clone();
+        let otherwise = self.block(orelse, body, &mut after)?;
+        Ok((statements, otherwise, label))
     }
 
     fn raise(&self, raise: &ast::StmtRaise, body: &mut Body, flow: &mut Flow) -> Found {
@@ -714,18 +834,72 @@ impl<'a> Analyser<'a> {
         Ok(Statement::Raise(raised))
     }
 
+    /// `with suppress(KeyError, ValueError): ...`: the block, those errors
+    /// stopped at its end, as a `try` that catches them and does nothing.
+    fn with_block(&self, with: &ast::StmtWith, body: &mut Body, flow: &mut Flow) -> Found {
+        let at = with.range().start();
+        let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
+        if with.is_async {
+            return bad("`async with`");
+        }
+        let mut catches = Vec::new();
+        for item in &with.items {
+            let suppress = match &item.context_expr {
+                PyExpr::Call(call) if self.library_function(call).is_some_and(|function| function.runtime == "pySuppress") => call,
+                _ => {
+                    return bad(
+                        "this `with`: spidder knows `with suppress(...)`, from `contextlib`; a context manager of your own needs a class",
+                    );
+                }
+            };
+            if item.optional_vars.is_some() {
+                return bad("`with suppress(...) as ...`: it gives nothing to name");
+            }
+            for error in suppress.arguments.args.iter() {
+                match error {
+                    _ if self.library_error(error).is_some() => {
+                        catches.push(self.library_error(error).expect("checked").to_string());
+                    }
+                    PyExpr::Name(name) => catches.push(error_name(name.id.as_str(), error.range().start())?),
+                    other => {
+                        return Err(CompileError::new(
+                            ErrorKind::HelperStatement { found: "this error in `suppress(...)`: name it, `suppress(KeyError)`" },
+                            other.range().start(),
+                        ));
+                    }
+                }
+            }
+        }
+        // An error may stop the block on any line: only what was set before
+        // it is certain after it.
+        let mut inside = flow.clone();
+        let statements = self.block(&with.body, body, &mut inside)?;
+        if catches.is_empty() {
+            // `suppress()` stops nothing.
+            *flow = inside;
+            return Ok(Statement::Block(statements));
+        }
+        let handler = Except { catches, name: None, body: Vec::new() };
+        Ok(Statement::Try { body: statements, handlers: vec![handler], finally: Vec::new(), otherwise: Vec::new(), label: None })
+    }
+
     fn try_statement(&self, stmt: &ast::StmtTry, body: &mut Body, flow: &mut Flow) -> Found {
         let at = stmt.range().start();
         let bad = |found: &'static str| Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
         if stmt.is_star {
             return bad("`except*`");
         }
-        if !stmt.orelse.is_empty() {
-            return bad("an `else` on a `try`: put its lines at the end of the `try` block");
-        }
         let before = flow.clone();
         let mut after = flow.clone();
         let try_body = self.block(&stmt.body, body, &mut after)?;
+        // `else`: after the body, when it raised nothing.
+        let label = if stmt.orelse.is_empty() {
+            None
+        } else {
+            body.labels += 1;
+            Some(body.labels)
+        };
+        let otherwise = self.block(&stmt.orelse, body, &mut after)?;
 
         let mut handlers = Vec::new();
         for (index, handler) in stmt.handlers.iter().enumerate() {
@@ -790,7 +964,7 @@ impl<'a> Analyser<'a> {
             statements
         };
         *flow = after;
-        Ok(Statement::Try { body: try_body, handlers, finally })
+        Ok(Statement::Try { body: try_body, handlers, finally, otherwise, label })
     }
 }
 
@@ -848,6 +1022,7 @@ fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
             Stmt::AnnAssign(assign) => targets(&assign.target, &mut found),
             Stmt::AugAssign(aug) => targets(&aug.target, &mut found),
             Stmt::For(stmt_for) => targets(&stmt_for.target, &mut found),
+            Stmt::FunctionDef(def) => found.push(def.name.as_str()),
             _ => {}
         }
         for name in found {
@@ -860,8 +1035,24 @@ fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
                     bound_names(&clause.body, out);
                 }
             }
-            Stmt::For(stmt_for) => bound_names(&stmt_for.body, out),
-            Stmt::While(stmt_while) => bound_names(&stmt_while.body, out),
+            Stmt::For(stmt_for) => {
+                bound_names(&stmt_for.body, out);
+                bound_names(&stmt_for.orelse, out);
+            }
+            Stmt::While(stmt_while) => {
+                bound_names(&stmt_while.body, out);
+                bound_names(&stmt_while.orelse, out);
+            }
+            Stmt::Match(stmt_match) => {
+                for case in &stmt_match.cases {
+                    let mut captured = Vec::new();
+                    pattern_names(&case.pattern, &mut captured);
+                    for name in captured {
+                        add(&name, out);
+                    }
+                    bound_names(&case.body, out);
+                }
+            }
             Stmt::Try(stmt_try) => {
                 bound_names(&stmt_try.body, out);
                 for handler in &stmt_try.handlers {
@@ -874,6 +1065,104 @@ fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
                 bound_names(&stmt_try.finalbody, out);
             }
             _ => {}
+        }
+    }
+}
+
+/// The blocks of statements inside `stmt`, not counting a function's own:
+/// an `if`'s, a loop's, a `try`'s, a `match`'s, a `with`'s.
+fn nested_blocks(stmt: &Stmt) -> Vec<&[Stmt]> {
+    match stmt {
+        Stmt::If(stmt_if) => {
+            let mut blocks = vec![stmt_if.body.as_slice()];
+            blocks.extend(stmt_if.elif_else_clauses.iter().map(|clause| clause.body.as_slice()));
+            blocks
+        }
+        Stmt::For(stmt_for) => vec![&stmt_for.body, &stmt_for.orelse],
+        Stmt::While(stmt_while) => vec![&stmt_while.body, &stmt_while.orelse],
+        Stmt::Try(stmt_try) => {
+            let mut blocks = vec![stmt_try.body.as_slice(), &stmt_try.orelse, &stmt_try.finalbody];
+            for handler in &stmt_try.handlers {
+                let ast::ExceptHandler::ExceptHandler(handler) = handler;
+                blocks.push(&handler.body);
+            }
+            blocks
+        }
+        Stmt::Match(stmt_match) => stmt_match.cases.iter().map(|case| case.body.as_slice()).collect(),
+        Stmt::With(with) => vec![&with.body],
+        _ => Vec::new(),
+    }
+}
+
+/// The functions a function defines inside itself, at any depth of its
+/// blocks but not inside each other.
+fn nested_defs<'s>(stmts: &'s [Stmt], out: &mut Vec<&'s ast::StmtFunctionDef>) {
+    for stmt in stmts {
+        if let Stmt::FunctionDef(def) = stmt {
+            out.push(def);
+        }
+        for block in nested_blocks(stmt) {
+            nested_defs(block, out);
+        }
+    }
+}
+
+/// The names `global` declares anywhere in a function, the functions it
+/// defines inside itself included, and where.
+pub(super) fn global_names(stmts: &[Stmt], out: &mut Vec<(String, TextSize)>) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Global(global) => {
+                out.extend(global.names.iter().map(|name| (name.to_string(), name.range().start())));
+            }
+            Stmt::FunctionDef(def) => global_names(&def.body, out),
+            _ => {}
+        }
+        for block in nested_blocks(stmt) {
+            global_names(block, out);
+        }
+    }
+}
+
+/// The names a function declares `nonlocal` or `global`: not its own.
+fn declared_outer(stmts: &[Stmt], out: &mut Vec<String>) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Nonlocal(nonlocal) => out.extend(nonlocal.names.iter().map(ToString::to_string)),
+            Stmt::Global(global) => out.extend(global.names.iter().map(ToString::to_string)),
+            _ => {}
+        }
+        for block in nested_blocks(stmt) {
+            declared_outer(block, out);
+        }
+    }
+}
+
+/// The names a `case` pattern binds: `x`, `*rest`, `**rest` and `as` names.
+pub(super) fn pattern_names(pattern: &ast::Pattern, out: &mut Vec<String>) {
+    let add = |name: &ast::Identifier| {
+        if !out.iter().any(|known| known == name.as_str()) {
+            out.push(name.to_string());
+        }
+    };
+    match pattern {
+        ast::Pattern::MatchValue(_) | ast::Pattern::MatchSingleton(_) => {}
+        ast::Pattern::MatchStar(star) => star.name.iter().for_each(add),
+        ast::Pattern::MatchAs(matched) => {
+            matched.name.iter().for_each(add);
+            if let Some(inner) = &matched.pattern {
+                pattern_names(inner, out);
+            }
+        }
+        ast::Pattern::MatchMapping(mapping) => {
+            mapping.rest.iter().for_each(add);
+            mapping.patterns.iter().for_each(|inner| pattern_names(inner, out));
+        }
+        ast::Pattern::MatchSequence(sequence) => sequence.patterns.iter().for_each(|inner| pattern_names(inner, out)),
+        ast::Pattern::MatchOr(or) => or.patterns.iter().for_each(|inner| pattern_names(inner, out)),
+        ast::Pattern::MatchClass(class) => {
+            class.arguments.patterns.iter().for_each(|inner| pattern_names(inner, out));
+            class.arguments.keywords.iter().for_each(|keyword| pattern_names(&keyword.pattern, out));
         }
     }
 }
@@ -951,6 +1240,17 @@ fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCa
                         note(&name, None, seen);
                     }
                     walk(&stmt_for.body, seen, makes_dict);
+                    walk(&stmt_for.orelse, seen, makes_dict);
+                }
+                Stmt::Match(stmt_match) => {
+                    for case in &stmt_match.cases {
+                        let mut captured = Vec::new();
+                        pattern_names(&case.pattern, &mut captured);
+                        for name in captured {
+                            note(&name, None, seen);
+                        }
+                        walk(&case.body, seen, makes_dict);
+                    }
                 }
                 Stmt::If(stmt_if) => {
                     walk(&stmt_if.body, seen, makes_dict);
@@ -958,7 +1258,10 @@ fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCa
                         walk(&clause.body, seen, makes_dict);
                     }
                 }
-                Stmt::While(stmt_while) => walk(&stmt_while.body, seen, makes_dict),
+                Stmt::While(stmt_while) => {
+                    walk(&stmt_while.body, seen, makes_dict);
+                    walk(&stmt_while.orelse, seen, makes_dict);
+                }
                 Stmt::Try(stmt_try) => {
                     walk(&stmt_try.body, seen, makes_dict);
                     for handler in &stmt_try.handlers {
@@ -995,6 +1298,105 @@ fn collect_names(target: &PyExpr, found: &mut Vec<String>) {
 }
 
 /// Whether a value is certainly a new list or dict: one nothing else holds.
+/// The dicts a function made whose every value it made too: each is made
+/// empty, or of new values (`{}`, `{"a": []}`, `defaultdict(list)`), and
+/// every value later put in it is new or one of its own lists, dicts or
+/// sets. A value in one of them is the function's own, so it may change.
+fn deep_owned(stmts: &[Stmt], made: &BTreeMap<String, Made>) -> BTreeSet<String> {
+    use ruff_python_ast::visitor::{self, Visitor};
+    let own = |value: &PyExpr| -> bool {
+        match value {
+            PyExpr::Name(name) => made.contains_key(name.id.as_str()),
+            PyExpr::List(list) => list.elts.is_empty(),
+            PyExpr::Dict(dict) => dict.items.is_empty(),
+            PyExpr::Set(_) | PyExpr::ListComp(_) | PyExpr::SetComp(_) | PyExpr::DictComp(_) => true,
+            PyExpr::Call(call) => matches!(call.func.as_ref(), PyExpr::Name(name)
+                if matches!(name.id.as_str(), "list" | "dict" | "set" | "sorted") ),
+            other => fresh(other, &|_| false).is_some(),
+        }
+    };
+    // How each dict is made.
+    struct Filling<'m, F: Fn(&PyExpr) -> bool> {
+        own: &'m F,
+        candidates: BTreeMap<String, bool>,
+    }
+    impl<'a, F: Fn(&PyExpr) -> bool> Visitor<'a> for Filling<'_, F> {
+        fn visit_stmt(&mut self, stmt: &'a Stmt) {
+            match stmt {
+                Stmt::FunctionDef(_) | Stmt::ClassDef(_) => return,
+                Stmt::Assign(assign) => {
+                    for target in &assign.targets {
+                        match target {
+                            PyExpr::Name(name) => {
+                                let made_of_own = match assign.value.as_ref() {
+                                    PyExpr::Dict(dict) => dict.items.iter().all(|item| item.key.is_some() && (self.own)(&item.value)),
+                                    PyExpr::DictComp(comp) => (self.own)(&comp.value),
+                                    PyExpr::Call(call) => match (call.func.as_ref(), call.arguments.args.as_ref()) {
+                                        (PyExpr::Name(name), []) => name.id.as_str() == "dict" && call.arguments.keywords.is_empty(),
+                                        // `defaultdict(list)`: each missing value made new.
+                                        (PyExpr::Name(name), [PyExpr::Name(factory)]) => {
+                                            name.id.as_str() == "defaultdict"
+                                                && matches!(factory.id.as_str(), "list" | "dict" | "set")
+                                        }
+                                        _ => false,
+                                    },
+                                    _ => false,
+                                };
+                                let entry = self.candidates.entry(name.id.to_string()).or_insert(true);
+                                *entry &= made_of_own;
+                            }
+                            // `groups[key] = value`: the value must be new.
+                            PyExpr::Subscript(subscript) => {
+                                if let PyExpr::Name(name) = subscript.value.as_ref()
+                                    && !(self.own)(&assign.value)
+                                {
+                                    self.candidates.insert(name.id.to_string(), false);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Stmt::AugAssign(aug) => {
+                    if let PyExpr::Name(name) = aug.target.as_ref() {
+                        self.candidates.insert(name.id.to_string(), false);
+                    }
+                }
+                _ => {}
+            }
+            visitor::walk_stmt(self, stmt);
+        }
+        fn visit_expr(&mut self, expr: &'a PyExpr) {
+            // `groups.update(other)`, `groups.setdefault(key, value)` of a value not new.
+            if let PyExpr::Call(call) = expr
+                && let PyExpr::Attribute(attribute) = call.func.as_ref()
+                && let PyExpr::Name(name) = attribute.value.as_ref()
+            {
+                let taints = match attribute.attr.as_str() {
+                    "update" | "__setitem__" => true,
+                    "setdefault" => call.arguments.args.get(1).is_some_and(|value| !(self.own)(value)),
+                    _ => false,
+                };
+                if taints {
+                    self.candidates.insert(name.id.to_string(), false);
+                }
+            }
+            if !matches!(expr, PyExpr::Lambda(_)) {
+                visitor::walk_expr(self, expr);
+            }
+        }
+    }
+    let mut seen = Filling { own: &own, candidates: BTreeMap::new() };
+    for stmt in stmts {
+        seen.visit_stmt(stmt);
+    }
+    seen.candidates
+        .into_iter()
+        .filter(|(name, all_own)| *all_own && made.get(name) == Some(&Made::Dict))
+        .map(|(name, _)| name)
+        .collect()
+}
+
 /// `mine.copy()` of a list, dict or set this function made: another of its own.
 fn copied(value: &PyExpr, seen: &BTreeMap<String, Option<Made>>) -> Option<Made> {
     let PyExpr::Call(call) = value else { return None };

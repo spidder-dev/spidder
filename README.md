@@ -476,8 +476,9 @@ value is updated anyway. Methods and inheritance are not supported yet; a
 helper that takes the record does what a method would.
 
 A helper is plain Python, run each time it is called: `if`/`elif`/`else`,
-`for` and `while` with `break` and `continue`, `try`/`except`/`finally`,
-`raise`, any number of `return`s, `x += 1`, and `a, b = b, a + b`:
+`for` and `while` with `break`, `continue` and `else`,
+`try`/`except`/`else`/`finally`, `raise`, `assert`, any number of
+`return`s, `x += 1`, and `a, b = b, a + b`:
 
 ```python
 def summary(orders):
@@ -505,6 +506,38 @@ changing it is a compile error that says to change a copy:
 `except ValueError as e` gives the message as `e`. Calls to a helper are
 checked like component calls, and a live value passed to it stays live:
 `p(money(price))` updates when `price` changes.
+
+A list in a dict the helper filled with new values only is its own too, so
+grouping works as in Python:
+
+```python
+def by_letter(words):
+    groups = {}
+    for word in words:
+        groups.setdefault(word[0], []).append(word)
+    return groups
+```
+
+and so does `counts[key].append(x)` on a `defaultdict(list)` it made.
+
+Helpers also take:
+
+- **`match`**, with values, `None`/`True`/`False`, sequences
+  (`case [first, *rest]:`, never a `str`), mappings
+  (`case {"type": kind, **others}:`, string keys), classes
+  (`case int(n):`, `case Point(x=0, y=y):` for a `@dataclass`), `|`,
+  `as`, `_` and `if` guards;
+- **`*args`, `**kwargs` and `/`**: `def total(first, *rest, scale=1, **extra)`,
+  called with `total(1, *xs, **options)`;
+- **generators**: `yield`, `yield from`, `iter()` and `next()`. A `for`
+  loop, `next()`, `yield from`, `in`, `any()` and `all()` take a generator
+  a value at a time, and a loop that breaks leaves it to go on from there;
+  other builtins (`list`, `sum`, `zip`, ...) take all of it, so give those
+  a generator that ends;
+- **functions inside functions**, recursive ones included, with
+  `nonlocal`, and `global` for a constant of the file the helper sets;
+- **`with suppress(KeyError):`** from `contextlib`. A context manager of
+  your own needs a class, which helpers cannot define yet.
 
 Every helper in [tests/fixtures/parts/logic.py](tests/fixtures/parts/logic.py)
 is run in CPython and compiled by spidder, and the answers must match, errors
@@ -1745,7 +1778,8 @@ their keyword arguments and `key=` functions), `str.format()` and most
 string, list and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `itertools` and `functools.reduce`, `statistics` and `string`, `re`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`; methods and inheritance not yet), computed values,
 constants, helper functions with
-`if`, loops, `try`/`except` and changes to their own lists and dicts,
+`if`, loops, `try`/`except`, `match`, generators, `*args`/`**kwargs`,
+functions inside functions and changes to their own lists and dicts,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
 state shared across components (`state()` at the top of a file), calling

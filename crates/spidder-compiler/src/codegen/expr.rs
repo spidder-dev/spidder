@@ -214,6 +214,7 @@ pub(super) fn js(expr: &Expr) -> String {
         }
         Expr::Await { value, .. } => format!("(await {})", js(value)),
         Expr::Walrus { name, value } => format!("({} = {})", js_ident(name), js(value)),
+        Expr::Bind { name, value } => format!("(({} = {}), true)", js_ident(name), js(value)),
     }
 }
 

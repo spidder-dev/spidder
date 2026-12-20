@@ -1641,8 +1641,23 @@ function longestIncreasing(values) {
 
 // --- Python semantics ---------------------------------------------------
 
+/**
+ * On the prototype of each object spidder makes that is not a dict: "set",
+ * "record" or "iterator". A dict is checked often, so one lookup tells.
+ */
+const NOT_DICT = Symbol("not a dict");
+
 const isDict = (value) =>
-  value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof PySet) && !isRecord(value);
+  value !== null && typeof value === "object" && !Array.isArray(value) && value[NOT_DICT] === undefined;
+
+/** A generator, or what `iter()` gives: walked once, item by item. */
+const isIterator = (value) => value != null && value[NOT_DICT] === "iterator";
+
+/** Mark a compiled generator function: what it makes is an iterator, never a dict. */
+export function generating(fn) {
+  fn.prototype[NOT_DICT] = "iterator";
+  return fn;
+}
 
 // --- @dataclass records -------------------------------------------------------
 //
@@ -1664,6 +1679,7 @@ const isRecord = (value) => value !== null && typeof value === "object" && value
 export function record(name, fields, defaults) {
   const made = { [name]: class {} }[name];
   made.prototype[RECORD] = { fields, defaults };
+  made.prototype[NOT_DICT] = "record";
   return made;
 }
 
@@ -1744,6 +1760,7 @@ class PySet {
     return [...this.items.values()];
   }
 }
+PySet.prototype[NOT_DICT] = "set";
 
 /** The key a set keeps `value` under; what Python would hash. */
 function hashKey(value) {
@@ -1792,6 +1809,8 @@ const typeName = (value) =>
       ? "set"
       : isRecord(value)
       ? Object.getPrototypeOf(value).constructor.name
+      : isIterator(value)
+      ? "generator"
       : value[COLLECTION] ? value[COLLECTION].name // record hook
       : isDict(value)
         ? "dict"
@@ -1855,12 +1874,51 @@ export function contains(container, item) {
   if (Array.isArray(container)) return container.some((x) => eq(x, item));
   if (isSet(container)) return container.has(item);
   if (isDict(container)) return Object.hasOwn(container, item);
+  if (isIterator(container)) return seek(container, (x) => eq(x, item));
   throw new TypeError(`argument of type '${typeName(container)}' is not iterable`);
 }
 
 /** Python `list(x)`: a shallow copy, iterating strings and dicts like Python. */
 export function list(value) {
   return [...toList(value)];
+}
+
+/**
+ * What a `for` loop walks when the compiler cannot tell the kind: a list as
+ * it is; a generator item by item, as it makes them, and left open when the
+ * loop breaks, so a later loop or `next()` goes on from there, as in
+ * Python; anything else as `list()` reads it.
+ */
+export function iterate(value) {
+  if (Array.isArray(value)) return value;
+  return isIterator(value) ? { [Symbol.iterator]: () => ({ next: () => value.next() }) } : toList(value);
+}
+
+/** Read an iterator until `test` passes on an item: whether one did. */
+function seek(iterator, test) {
+  for (let step = iterator.next(); !step.done; step = iterator.next()) {
+    if (test(step.value)) return true;
+  }
+  return false;
+}
+
+/** Python `iter(x)`: an iterator over it, or the iterator itself. */
+export function pyIter(value) {
+  return isIterator(value) ? value : walk(toList(value));
+}
+
+/** An iterator over `items`, marked as one. */
+const walk = generating(function* walk(items) {
+  yield* items;
+});
+
+/** Python `next(it)`, or `next(it, default)` when it is used up. */
+export function pyNext(iterator, ...fallback) {
+  if (!isIterator(iterator)) throw pyError("TypeError", `'${typeName(iterator)}' object is not an iterator`);
+  const step = iterator.next();
+  if (!step.done) return step.value;
+  if (fallback.length) return fallback[0];
+  throw pyError("StopIteration", "");
 }
 
 /** Python `reversed(x)`, as a list. */
@@ -1889,6 +1947,7 @@ function toList(value) {
   if (isSet(value)) return value.values();
   if (typeof value === "string") return [...value];
   if (isDict(value)) return Object.keys(value);
+  if (isIterator(value)) return [...value];
   throw new TypeError(`'${typeName(value)}' object is not iterable`);
 }
 
@@ -2379,7 +2438,7 @@ export function pyDict(source, keywords = {}) {
     if (isDict(source)) {
       Object.assign(dict, source);
     } else {
-      if (!(Array.isArray(source) || typeof source === "string" || isSet(source))) {
+      if (!(Array.isArray(source) || typeof source === "string" || isSet(source) || isIterator(source))) {
         throw pyError("TypeError", `'${typeOf(source)}' object is not iterable`);
       }
       toList(source).forEach((pair, i) => {
@@ -2518,13 +2577,15 @@ export function pyFloat(value = 0) {
   );
 }
 
-/** Python `any()`. */
+/** Python `any()`. A generator is read only until the answer is known. */
 export function pyAny(iterable) {
+  if (isIterator(iterable)) return seek(iterable, truthy);
   return toList(iterable).some(truthy);
 }
 
 /** Python `all()`. */
 export function pyAll(iterable) {
+  if (isIterator(iterable)) return !seek(iterable, (item) => !truthy(item));
   return toList(iterable).every(truthy);
 }
 
@@ -3974,6 +4035,7 @@ function dtClass(name, fields, hooks) {
   const made = class {};
   Object.defineProperty(made, "name", { value: `datetime.${name}` });
   made.prototype[RECORD] = { fields, short: name, ...hooks };
+  made.prototype[NOT_DICT] = "record";
   return made;
 }
 
@@ -4805,7 +4867,10 @@ const COUNTER = {
 /** `Counter(iterable)`: how many times each item comes, as a dict. */
 export function pyColCounter(iterable = null) {
   const counter = colDict(COUNTER);
-  if (iterable !== null && !isDict(iterable) && !Array.isArray(iterable) && typeof iterable !== "string" && !isSet(iterable)) {
+  if (
+    iterable !== null && !isDict(iterable) && !Array.isArray(iterable) && typeof iterable !== "string" && !isSet(iterable) &&
+    !isIterator(iterable)
+  ) {
     throw pyError("TypeError", `'${typeOf(iterable)}' object is not iterable`);
   }
   counterAdd(counter, iterable, 1);
@@ -6017,6 +6082,7 @@ function dtClassLike(name, short, fields, hooks) {
   const made = class {};
   Object.defineProperty(made, "name", { value: name });
   made.prototype[RECORD] = { fields, short, ...hooks };
+  made.prototype[NOT_DICT] = "record";
   return made;
 }
 
@@ -6157,6 +6223,36 @@ export function pyReEscape(pattern) {
 // A helper may change a list or dict it made itself (the compiler checks
 // which), raise and catch errors, and unpack values. These do each the way
 // Python does, errors included.
+
+// `match`: what a `case` pattern checks, beyond `==` and `isinstance`.
+
+/** `case [a, b, *rest]:` matches a list or tuple, never a str, of `length` items, or at least that many with a `*`. */
+export function pyMatchSequence(value, length, starred) {
+  if (!Array.isArray(value)) return false;
+  return starred ? value.length >= length : value.length === length;
+}
+
+/** What `*rest` binds: the items from `start` to `after` from the end, as a list. */
+export function pyMatchRest(value, start, after) {
+  return value.slice(start, value.length - after);
+}
+
+/** `case {"type": t}:` matches a dict that has every one of `keys`. */
+export function pyMatchMapping(value, keys) {
+  return isDict(value) && keys.every((key) => typeof key === "string" && Object.hasOwn(value, key));
+}
+
+/** What `**rest` binds: a new dict of the other keys. */
+export function pyMatchMappingRest(value, keys) {
+  const rest = {};
+  for (const key of Object.keys(value)) if (!keys.includes(key)) rest[key] = value[key];
+  return rest;
+}
+
+/** `case Point(x=0):` matches only a value that has the attribute. */
+export function pyMatchHas(value, name) {
+  return isRecord(value) && value[RECORD].fields.includes(name);
+}
 
 /**
  * Python `isinstance(value, (int, str))`, `types` being the names. A bool is
@@ -6366,7 +6462,7 @@ export function pyUpdate(dict, other) {
     Object.assign(dict, other);
     return;
   }
-  if (!Array.isArray(other)) throw pyError("TypeError", `'${typeOf(other)}' object is not iterable`);
+  if (!Array.isArray(other) && !isIterator(other)) throw pyError("TypeError", `'${typeOf(other)}' object is not iterable`);
   for (const pair of other) {
     const [key, value] = pyUnpack(pair, 2);
     dict[key] = value;
