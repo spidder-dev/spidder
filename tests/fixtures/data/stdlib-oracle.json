@@ -5368,6 +5368,54 @@
     "message": "date value out of range"
    },
    {
+    "call": "ordered",
+    "args": [
+     2026,
+     12,
+     20,
+     12
+    ],
+    "ok": [
+     true,
+     false,
+     false,
+     false,
+     true
+    ]
+   },
+   {
+    "call": "ordered",
+    "args": [
+     2026,
+     12,
+     20,
+     0
+    ],
+    "ok": [
+     false,
+     false,
+     true,
+     true,
+     false
+    ]
+   },
+   {
+    "call": "ordered",
+    "args": [
+     2024,
+     3,
+     1,
+     -1
+    ],
+    "ok": [
+     false,
+     true,
+     false,
+     true,
+     false
+    ]
+   },
+   {
     "call": "days_between",
     "args": [
      "2024-01-01",

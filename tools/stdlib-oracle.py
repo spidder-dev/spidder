@@ -171,6 +171,7 @@ DATES = [
     ("in_fstring", [2024, 1, 31]), ("bad_spec", []),
     ("plus_days", [2024, 1, 31, 1]), ("plus_days", [2024, 2, 28, 1]), ("plus_days", [2023, 2, 28, 1]), ("plus_days", [2024, 12, 31, 1]),
     ("plus_days", [2024, 3, 1, -1]), ("plus_days", [2024, 1, 1, 366]), ("plus_days", [9999, 12, 31, 1]), ("plus_days", [1, 1, 1, -1]),
+    ("ordered", [2026, 12, 20, 12]), ("ordered", [2026, 12, 20, 0]), ("ordered", [2024, 3, 1, -1]),
     ("days_between", ["2024-01-01", "2024-12-31"]), ("days_between", ["2024-03-01", "2024-02-01"]), ("days_between", ["1900-01-01", "2100-01-01"]),
     ("arithmetic", []), ("operator_error", [1]), ("operator_error", [2]), ("operator_error", [3]), ("operator_error", [4]),
     ("operator_error", [5]), ("operator_error", [6]), ("operator_error", [7]), ("operator_error", [8]), ("operator_error", [9]),

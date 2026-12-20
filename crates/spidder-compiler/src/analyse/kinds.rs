@@ -103,6 +103,19 @@ impl<'a> Analyser<'a> {
             {
                 Kind::Set
             }
+            // `a + b` decided at run time, as a side's kind is unknown: two
+            // tuples make a tuple, and anything else can be anything, such as
+            // a date plus a timedelta, which `<` must compare as Python does.
+            Expr::Call { function, args } if function == "pyAdd" => {
+                if args.iter().any(|arg| self.kind(arg) == Kind::Tuple) { Kind::Tuple } else { Kind::Unknown }
+            }
+            // `abs(x)` is a number for a number; `abs(delta)` is a timedelta.
+            Expr::Call { function, args } if function == "pyAbs" => {
+                if args.iter().all(|arg| self.kind(arg) == Kind::Scalar) { Kind::Scalar } else { Kind::Unknown }
+            }
+            // `sum(items, start)` is of the start's kind: `sum(spans, timedelta())`
+            // is a timedelta. Without one it starts at 0, so it is a number.
+            Expr::Call { function, args } if function == "pySum" && args.len() == 2 => self.kind(&args[1]),
             // `a | b`, `a & b`, `a ^ b`: a set of sets, else an integer.
             Expr::Call { function, args } if matches!(function.as_str(), "pyBitOr" | "pyBitAnd" | "pyBitXor") => {
                 if args.iter().any(|arg| self.kind(arg) == Kind::Set) { Kind::Set } else { Kind::Scalar }
