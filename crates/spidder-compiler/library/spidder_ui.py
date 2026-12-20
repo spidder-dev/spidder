@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (d92118b)
+# Generated from https://github.com/spidder-dev/components (2509e8f)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -94,10 +94,11 @@ from spidder import (
 ACCENT_RING = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent/50"
 
 # The raised surface cards, tables and menus share: a hairline edge and two
-# soft shadows, one close and one wide.
+# soft shadows, one close and one wide. High Contrast mode drops rings and
+# shadows, so there it has a border instead, in the mode's own text colour.
 SURFACE = (
     "bg-white ring-1 ring-zinc-950/[0.07] "
-    "shadow-[0_1px_2px_rgb(24_24_27/0.04),0_8px_24px_-8px_rgb(24_24_27/0.08)]"
+    "shadow-[0_1px_2px_rgb(24_24_27/0.04),0_8px_24px_-8px_rgb(24_24_27/0.08)] forced-colors:border"
 )
 
 # Icons, drawn on a 24×24 grid with a 2px round stroke. `Icon("check")`.
@@ -399,9 +400,9 @@ def Button(
         + ("h-8 rounded-lg px-3 text-xs " if size == "sm" else "h-11 rounded-xl px-5 text-base " if size == "lg" else "h-9 rounded-lg px-3.5 text-sm ")
         + (
             "bg-white text-zinc-800 ring-1 ring-zinc-950/10 shadow-[0_1px_2px_rgb(24_24_27/0.06)] "
-            "hover:bg-zinc-50 hover:text-zinc-950 hover:ring-zinc-950/15"
+            "hover:bg-zinc-50 hover:text-zinc-950 hover:ring-zinc-950/15 forced-colors:border"
             if variant == "secondary"
-            else "bg-accent-soft text-accent-ink ring-1 ring-inset ring-accent/10 hover:bg-accent/10"
+            else "bg-accent-soft text-accent-ink ring-1 ring-inset ring-accent/10 hover:bg-accent/10 forced-colors:border"
             if variant == "soft"
             else "text-zinc-600 hover:bg-zinc-950/5 hover:text-zinc-950"
             if variant == "ghost"
@@ -415,13 +416,13 @@ def Button(
             else "bg-red-600 bg-linear-to-b from-red-600 to-red-700 text-white ring-1 ring-red-700/70 "
             "inset-shadow-[0_1px_0_rgb(255_255_255/0.22)] "
             "shadow-[0_1px_2px_rgb(127_29_29/0.25),0_6px_16px_-6px_rgb(220_38_38/0.55)] "
-            "hover:from-red-700 hover:to-red-800 " + "before:absolute before:inset-0 before:-z-10 before:-translate-x-full "
+            "hover:from-red-700 hover:to-red-800 forced-colors:border " + "before:absolute before:inset-0 before:-z-10 before:-translate-x-full "
             "before:bg-linear-to-r before:from-transparent before:via-white/25 before:to-transparent "
             "before:transition-transform before:duration-700 hover:before:translate-x-full motion-reduce:before:hidden"
             if variant == "danger"
             else "bg-accent bg-linear-to-b from-white/15 to-transparent text-accent-contrast ring-1 ring-accent-strong "
             "inset-shadow-[0_1px_0_rgb(255_255_255/0.18)] shadow-md shadow-accent/25 "
-            "hover:shadow-lg hover:shadow-accent/30 "
+            "hover:shadow-lg hover:shadow-accent/30 forced-colors:border "
             "before:absolute before:inset-0 before:-z-10 before:-translate-x-full "
             "before:bg-linear-to-r before:from-transparent before:via-white/25 before:to-transparent "
             "before:transition-transform before:duration-700 hover:before:translate-x-full motion-reduce:before:hidden"
@@ -637,7 +638,7 @@ def TextField(
                         on_input=on_input,
                         className=merge_classes(
             "h-10 w-full rounded-lg bg-white px-3 text-sm text-zinc-950 "
-                        "shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset transition duration-150 "
+                        "shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset transition duration-150 forced-colors:border "
                         "placeholder:text-zinc-500 focus:outline-4 focus:outline-offset-0 "
                         + ("pl-9.5 " if icon else "")
                         + (
@@ -1135,7 +1136,7 @@ def Select(value: str, options: list, on_change: Callable[[str], None], label: s
             "h-10 w-full cursor-pointer appearance-none rounded-lg bg-white pr-9 pl-3 text-sm "
                         "text-zinc-950 shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset ring-zinc-950/12 "
                         "transition duration-150 hover:ring-zinc-950/20 focus:outline-4 focus:outline-offset-0 "
-                        "focus:outline-accent/10 focus:ring-accent", className
+                        "focus:outline-accent/10 focus:ring-accent forced-colors:border", className
         ),
                         children=[option(choice, value=choice, key=choice) for choice in options],
                     ),
@@ -1470,7 +1471,7 @@ def Alert(title: str, children=None, tone: str = "info", className: str = ""):
         role="alert" if tone == "error" or tone == "warning" else "status",
         className=merge_classes(
             "relative flex gap-3.5 overflow-hidden rounded-xl bg-white p-4 text-sm ring-1 "
-        "shadow-[0_1px_2px_rgb(24_24_27/0.04)] "
+        "shadow-[0_1px_2px_rgb(24_24_27/0.04)] forced-colors:border "
         + (
             "bg-linear-to-r from-emerald-50 via-white to-white ring-emerald-600/15"
             if tone == "success"
@@ -1546,7 +1547,7 @@ def Toast(message: str, on_close: Callable[[], None], seconds: float = 5, tone: 
             "fixed right-6 bottom-6 z-50 flex w-84 items-start gap-3 overflow-hidden rounded-2xl "
         "bg-zinc-900/95 p-4 text-sm text-white ring-1 ring-white/10 backdrop-blur-md "
         "shadow-[0_16px_40px_-12px_rgb(0_0_0/0.45)] transition duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] "
-        "starting:translate-y-4 starting:scale-95 starting:opacity-0 motion-reduce:transition-none", className
+        "starting:translate-y-4 starting:scale-95 starting:opacity-0 motion-reduce:transition-none forced-colors:border", className
         ),
         children=[
             span(
@@ -1760,7 +1761,7 @@ def Dialog(
                         className=merge_classes(
             "pointer-events-auto relative flex w-full flex-col gap-6 rounded-2xl bg-white p-6 "
                         "focus:outline-none "
-                        "ring-1 ring-zinc-950/10 shadow-[0_24px_64px_-16px_rgb(24_24_27/0.4)] transition duration-300 "
+                        "ring-1 ring-zinc-950/10 shadow-[0_24px_64px_-16px_rgb(24_24_27/0.4)] forced-colors:border transition duration-300 "
                         "ease-[cubic-bezier(.34,1.56,.64,1)] starting:translate-y-3 starting:scale-95 starting:opacity-0 "
                         "motion-reduce:transition-none "
                         + ("max-w-sm" if size == "sm" else "max-w-2xl" if size == "lg" else "max-w-md"), className
@@ -2237,7 +2238,7 @@ def Accordion(
         children=[
             div(
                 className=(
-                    "rounded-2xl forced-colors:border " + SURFACE
+                    "rounded-2xl " + SURFACE
                     if cards
                     else "border-b border-zinc-950/[0.08] last:border-b-0"
                 ),
@@ -2361,7 +2362,7 @@ def Menu(
                 if key == "Escape" or key == "Tab"
                 else None,
                 className="absolute top-full z-50 mt-2 flex min-w-56 flex-col gap-px rounded-xl bg-white/95 p-1.5 "
-                "ring-1 ring-zinc-950/[0.08] backdrop-blur-xl "
+                "ring-1 ring-zinc-950/[0.08] backdrop-blur-xl forced-colors:border "
                 "shadow-[0_2px_6px_rgb(24_24_27/0.05),0_16px_40px_-12px_rgb(24_24_27/0.25)] transition duration-200 "
                 "ease-[cubic-bezier(.34,1.56,.64,1)] focus:outline-none starting:-translate-y-1 starting:scale-95 "
                 "starting:opacity-0 motion-reduce:transition-none "
