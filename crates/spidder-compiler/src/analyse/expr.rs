@@ -632,7 +632,7 @@ impl<'a> Analyser<'a> {
                             ));
                         }
                     if let PyExpr::Name(name) = call.func.as_ref()
-                        && ELEMENTS.contains(&name.id.as_str()) {
+                        && self.is_element(name.id.as_str()) {
                             return Err(CompileError::new(
                                 ErrorKind::ElementInValue { name: name.id.to_string() },
                                 offset,

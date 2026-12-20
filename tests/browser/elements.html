@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder elements and attributes added in 0.19</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/elements.py and checks the elements it builds in a real DOM: disclosure,
+  // media, frames, SVG shapes and gradients, and the attributes that are words or properties.
+  // With `?release` it runs against the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const mod = await import(dir + "elements.js");
+  const { mount } = release ? mod : await import("../../dist/runtime.js");
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const SVG = "http://www.w3.org/2000/svg";
+
+  try {
+    const app = document.getElementById("app");
+    mount(mod.Elements, app);
+    await settle();
+    const $ = (selector) => app.querySelector(selector);
+
+    // ---- Disclosure ------------------------------------------------------
+    const disclosure = $(".disclosure");
+    check(disclosure instanceof HTMLDetailsElement && !disclosure.open, "details is a closed <details>");
+    $(".more").click();
+    await settle();
+    check(disclosure.open, "clicking its summary opens it, as the browser does");
+
+    // ---- Text elements ---------------------------------------------------
+    check($(".lines").innerHTML === "one<br>two", `br breaks a line (${$(".lines").innerHTML})`);
+    check($(".terms").innerHTML === "<dt>Term</dt><dd>Definition</dd>", "dl, dt and dd make a description list");
+    check($(".when").dateTime === "2026-12-21", "time carries its datetime");
+
+    // ---- A helper named like an element keeps its meaning ----------------
+    check($(".helper").textContent === "3 of 10", `a helper called progress is the helper (${$(".helper").textContent})`);
+
+    // ---- Attributes that are words or properties -------------------------
+    const pic = $(".pic");
+    check(pic.getAttribute("draggable") === "false" && pic.draggable === false, "draggable=False writes the word false");
+    $(".drag").click();
+    await settle();
+    check(pic.getAttribute("draggable") === "true" && pic.draggable === true, "and true once state turns it on");
+    check(/pixel\.png 1x, .*pixel@2x\.png 2x/.test(pic.getAttribute("srcset")), `srcset keeps each width (${pic.getAttribute("srcset")})`);
+
+    const clip = $(".clip");
+    check(clip instanceof HTMLVideoElement && clip.muted === true, "muted=state mutes the video as a property");
+    $(".sound").click();
+    await settle();
+    check(clip.muted === false, "and unmutes it when state changes, which the attribute alone would not");
+    check(clip.hasAttribute("playsinline"), "playsinline is set");
+
+    const code = $(".code");
+    check(code.inputMode === "numeric" && code.enterKeyHint === "done" && code.pattern === "[0-9]*", "inputmode, enterkeyhint and pattern reach the field");
+    check(code.spellcheck === false, "spellcheck=False turns spell checking off");
+
+    check($(".board") instanceof HTMLCanvasElement && $(".board").width === 40, "canvas is a canvas of the given size");
+    check($(".frame") instanceof HTMLIFrameElement && $(".frame").loading === "lazy", "iframe loads lazily");
+
+    // ---- A meter that follows state --------------------------------------
+    check($(".gauge").value === 3, "meter shows its value");
+
+    // ---- SVG ------------------------------------------------------------
+    const chart = $(".chart");
+    check(chart.namespaceURI === SVG && chart.getAttribute("viewBox") === "0 0 40 40", "svg keeps viewBox");
+    const gradient = chart.querySelector("linearGradient");
+    check(gradient && gradient.namespaceURI === SVG && gradient.querySelectorAll("stop").length === 2,
+      "linear_gradient is an SVG <linearGradient> with its stops");
+    check(chart.querySelector("stop").getAttribute("stop-color") === "red", "stop_color is stop-color");
+    check(chart.querySelector("title").namespaceURI === SVG && chart.querySelector("title").textContent === "Points",
+      "title inside svg is SVG's own, for screen readers");
+    check(chart.querySelectorAll(".bars rect").length === 3, "a rect for each point");
+    check(chart.querySelector(".trend").getAttribute("points") === "0,30 10,10 20,20", `polyline points (${chart.querySelector(".trend").getAttribute("points")})`);
+    check(chart.querySelector("line").getAttribute("stroke-dasharray") === "2 2", "line keeps stroke-dasharray");
+    check($(".label").namespaceURI === SVG && $(".label").getAttribute("text-anchor") === "middle", "text is SVG text, centred");
+    check(typeof chart.querySelector(".bars rect").getBBox === "function", "shapes are real SVG elements the browser can measure");
+
+    $(".grow").click();
+    await settle();
+    check(chart.querySelectorAll(".bars rect").length === 4, "a new point adds one rect");
+    check(chart.querySelector(".trend").getAttribute("points") === "0,30 10,10 20,20 30,5", "and the line follows");
+    check($(".gauge").value === 4 && $(".helper").textContent === "4 of 10", "the meter and the helper's text follow state");
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

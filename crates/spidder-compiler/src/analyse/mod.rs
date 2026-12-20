@@ -42,7 +42,7 @@ mod testing;
 mod view;
 
 pub use imports::{import_lines, ImportLine, ImportedName, Imported};
-pub use names::is_library_module;
+pub use names::{is_library_module, is_url_attr, ENUMERATED_ATTRS};
 pub use signature::Signature;
 pub use testing::is_test_file;
 
@@ -592,7 +592,13 @@ fn renders_one_element(signatures: &[Signature], index: usize, visited: &mut Vec
         // An imported component: already decided in its own file. A local
         // component that does not return a call is not one element either.
         None => signature.single,
-        Some(callee) if ELEMENTS.contains(&callee) => true,
+        // An element, unless a later one's name is one of the app's own.
+        Some(callee)
+            if ELEMENTS.contains(&callee)
+                && !(YIELDING_ELEMENTS.contains(&callee) && signatures.iter().any(|other| other.name == callee)) =>
+        {
+            true
+        }
         Some(callee) => signatures
             .iter()
             .position(|other| other.name == callee)
@@ -710,6 +716,32 @@ impl<'a> Analyser<'a> {
             && !self.signals.iter().any(|signal| signal.name == name || signal.setter == name)
             && !self.is_function(name)
             && self.current.is_none_or(|current| current.param(name).is_none())
+    }
+
+    /// Whether a call to `name` builds an element. The first elements always
+    /// do. A later one (`progress`, `time`, `text`) gives way to a name the
+    /// app can call by itself: a helper or constant of this file or one it
+    /// imports, a function from the standard library or one the body made,
+    /// or a callback or builder prop. A loop variable or a value prop
+    /// can't be called, so `for line in lines` leaves `line(...)` an element.
+    fn is_element(&self, name: &str) -> bool {
+        if !ELEMENTS.contains(&name) {
+            return false;
+        }
+        if !YIELDING_ELEMENTS.contains(&name) {
+            return true;
+        }
+        let callable_prop = self.current.is_some_and(|current| {
+            current.param(name).is_some_and(|param| matches!(param.role, PropRole::Callback | PropRole::Builder))
+        });
+        !(callable_prop
+            || self.definition(name).is_some()
+            || self.unresolved.iter().any(|(local, _)| local == name)
+            || self.library.iter().any(|(local, _)| local == name)
+            || self.constants.iter().any(|(local, _)| local == name)
+            || self.modules.iter().any(|(local, _)| local == name)
+            || self.dataclasses.iter().any(|(local, _)| local == name)
+            || self.functions.iter().any(|(function, _)| function == name))
     }
 
     /// The helper or constant with this name, defined at the top of this
