@@ -159,8 +159,10 @@
     await wait(0);
     let dlg = app.querySelector("dialog");
     check(!!dlg && dlg.open && dlg.matches(":modal"), "Dialog opens as a modal");
-    check(dlg.getAttribute("aria-label") === "Delete project?" && dlg.querySelector("h2").textContent === "Delete project?" &&
-      dlg.textContent.includes("This cannot be undone."), "Dialog shows its title and description, and is named by it");
+    const dlgName = document.getElementById(dlg.getAttribute("aria-labelledby"));
+    const dlgDesc = document.getElementById(dlg.getAttribute("aria-describedby"));
+    check(dlgName === dlg.querySelector("h2") && dlgName.textContent === "Delete project?" && !!dlgDesc && dlg.contains(dlgDesc) &&
+      dlgDesc.textContent.includes("This cannot be undone."), "Dialog shows its title and description, and is named and described by them");
     check(dlg.contains(document.activeElement), "focus moves into the Dialog");
     check(document.activeElement.tagName === "DIV" && !document.activeElement.matches("button"),
       "focus lands on the Dialog's panel, not its close button (no ring until Tab)");
