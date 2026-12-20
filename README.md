@@ -422,12 +422,12 @@ def Invoice():
 | Kind | Supported |
 |---|---|
 | Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
-| Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted`; `sorted(xs, key=lambda x: x["age"], reverse=True)` |
+| Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted divmod pow chr ord hex oct bin repr format dict print`; `sorted(xs, key=len, reverse=True)`, `max(words, key=len, default="")`, `round(x, ndigits=2)`, `pow(b, e, mod)`, `dict(pairs, extra=1)`; `print(...)` writes to the browser's console. A builtin added since an app could define its own function by that name (`hex`, `format`, `print`, ...) gives way to the app's |
 | Functions as arguments | `map(str, xs)`, `map(str.upper, words)`, `filter(lambda x: x > 0, xs)`, `filter(None, xs)`, with a lambda, a builtin, a `str` method, a helper or a `@js` function; they give lists |
 | Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list tuple set dict` and `@dataclass`es |
 | Tuples | `(x, y)`, `(item,)`, `return low, high`, `tuple(xs)`; they print, compare and join as Python's do, `enumerate`, `zip` and `.items()` give them, and they cannot change |
 | Sets | `{1, 2}`, `set()`, `set(xs)`, `{t for t in tags}`, `in`, `len`, `| & - ^`, `<=` and `<` as subset, `union intersection difference symmetric_difference issubset issuperset isdisjoint`; a helper's own set can `add discard remove update clear`. `1` and `True`, or two equal tuples, are one item, and a list cannot be one. A set keeps the order items were added in, where Python's order is its own |
-| Methods | `upper lower strip lstrip rstrip capitalize title split join replace startswith endswith find zfill isdigit`, and `get keys values items` on dicts |
+| Methods | `upper lower casefold swapcase strip lstrip rstrip capitalize title split rsplit splitlines partition rpartition join replace removeprefix removesuffix startswith endswith find rfind index rindex count center ljust rjust zfill format`, the tests `isdigit isdecimal isnumeric isalpha isalnum isspace isupper islower istitle`, `index count copy` on lists and `get keys values items copy` on dicts. Positions count UTF-16 units, as `len()` and slices do; widths count characters, as format specs do |
 | Comprehensions | `[x for x in xs if x]`, several `for` clauses, `[x for row in rows for x in row]`, dicts, `{k: v for k, v in pairs}` (string keys for now), sets, and generator expressions, `sum(x for x in xs)`, which make their whole list at once |
 | Unpacking | `a, b = b, a`, `first, *rest = xs`, `for i, (a, b) in enumerate(pairs)`, `[*a, *b]`, `(*a, x)`, `{*a, *b}`, and `(n := len(xs))` in a helper |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
@@ -495,7 +495,9 @@ def summary(orders):
 ```
 
 It may change a list or dict **it made itself** (`append`, `extend`,
-`insert`, `pop`, `remove`, `clear`, `update`, `xs[i] = v`, `del d[k]`). One
+`insert`, `pop`, `remove`, `clear`, `sort`, `reverse`, `update`,
+`setdefault`, `popitem`, `xs[i] = v`, `del d[k]`), and use what `pop`,
+`setdefault` and `popitem` give: `top = stack.pop()`. One
 it was given belongs to the caller, perhaps a component's live value, so
 changing it is a compile error that says to change a copy:
 `mine = list(items)`. Errors are Python's: `except LookupError` catches a
@@ -1361,7 +1363,7 @@ error: `coutn` is not defined in this component
   |                      ^
   = help: did you mean `count`?
 
-error: `itmes` is not defined in this component
+error: `itmes` is not defined in this function
   --> parts.py:4:16
   |
 4 |     return len(itmes)
@@ -1738,8 +1740,9 @@ f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}` and `[*xs]`), indexing and slices,
 list, dict and set comprehensions and generator expressions with several
-`for` clauses, `if` filters and unpacking, `:=` in helpers, the common builtins and
-string and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `itertools` and `functools.reduce`, `statistics` and `string`, `re`, `@dataclass` records (fields, defaults, `replace`
+`for` clauses, `if` filters and unpacking, `:=` in helpers, the common builtins (with
+their keyword arguments and `key=` functions), `str.format()` and most
+string, list and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `itertools` and `functools.reduce`, `statistics` and `string`, `re`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`; methods and inheritance not yet), computed values,
 constants, helper functions with
 `if`, loops, `try`/`except` and changes to their own lists and dicts,

@@ -43,7 +43,8 @@ for (const [label, path] of runtimes) {
       console.log(`FAIL  [${label}] ${what}: Python gives ${JSON.stringify(expected)}, the runtime ${JSON.stringify(got)}`);
     }
   };
-  for (const c of oracle.cases) run(c, () => rt[c.call](...c.args), c.python);
+  // A copy each time: some helpers change their arguments, as `dict.pop()` does.
+  for (const c of oracle.cases) run(c, () => rt[c.call](...structuredClone(c.args)), c.python);
   for (const f of oracle.formats) {
     run(f, () => rt.pyFormat(f.value, f.spec, f.repr), `format(${JSON.stringify(f.value)}, ${JSON.stringify(f.spec)})`);
   }

@@ -65,6 +65,8 @@ fn every_error_is_reported_and_a_build_still_stops_at_the_first() {
     let found: Vec<&str> = text.lines().filter(|line| line.starts_with("  --> ")).collect();
     assert_eq!(found, ["  --> app.py:7:22", "  --> app.py:11:32", "  --> parts.py:4:16"], "{text}");
     assert!(text.contains("error: `coutn` is not defined in this component"), "{text}");
+    // In a helper, the name is not defined in the function.
+    assert!(text.contains("error: `itmes` is not defined in this function"), "{text}");
     assert!(text.contains("error: `Card()` has no parameter `titel` (it takes: title)"), "{text}");
     assert!(text.ends_with("Checked 2 files: 3 errors.\n"), "{text}");
 

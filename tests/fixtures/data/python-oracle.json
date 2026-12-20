@@ -1853,6 +1853,1741 @@
    "error": "ValueError"
   },
   {
+   "call": "pyFind",
+   "args": [
+    "hello",
+    "l",
+    3
+   ],
+   "python": "'hello'.find('l',3)",
+   "ok": 3
+  },
+  {
+   "call": "pyFind",
+   "args": [
+    "hello",
+    "l",
+    -2
+   ],
+   "python": "'hello'.find('l',-2)",
+   "ok": 3
+  },
+  {
+   "call": "pyFind",
+   "args": [
+    "hello",
+    "l",
+    0,
+    2
+   ],
+   "python": "'hello'.find('l',0,2)",
+   "ok": -1
+  },
+  {
+   "call": "pyFind",
+   "args": [
+    "abc",
+    "",
+    3
+   ],
+   "python": "'abc'.find('',3)",
+   "ok": 3
+  },
+  {
+   "call": "pyFind",
+   "args": [
+    "abc",
+    "",
+    4
+   ],
+   "python": "'abc'.find('',4)",
+   "ok": -1
+  },
+  {
+   "call": "pyFind",
+   "args": [
+    "abc",
+    "",
+    2,
+    1
+   ],
+   "python": "'abc'.find('',2,1)",
+   "ok": -1
+  },
+  {
+   "call": "pyFind",
+   "args": [
+    "abc",
+    1
+   ],
+   "python": "'abc'.find(1)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyFind",
+   "args": [
+    "hello",
+    "l",
+    null,
+    4
+   ],
+   "python": "'hello'.find('l',None,4)",
+   "ok": 2
+  },
+  {
+   "call": "pyRfind",
+   "args": [
+    "hello",
+    "l"
+   ],
+   "python": "'hello'.rfind('l')",
+   "ok": 3
+  },
+  {
+   "call": "pyRfind",
+   "args": [
+    "hello",
+    "l",
+    0,
+    3
+   ],
+   "python": "'hello'.rfind('l',0,3)",
+   "ok": 2
+  },
+  {
+   "call": "pyRfind",
+   "args": [
+    "hello",
+    "z"
+   ],
+   "python": "'hello'.rfind('z')",
+   "ok": -1
+  },
+  {
+   "call": "pyRfind",
+   "args": [
+    "abc",
+    ""
+   ],
+   "python": "'abc'.rfind('')",
+   "ok": 3
+  },
+  {
+   "call": "pyIndex",
+   "args": [
+    "hello",
+    "l"
+   ],
+   "python": "'hello'.index('l')",
+   "ok": 2
+  },
+  {
+   "call": "pyIndex",
+   "args": [
+    "hello",
+    "z"
+   ],
+   "python": "'hello'.index('z')",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyIndex",
+   "args": [
+    "hello",
+    "l",
+    4
+   ],
+   "python": "'hello'.index('l',4)",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyIndex",
+   "args": [
+    [
+     1,
+     2,
+     3,
+     2
+    ],
+    2
+   ],
+   "python": "[1,2,3,2].index(2)",
+   "ok": 1
+  },
+  {
+   "call": "pyIndex",
+   "args": [
+    [
+     1,
+     2,
+     3,
+     2
+    ],
+    2,
+    2
+   ],
+   "python": "[1,2,3,2].index(2,2)",
+   "ok": 3
+  },
+  {
+   "call": "pyIndex",
+   "args": [
+    [
+     1,
+     2
+    ],
+    5
+   ],
+   "python": "[1,2].index(5)",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyIndex",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ],
+    3,
+    -1
+   ],
+   "python": "[1,2,3].index(3,-1)",
+   "ok": 2
+  },
+  {
+   "call": "pyRindex",
+   "args": [
+    "hello",
+    "l"
+   ],
+   "python": "'hello'.rindex('l')",
+   "ok": 3
+  },
+  {
+   "call": "pyRindex",
+   "args": [
+    "hello",
+    "z"
+   ],
+   "python": "'hello'.rindex('z')",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyCount",
+   "args": [
+    "banana",
+    "an"
+   ],
+   "python": "'banana'.count('an')",
+   "ok": 2
+  },
+  {
+   "call": "pyCount",
+   "args": [
+    "aaaa",
+    "aa"
+   ],
+   "python": "'aaaa'.count('aa')",
+   "ok": 2
+  },
+  {
+   "call": "pyCount",
+   "args": [
+    "abc",
+    ""
+   ],
+   "python": "'abc'.count('')",
+   "ok": 4
+  },
+  {
+   "call": "pyCount",
+   "args": [
+    "banana",
+    "a",
+    2
+   ],
+   "python": "'banana'.count('a',2)",
+   "ok": 2
+  },
+  {
+   "call": "pyCount",
+   "args": [
+    "abc",
+    "",
+    5
+   ],
+   "python": "'abc'.count('',5)",
+   "ok": 0
+  },
+  {
+   "call": "pyCount",
+   "args": [
+    [
+     1,
+     2,
+     1,
+     "1"
+    ],
+    1
+   ],
+   "python": "[1,2,1,'1'].count(1)",
+   "ok": 2
+  },
+  {
+   "call": "pyPartition",
+   "args": [
+    "a=b=c",
+    "="
+   ],
+   "python": "'a=b=c'.partition('=')",
+   "ok": [
+    "a",
+    "=",
+    "b=c"
+   ]
+  },
+  {
+   "call": "pyPartition",
+   "args": [
+    "abc",
+    "="
+   ],
+   "python": "'abc'.partition('=')",
+   "ok": [
+    "abc",
+    "",
+    ""
+   ]
+  },
+  {
+   "call": "pyPartition",
+   "args": [
+    "abc",
+    ""
+   ],
+   "python": "'abc'.partition('')",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyPartition",
+   "args": [
+    "abc",
+    1
+   ],
+   "python": "'abc'.partition(1)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyRpartition",
+   "args": [
+    "a=b=c",
+    "="
+   ],
+   "python": "'a=b=c'.rpartition('=')",
+   "ok": [
+    "a=b",
+    "=",
+    "c"
+   ]
+  },
+  {
+   "call": "pyRpartition",
+   "args": [
+    "abc",
+    "="
+   ],
+   "python": "'abc'.rpartition('=')",
+   "ok": [
+    "",
+    "",
+    "abc"
+   ]
+  },
+  {
+   "call": "pyRsplit",
+   "args": [
+    "a,b,c",
+    ",",
+    1
+   ],
+   "python": "'a,b,c'.rsplit(',',1)",
+   "ok": [
+    "a,b",
+    "c"
+   ]
+  },
+  {
+   "call": "pyRsplit",
+   "args": [
+    "  a  b c ",
+    null,
+    1
+   ],
+   "python": "'  a  b c '.rsplit(None,1)",
+   "ok": [
+    "  a  b",
+    "c"
+   ]
+  },
+  {
+   "call": "pyRsplit",
+   "args": [
+    " a b "
+   ],
+   "python": "' a b '.rsplit()",
+   "ok": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "call": "pyRsplit",
+   "args": [
+    "  a b ",
+    null,
+    0
+   ],
+   "python": "'  a b '.rsplit(None,0)",
+   "ok": [
+    "  a b"
+   ]
+  },
+  {
+   "call": "pyRsplit",
+   "args": [
+    "a b c",
+    null,
+    5
+   ],
+   "python": "'a b c'.rsplit(None,5)",
+   "ok": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "call": "pyRsplit",
+   "args": [
+    "a,b",
+    ""
+   ],
+   "python": "'a,b'.rsplit('')",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyRsplit",
+   "args": [
+    "a,,b",
+    ","
+   ],
+   "python": "'a,,b'.rsplit(',')",
+   "ok": [
+    "a",
+    "",
+    "b"
+   ]
+  },
+  {
+   "call": "pySplitlines",
+   "args": [
+    "a\nb\r\nc\rd"
+   ],
+   "python": "'a\\nb\\r\\nc\\rd'.splitlines()",
+   "ok": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ]
+  },
+  {
+   "call": "pySplitlines",
+   "args": [
+    "a\nb\n",
+    true
+   ],
+   "python": "'a\\nb\\n'.splitlines(True)",
+   "ok": [
+    "a\n",
+    "b\n"
+   ]
+  },
+  {
+   "call": "pySplitlines",
+   "args": [
+    ""
+   ],
+   "python": "''.splitlines()",
+   "ok": []
+  },
+  {
+   "call": "pySplitlines",
+   "args": [
+    "a b\fc"
+   ],
+   "python": "'a\\u2028b\\x0cc'.splitlines()",
+   "ok": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "call": "pyRemoveprefix",
+   "args": [
+    "unhappy",
+    "un"
+   ],
+   "python": "'unhappy'.removeprefix('un')",
+   "ok": "happy"
+  },
+  {
+   "call": "pyRemoveprefix",
+   "args": [
+    "happy",
+    "un"
+   ],
+   "python": "'happy'.removeprefix('un')",
+   "ok": "happy"
+  },
+  {
+   "call": "pyRemovesuffix",
+   "args": [
+    "file.py",
+    ".py"
+   ],
+   "python": "'file.py'.removesuffix('.py')",
+   "ok": "file"
+  },
+  {
+   "call": "pyRemovesuffix",
+   "args": [
+    "a",
+    ""
+   ],
+   "python": "'a'.removesuffix('')",
+   "ok": "a"
+  },
+  {
+   "call": "pyIsalpha",
+   "args": [
+    "abcé"
+   ],
+   "python": "'abcé'.isalpha()",
+   "ok": true
+  },
+  {
+   "call": "pyIsalpha",
+   "args": [
+    "ab1"
+   ],
+   "python": "'ab1'.isalpha()",
+   "ok": false
+  },
+  {
+   "call": "pyIsalpha",
+   "args": [
+    ""
+   ],
+   "python": "''.isalpha()",
+   "ok": false
+  },
+  {
+   "call": "pyIsalnum",
+   "args": [
+    "ab12"
+   ],
+   "python": "'ab12'.isalnum()",
+   "ok": true
+  },
+  {
+   "call": "pyIsalnum",
+   "args": [
+    "ab 1"
+   ],
+   "python": "'ab 1'.isalnum()",
+   "ok": false
+  },
+  {
+   "call": "pyIsdecimal",
+   "args": [
+    "123"
+   ],
+   "python": "'123'.isdecimal()",
+   "ok": true
+  },
+  {
+   "call": "pyIsdecimal",
+   "args": [
+    "½"
+   ],
+   "python": "'½'.isdecimal()",
+   "ok": false
+  },
+  {
+   "call": "pyIsnumeric",
+   "args": [
+    "½3"
+   ],
+   "python": "'½3'.isnumeric()",
+   "ok": true
+  },
+  {
+   "call": "pyIsnumeric",
+   "args": [
+    "3a"
+   ],
+   "python": "'3a'.isnumeric()",
+   "ok": false
+  },
+  {
+   "call": "pyIsspace",
+   "args": [
+    " \t\n"
+   ],
+   "python": "' \\t\\n'.isspace()",
+   "ok": true
+  },
+  {
+   "call": "pyIsspace",
+   "args": [
+    ""
+   ],
+   "python": "''.isspace()",
+   "ok": false
+  },
+  {
+   "call": "pyIsspace",
+   "args": [
+    " a"
+   ],
+   "python": "' a'.isspace()",
+   "ok": false
+  },
+  {
+   "call": "pyIsupper",
+   "args": [
+    "ABC1"
+   ],
+   "python": "'ABC1'.isupper()",
+   "ok": true
+  },
+  {
+   "call": "pyIsupper",
+   "args": [
+    "123"
+   ],
+   "python": "'123'.isupper()",
+   "ok": false
+  },
+  {
+   "call": "pyIsupper",
+   "args": [
+    "AbC"
+   ],
+   "python": "'AbC'.isupper()",
+   "ok": false
+  },
+  {
+   "call": "pyIslower",
+   "args": [
+    "abc!"
+   ],
+   "python": "'abc!'.islower()",
+   "ok": true
+  },
+  {
+   "call": "pyIslower",
+   "args": [
+    ""
+   ],
+   "python": "''.islower()",
+   "ok": false
+  },
+  {
+   "call": "pyIstitle",
+   "args": [
+    "Hello World"
+   ],
+   "python": "'Hello World'.istitle()",
+   "ok": true
+  },
+  {
+   "call": "pyIstitle",
+   "args": [
+    "Hello world"
+   ],
+   "python": "'Hello world'.istitle()",
+   "ok": false
+  },
+  {
+   "call": "pyIstitle",
+   "args": [
+    "They'Re"
+   ],
+   "python": "\"They'Re\".istitle()",
+   "ok": true
+  },
+  {
+   "call": "pyIstitle",
+   "args": [
+    "123"
+   ],
+   "python": "'123'.istitle()",
+   "ok": false
+  },
+  {
+   "call": "pySwapcase",
+   "args": [
+    "Hello World 1"
+   ],
+   "python": "'Hello World 1'.swapcase()",
+   "ok": "hELLO wORLD 1"
+  },
+  {
+   "call": "pyCasefold",
+   "args": [
+    "Straße"
+   ],
+   "python": "'Straße'.casefold()",
+   "ok": "strasse"
+  },
+  {
+   "call": "pyCasefold",
+   "args": [
+    "ABC"
+   ],
+   "python": "'ABC'.casefold()",
+   "ok": "abc"
+  },
+  {
+   "call": "pyCenter",
+   "args": [
+    "ab",
+    7
+   ],
+   "python": "'ab'.center(7)",
+   "ok": "   ab  "
+  },
+  {
+   "call": "pyCenter",
+   "args": [
+    "abc",
+    6
+   ],
+   "python": "'abc'.center(6)",
+   "ok": " abc  "
+  },
+  {
+   "call": "pyCenter",
+   "args": [
+    "ab",
+    6,
+    "*"
+   ],
+   "python": "'ab'.center(6,'*')",
+   "ok": "**ab**"
+  },
+  {
+   "call": "pyCenter",
+   "args": [
+    "abc",
+    2
+   ],
+   "python": "'abc'.center(2)",
+   "ok": "abc"
+  },
+  {
+   "call": "pyCenter",
+   "args": [
+    "a",
+    4
+   ],
+   "python": "'a'.center(4)",
+   "ok": " a  "
+  },
+  {
+   "call": "pyCenter",
+   "args": [
+    "a",
+    5,
+    "**"
+   ],
+   "python": "'a'.center(5,'**')",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyCenter",
+   "args": [
+    "a",
+    5,
+    1
+   ],
+   "python": "'a'.center(5,1)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyLjust",
+   "args": [
+    "ab",
+    5,
+    "."
+   ],
+   "python": "'ab'.ljust(5,'.')",
+   "ok": "ab..."
+  },
+  {
+   "call": "pyRjust",
+   "args": [
+    "ab",
+    5
+   ],
+   "python": "'ab'.rjust(5)",
+   "ok": "   ab"
+  },
+  {
+   "call": "pyRjust",
+   "args": [
+    "😀",
+    3
+   ],
+   "python": "'😀'.rjust(3)",
+   "ok": "  😀"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{} and {}",
+    [
+     "a",
+     1
+    ],
+    {}
+   ],
+   "python": "'{} and {}'.format('a',1)",
+   "ok": "a and 1"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{1}{0}{1}",
+    [
+     "a",
+     "b"
+    ],
+    {}
+   ],
+   "python": "'{1}{0}{1}'.format('a','b')",
+   "ok": "bab"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{name}!",
+    [],
+    {
+     "name": "Ann"
+    }
+   ],
+   "python": "'{name}!'.format(name='Ann')",
+   "ok": "Ann!"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{:.2f}|{:>5}",
+    [
+     3.14159,
+     "x"
+    ],
+    {}
+   ],
+   "python": "'{:.2f}|{:>5}'.format(3.14159,'x')",
+   "ok": "3.14|    x"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{0[a]} {0[b]}",
+    [
+     {
+      "a": 1,
+      "b": 2
+     }
+    ],
+    {}
+   ],
+   "python": "'{0[a]} {0[b]}'.format({'a':1,'b':2})",
+   "ok": "1 2"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{!r}",
+    [
+     "hi"
+    ],
+    {}
+   ],
+   "python": "'{!r}'.format('hi')",
+   "ok": "'hi'"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{{}} {}",
+    [
+     1
+    ],
+    {}
+   ],
+   "python": "'{{}} {}'.format(1)",
+   "ok": "{} 1"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{} {0}",
+    [
+     1
+    ],
+    {}
+   ],
+   "python": "'{} {0}'.format(1)",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{0} {}",
+    [
+     1
+    ],
+    {}
+   ],
+   "python": "'{0} {}'.format(1)",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{} {}",
+    [
+     1
+    ],
+    {}
+   ],
+   "python": "'{} {}'.format(1)",
+   "error": "IndexError"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{x}",
+    [],
+    {}
+   ],
+   "python": "'{x}'.format()",
+   "error": "KeyError"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{:{}}",
+    [
+     "a",
+     4
+    ],
+    {}
+   ],
+   "python": "'{:{}}'.format('a',4)",
+   "ok": "a   "
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{0[1]}",
+    [
+     [
+      5,
+      6
+     ]
+    ],
+    {}
+   ],
+   "python": "'{0[1]}'.format([5,6])",
+   "ok": "6"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{",
+    [],
+    {}
+   ],
+   "python": "'{'.format()",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "}",
+    [],
+    {}
+   ],
+   "python": "'}'.format()",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyStrFormat",
+   "args": [
+    "{:,}",
+    [
+     1234567
+    ],
+    {}
+   ],
+   "python": "'{:,}'.format(1234567)",
+   "ok": "1,234,567"
+  },
+  {
+   "call": "pyCopy",
+   "args": [
+    [
+     1,
+     [
+      2
+     ]
+    ]
+   ],
+   "python": "[1,[2]].copy()",
+   "ok": [
+    1,
+    [
+     2
+    ]
+   ]
+  },
+  {
+   "call": "pyCopy",
+   "args": [
+    {
+     "a": 1
+    }
+   ],
+   "python": "{'a':1}.copy()",
+   "ok": {
+    "a": 1
+   }
+  },
+  {
+   "call": "pyDictPop",
+   "args": [
+    {
+     "a": 1
+    },
+    "a"
+   ],
+   "python": "{'a':1}.pop('a')",
+   "ok": 1
+  },
+  {
+   "call": "pyDictPop",
+   "args": [
+    {
+     "a": 1
+    },
+    "b"
+   ],
+   "python": "{'a':1}.pop('b')",
+   "error": "KeyError"
+  },
+  {
+   "call": "pyDictPop",
+   "args": [
+    {
+     "a": 1
+    },
+    "b",
+    0
+   ],
+   "python": "{'a':1}.pop('b',0)",
+   "ok": 0
+  },
+  {
+   "call": "pyDictPop",
+   "args": [
+    {
+     "a": 1
+    },
+    "b",
+    null
+   ],
+   "python": "{'a':1}.pop('b',None)",
+   "ok": null
+  },
+  {
+   "call": "pySetdefault",
+   "args": [
+    {
+     "a": 1
+    },
+    "a",
+    5
+   ],
+   "python": "{'a':1}.setdefault('a',5)",
+   "ok": 1
+  },
+  {
+   "call": "pySetdefault",
+   "args": [
+    {
+     "a": 1
+    },
+    "b",
+    5
+   ],
+   "python": "{'a':1}.setdefault('b',5)",
+   "ok": 5
+  },
+  {
+   "call": "pySetdefault",
+   "args": [
+    {
+     "a": 1
+    },
+    "b"
+   ],
+   "python": "{'a':1}.setdefault('b')",
+   "ok": null
+  },
+  {
+   "call": "pyPopitem",
+   "args": [
+    {
+     "a": 1,
+     "b": 2
+    }
+   ],
+   "python": "{'a':1,'b':2}.popitem()",
+   "ok": [
+    "b",
+    2
+   ]
+  },
+  {
+   "call": "pyPopitem",
+   "args": [
+    {}
+   ],
+   "python": "{}.popitem()",
+   "error": "KeyError"
+  },
+  {
+   "call": "pyMinBy",
+   "args": [
+    [
+     [
+      3,
+      1,
+      2
+     ]
+    ],
+    null,
+    false,
+    null
+   ],
+   "python": "min([3,1,2])",
+   "ok": 1
+  },
+  {
+   "call": "pyMinBy",
+   "args": [
+    [
+     []
+    ],
+    null,
+    true,
+    0
+   ],
+   "python": "min([],default=0)",
+   "ok": 0
+  },
+  {
+   "call": "pyMaxBy",
+   "args": [
+    [
+     []
+    ],
+    null,
+    true,
+    null
+   ],
+   "python": "max([],default=None)",
+   "ok": null
+  },
+  {
+   "call": "pyMaxBy",
+   "args": [
+    [
+     []
+    ],
+    null,
+    false,
+    null
+   ],
+   "python": "max([])",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyMaxBy",
+   "args": [
+    [
+     1,
+     2
+    ],
+    null,
+    true,
+    0
+   ],
+   "python": "max(1,2,default=0)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyMaxBy",
+   "args": [
+    [
+     [
+      2,
+      5
+     ]
+    ],
+    null,
+    true,
+    0
+   ],
+   "python": "max([2,5],default=0)",
+   "ok": 5
+  },
+  {
+   "call": "pyDivmod",
+   "args": [
+    7,
+    2
+   ],
+   "python": "divmod(7,2)",
+   "ok": [
+    3,
+    1
+   ]
+  },
+  {
+   "call": "pyDivmod",
+   "args": [
+    -7,
+    2
+   ],
+   "python": "divmod(-7,2)",
+   "ok": [
+    -4,
+    1
+   ]
+  },
+  {
+   "call": "pyDivmod",
+   "args": [
+    7,
+    -2
+   ],
+   "python": "divmod(7,-2)",
+   "ok": [
+    -4,
+    -1
+   ]
+  },
+  {
+   "call": "pyDivmod",
+   "args": [
+    7.5,
+    2
+   ],
+   "python": "divmod(7.5,2)",
+   "ok": [
+    3.0,
+    1.5
+   ]
+  },
+  {
+   "call": "pyDivmod",
+   "args": [
+    1,
+    0
+   ],
+   "python": "divmod(1,0)",
+   "error": "ZeroDivisionError"
+  },
+  {
+   "call": "pyDivmod",
+   "args": [
+    "a",
+    1
+   ],
+   "python": "divmod('a',1)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyChr",
+   "args": [
+    65
+   ],
+   "python": "chr(65)",
+   "ok": "A"
+  },
+  {
+   "call": "pyChr",
+   "args": [
+    128512
+   ],
+   "python": "chr(128512)",
+   "ok": "😀"
+  },
+  {
+   "call": "pyChr",
+   "args": [
+    -1
+   ],
+   "python": "chr(-1)",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyChr",
+   "args": [
+    1114112
+   ],
+   "python": "chr(1114112)",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyChr",
+   "args": [
+    "a"
+   ],
+   "python": "chr('a')",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyOrd",
+   "args": [
+    "a"
+   ],
+   "python": "ord('a')",
+   "ok": 97
+  },
+  {
+   "call": "pyOrd",
+   "args": [
+    "😀"
+   ],
+   "python": "ord('😀')",
+   "ok": 128512
+  },
+  {
+   "call": "pyOrd",
+   "args": [
+    "ab"
+   ],
+   "python": "ord('ab')",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyOrd",
+   "args": [
+    ""
+   ],
+   "python": "ord('')",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyOrd",
+   "args": [
+    5
+   ],
+   "python": "ord(5)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyHex",
+   "args": [
+    255
+   ],
+   "python": "hex(255)",
+   "ok": "0xff"
+  },
+  {
+   "call": "pyHex",
+   "args": [
+    -255
+   ],
+   "python": "hex(-255)",
+   "ok": "-0xff"
+  },
+  {
+   "call": "pyHex",
+   "args": [
+    0
+   ],
+   "python": "hex(0)",
+   "ok": "0x0"
+  },
+  {
+   "call": "pyHex",
+   "args": [
+    1.5
+   ],
+   "python": "hex(1.5)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyHex",
+   "args": [
+    true
+   ],
+   "python": "hex(True)",
+   "ok": "0x1"
+  },
+  {
+   "call": "pyOct",
+   "args": [
+    8
+   ],
+   "python": "oct(8)",
+   "ok": "0o10"
+  },
+  {
+   "call": "pyOct",
+   "args": [
+    -8
+   ],
+   "python": "oct(-8)",
+   "ok": "-0o10"
+  },
+  {
+   "call": "pyBin",
+   "args": [
+    5
+   ],
+   "python": "bin(5)",
+   "ok": "0b101"
+  },
+  {
+   "call": "pyBin",
+   "args": [
+    -5
+   ],
+   "python": "bin(-5)",
+   "ok": "-0b101"
+  },
+  {
+   "call": "pyBin",
+   "args": [
+    0
+   ],
+   "python": "bin(0)",
+   "ok": "0b0"
+  },
+  {
+   "call": "pyBin",
+   "args": [
+    "5"
+   ],
+   "python": "bin('5')",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    2,
+    10
+   ],
+   "python": "pow(2,10)",
+   "ok": 1024
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    2,
+    10,
+    1000
+   ],
+   "python": "pow(2,10,1000)",
+   "ok": 24
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    3,
+    -1,
+    7
+   ],
+   "python": "pow(3,-1,7)",
+   "ok": 5
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    2,
+    -1,
+    4
+   ],
+   "python": "pow(2,-1,4)",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    2,
+    3,
+    0
+   ],
+   "python": "pow(2,3,0)",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    -2,
+    3,
+    5
+   ],
+   "python": "pow(-2,3,5)",
+   "ok": 2
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    2,
+    3,
+    -5
+   ],
+   "python": "pow(2,3,-5)",
+   "ok": -2
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    3,
+    -1,
+    -7
+   ],
+   "python": "pow(3,-1,-7)",
+   "ok": -2
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    10,
+    1,
+    -5
+   ],
+   "python": "pow(10,1,-5)",
+   "ok": 0
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    2,
+    -1
+   ],
+   "python": "pow(2,-1)",
+   "ok": 0.5
+  },
+  {
+   "call": "pyPowMod",
+   "args": [
+    123456789,
+    987654321,
+    1000000007
+   ],
+   "python": "pow(123456789,987654321,1000000007)",
+   "ok": 652541198
+  },
+  {
+   "call": "pyRepr",
+   "args": [
+    "it's"
+   ],
+   "python": "repr(\"it's\")",
+   "ok": "\"it's\""
+  },
+  {
+   "call": "pyRepr",
+   "args": [
+    "a\nb"
+   ],
+   "python": "repr('a\\nb')",
+   "ok": "'a\\nb'"
+  },
+  {
+   "call": "pyRepr",
+   "args": [
+    [
+     1,
+     "a",
+     null,
+     true
+    ]
+   ],
+   "python": "repr([1,'a',None,True])",
+   "ok": "[1, 'a', None, True]"
+  },
+  {
+   "call": "pyRepr",
+   "args": [
+    {
+     "a": [
+      1.5
+     ]
+    }
+   ],
+   "python": "repr({'a':[1.5]})",
+   "ok": "{'a': [1.5]}"
+  },
+  {
+   "call": "pyRepr",
+   "args": [
+    1e+22
+   ],
+   "python": "repr(1e22)",
+   "ok": "1e+22"
+  },
+  {
+   "call": "pyFormatBuiltin",
+   "args": [
+    3.14159,
+    ".2f"
+   ],
+   "python": "format(3.14159,'.2f')",
+   "ok": "3.14"
+  },
+  {
+   "call": "pyFormatBuiltin",
+   "args": [
+    42
+   ],
+   "python": "format(42)",
+   "ok": "42"
+  },
+  {
+   "call": "pyFormatBuiltin",
+   "args": [
+    1234567,
+    ","
+   ],
+   "python": "format(1234567,',')",
+   "ok": "1,234,567"
+  },
+  {
+   "call": "pyFormatBuiltin",
+   "args": [
+    "ab",
+    "^6"
+   ],
+   "python": "format('ab','^6')",
+   "ok": "  ab  "
+  },
+  {
+   "call": "pyFormatBuiltin",
+   "args": [
+    1,
+    5
+   ],
+   "python": "format(1,5)",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyDict",
+   "args": [
+    [
+     [
+      "a",
+      1
+     ],
+     [
+      "b",
+      2
+     ]
+    ],
+    {}
+   ],
+   "python": "dict([('a',1),('b',2)])",
+   "ok": {
+    "a": 1,
+    "b": 2
+   }
+  },
+  {
+   "call": "pyDict",
+   "args": [
+    {
+     "a": 1
+    },
+    {
+     "b": 2
+    }
+   ],
+   "python": "dict({'a':1},b=2)",
+   "ok": {
+    "a": 1,
+    "b": 2
+   }
+  },
+  {
+   "call": "pyDict",
+   "args": [
+    [
+     [
+      "a",
+      1,
+      2
+     ]
+    ],
+    {}
+   ],
+   "python": "dict([('a',1,2)])",
+   "error": "ValueError"
+  },
+  {
+   "call": "pyDict",
+   "args": [
+    [
+     [
+      "a",
+      1
+     ],
+     [
+      "a",
+      2
+     ]
+    ],
+    {}
+   ],
+   "python": "dict([('a',1),('a',2)])",
+   "ok": {
+    "a": 2
+   }
+  },
+  {
+   "call": "pyDict",
+   "args": [
+    5,
+    {}
+   ],
+   "python": "dict(5)",
+   "error": "TypeError"
+  },
+  {
    "call": "pySlice",
    "args": [
     "abc",

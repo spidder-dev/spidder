@@ -656,7 +656,7 @@ def L():
 
 #[test]
 fn unsupported_calls_name_the_supported_builtins() {
-    let source = "@component\ndef U():\n    return p(print(1))\n";
+    let source = "@component\ndef U():\n    return p(hash(1))\n";
     let err = compile(source).expect_err("should reject");
     assert!(err.to_string().contains("len, list, reversed, sorted"), "{err}");
     assert!(err.to_string().contains("range"), "{err}");
@@ -1504,7 +1504,7 @@ fn loops_unpack_into_names() {
 #[test]
 fn everyday_python_errors() {
     let wrap = |expr: &str| format!("@component\ndef E():\n    s, set_s = state(\"x\")\n    return p({expr})\n");
-    rejects(&wrap("s.casefold()"), "casefold", 4);
+    rejects(&wrap("s.expandtabs()"), "expandtabs", 4);
     rejects(&wrap("round(1, 2, 3)"), "round", 4);
     rejects(&wrap("f\"{s:q}\""), "q", 4);
     rejects(&wrap("f\"{s!a}\""), "", 4);
@@ -2018,7 +2018,7 @@ def T():
     let body = |expr: &str| {
         format!("@component\ndef T():\n    rows, set_rows = state([])\n    return p(str(len({expr})))\n")
     };
-    rejects(&body("sorted(rows, key=len)"), "`sorted()` takes a list, and optionally `key=lambda x: ...` and `reverse=`: this one has a `key=` that is not a lambda", 4);
+    rejects(&body("sorted(rows, key=5)"), "`sorted()` takes a list, and optionally `key=lambda x: ...` and `reverse=`: this one has a `key=` that is not a lambda, a builtin such as `len`", 4);
     rejects(&body("sorted(rows, key=lambda a, b: a)"), "this one has a `key=` lambda that does not take one argument", 4);
     rejects(&body("sorted(rows, cmp=1)"), "this one has an argument other than `key=` and `reverse=`", 4);
 }

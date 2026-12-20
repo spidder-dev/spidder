@@ -1,0 +1,255 @@
+//! More of Python's builtins and str, list and dict methods: what each
+//! compiles to, the keyword arguments they take, the names an app may
+//! already use for its own functions, and the errors for what is still
+//! out of reach. What each one answers is checked against CPython by
+//! tests/python-semantics.mjs and tests/helpers.mjs.
+
+use spidder_compiler::compile;
+
+fn compiles(source: &str) -> String {
+    compile(source).unwrap_or_else(|err| panic!("{}", err.report(source, "app.py")))
+}
+
+fn error(source: &str) -> String {
+    let err = compile(source).expect_err("should reject");
+    err.report(source, "app.py")
+}
+
+fn app(view: &str) -> String {
+    format!(
+        r#"from spidder import component, state, div, p
+
+@component
+def App():
+    text, set_text = state("a,b")
+    n, set_n = state(255)
+    words, set_words = state(["pear", "fig"])
+    return {view}
+"#
+    )
+}
+
+#[test]
+fn str_methods_reach_the_runtime() {
+    let js = compiles(&app(
+        r#"div(p(text.rfind(",")), p(text.partition(",")), p(text.center(9, "*")), p(text.count("a")),
+        p(text.removeprefix("a")), p(text.splitlines()), p(text.isalpha()), p(text.casefold()),
+        p(text.find(",", 1)), p(text.rsplit(",", 1)), p(text.index("b")))"#,
+    ));
+    for call in [
+        r#"__rt.pyRfind(text.get(),",")"#,
+        r#"__rt.pyPartition(text.get(),",")"#,
+        r#"__rt.pyCenter(text.get(),9,"*")"#,
+        r#"__rt.pyCount(text.get(),"a")"#,
+        r#"__rt.pyRemoveprefix(text.get(),"a")"#,
+        "__rt.pySplitlines(text.get())",
+        "__rt.pyIsalpha(text.get())",
+        "__rt.pyCasefold(text.get())",
+        r#"__rt.pyFind(text.get(),",",1)"#,
+        r#"__rt.pyRsplit(text.get(),",",1)"#,
+        r#"__rt.pyIndex(text.get(),"b")"#,
+    ] {
+        assert!(js.replace(' ', "").contains(call), "{call} missing in {js}");
+    }
+}
+
+#[test]
+fn str_format_takes_positions_and_names() {
+    let js = compiles(&app(r#"p("{} has {n:>4}".format(text, n=n))"#));
+    assert!(js.replace(' ', "").contains(r#"__rt.pyStrFormat("{}has{n:>4}",[text.get()],({"n":n.get()}))"#), "{js}");
+}
+
+#[test]
+fn builtins_reach_the_runtime() {
+    let js = compiles(&app(
+        r#"div(p(hex(n)), p(oct(n)), p(bin(n)), p(divmod(n, 16)), p(chr(n)), p(ord(text)), p(pow(n, 2, 7)),
+        p(repr(text)), p(format(n, "05d")))"#,
+    ));
+    for call in [
+        "__rt.pyHex(n.get())",
+        "__rt.pyOct(n.get())",
+        "__rt.pyBin(n.get())",
+        "__rt.pyDivmod(n.get(),16)",
+        "__rt.pyChr(n.get())",
+        "__rt.pyOrd(text.get())",
+        "__rt.pyPowMod(n.get(),2,7)",
+        "__rt.pyRepr(text.get())",
+        r#"__rt.pyFormatBuiltin(n.get(),"05d")"#,
+    ] {
+        assert!(js.replace(' ', "").contains(call), "{call} missing in {js}");
+    }
+}
+
+#[test]
+fn keyword_arguments_take_their_places() {
+    let js = compiles(&app(
+        r#"div(p(round(number=n, ndigits=1)), p(sum(words, start="")), p(text.split(maxsplit=1)),
+        p(text.splitlines(keepends=True)))"#,
+    ));
+    let js = js.replace(' ', "");
+    assert!(js.contains("__rt.pyRound(n.get(),1)"), "{js}");
+    assert!(js.contains(r#"__rt.pySum(words.get(),"")"#), "{js}");
+    // `sep` left out is None.
+    assert!(js.contains("__rt.pySplit(text.get(),null,1)"), "{js}");
+    assert!(js.contains("__rt.pySplitlines(text.get(),true)"), "{js}");
+}
+
+#[test]
+fn a_wrong_keyword_says_which_ones_there_are() {
+    let report = error(&app("p(round(n, digits=1))"));
+    assert!(report.contains("`round()` takes no keyword argument `digits` (it takes: number, ndigits)"), "{report}");
+    assert!(report.contains("ndigits"), "{report}");
+    let report = error(&app("p(round(n, 1, ndigits=1))"));
+    assert!(report.contains("ndigits"), "{report}");
+}
+
+#[test]
+fn min_max_and_sorted_take_key_functions() {
+    let js = compiles(&app(
+        r#"div(p(max(words, key=len)), p(min(words, key=len, default="")), p(sorted(words, key=len)[0]),
+        p(max(words, key=lambda w: w[-1])))"#,
+    ));
+    let js = js.replace(' ', "");
+    assert!(js.contains("__rt.pyMaxBy("), "{js}");
+    assert!(js.contains("__rt.pyMinBy("), "{js}");
+    assert!(js.contains(r#"true,"")"#), "the default is passed: {js}");
+    let report = error(&app("p(sorted(words, key=5))"));
+    assert!(report.contains("key"), "{report}");
+}
+
+#[test]
+fn dict_and_print() {
+    let js = compiles(
+        r#"from spidder import component, state, p
+
+def shown(n):
+    print("n is", n, sep=": ")
+    return dict(a=1, b=n)["b"]
+
+@component
+def App():
+    n, set_n = state(1)
+    return p(shown(n))
+"#,
+    );
+    let js = js.replace(' ', "");
+    // Keywords only: a dict literal, no call.
+    assert!(!js.contains("pyDict("), "{js}");
+    assert!(js.contains(r#"__rt.pyPrint(["nis",n],":")"#), "{js}");
+    let js = compiles(&app(r#"p(dict([("a", 1)], b=2)["b"])"#));
+    assert!(js.replace(' ', "").contains("__rt.pyDict("), "{js}");
+}
+
+#[test]
+fn an_apps_own_function_wins_over_a_new_builtin() {
+    // `hex` and `print` were free names before spidder compiled
+    // them: an app that defines its own keeps calling it.
+    let js = compiles(
+        r##"from spidder import component, state, div, p
+
+def hex(color):
+    return "#" + color
+
+def print(value):
+    return value
+
+@component
+def App():
+    return div(p(hex("fff")), p(print("hi")), p(", ".join(map(hex, ["a"]))))
+"##,
+    );
+    assert!(!js.contains("pyHex"), "{js}");
+    assert!(!js.contains("pyPrint"), "{js}");
+    assert!(js.contains(r#"hex("fff")"#), "{js}");
+}
+
+#[test]
+fn a_helper_changes_its_own_list_and_dict_and_uses_what_they_give() {
+    let js = compiles(
+        r#"from spidder import component, p
+
+def take(words):
+    out = list(words)
+    first = out.pop(0)
+    out.sort(key=len, reverse=True)
+    back = out.copy()
+    back.reverse()
+    d = {"a": 1}
+    gone = d.pop("a")
+    d.pop("z", None)
+    d.setdefault("b", 2)
+    return [first, back, gone, d.popitem()]
+
+@component
+def App():
+    return p(str(take(["a", "bb"])))
+"#,
+    );
+    let js = js.replace(' ', "");
+    assert!(js.contains("__rt.pyPop(out,0)"), "{js}");
+    assert!(js.contains("__rt.pySortInPlace(out,len,true)") || js.contains("__rt.pySortInPlace(out,"), "{js}");
+    assert!(js.contains("__rt.pyReverseInPlace(back)"), "{js}");
+    assert!(js.contains(r#"__rt.pyDictPop(d,"a")"#), "{js}");
+    assert!(js.contains(r#"__rt.pyDictPop(d,"z",null)"#), "{js}");
+    assert!(js.contains(r#"__rt.pySetdefault(d,"b",2)"#), "{js}");
+    assert!(js.contains("__rt.pyPopitem(d)"), "{js}");
+}
+
+#[test]
+fn a_change_that_gives_none_is_not_a_value() {
+    let report = error(
+        r#"from spidder import component, p
+
+def add(item):
+    out = []
+    copy = out.append(item)
+    return copy
+
+@component
+def App():
+    return p(str(add(1)))
+"#,
+    );
+    assert!(report.contains("out.append"), "{report}");
+    assert!(report.contains("None"), "{report}");
+}
+
+#[test]
+fn a_helper_still_may_not_change_what_it_was_given() {
+    let report = error(
+        r#"from spidder import component, p
+
+def first(items):
+    return items.pop(0)
+
+@component
+def App():
+    return p(str(first([1])))
+"#,
+    );
+    assert!(report.contains("which this function did not make"), "{report}");
+    assert!(report.contains("list(items)"), "{report}");
+}
+
+#[test]
+fn builtins_still_out_of_reach_say_so() {
+    let report = error(&app("p(hash(text))"));
+    assert!(report.contains("hash"), "{report}");
+}
+
+#[test]
+fn an_unknown_name_in_a_helper_says_function() {
+    let report = error(
+        r#"from spidder import component, p
+
+def total(items):
+    return len(itmes)
+
+@component
+def App():
+    return p(str(total([1])))
+"#,
+    );
+    assert!(report.contains("`itmes` is not defined in this function"), "{report}");
+    assert!(report.contains("items"), "a suggestion: {report}");
+}

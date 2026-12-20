@@ -195,7 +195,7 @@ mod tests {
 
     fn at(source: &str, needle: &str) -> CompileError {
         let offset = source.find(needle).expect("in the source");
-        CompileError::new(ErrorKind::UnknownName { name: "x".into() }, (offset as u32).into())
+        CompileError::new(ErrorKind::UnknownName { name: "x".into(), place: "component" }, (offset as u32).into())
     }
 
     #[test]

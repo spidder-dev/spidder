@@ -47,7 +47,7 @@ impl<'a> Analyser<'a> {
     /// method, a function imported from Python's library, a helper, or a
     /// JavaScript function.
     pub(super) fn is_value_call(&self, call: &ast::ExprCall) -> bool {
-        is_python_function(call)
+        (is_python_function(call) && !matches!(call.func.as_ref(), PyExpr::Name(name) if self.builtin_yields(name.id.as_str())))
             || is_method_call(call)
             || self.library_of(call).is_some()
             || self.helper_of(call).is_some()

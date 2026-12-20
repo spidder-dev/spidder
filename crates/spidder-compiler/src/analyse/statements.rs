@@ -36,7 +36,7 @@ pub(super) const ERRORS: &[&str] = &[
 
 /// A list or dict a helper made itself, so it may change it in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Made {
+pub(super) enum Made {
     List,
     Dict,
     Set,
@@ -53,9 +53,24 @@ impl Made {
 }
 
 /// The changes a made list or dict accepts: method, fewest and most arguments.
-const LIST_CHANGES: &[(&str, usize, usize)] =
-    &[("append", 1, 1), ("extend", 1, 1), ("insert", 2, 2), ("pop", 0, 1), ("remove", 1, 1), ("clear", 0, 0)];
-const DICT_CHANGES: &[(&str, usize, usize)] = &[("update", 1, 1), ("pop", 1, 1), ("clear", 0, 0), ("subtract", 1, 1)];
+const LIST_CHANGES: &[(&str, usize, usize)] = &[
+    ("append", 1, 1),
+    ("extend", 1, 1),
+    ("insert", 2, 2),
+    ("pop", 0, 1),
+    ("remove", 1, 1),
+    ("clear", 0, 0),
+    ("sort", 0, 0),
+    ("reverse", 0, 0),
+];
+const DICT_CHANGES: &[(&str, usize, usize)] = &[
+    ("update", 1, 1),
+    ("pop", 1, 2),
+    ("clear", 0, 0),
+    ("subtract", 1, 1),
+    ("setdefault", 1, 2),
+    ("popitem", 0, 0),
+];
 const SET_CHANGES: &[(&str, usize, usize)] =
     &[("add", 1, 1), ("discard", 1, 1), ("remove", 1, 1), ("update", 1, 1), ("clear", 0, 0)];
 
@@ -122,11 +137,17 @@ impl<'a> Analyser<'a> {
             self.locals.push((name.clone(), kind));
         }
         self.assignable = self.locals.len();
-        // `counts = Counter(words)` makes a dict too.
+        // `counts = Counter(words)` and `d = dict(pairs)` make a dict too.
         let makes_dict = |call: &ast::ExprCall| {
             self.library_function(call).is_some_and(|function| function.runtime.starts_with("pyCol"))
+                || (matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "dict")
+                    && !self.builtin_yields("dict"))
         };
         let made = made_here(&func.body, &locals, &makes_dict);
+        // A value of its own a helper may change where a value is read:
+        // `return stack.pop()`.
+        self.owned = made.iter().map(|(name, made)| (name.clone(), *made)).collect();
+        self.in_helper = true;
         let mut body = Body { locals, made, loops: 0, excepts: 0, test: self.in_test };
         let mut flow = Flow { reachable: true, assigned: BTreeSet::new() };
         // A docstring first is documentation, not a statement.
@@ -386,6 +407,12 @@ impl<'a> Analyser<'a> {
         if self.js_of(call).is_some() || self.is_testing_call(line) {
             return Ok(Statement::Call(self.value(line, body, flow)?));
         }
+        // `print(...)`, called for what it writes to the console.
+        if matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "print")
+            && !self.builtin_yields("print")
+        {
+            return Ok(Statement::Call(self.value(line, body, flow)?));
+        }
         // `random.seed(42)`, and `random.shuffle(cards)` on a list this function made.
         match self.library_function(call).map(|function| function.runtime) {
             Some("pyRandomSeed") => return Ok(Statement::Call(self.value(line, body, flow)?)),
@@ -412,8 +439,8 @@ impl<'a> Analyser<'a> {
         };
         let Some(&(_, fewest, most)) = table.iter().find(|(name, ..)| *name == method) else {
             let supported = match made {
-                Made::List => "append, extend, insert, pop, remove, clear",
-                Made::Dict => "update, pop, clear, and a Counter's subtract",
+                Made::List => "append, extend, insert, pop, remove, clear, sort, reverse",
+                Made::Dict => "update, pop, setdefault, popitem, clear, and a Counter's subtract",
                 Made::Set => "add, discard, remove, update, clear",
             };
             return Err(CompileError::new(
@@ -424,6 +451,23 @@ impl<'a> Analyser<'a> {
         // `HelperArguments` adds the `()` itself.
         let called = format!("{}.{method}", name_of(&attribute.value));
         let problem = |problem: String| CompileError::new(ErrorKind::HelperArguments { name: called.clone(), problem }, at);
+        // `rows.sort(key=len, reverse=True)`: in place, as `sorted()` orders.
+        if (made, method) == (Made::List, "sort") {
+            if !call.arguments.args.is_empty() {
+                return Err(problem("takes only `key=` and `reverse=`".into()));
+            }
+            let bad = |problem: &'static str| CompileError::new(ErrorKind::SortedArgs { problem }, at);
+            let mut key = Expr::None;
+            let mut reverse = Expr::Bool(false);
+            for keyword in &call.arguments.keywords {
+                match keyword.arg.as_ref().map(|arg| arg.as_str()) {
+                    Some("key") => key = self.guarded(self.key_function(&keyword.value, &bad)?, body, flow),
+                    Some("reverse") => reverse = self.value(&keyword.value, body, flow)?,
+                    _ => return Err(bad("an argument other than `key=` and `reverse=`")),
+                }
+            }
+            return Ok(Statement::Call(Expr::Call { function: "pySortInPlace".into(), args: vec![target, key, reverse] }));
+        }
         if !call.arguments.keywords.is_empty() {
             return Err(problem("takes no keyword arguments".into()));
         }
@@ -444,6 +488,19 @@ impl<'a> Analyser<'a> {
             .collect::<Result<Vec<_>, _>>()?
             .into_iter();
         let mut next = || args.next().expect("counted");
+        // Changes that are calls of the runtime, their value dropped.
+        let call = |function: &str, rest: Vec<Expr>| {
+            let mut all = vec![target.clone()];
+            all.extend(rest);
+            Ok(Statement::Call(Expr::Call { function: function.to_string(), args: all }))
+        };
+        match (made, method) {
+            (Made::List, "reverse") => return call("pyReverseInPlace", Vec::new()),
+            (Made::Dict, "setdefault") => return call("pySetdefault", (0..given).map(|_| next()).collect()),
+            (Made::Dict, "popitem") => return call("pyPopitem", Vec::new()),
+            (Made::Dict, "pop") if given == 2 => return call("pyDictPop", vec![next(), next()]),
+            _ => {}
+        }
         let change = match (made, method) {
             (Made::List, "append") => Change::Append(next()),
             (Made::List, "extend") => Change::Extend(next()),
@@ -483,6 +540,51 @@ impl<'a> Analyser<'a> {
             return Err(problem(format!("takes a list, and `{}` is a {}", name_of(list), made.describe())));
         }
         Ok(Statement::Call(Expr::Call { function: "pyRandomShuffle".into(), args: vec![target] }))
+    }
+
+    /// `stack.pop()`, `counts.setdefault(key, 0)` or `d.popitem()` where a
+    /// value is read, on a list or dict the helper made: what the change
+    /// gives. A change that gives `None` belongs on a line of its own.
+    pub(super) fn owned_change(&self, call: &ast::ExprCall) -> Option<Result<Expr, CompileError>> {
+        let PyExpr::Attribute(attribute) = call.func.as_ref() else { return None };
+        let PyExpr::Name(name) = attribute.value.as_ref() else { return None };
+        let id = name.id.as_str();
+        let method = attribute.attr.as_str();
+        // Not the helper's own when a comprehension's or lambda's name hides it.
+        if self.locals.iter().filter(|(local, _)| local == id).count() != 1 {
+            return None;
+        }
+        let made = self.owned.iter().find(|(owned, _)| owned == id).map(|(_, made)| *made)?;
+        if !MUTATORS.contains(&method) {
+            return None;
+        }
+        let at = call.range().start();
+        let what = format!("{id}.{method}");
+        let function = match (made, method) {
+            (Made::List, "pop") => ("pyPop", 0, 1),
+            (Made::Dict, "pop") => ("pyDictPop", 1, 2),
+            (Made::Dict, "setdefault") => ("pySetdefault", 1, 2),
+            (Made::Dict, "popitem") => ("pyPopitem", 0, 0),
+            _ => {
+                return Some(Err(CompileError::new(ErrorKind::ChangeGivesNone { what }, at)));
+            }
+        };
+        let (runtime, fewest, most) = function;
+        let given = call.arguments.args.len();
+        if !call.arguments.keywords.is_empty() || given < fewest || given > most {
+            return Some(Err(CompileError::new(
+                ErrorKind::CallArguments { name: format!("{what}()"), fewest, most, given },
+                at,
+            )));
+        }
+        let mut args = vec![Expr::VarRead(id.to_string())];
+        for arg in call.arguments.args.iter() {
+            match self.expr(arg) {
+                Ok(arg) => args.push(arg),
+                Err(err) => return Some(Err(err)),
+            }
+        }
+        Some(Ok(Expr::Call { function: runtime.to_string(), args }))
     }
 
     fn made_target(
@@ -821,7 +923,10 @@ fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCa
         for stmt in stmts {
             match stmt {
                 Stmt::Assign(assign) => match assign.targets.as_slice() {
-                    [PyExpr::Name(name)] => note(name.id.as_str(), fresh(&assign.value, makes_dict), seen),
+                    [PyExpr::Name(name)] => {
+                        let made = copied(&assign.value, seen).or_else(|| fresh(&assign.value, makes_dict));
+                        note(name.id.as_str(), made, seen);
+                    }
                     targets => {
                         let mut found = Vec::new();
                         for target in targets {
@@ -890,6 +995,17 @@ fn collect_names(target: &PyExpr, found: &mut Vec<String>) {
 }
 
 /// Whether a value is certainly a new list or dict: one nothing else holds.
+/// `mine.copy()` of a list, dict or set this function made: another of its own.
+fn copied(value: &PyExpr, seen: &BTreeMap<String, Option<Made>>) -> Option<Made> {
+    let PyExpr::Call(call) = value else { return None };
+    let PyExpr::Attribute(attribute) = call.func.as_ref() else { return None };
+    let PyExpr::Name(name) = attribute.value.as_ref() else { return None };
+    if attribute.attr.as_str() != "copy" || !call.arguments.is_empty() {
+        return None;
+    }
+    seen.get(name.id.as_str()).copied().flatten()
+}
+
 fn fresh(value: &PyExpr, makes_dict: &dyn Fn(&ast::ExprCall) -> bool) -> Option<Made> {
     match value {
         PyExpr::List(_) | PyExpr::ListComp(_) => Some(Made::List),

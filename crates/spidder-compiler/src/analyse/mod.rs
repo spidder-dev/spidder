@@ -290,7 +290,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         }
         let rest = &later[defined..];
         let above = |err: CompileError| match &err.kind {
-            ErrorKind::UnknownName { name } if rest.contains(name) => CompileError::new(
+            ErrorKind::UnknownName { name, .. } if rest.contains(name) => CompileError::new(
                 ErrorKind::UsedBeforeDefined { name: name.clone() },
                 err.offset,
             ),
@@ -648,6 +648,10 @@ struct Analyser<'a> {
     in_test: bool,
     /// The helpers of a test file that wait, so are awaited.
     waiting: &'a [String],
+    /// Whether the body being read is a helper function's.
+    in_helper: bool,
+    /// In a helper, the lists, dicts and sets it made itself, which it may change.
+    owned: Vec<(String, statements::Made)>,
     /// How many of `locals`, from the first, are a helper's own parameters
     /// and variables, which `:=` may set. None outside a helper's body.
     assignable: usize,
@@ -671,6 +675,8 @@ impl<'a> Analyser<'a> {
             test_file: false,
             in_test: false,
             waiting: &[],
+            in_helper: false,
+            owned: Vec::new(),
             assignable: 0,
         }
     }
@@ -740,14 +746,33 @@ impl<'a> Analyser<'a> {
         let callable_prop = self.current.is_some_and(|current| {
             current.param(name).is_some_and(|param| matches!(param.role, PropRole::Callback | PropRole::Builder))
         });
-        !(callable_prop
-            || self.definition(name).is_some()
+        !(callable_prop || self.app_names(name))
+    }
+
+    /// Whether the app gives this name to something of its own: a helper,
+    /// a constant, an import, a dataclass or a JavaScript function.
+    fn app_names(&self, name: &str) -> bool {
+        self.definition(name).is_some()
             || self.unresolved.iter().any(|(local, _)| local == name)
             || self.library.iter().any(|(local, _)| local == name)
             || self.constants.iter().any(|(local, _)| local == name)
             || self.modules.iter().any(|(local, _)| local == name)
             || self.dataclasses.iter().any(|(local, _)| local == name)
-            || self.functions.iter().any(|(function, _)| function == name))
+            || self.functions.iter().any(|(function, _)| function == name)
+    }
+
+    /// What an unknown name is not defined in: "function" in a helper or test.
+    fn place(&self) -> &'static str {
+        if self.in_helper { "function" } else { "component" }
+    }
+
+    /// Whether `name` is a builtin added since apps could define their own
+    /// function by that name, and this app does: the app's own one wins.
+    fn builtin_yields(&self, name: &str) -> bool {
+        YIELDING_BUILTINS.contains(&name)
+            && (self.local(name).is_some()
+                || self.app_names(name)
+                || self.current.is_some_and(|current| current.param(name).is_some()))
     }
 
     /// The helper or constant with this name, defined at the top of this

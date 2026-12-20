@@ -780,3 +780,76 @@ def walrus(xs):
     total = 0
     sums = [total := total + x for x in xs]
     return [label, out, sums, total, [(y := n * 2), y + 1]]
+
+
+# --- More builtins and methods ----------------------------------------------
+
+
+def list_methods(words):
+    out = list(words)
+    first = out.pop(0)
+    out.sort(key=len, reverse=True)
+    backwards = out.copy()
+    backwards.reverse()
+    return [first, out, backwards, out.index("bb"), out.count("a")]
+
+
+def dict_methods():
+    d = {"a": 1, "b": 2}
+    gone = d.pop("a")
+    missing = d.pop("z", 0)
+    d.pop("q", None)
+    made = d.setdefault("c", [3])
+    d.setdefault("b", 99)
+    last = d.popitem()
+    return [gone, missing, made, last, d]
+
+
+def popitem_empty():
+    d = {}
+    return d.popitem()
+
+
+def pop_returned():
+    stack = [1, 2, 3]
+    return [stack.pop(), stack.pop(0), stack]
+
+
+def text_methods(text):
+    head, sep, tail = text.partition(":")
+    return [
+        head, sep, tail, text.rsplit(" ", 1), text.splitlines(), text.removeprefix("Re: "),
+        text.title().istitle(), text.center(20, "*"), text.count("e"), text.rfind("e"),
+        text.swapcase(), text.find("e", 5), text.ljust(3), text.isalpha(),
+    ]
+
+
+def text_index(text, part):
+    return text.index(part)
+
+
+def formatting(name, amount):
+    return [
+        "{} owes {:.2f}".format(name, amount), "{who}: {n:>5}".format(who=name, n=amount),
+        format(amount, ",.1f"), repr(name), hex(255), oct(8), bin(5), divmod(17, 5),
+        chr(ord("a") + 1), pow(3, 4, 5), "{0}{1}{0}".format("ab", "-"),
+    ]
+
+
+def keyword_calls(words):
+    return [
+        round(number=2.567, ndigits=1), sorted(words, key=len), max(words, key=len),
+        min(words, key=len, default=""), max([], default=None), sum([1, 2], start=10),
+        [list(pair) for pair in enumerate(words, start=1)], "a b c".split(maxsplit=1),
+        min(3, 1, 2), max(words, key=lambda word: word[-1]),
+    ]
+
+
+def empty_max():
+    return max([], key=len)
+
+
+def dict_builtin(pairs):
+    built = dict(pairs)
+    built["extra"] = 1
+    return [built, dict(a=1, b=2), dict({"x": 1}, y=2), dict()]

@@ -73,7 +73,9 @@ impl<'a> Analyser<'a> {
         if self.local(id).is_some() {
             return None;
         }
-        if let Some((_, runtime, fewest, most)) = FUNCTIONS.iter().find(|(python, ..)| *python == id) {
+        if let Some((_, runtime, fewest, most)) =
+            FUNCTIONS.iter().find(|(python, ..)| *python == id).filter(|_| !self.builtin_yields(id))
+        {
             return (*fewest <= 2 && *most >= 2 && matches!(id, "max" | "min"))
                 .then(|| Ok(Expr::Call { function: runtime.to_string(), args }));
         }
@@ -124,7 +126,9 @@ impl<'a> Analyser<'a> {
                 if let Some(func) = builtin {
                     return Some(Ok(Expr::Builtin { func, arg: Box::new(item) }));
                 }
-                if let Some((_, runtime, fewest, most)) = FUNCTIONS.iter().find(|(python, ..)| *python == id) {
+                if let Some((_, runtime, fewest, most)) =
+                    FUNCTIONS.iter().find(|(python, ..)| *python == id).filter(|_| !self.builtin_yields(id))
+                {
                     return (*fewest <= 1 && *most >= 1)
                         .then(|| Ok(Expr::Call { function: runtime.to_string(), args: vec![item] }));
                 }

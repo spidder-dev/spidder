@@ -95,6 +95,12 @@ CASES = [
     ("starred_text", ["abc"]), ("starred_text", ["a"]),
     ("spreads", [[1, 2], [3]]), ("spreads", [["x"], ["y", "x"]]),
     ("walrus", [[1, 2, 3]]), ("walrus", [[5]]), ("walrus", [[]]),
+    ("list_methods", [["a", "ccc", "bb", "a"]]), ("list_methods", [[]]), ("dict_methods", []), ("popitem_empty", []), ("pop_returned", []),
+    ("text_methods", ["Re: hello there\nsee: you"]), ("text_methods", [""]),
+    ("text_index", ["hello", "l"]), ("text_index", ["hello", "z"]),
+    ("formatting", ["Ann", 1234.5]), ("formatting", ["it's", 7]),
+    ("keyword_calls", [["pear", "fig", "banana"]]), ("keyword_calls", [[]]), ("empty_max", []),
+    ("dict_builtin", [[["a", 1], ["b", 2]]]), ("dict_builtin", [[["a", 1, 2]]]), ("dict_builtin", [5]),
 ]
 
 

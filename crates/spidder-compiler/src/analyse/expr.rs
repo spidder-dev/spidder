@@ -209,7 +209,7 @@ impl<'a> Analyser<'a> {
                     }
                     None => {
                         let suggestion = crate::error::closest(&id, self.names_in_scope());
-                        Err(CompileError::new(ErrorKind::UnknownName { name: id }, offset).suggest(suggestion))
+                        Err(CompileError::new(ErrorKind::UnknownName { name: id, place: self.place() }, offset).suggest(suggestion))
                     }
                 }
             }
@@ -437,6 +437,10 @@ impl<'a> Analyser<'a> {
 
             // `name.upper()`, `", ".join(tags)`, `user.get("name", "-")`.
             PyExpr::Call(call) if is_method_call(call) => {
+                // `stack.pop()`, `counts.setdefault(key, 0)`: a helper's own list or dict.
+                if let Some(change) = self.owned_change(call) {
+                    return change;
+                }
                 if let Some(err) = self.mutation_error(call) {
                     return Err(err);
                 }
@@ -486,6 +490,22 @@ impl<'a> Analyser<'a> {
                 if LIBRARY_METHODS.contains(&method) && !str_replace {
                     return self.library_method(attribute, call);
                 }
+                // `"{} of {total}".format(n, total=t)`: any arguments, by position and by name.
+                if method == "format" {
+                    let args = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<_, _>>()?;
+                    let mut named = Vec::new();
+                    for keyword in &call.arguments.keywords {
+                        let value = self.expr(&keyword.value)?;
+                        named.push(match keyword.arg.as_ref() {
+                            Some(name) => DictEntry::Pair(name.to_string(), value),
+                            None => DictEntry::Spread(value),
+                        });
+                    }
+                    return Ok(Expr::Call {
+                        function: "pyStrFormat".into(),
+                        args: vec![self.expr(&attribute.value)?, Expr::List(args), Expr::Dict(named)],
+                    });
+                }
                 let Some((_, function, fewest, most)) = METHODS.iter().find(|(name, ..)| *name == method) else {
                     let supported: Vec<&str> = METHODS.iter().map(|(name, ..)| *name).collect();
                     return Err(CompileError::new(
@@ -493,16 +513,16 @@ impl<'a> Analyser<'a> {
                         offset,
                     ));
                 };
-                let given = call.arguments.args.len();
-                if !call.arguments.keywords.is_empty() || given < *fewest || given > *most {
+                let given = self.with_keywords(&format!(".{method}"), call)?;
+                if given.len() < *fewest || given.len() > *most {
                     return Err(CompileError::new(
-                        ErrorKind::CallArguments { name: format!(".{method}()"), fewest: *fewest, most: *most, given },
+                        ErrorKind::CallArguments { name: format!(".{method}()"), fewest: *fewest, most: *most, given: given.len() },
                         offset,
                     ));
                 }
                 let mut args = vec![self.expr(&attribute.value)?];
-                for arg in call.arguments.args.iter() {
-                    args.push(self.expr(arg)?);
+                for arg in given {
+                    args.push(arg.map_or(Ok(Expr::None), |arg| self.expr(arg))?);
                 }
                 Ok(Expr::Call { function: function.to_string(), args })
             }
@@ -513,17 +533,32 @@ impl<'a> Analyser<'a> {
                 self.library_call(call, &LIBRARY[index])
             }
 
+            // `dict(a=1)`, `dict(pairs)`, `dict(other, a=1)`.
+            PyExpr::Call(call) if builtin_named(call, "dict") && !self.builtin_yields("dict") => self.dict_call(call),
+            // `print(a, b, sep=", ")`, to the browser's console.
+            PyExpr::Call(call) if builtin_named(call, "print") && !self.builtin_yields("print") => {
+                self.print_call(call)
+            }
+            // `max(words, key=len)`, `min(xs, default=0)`.
+            PyExpr::Call(call)
+                if (builtin_named(call, "min") || builtin_named(call, "max")) && !call.arguments.keywords.is_empty() =>
+            {
+                self.extreme_by(call)
+            }
+
             // `round(x, 2)`, `range(10)`, `int(text)` and the rest.
             PyExpr::Call(call)
                 if matches!(call.func.as_ref(), PyExpr::Name(name)
-                    if FUNCTIONS.iter().any(|(python, ..)| *python == name.id.as_str())) =>
+                    if FUNCTIONS.iter().any(|(python, ..)| *python == name.id.as_str())
+                        && !self.builtin_yields(name.id.as_str())) =>
             {
                 let PyExpr::Name(name) = call.func.as_ref() else { unreachable!("checked") };
                 let python = name.id.as_str();
                 let (_, function, fewest, most) =
                     FUNCTIONS.iter().find(|(candidate, ..)| *candidate == python).expect("checked");
-                let given = call.arguments.args.len();
-                if !call.arguments.keywords.is_empty() || given < *fewest || given > *most {
+                let positions = self.with_keywords(python, call)?;
+                let given = positions.len();
+                if given < *fewest || given > *most {
                     return Err(CompileError::new(
                         ErrorKind::CallArguments { name: format!("{python}()"), fewest: *fewest, most: *most, given },
                         offset,
@@ -541,7 +576,10 @@ impl<'a> Analyser<'a> {
                         _ => Expr::Bool(false),
                     });
                 }
-                let args = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<_, _>>()?;
+                let args = positions
+                    .into_iter()
+                    .map(|arg| arg.map_or(Ok(Expr::None), |arg| self.expr(arg)))
+                    .collect::<Result<_, _>>()?;
                 Ok(Expr::Call { function: function.to_string(), args })
             }
 
@@ -618,6 +656,9 @@ impl<'a> Analyser<'a> {
             }
 
             PyExpr::Call(call) => {
+                if let Some(change) = self.owned_change(call) {
+                    return change;
+                }
                 if let Some(err) = self.mutation_error(call) {
                     return Err(err);
                 }
@@ -961,6 +1002,188 @@ impl<'a> Analyser<'a> {
         Ok(Expr::Call { function: function.runtime.to_string(), args: bound })
     }
 
+    /// A `key=` function: a lambda of one argument, `None`, or a function
+    /// named as a value, `len`, `str.lower` or a helper.
+    pub(super) fn key_function(
+        &self,
+        value: &PyExpr,
+        bad: &dyn Fn(&'static str) -> CompileError,
+    ) -> Result<Expr, CompileError> {
+        match value {
+            PyExpr::NoneLiteral(_) => Ok(Expr::None),
+            PyExpr::Lambda(lambda) => {
+                let params = lambda.parameters.as_deref();
+                let param = match params {
+                    Some(params)
+                        if params.args.len() == 1
+                            && params.args[0].default.is_none()
+                            && params.vararg.is_none()
+                            && params.kwarg.is_none()
+                            && params.posonlyargs.is_empty()
+                            && params.kwonlyargs.is_empty() =>
+                    {
+                        params.args[0].parameter.name.to_string()
+                    }
+                    _ => return Err(bad("a `key=` lambda that does not take one argument")),
+                };
+                let body = self.with_local(&param, LocalKind::Value).expr(&lambda.body)?;
+                Ok(Expr::Lambda { param, body: Box::new(body) })
+            }
+            other => {
+                // A name no Python code can write, unique per nesting depth.
+                let param = format!("__key{}", self.locals.len());
+                let body = self.call_value(other, Expr::VarRead(param.clone())).ok_or_else(|| {
+                    bad("a `key=` that is not a lambda, a builtin such as `len`, a method such as `str.lower`, or a function of this app")
+                })??;
+                Ok(Expr::Lambda { param, body: Box::new(body) })
+            }
+        }
+    }
+
+    /// The arguments of a call to the builtin `name`, or the method `.name`,
+    /// in order: keywords go to their places, from `KEYWORDS`, and a place
+    /// left out before one given is `None`.
+    pub(super) fn with_keywords<'c>(
+        &self,
+        name: &str,
+        call: &'c ast::ExprCall,
+    ) -> Result<Vec<Option<&'c PyExpr>>, CompileError> {
+        let mut args: Vec<Option<&PyExpr>> = call.arguments.args.iter().map(Some).collect();
+        let names = KEYWORDS.iter().find(|(known, _)| *known == name).map_or(&[][..], |(_, names)| *names);
+        let shown = format!("{name}()");
+        for keyword in &call.arguments.keywords {
+            let Some(arg) = keyword.arg.as_ref().map(|arg| arg.as_str()) else {
+                return Err(CompileError::new(ErrorKind::UnsupportedExpr { found: "`**` in this call" }, keyword.range().start()));
+            };
+            let Some(at) = names.iter().position(|known| !known.is_empty() && *known == arg) else {
+                let named: Vec<&str> = names.iter().copied().filter(|known| !known.is_empty()).collect();
+                return Err(CompileError::new(
+                    ErrorKind::CallKeyword {
+                        name: shown.trim_start_matches('.').to_string(),
+                        keyword: arg.to_string(),
+                        takes: if named.is_empty() { String::new() } else { format!(" (it takes: {})", named.join(", ")) },
+                    },
+                    keyword.range().start(),
+                )
+                .suggest(crate::error::closest(arg, named.iter().copied())));
+            };
+            if args.get(at).is_some_and(Option::is_some) {
+                return Err(CompileError::new(
+                    ErrorKind::CallKeyword {
+                        name: shown.trim_start_matches('.').to_string(),
+                        keyword: arg.to_string(),
+                        takes: " again: it is given by position too".to_string(),
+                    },
+                    keyword.range().start(),
+                ));
+            }
+            if args.len() <= at {
+                args.resize(at + 1, None);
+            }
+            args[at] = Some(&keyword.value);
+        }
+        Ok(args)
+    }
+
+    /// `max(words, key=len)`, `min(xs, default=0)`, `max(a, b, key=abs)`.
+    fn extreme_by(&self, call: &ast::ExprCall) -> Result<Expr, CompileError> {
+        let PyExpr::Name(name) = call.func.as_ref() else { unreachable!("checked") };
+        let python = name.id.as_str();
+        let offset = call.range().start();
+        if call.arguments.args.is_empty() {
+            return Err(CompileError::new(
+                ErrorKind::CallArguments { name: format!("{python}()"), fewest: 1, most: 99, given: 0 },
+                offset,
+            ));
+        }
+        let bad = |problem: &'static str| {
+            CompileError::new(ErrorKind::FunctionArgument { function: if python == "min" { "min" } else { "max" }, problem }, offset)
+        };
+        let mut key = Expr::None;
+        let mut fallback = None;
+        for keyword in &call.arguments.keywords {
+            match keyword.arg.as_ref().map(|arg| arg.as_str()) {
+                Some("key") => key = self.key_function(&keyword.value, &bad)?,
+                Some("default") => fallback = Some(self.expr(&keyword.value)?),
+                other => {
+                    return Err(CompileError::new(
+                        ErrorKind::CallKeyword {
+                            name: format!("{python}()"),
+                            keyword: other.unwrap_or("**").to_string(),
+                            takes: " (it takes: key, default)".to_string(),
+                        },
+                        keyword.range().start(),
+                    ));
+                }
+            }
+        }
+        let args = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<_, _>>()?;
+        Ok(Expr::Call {
+            function: if python == "min" { "pyMinBy" } else { "pyMaxBy" }.to_string(),
+            args: vec![Expr::List(args), key, Expr::Bool(fallback.is_some()), fallback.unwrap_or(Expr::None)],
+        })
+    }
+
+    /// `dict()`, `dict(a=1)`, `dict(pairs)`, `dict(other, a=1)`. Keywords
+    /// alone are a dict written out.
+    fn dict_call(&self, call: &ast::ExprCall) -> Result<Expr, CompileError> {
+        let offset = call.range().start();
+        let mut pairs = Vec::new();
+        for keyword in &call.arguments.keywords {
+            let value = self.expr(&keyword.value)?;
+            match keyword.arg.as_ref() {
+                Some(name) => pairs.push(DictEntry::Pair(name.to_string(), value)),
+                None => pairs.push(DictEntry::Spread(value)),
+            }
+        }
+        match call.arguments.args.as_ref() {
+            [] => Ok(Expr::Dict(pairs)),
+            [source] => {
+                let mut args = vec![self.expr(source)?];
+                if !pairs.is_empty() {
+                    args.push(Expr::Dict(pairs));
+                }
+                Ok(Expr::Call { function: "pyDict".into(), args })
+            }
+            more => Err(CompileError::new(
+                ErrorKind::CallArguments { name: "dict()".into(), fewest: 0, most: 1, given: more.len() },
+                offset,
+            )),
+        }
+    }
+
+    /// `print(a, b, sep=", ", end="")`: what Python would print, as one
+    /// line in the browser's console. It gives `None`.
+    fn print_call(&self, call: &ast::ExprCall) -> Result<Expr, CompileError> {
+        let args = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<_, _>>()?;
+        let mut sep = None;
+        let mut end = None;
+        for keyword in &call.arguments.keywords {
+            match keyword.arg.as_ref().map(|arg| arg.as_str()) {
+                Some("sep") => sep = Some(self.expr(&keyword.value)?),
+                Some("end") => end = Some(self.expr(&keyword.value)?),
+                other => {
+                    return Err(CompileError::new(
+                        ErrorKind::CallKeyword {
+                            name: "print()".into(),
+                            keyword: other.unwrap_or("**").to_string(),
+                            takes: " here (it takes: sep, end)".to_string(),
+                        },
+                        keyword.range().start(),
+                    ));
+                }
+            }
+        }
+        let mut all = vec![Expr::List(args)];
+        if sep.is_some() || end.is_some() {
+            all.push(sep.unwrap_or(Expr::Str(" ".into())));
+        }
+        if let Some(end) = end {
+            all.push(end);
+        }
+        Ok(Expr::Call { function: "pyPrint".into(), args: all })
+    }
+
     /// `sorted(items, key=lambda x: ..., reverse=...)`, as Python sorts:
     /// stable, and in Python's order (comparing a number with a string is
     /// a `TypeError`).
@@ -975,27 +1198,7 @@ impl<'a> Analyser<'a> {
         let mut reverse = Expr::Bool(false);
         for keyword in &call.arguments.keywords {
             match keyword.arg.as_ref().map(|arg| arg.as_str()) {
-                Some("key") => {
-                    let PyExpr::Lambda(lambda) = &keyword.value else {
-                        return Err(bad("a `key=` that is not a lambda"));
-                    };
-                    let params = lambda.parameters.as_deref();
-                    let param = match params {
-                        Some(params)
-                            if params.args.len() == 1
-                                && params.args[0].default.is_none()
-                                && params.vararg.is_none()
-                                && params.kwarg.is_none()
-                                && params.posonlyargs.is_empty()
-                                && params.kwonlyargs.is_empty() =>
-                        {
-                            params.args[0].parameter.name.to_string()
-                        }
-                        _ => return Err(bad("a `key=` lambda that does not take one argument")),
-                    };
-                    let body = self.with_local(&param, LocalKind::Value).expr(&lambda.body)?;
-                    key = Expr::Lambda { param, body: Box::new(body) };
-                }
+                Some("key") => key = self.key_function(&keyword.value, &bad)?,
                 Some("reverse") => reverse = self.expr(&keyword.value)?,
                 _ => return Err(bad("an argument other than `key=` and `reverse=`")),
             }
@@ -1252,4 +1455,9 @@ fn dotted(expr: &PyExpr) -> Option<String> {
         PyExpr::Attribute(attribute) => Some(format!("{}.{}", dotted(&attribute.value)?, attribute.attr)),
         _ => None,
     }
+}
+
+/// Whether `call` calls the builtin `name` by its name.
+fn builtin_named(call: &ast::ExprCall, name: &str) -> bool {
+    matches!(call.func.as_ref(), PyExpr::Name(callee) if callee.id.as_str() == name)
 }
