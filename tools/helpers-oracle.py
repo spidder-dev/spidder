@@ -129,6 +129,12 @@ CASES = [
     ("finder", ["x"]), ("finder", ["y"]), ("uncaught_custom", []), ("timed", ["none"]), ("timed", ["key"]),
     ("timed_value", []), ("iterate_counter", []), ("attrs", []), ("no_attr", []), ("quiet", [0]), ("quiet", [2]),
     ("sorted_stack", [[3, 1, 2]]), ("sorted_stack", [[3, 1, 2, 0]]),
+    # Dict keys that are not strs: ints, floats, bools, None and tuples.
+    ("keys_int_keys", []), ("keys_same_key", []), ("keys_none_and_floats", []), ("keys_tuple_keys", []),
+    ("keys_order_kept", []), ("keys_methods", []), ("keys_comprehension", [[1, 2, 3]]), ("keys_comprehension", [[]]),
+    ("keys_counting", [[3, 1, 3, 4, 6]]), ("keys_equality", []), ("keys_unpack", []), ("keys_build", [[[1, "a"], [2, "b"]]]),
+    ("keys_build", [[[1, "a"], [1, "b"]]]), ("keys_bad_key", []), ("keys_missing_int", []), ("keys_as_str", []), ("keys_iterate", []),
+    ("keys_match", [0]), ("keys_match", [1]), ("keys_match", [2]),
 ]
 
 

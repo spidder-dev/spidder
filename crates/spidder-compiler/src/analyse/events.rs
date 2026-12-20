@@ -7,7 +7,9 @@ impl<'a> Analyser<'a> {
     /// Analyse an element's `on_click=lambda: set_count(count + 1)`, its
     /// `on_input=lambda text: set_name(text)`, or `on_click=on_save` passing
     /// on a callback prop.
-    pub(super) fn handler(&self, name: &str, tag: &str, value: &PyExpr) -> Result<Handler, CompileError> {
+    /// `files` says the element is a file input, whose events give the
+    /// files picked, as a drop's does.
+    pub(super) fn handler(&self, name: &str, tag: &str, files: bool, value: &PyExpr) -> Result<Handler, CompileError> {
         let offset = value.range().start();
         let event = name.trim_start_matches("on_").to_string();
         let has_value = VALUE_EVENTS.contains(&event.as_str());
@@ -34,7 +36,9 @@ impl<'a> Analyser<'a> {
                         offset,
                     ));
                 }
-                let (params, action) = self.lambda(name, lambda)?;
+                // Files come as a list (see the codegen's `__rt.files`).
+                let given = (event == "drop" || files).then_some(Kind::List);
+                let (params, action) = self.lambda_given(name, lambda, given)?;
                 let gives = !params.is_empty();
                 let at = lambda.body.range().start().to_u32();
                 (Callback::Lambda { params, action, at }, gives)
@@ -104,10 +108,16 @@ impl<'a> Analyser<'a> {
     ///
     /// `name` is the handler or callback prop it is passed to, for errors.
     /// Parameters are plain values inside the body.
-    pub(super) fn lambda(
+    pub(super) fn lambda(&self, name: &str, lambda: &ast::ExprLambda) -> Result<(Vec<String>, Action), CompileError> {
+        self.lambda_given(name, lambda, None)
+    }
+
+    /// `lambda`, its one parameter given a value of a known kind.
+    fn lambda_given(
         &self,
         name: &str,
         lambda: &ast::ExprLambda,
+        given: Option<Kind>,
     ) -> Result<(Vec<String>, Action), CompileError> {
         let offset = lambda.range().start();
         let unsupported =
@@ -127,6 +137,9 @@ impl<'a> Analyser<'a> {
             for param in &parameters.args {
                 let param = param.parameter.name.to_string();
                 scope = scope.with_local(&param, LocalKind::Value);
+                if let Some(kind) = given {
+                    scope.kinds_here.push((param.clone(), kind));
+                }
                 params.push(param);
             }
         }

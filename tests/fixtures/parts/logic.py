@@ -1513,3 +1513,117 @@ def attrs():
 def no_attr():
     s = Stack()
     return s.missing
+
+
+# --- Dict keys that are not strs ----------------------------------------------
+
+
+def keys_int_keys():
+    d = {1: "a", 2: "b"}
+    d[3] = "c"
+    del d[2]
+    return [repr(d), list(d), d[1], 1 in d, "1" in d, 2 in d, len(d), sorted(d)[0] + 1]
+
+
+def keys_same_key():
+    # 1, 1.0 and True are one key; the first key given stays.
+    d = {1: "int"}
+    d[1.0] = "float"
+    d[True] = "bool"
+    e = {True: "x"}
+    e[1] = "y"
+    return [repr(d), repr(e), len(d), {1: "a", "1": "b"}[1]]
+
+
+def keys_none_and_floats():
+    d = {None: 0, 2.5: "half", -1: "minus"}
+    return [repr(d), d[None], d[2.5], list(d.keys()), list(d.values())]
+
+
+def keys_tuple_keys():
+    grid = {(0, 0): "x", (0, 1): "o"}
+    grid[(1, 1)] = "x"
+    hits = [cell for cell, mark in grid.items() if mark == "x"]
+    return [repr(grid), grid[(0, 1)], (0, 0) in grid, (2, 2) in grid, hits, repr(grid.get((5, 5), "-"))]
+
+
+def keys_order_kept():
+    # Insertion order, even for ints a plain object would sort first.
+    d = {"b": 1}
+    d[10] = 2
+    d[2] = 3
+    d["a"] = 4
+    return [list(d), repr(d)]
+
+
+def keys_methods():
+    d = {1: "a", 2: "b", 3: "c"}
+    out = [d.get(1), d.get(9), d.get(9, "z"), d.pop(2), repr(d)]
+    out.append(d.setdefault(4, "d"))
+    out.append(d.setdefault(1, "zz"))
+    d.update({5: "e"})
+    d.update([(6, "f")])
+    out.append(d.popitem())
+    c = d.copy()
+    c[7] = "g"
+    out += [repr(d), repr(c), list(d.items()), repr(dict.fromkeys([1, 2], 0))]
+    return out
+
+
+def keys_comprehension(xs):
+    squares = {x: x * x for x in xs}
+    inverted = {v: k for k, v in squares.items()}
+    return [repr(squares), repr(inverted), squares == {x: x * x for x in xs}]
+
+
+def keys_counting(xs):
+    counts = Counter(xs)
+    groups = defaultdict(list)
+    for x in xs:
+        groups[x % 3].append(x)
+    return [repr(counts), counts.most_common(1), counts[xs[0]], repr(dict(groups)), sorted(groups)]
+
+
+def keys_equality():
+    return [{1: "a"} == {1.0: "a"}, {1: "a"} == {"1": "a"}, {(1, 2): 0} == {(1, 2): 0}, {True: 1} == {1: 1}]
+
+
+def keys_unpack():
+    a = {1: "a", "k": "v"}
+    b = {**a, 2: "b"}
+    return [repr(b), repr(dict(a, extra=1)), repr({**a, 1: "z"})]
+
+
+def keys_build(pairs):
+    return repr(dict(pairs))
+
+
+def keys_bad_key():
+    return {[1]: 2}
+
+
+def keys_missing_int():
+    return {1: "a"}[2]
+
+
+def keys_as_str():
+    return [str({1: "a", None: "n", (1, "x"): 2}), f"{ {2: 1} }"]
+
+
+def keys_iterate():
+    d = {3: "c", 1: "a"}
+    total = 0
+    for k in d:
+        total += k
+    return [total, max(d), min(d), sum(d), list(reversed(list(d))), [k * 2 for k in d]]
+
+
+def keys_match(which):
+    data = [{1: "one", None: "nothing", "k": "v"}, {2: "two"}, {"x": 1}][which]
+    match data:
+        case {1: one, None: n, **rest}:
+            return [one, n, repr(rest)]
+        case {2: two}:
+            return two
+        case _:
+            return "other"

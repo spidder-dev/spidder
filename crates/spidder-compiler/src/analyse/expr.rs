@@ -49,6 +49,23 @@ pub(super) fn index(slice: &PyExpr) -> Result<Index, CompileError> {
     }
 }
 
+impl Analyser<'_> {
+    /// What a value indexed by a literal int is: as `kind` knows it, or, for
+    /// a helper's local, as every assignment to it makes it (`xs = []`).
+    fn index_kind(&self, base: &Expr) -> Kind {
+        if let Expr::VarRead(name) = base
+            && self.local(name).is_some()
+        {
+            // Not that local when a comprehension's or lambda's name hides it.
+            if !self.sole_local(name) {
+                return Kind::Unknown;
+            }
+            return self.kinds_here.iter().find(|(local, _)| local == name).map_or(Kind::Unknown, |(_, kind)| *kind);
+        }
+        self.kind(base)
+    }
+}
+
 /// Whether an expression is a literal string, number, boolean or `None`.
 pub(super) fn is_scalar_literal(expr: &Expr) -> bool {
     matches!(expr, Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::None)
@@ -380,23 +397,29 @@ impl<'a> Analyser<'a> {
             PyExpr::Tuple(tuple) => Ok(Expr::Call { function: "tuple".into(), args: vec![self.items(&tuple.elts)?] }),
 
             PyExpr::Dict(dict) => {
-                let mut entries = Vec::new();
-                for item in &dict.items {
-                    let value = self.expr(&item.value)?;
-                    match &item.key {
-                        None => entries.push(DictEntry::Spread(value)),
-                        Some(PyExpr::StringLiteral(key)) => {
-                            entries.push(DictEntry::Pair(key.value.to_str().to_string(), value));
-                        }
-                        Some(other) => {
-                            return Err(CompileError::new(
-                                ErrorKind::UnsupportedExpr { found: "a non-string dict key" },
-                                other.range().start(),
-                            ));
+                // Str keys only: a JavaScript object literal, as it runs.
+                if dict.items.iter().all(|item| matches!(item.key, None | Some(PyExpr::StringLiteral(_)))) {
+                    let mut entries = Vec::new();
+                    for item in &dict.items {
+                        let value = self.expr(&item.value)?;
+                        match &item.key {
+                            Some(PyExpr::StringLiteral(key)) => entries.push(DictEntry::Pair(key.value.to_str().to_string(), value)),
+                            _ => entries.push(DictEntry::Spread(value)),
                         }
                     }
+                    return Ok(Expr::Dict(entries));
                 }
-                Ok(Expr::Dict(entries))
+                // `{1: "a", (0, 0): "x", key: value, **rest}`: built at run time,
+                // in order, from `[key, value]` pairs and `[dict]`s to spread.
+                let mut parts = Vec::new();
+                for item in &dict.items {
+                    let value = self.expr(&item.value)?;
+                    parts.push(Expr::List(match &item.key {
+                        None => vec![value],
+                        Some(key) => vec![self.expr(key)?, value],
+                    }));
+                }
+                Ok(Expr::Call { function: "pyDictOf".into(), args: parts })
             }
 
             // `items[1:3]`, `text[:20]`, `xs[::-1]`.
@@ -417,13 +440,23 @@ impl<'a> Analyser<'a> {
                 self.class_subscript(subscript).expect("checked")
             }
             // `item["name"]` and `items[0]` as before; `items[i]` at run time.
-            PyExpr::Subscript(subscript) => Ok(Expr::Index {
-                base: Box::new(self.expr(&subscript.value)?),
-                index: match index(&subscript.slice) {
+            PyExpr::Subscript(subscript) => {
+                let base = self.expr(&subscript.value)?;
+                let index = match index(&subscript.slice) {
+                    // `xs[0]`: `.at(0)` on a list, tuple or str; on a dict,
+                    // its key `0`; on a value of unknown kind, either.
+                    Ok(Index::Position(position)) => match self.index_kind(&base) {
+                        Kind::List | Kind::Tuple | Kind::Scalar => Index::Position(position),
+                        Kind::Dict | Kind::Set => Index::Dynamic(Box::new(Expr::Num(position.to_string()))),
+                        Kind::Unknown => {
+                            return Ok(Expr::Call { function: "pyItem".into(), args: vec![base, Expr::Num(position.to_string())] });
+                        }
+                    },
                     Ok(index) => index,
                     Err(_) => Index::Dynamic(Box::new(self.expr(&subscript.slice)?)),
-                },
-            }),
+                };
+                Ok(Expr::Index { base: Box::new(base), index })
+            }
 
             PyExpr::ListComp(comp) => self.comprehension(&comp.generators, &|scope| scope.expr(&comp.elt)),
             // `sum(x for x in xs)`: the list, made at once.
@@ -458,6 +491,23 @@ impl<'a> Analyser<'a> {
                 Ok(Expr::Walrus { name: name.to_string(), value: Box::new(self.expr(&named.value)?) })
             }
 
+            // `dict.fromkeys(keys, value)`: a dict of those keys, each with `value`.
+            PyExpr::Call(call)
+                if matches!(call.func.as_ref(), PyExpr::Attribute(attribute)
+                    if attribute.attr.as_str() == "fromkeys"
+                        && matches!(attribute.value.as_ref(), PyExpr::Name(name) if name.id.as_str() == "dict"))
+                    && self.local("dict").is_none()
+                    && self.definition("dict").is_none() =>
+            {
+                if !call.arguments.keywords.is_empty() || !(1..=2).contains(&call.arguments.args.len()) {
+                    return Err(CompileError::new(
+                        ErrorKind::UnsupportedExpr { found: "`dict.fromkeys()` with other than keys and a value: `dict.fromkeys(keys, 0)`" },
+                        offset,
+                    ));
+                }
+                let args = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<Vec<_>, _>>()?;
+                Ok(Expr::Call { function: "pyDictFromkeys".into(), args })
+            }
             // `stack.push(x)`: a method of one of the app's classes.
             PyExpr::Call(call) if self.object_method(call).is_some() => {
                 let how = self.object_method(call).expect("checked");

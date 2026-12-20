@@ -1075,7 +1075,7 @@ impl<'a> Analyser<'a> {
 
     /// Whether `name` is the one local by that name: no comprehension or
     /// lambda inside hides it.
-    fn sole_local(&self, name: &str) -> bool {
+    pub(super) fn sole_local(&self, name: &str) -> bool {
         self.locals.iter().filter(|(local, _)| local == name).count() == 1
     }
 

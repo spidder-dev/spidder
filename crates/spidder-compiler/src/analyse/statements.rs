@@ -180,12 +180,35 @@ impl<'a> Analyser<'a> {
             self.made_by_class(call)
         };
         let made = made_here(&func.body, &locals, &makes);
+        // What each local holds wherever it is read, for `xs[0]`: `.split()`
+        // makes a list too, though not one the helper may change. A name a
+        // function inside sets with `nonlocal`, or `:=` sets, may hold anything.
+        let shapes = |call: &ast::ExprCall| match call.func.as_ref() {
+            PyExpr::Attribute(attribute) if matches!(attribute.attr.as_str(), "split" | "rsplit" | "splitlines") => {
+                Some(Made::List)
+            }
+            _ => makes(call),
+        };
+        let mut rebound = Vec::new();
+        nonlocal_names(&func.body, &mut rebound);
+        walrus_names(&func.body, &mut rebound);
+        let kinds_here: Vec<(String, Kind)> = made_here(&func.body, &locals, &shapes)
+            .into_iter()
+            .filter(|(name, _)| !rebound.contains(name))
+            .filter_map(|(name, made)| match made {
+                Made::List => Some((name, Kind::List)),
+                Made::Dict => Some((name, Kind::Dict)),
+                Made::Set => Some((name, Kind::Set)),
+                Made::Object => None,
+            })
+            .collect();
         let deep = deep_owned(&func.body, &made);
         let typed = self.typed_names(func, &made);
         self.typed.extend(typed);
         // A value of its own a helper may change where a value is read:
         // `return stack.pop()`.
         self.owned = made.iter().map(|(name, made)| (name.clone(), *made)).collect();
+        self.kinds_here = kinds_here;
         self.in_helper = true;
         let mut body = Body { locals, made, deep, loops: Vec::new(), labels: 0, excepts: 0, test: self.in_test };
         let mut flow = Flow { reachable: true, assigned: BTreeSet::new() };
@@ -1281,6 +1304,24 @@ pub(super) fn global_names(stmts: &[Stmt], out: &mut Vec<(String, TextSize)>) {
 }
 
 /// The names a function declares `nonlocal` or `global`: not its own.
+/// Every name `nonlocal` declares anywhere inside a function, in the
+/// functions it defines too, at any depth.
+fn nonlocal_names(stmts: &[Stmt], out: &mut Vec<String>) {
+    struct Names<'n>(&'n mut Vec<String>);
+    impl<'s> ruff_python_ast::visitor::Visitor<'s> for Names<'_> {
+        fn visit_stmt(&mut self, stmt: &'s Stmt) {
+            if let Stmt::Nonlocal(nonlocal) = stmt {
+                self.0.extend(nonlocal.names.iter().map(ToString::to_string));
+            }
+            ruff_python_ast::visitor::walk_stmt(self, stmt);
+        }
+    }
+    let mut names = Names(out);
+    for stmt in stmts {
+        ruff_python_ast::visitor::Visitor::visit_stmt(&mut names, stmt);
+    }
+}
+
 fn declared_outer(stmts: &[Stmt], out: &mut Vec<String>) {
     for stmt in stmts {
         match stmt {

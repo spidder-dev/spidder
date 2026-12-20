@@ -164,10 +164,7 @@ impl<'a> Analyser<'a> {
                 }
             }
             ast::Pattern::MatchMapping(mapping) => {
-                // spidder's dicts have string keys.
-                if !mapping.keys.iter().all(|key| matches!(key, PyExpr::StringLiteral(_))) {
-                    return bad("a mapping pattern with a key that is not a string: `case {\"type\": kind}:`");
-                }
+                // Python allows literals and dotted names here: `case {1: x, Color.RED: y}:`.
                 let keys = mapping.keys.iter().map(|key| self.expr(key)).collect::<Result<Vec<_>, _>>()?;
                 checks.push(call("pyMatchMapping", vec![value.clone(), Expr::List(keys.clone())]));
                 for (key, item) in keys.iter().zip(mapping.patterns.iter()) {
