@@ -10,6 +10,7 @@ def Forms():
     size, set_size = state("m")
     qty, set_qty = state(1)
     last_key, set_last_key = state("")
+    level, set_level = state(250)
 
     return div(
         className="forms",
@@ -42,6 +43,10 @@ def Forms():
                 on_keydown=lambda key: set_last_key(key) if key != "Escape" else set_last_key("esc"),
             ),
             p(f"key {last_key}", className="key-out"),
+            # `value` before the bounds, as people write it: it must not be
+            # clamped to the default 0..100 before they are set.
+            input(type="range", className="level", value=level, min=100, max=500, step=50, on_input=set_level),
+            input(type="range", className="fixed", value=300, min=200, max=400),
             button("reset", className="reset", on_click=lambda: (set_text(""), set_size("l"), set_agree(False))),
         ],
     )

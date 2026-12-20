@@ -100,6 +100,10 @@
     await settle();
     check(text.value === "" && size.value === "l" && !agree.checked,
       "setting state updates what every control shows, after the user touched them");
+
+    // ---- A range, its value written before its bounds ---------------------
+    check($(".level").value === "250", `a range shows its value within min and max (${$(".level").value})`);
+    check($(".fixed").value === "300", `a range with a fixed value shows it (${$(".fixed").value})`);
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error.stack ?? error}`);
