@@ -2,7 +2,7 @@
 //! one means; this spells it out.
 
 use super::expr::{js, js_ident, js_string, pattern};
-use crate::ir::{Assertion, Change, Statement};
+use crate::ir::{Assertion, Change, Except, Statement};
 
 /// Write `statements` at `depth` levels of indentation. `errors` holds the
 /// names of the errors being handled, innermost last, for a bare `raise`.
@@ -33,17 +33,43 @@ fn emit_statement(statement: &Statement, depth: usize, errors: &mut Vec<String>,
             out.push_str(&pad);
             emit_if(statement, depth, errors, out);
         }
-        Statement::For { var, unpack, source, body } => {
-            out.push_str(&format!("{pad}for ({} of {}) {{\n", pattern(var, unpack), js(source)));
-            emit_statements(body, depth + 1, errors, out);
-            out.push_str(&format!("{pad}}}\n"));
+        Statement::For { var, unpack, source, body, otherwise, label } => {
+            let head = format!("for ({} of {})", pattern(var, unpack), js(source));
+            emit_loop(&head, body, otherwise, *label, depth, errors, out);
         }
-        Statement::While { test, body } => {
-            out.push_str(&format!("{pad}while ({}) {{\n", js(test)));
-            emit_statements(body, depth + 1, errors, out);
-            out.push_str(&format!("{pad}}}\n"));
+        Statement::While { test, body, otherwise, label } => {
+            let head = format!("while ({})", js(test));
+            emit_loop(&head, body, otherwise, *label, depth, errors, out);
         }
-        Statement::Break => out.push_str(&format!("{pad}break;\n")),
+        Statement::Function { name, params, locals, body } => {
+            let params: Vec<String> = params
+                .iter()
+                .map(|(param, default)| match default {
+                    Some(default) => format!("{} = {}", js_ident(param), js(default)),
+                    None => js_ident(param),
+                })
+                .collect();
+            // A generator function is marked, so what it makes is never read as a dict.
+            let generator = Statement::yields(body);
+            let kind = if generator { "__rt.generating(function*" } else { "function" };
+            out.push_str(&format!("{pad}{} = {kind} ({}) {{\n", js_ident(name), params.join(", ")));
+            if !locals.is_empty() {
+                let locals: Vec<String> = locals.iter().map(|local| js_ident(local)).collect();
+                out.push_str(&format!("{pad}  let {};\n", locals.join(", ")));
+            }
+            // A function of its own: an `except` around it is not its to re-raise.
+            emit_statements(body, depth + 1, &mut Vec::new(), out);
+            if falls_through(body) {
+                out.push_str(&format!("{pad}  return null;\n"));
+            }
+            out.push_str(&format!("{pad}}}{};\n", if generator { ")" } else { "" }));
+        }
+        Statement::Yield(value) => out.push_str(&format!("{pad}yield {};\n", js(value))),
+        Statement::YieldFrom(values) => out.push_str(&format!("{pad}yield* __rt.iterate({});\n", js(values))),
+        Statement::Block(statements) => emit_statements(statements, depth, errors, out),
+        Statement::Break(None) => out.push_str(&format!("{pad}break;\n")),
+        // Out of the loop and past its `else`.
+        Statement::Break(Some(label)) => out.push_str(&format!("{pad}break __loop{label};\n")),
         Statement::Continue => out.push_str(&format!("{pad}continue;\n")),
         Statement::Return(value) => out.push_str(&format!("{pad}return {};\n", js(value))),
         Statement::Call(call) => out.push_str(&format!("{pad}{};\n", js(call))),
@@ -71,43 +97,31 @@ fn emit_statement(statement: &Statement, depth: usize, errors: &mut Vec<String>,
             };
             out.push_str(&format!("{pad}{line};\n"));
         }
-        Statement::Try { body, handlers, finally } => {
-            out.push_str(&format!("{pad}try {{\n"));
-            emit_statements(body, depth + 1, errors, out);
-            if !handlers.is_empty() {
-                // `__e1`, `__e2` inside it: names no Python code can write.
-                let error = format!("__e{}", errors.len() + 1);
-                out.push_str(&format!("{pad}}} catch ({error}) {{\n"));
-                let inner = "  ".repeat(depth + 1);
-                errors.push(error.clone());
-                let mut caught_all = false;
-                for (index, handler) in handlers.iter().enumerate() {
-                    let opening = if index == 0 { inner.clone() } else { " else ".to_string() };
-                    if handler.catches.is_empty() {
-                        caught_all = true;
-                        out.push_str(&format!("{opening}{{\n"));
-                    } else {
-                        let names: Vec<String> = handler.catches.iter().map(|name| js_string(name)).collect();
-                        out.push_str(&format!("{opening}if (__rt.pyCatches({error}, [{}])) {{\n", names.join(", ")));
-                    }
-                    if let Some(name) = &handler.name {
-                        out.push_str(&format!("{inner}  {} = __rt.pyMessage({error});\n", js_ident(name)));
-                    }
-                    emit_statements(&handler.body, depth + 2, errors, out);
-                    out.push_str(&format!("{inner}}}"));
+        Statement::Try { body, handlers, finally, otherwise, label } => match label {
+            None => emit_try(body, handlers, finally, None, depth, errors, out),
+            // `try ... except ... else ... finally`: the `try` and its
+            // handlers in a labelled block, the `else` after them in it, and
+            // the `finally` around it all. A handled error leaves the block,
+            // so the `else` runs only when the body raised nothing, and what
+            // the `else` raises is not caught by the handlers.
+            Some(label) => {
+                let wrapped = !finally.is_empty();
+                if wrapped {
+                    out.push_str(&format!("{pad}try {{\n"));
                 }
-                if !caught_all {
-                    out.push_str(&format!(" else {{\n{inner}  throw {error};\n{inner}}}"));
+                let level = if wrapped { depth + 1 } else { depth };
+                let inner = "  ".repeat(level);
+                out.push_str(&format!("{inner}__else{label}: {{\n"));
+                emit_try(body, handlers, &[], Some(*label), level + 1, errors, out);
+                emit_statements(otherwise, level + 1, errors, out);
+                out.push_str(&format!("{inner}}}\n"));
+                if wrapped {
+                    out.push_str(&format!("{pad}}} finally {{\n"));
+                    emit_statements(finally, depth + 1, errors, out);
+                    out.push_str(&format!("{pad}}}\n"));
                 }
-                out.push('\n');
-                errors.pop();
             }
-            if !finally.is_empty() {
-                out.push_str(&format!("{pad}}} finally {{\n"));
-                emit_statements(finally, depth + 1, errors, out);
-            }
-            out.push_str(&format!("{pad}}}\n"));
-        }
+        },
         Statement::Raise(Some(raised)) => {
             out.push_str(&format!(
                 "{pad}throw __rt.pyRaise({}, {});\n",
@@ -145,6 +159,89 @@ fn emit_statement(statement: &Statement, depth: usize, errors: &mut Vec<String>,
             out.push_str(&format!("{pad}}}\n"));
         }
     }
+}
+
+/// `try { ... } catch (...) { ... } finally { ... }`. `leave` names the
+/// block of a `try`'s `else`, left once an error is handled.
+fn emit_try(
+    body: &[Statement],
+    handlers: &[Except],
+    finally: &[Statement],
+    leave: Option<u32>,
+    depth: usize,
+    errors: &mut Vec<String>,
+    out: &mut String,
+) {
+    let pad = "  ".repeat(depth);
+    out.push_str(&format!("{pad}try {{\n"));
+    emit_statements(body, depth + 1, errors, out);
+    if !handlers.is_empty() {
+        // `__e1`, `__e2` inside it: names no Python code can write.
+        let error = format!("__e{}", errors.len() + 1);
+        out.push_str(&format!("{pad}}} catch ({error}) {{\n"));
+        let inner = "  ".repeat(depth + 1);
+        errors.push(error.clone());
+        let mut caught_all = false;
+        for (index, handler) in handlers.iter().enumerate() {
+            let opening = if index == 0 { inner.clone() } else { " else ".to_string() };
+            if handler.catches.is_empty() {
+                caught_all = true;
+                out.push_str(&format!("{opening}{{\n"));
+            } else {
+                let names: Vec<String> = handler.catches.iter().map(|name| js_string(name)).collect();
+                out.push_str(&format!("{opening}if (__rt.pyCatches({error}, [{}])) {{\n", names.join(", ")));
+            }
+            if let Some(name) = &handler.name {
+                out.push_str(&format!("{inner}  {} = __rt.pyMessage({error});\n", js_ident(name)));
+            }
+            emit_statements(&handler.body, depth + 2, errors, out);
+            out.push_str(&format!("{inner}}}"));
+        }
+        if !caught_all {
+            out.push_str(&format!(" else {{\n{inner}  throw {error};\n{inner}}}"));
+        }
+        out.push('\n');
+        // Handled: past the `else`.
+        if let Some(label) = leave {
+            out.push_str(&format!("{inner}break __else{label};\n"));
+        }
+        errors.pop();
+    }
+    if !finally.is_empty() {
+        out.push_str(&format!("{pad}}} finally {{\n"));
+        emit_statements(finally, depth + 1, errors, out);
+    }
+    out.push_str(&format!("{pad}}}\n"));
+}
+
+/// A loop, and its `else` after it in a labelled block, so that a `break`
+/// of this loop leaves the block too and skips the `else`. `__loop1` is a
+/// name no Python code can write.
+fn emit_loop(
+    head: &str,
+    body: &[Statement],
+    otherwise: &[Statement],
+    label: Option<u32>,
+    depth: usize,
+    errors: &mut Vec<String>,
+    out: &mut String,
+) {
+    let pad = "  ".repeat(depth);
+    // With no `break` to skip it, a loop's `else` simply follows the loop.
+    let Some(label) = label.filter(|&label| crate::ir::Statement::breaks_to(body, label)) else {
+        out.push_str(&format!("{pad}{head} {{\n"));
+        emit_statements(body, depth + 1, errors, out);
+        out.push_str(&format!("{pad}}}\n"));
+        emit_statements(otherwise, depth, errors, out);
+        return;
+    };
+    out.push_str(&format!("{pad}__loop{label}: {{\n"));
+    let inner = "  ".repeat(depth + 1);
+    out.push_str(&format!("{inner}{head} {{\n"));
+    emit_statements(body, depth + 2, errors, out);
+    out.push_str(&format!("{inner}}}\n"));
+    emit_statements(otherwise, depth + 1, errors, out);
+    out.push_str(&format!("{pad}}}\n"));
 }
 
 /// `if (...) { ... } else if (...) { ... } else { ... }`, the indentation of

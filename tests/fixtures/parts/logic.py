@@ -5,6 +5,8 @@ same calls on what spidder compiled, and requires the same answers, or the
 same exception. Plain Python: nothing here imports spidder.
 """
 
+from collections import Counter, defaultdict
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 
 LIMIT = 3
@@ -853,3 +855,323 @@ def dict_builtin(pairs):
     built = dict(pairs)
     built["extra"] = 1
     return [built, dict(a=1, b=2), dict({"x": 1}, y=2), dict()]
+
+
+# --- Loop else and assert ---------------------------------------------------
+
+
+def find_index(items, wanted):
+    found = -1
+    for index, item in enumerate(items):
+        if item == wanted:
+            found = index
+            break
+    else:
+        found = -2
+    return found
+
+
+def smallest_factor(n):
+    k = 2
+    while k * k <= n:
+        if n % k == 0:
+            break
+        k += 1
+    else:
+        return n
+    return k
+
+
+def rows_until_negative(rows):
+    out = []
+    for row in rows:
+        for cell in row:
+            if cell < 0:
+                break
+            out.append(cell)
+        else:
+            out.append("|")
+    return out
+
+
+def checked(n, message):
+    assert n > 0, message
+    assert n != 5
+    return n * 2
+
+
+# --- match ------------------------------------------------------------------
+
+
+def shape(value):
+    match value:
+        case None:
+            return "nothing"
+        case True | False:
+            return "flag"
+        case 0 | 1 as small:
+            return f"small {small}"
+        case int(n) if n < 0:
+            return f"negative {n}"
+        case int() | float():
+            return "number"
+        case str(text) if not text:
+            return "empty text"
+        case str():
+            return "text " + value
+        case []:
+            return "empty list"
+        case [x]:
+            return f"one {x}"
+        case [first, *rest] if first == "cmd":
+            return f"command {rest}"
+        case [a, b, *_, last]:
+            return f"{a} {b} .. {last}"
+        case {"type": "point", "x": x, "y": y}:
+            return f"point {x},{y}"
+        case {"type": kind, **others}:
+            return f"{kind} with {sorted(others)}"
+        case {}:
+            return "dict"
+        case _:
+            return "other"
+
+
+def pair_or_not(value):
+    match value:
+        case [a, b]:
+            return f"pair {a} {b}"
+        case (_, _, _):
+            return "three"
+    return "not"
+
+
+def pairs_and_strings():
+    return [pair_or_not((1, 2)), pair_or_not("ab"), pair_or_not("abc"), pair_or_not({"a": 1, "b": 2})]
+
+
+def item_kind(value):
+    match value:
+        case Item(name="tea"):
+            return "tea"
+        case Item(name, price) if price > 10:
+            return f"pricey {name}"
+        case Item(_, _, _, [first, *_]):
+            return f"tagged {first}"
+        case Item(qty=0 | 1):
+            return "single"
+        case Item():
+            return "item"
+    return "other"
+
+
+def item_kinds():
+    return [
+        item_kind(Item("tea", 1)), item_kind(Item("cake", 12)), item_kind(Item("bun", 2, tags=["warm"])),
+        item_kind(Item("bun", 2)), item_kind(Item("bun", 2, qty=3)), item_kind(3),
+    ]
+
+
+# --- *args and **kwargs -----------------------------------------------------
+
+
+def gather(first, *rest, scale=1, **extra):
+    return [first, list(rest), scale, extra]
+
+
+def clamp(value, /, low=0, high=10):
+    return max(low, min(value, high))
+
+
+def by_position(a, /, **named):
+    return [a, named]
+
+
+def positional_only():
+    return [clamp(15), clamp(-2, low=-1), clamp(5, 0, 4), by_position(1, a=2)]
+
+
+def gathered(xs, more):
+    return [gather(1), gather(1, 2, 3), gather(1, *xs, scale=2), gather(1, b=2, **more), gather(first=0, a="x")]
+
+
+# --- Generators -------------------------------------------------------------
+
+
+def naturals():
+    n = 0
+    while True:
+        yield n
+        n += 1
+
+
+def evens_below(limit):
+    for n in naturals():
+        if n >= limit:
+            return
+        if n % 2 == 0:
+            yield n
+
+
+def chained(xs):
+    yield from xs
+    yield from evens_below(5)
+
+
+def generator_use(xs):
+    it = iter(xs)
+    first = next(it, "none")
+    second = next(it, "none")
+    return [first, second, list(chained(xs)), sum(evens_below(10)), list(evens_below(0))]
+
+
+def iter_kinds(word, table):
+    letters = iter(word)
+    keys = iter(table)
+    return [next(letters), next(letters), next(keys), list(iter((1, 2))), next(letters, "end")]
+
+
+def generator_values():
+    g = evens_below(7)
+    return [bool(g), 2 in g, list(g), isinstance(g, dict), isinstance(iter([1]), list), 9 in evens_below(9)]
+
+
+def resume_after_break(xs):
+    it = iter(xs)
+    first = []
+    for x in it:
+        if x == 2:
+            break
+        first.append(x)
+    return [first, next(it, None), list(it)]
+
+
+def short_circuits():
+    g = evens_below(20)
+    h = evens_below(20)
+    return [any(g), next(g), all(h), next(h), any(evens_below(0)), all(evens_below(0)), list(enumerate(evens_below(5)))]
+
+
+def pairs_of(n):
+    for i in range(n):
+        yield [str(i), i * i]
+
+
+def generator_builtins():
+    return [
+        sorted(evens_below(7), reverse=True), ",".join(map(str, evens_below(7))), list(zip(evens_below(7), "abc")),
+        max(evens_below(7)), min(evens_below(7)), sum(evens_below(7)), set(evens_below(3)) == {0, 2},
+        list(tuple(evens_below(5))), dict(pairs_of(3)), list(filter(None, evens_below(5))),
+        [n * 2 for n in evens_below(5)], list(reversed(list(evens_below(5)))), sorted(evens_below(5), key=lambda n: -n),
+        Counter(str(n % 4) for n in evens_below(9)), updated(pairs_of(2)),
+    ]
+
+
+def updated(pairs):
+    table = {"x": 1}
+    table.update(pairs)
+    return table
+
+
+def generator_len():
+    return len(evens_below(3))
+
+
+def next_of_empty():
+    return next(iter([]))
+
+
+def next_of_list(xs):
+    return next(xs)
+
+
+# --- Functions inside functions, nonlocal and global ------------------------
+
+CALLS = 0
+
+
+def tick():
+    global CALLS
+    CALLS += 1
+    return CALLS
+
+
+def ticks():
+    global CALLS
+    CALLS = 0
+    tick()
+    tick()
+    return [tick(), CALLS]
+
+
+def counter_demo(steps):
+    count = 0
+
+    def bump(by=1):
+        nonlocal count
+        count += by
+        return count
+
+    for _ in range(steps):
+        bump()
+    bump(by=10)
+
+    def fact(n):
+        return 1 if n <= 1 else n * fact(n - 1)
+
+    def negate(x):
+        return -x
+
+    return [count, fact(5), list(map(negate, [1, 2])), sorted([3, 1, 2], key=negate)]
+
+
+# --- with suppress, and try with else ---------------------------------------
+
+
+def quiet_ints(texts):
+    out = []
+    for text in texts:
+        with suppress(ValueError):
+            out.append(int(text))
+    return out
+
+
+def quiet_lookup(xs, index):
+    found = "missing"
+    with suppress(IndexError, KeyError):
+        found = xs[index]
+    return found
+
+
+def try_else(text):
+    steps = []
+    try:
+        n = int(text)
+    except ValueError:
+        steps.append("bad")
+    else:
+        steps.append(f"good {n}")
+    finally:
+        steps.append("done")
+    return steps
+
+
+def else_raises(text):
+    try:
+        n = int(text)
+    except ValueError:
+        return "caught"
+    else:
+        return [1][n]
+
+
+# --- Grouping into a dict ---------------------------------------------------
+
+
+def group_words(words):
+    by_letter = {}
+    by_length = defaultdict(list)
+    for word in words:
+        by_letter.setdefault(word[0], []).append(word)
+        by_length[str(len(word))].append(word)
+    return [by_letter, dict(by_length)]

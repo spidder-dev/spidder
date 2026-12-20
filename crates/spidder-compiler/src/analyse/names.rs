@@ -110,7 +110,7 @@ pub(super) const OTHER_PYTHON_BUILTINS: &[&str] = &[
 /// Python builtins spidder does not have, named so a call to one is
 /// reported as one. An app may still name its own functions so.
 pub(super) const UNSUPPORTED_BUILTINS: &[&str] = &[
-    "callable", "hash", "id", "iter", "next", "getattr", "setattr", "hasattr", "delattr", "frozenset", "ascii",
+    "callable", "hash", "id", "getattr", "setattr", "hasattr", "delattr", "frozenset", "ascii",
     "vars", "dir", "slice", "bytes", "bytearray", "complex", "memoryview", "open", "exec", "eval", "compile",
     "globals", "locals", "issubclass", "super", "object", "property", "staticmethod", "classmethod", "aiter",
     "anext", "breakpoint", "help",
@@ -119,12 +119,14 @@ pub(super) const UNSUPPORTED_BUILTINS: &[&str] = &[
 /// Builtins an app's own function, constant or local of the same name
 /// comes before: they came after apps could take their names.
 pub(super) const YIELDING_BUILTINS: &[&str] =
-    &["divmod", "chr", "ord", "hex", "oct", "bin", "pow", "repr", "format", "dict", "print"];
+    &["divmod", "chr", "ord", "hex", "oct", "bin", "pow", "repr", "format", "dict", "print", "iter", "next"];
 
 /// More builtins: (Python name, runtime function, fewest and most
 /// arguments). Each behaves as CPython's does.
 pub(super) const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
     ("range", "pyRange", 1, 3),
+    ("iter", "pyIter", 1, 1),
+    ("next", "pyNext", 1, 2),
     ("enumerate", "pyEnumerate", 1, 2),
     ("zip", "pyZip", 1, 5),
     ("min", "pyMin", 1, 99),
@@ -242,6 +244,8 @@ const XY: &[(&str, Option<ParamDefault>)] = &[("x", None), ("y", None)];
 /// Python's own functions that spidder compiles, from the modules that
 /// define them: `from urllib.parse import quote`. Each gives CPython's answer.
 pub(super) const LIBRARY: &[LibraryFunction] = &[
+    // Only as `with suppress(...):`, which statements.rs reads.
+    LibraryFunction::new("contextlib", "suppress", "pySuppress", &[]),
     LibraryFunction::new("urllib.parse", "quote", "pyQuote", &[("string", None), ("safe", Some(ParamDefault::Str("/")))]),
     LibraryFunction::new("urllib.parse", "quote_plus", "pyQuotePlus", &[("string", None), ("safe", Some(ParamDefault::Str("")))]),
     LibraryFunction::new(
@@ -694,6 +698,7 @@ pub(super) fn call_kind(function: &str) -> Kind {
         "pyPartition" | "pyRpartition" | "pyDivmod" | "pyPopitem" => Kind::Tuple,
         "pyDict" => Kind::Dict,
         "pyPrint" => Kind::Scalar,
+        "pyIter" | "pyNext" => Kind::Unknown,
         "sorted" => Kind::List,
         // `(a, b)` and `tuple(...)`.
         "tuple" | "pyTuple" => Kind::Tuple,

@@ -149,8 +149,9 @@ pub struct ModuleIR {
 /// components and importable by other files.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Definition {
-    /// `TAX = 0.2`.
-    Constant { name: String, value: Expr },
+    /// `TAX = 0.2`. `changes` when a helper of the file sets it, having
+    /// declared it `global`.
+    Constant { name: String, value: Expr, changes: bool },
     /// `def money(x, places=2): ...`: its parameters with their defaults,
     /// the names its body assigns (its local variables, as Python scopes
     /// them), and its statements.

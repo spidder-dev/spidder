@@ -22,11 +22,14 @@ pub enum Statement {
     /// alone in `otherwise`.
     If { test: Expr, then: Vec<Statement>, otherwise: Vec<Statement> },
     /// `for item in source:`, or `for i, item in ...` when `unpack` names
-    /// the parts. `source` is already a list.
-    For { var: String, unpack: Vec<String>, source: Expr, body: Vec<Statement> },
-    /// `while test:`.
-    While { test: Expr, body: Vec<Statement> },
-    Break,
+    /// the parts. `source` is already a list. `otherwise` is the loop's
+    /// `else`, run unless a `break` left it; a loop with one has a `label`,
+    /// which its own `break`s name.
+    For { var: String, unpack: Vec<String>, source: Expr, body: Vec<Statement>, otherwise: Vec<Statement>, label: Option<u32> },
+    /// `while test:`, with an `else` as a `for` has.
+    While { test: Expr, body: Vec<Statement>, otherwise: Vec<Statement>, label: Option<u32> },
+    /// `break`, naming the loop's label when the loop has an `else`.
+    Break(Option<u32>),
     Continue,
     /// `return value`; falling off the end returns `None`, as in Python.
     Return(Expr),
@@ -36,13 +39,27 @@ pub enum Statement {
     /// being the read of its name.
     Change { target: Expr, change: Change },
     /// `try: ... except ...: ... finally: ...`.
-    Try { body: Vec<Statement>, handlers: Vec<Except>, finally: Vec<Statement> },
+    /// `otherwise` is its `else`, run when the body raised nothing, with
+    /// a `label` to leave it by from an `except`.
+    Try { body: Vec<Statement>, handlers: Vec<Except>, finally: Vec<Statement>, otherwise: Vec<Statement>, label: Option<u32> },
     /// `raise ValueError("...")`, or a bare `raise` inside an `except`,
     /// which raises the error being handled again (`None`).
     Raise(Option<Raised>),
     /// In a test, where the next statement is, as a byte offset: a failure
     /// is reported there.
     At(u32),
+    /// `def inner(x): ...` inside a helper: a function set to the local
+    /// `name`, with its parameters and their defaults, its own locals and
+    /// its statements. It reads the helper's locals as they are when it
+    /// runs, and sets those it declares `nonlocal`.
+    Function { name: String, params: Vec<(String, Option<Expr>)>, locals: Vec<String>, body: Vec<Statement> },
+    /// `yield value`: the helper is a generator, and gives this next.
+    Yield(Expr),
+    /// `yield from items`: each of them, in turn.
+    YieldFrom(Expr),
+    /// Statements that are one in the Python, written one after another:
+    /// a `match`, its subject then its cases.
+    Block(Vec<Statement>),
     /// `assert test, message`, in a test file.
     Assert { check: Assertion, message: Option<Expr> },
 }
@@ -110,13 +127,30 @@ pub enum Change {
 }
 
 impl Statement {
+    /// Whether these statements yield, anywhere: they are a generator's.
+    pub fn yields(statements: &[Statement]) -> bool {
+        statements.iter().any(|statement| {
+            matches!(statement, Statement::Yield(_) | Statement::YieldFrom(_))
+                || statement.blocks().into_iter().any(|block| Statement::yields(block))
+        })
+    }
+
+    /// Whether a `break` in these statements leaves the loop labelled `label`.
+    pub fn breaks_to(statements: &[Statement], label: u32) -> bool {
+        statements.iter().any(|statement| {
+            matches!(statement, Statement::Break(Some(target)) if *target == label)
+                || statement.blocks().into_iter().any(|block| Statement::breaks_to(block, label))
+        })
+    }
+
     /// The statements directly inside this one.
     pub fn blocks(&self) -> Vec<&Vec<Statement>> {
         match self {
             Statement::If { then, otherwise, .. } => vec![then, otherwise],
-            Statement::For { body, .. } | Statement::While { body, .. } => vec![body],
-            Statement::Try { body, handlers, finally } => {
-                let mut blocks = vec![body];
+            Statement::For { body, otherwise, .. } | Statement::While { body, otherwise, .. } => vec![body, otherwise],
+            Statement::Block(statements) => vec![statements],
+            Statement::Try { body, handlers, finally, otherwise, .. } => {
+                let mut blocks = vec![body, otherwise];
                 blocks.extend(handlers.iter().map(|handler| &handler.body));
                 blocks.push(finally);
                 blocks

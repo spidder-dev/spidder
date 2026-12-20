@@ -1569,11 +1569,11 @@ fn helper_calls_are_checked() {
 
 #[test]
 fn helper_and_constant_errors() {
-    rejects("def f(x):\n    def g():\n        return 1\n    return g()\n\n@component\ndef E():\n    return p(f(1))\n", "a function inside a function", 2);
+    rejects("def f(x):\n    async def g():\n        return 1\n    return g()\n\n@component\ndef E():\n    return p(f(1))\n", "an `async def` inside a function", 2);
     rejects("A = B\nB = 1\n\n@component\ndef E():\n    return p(A)\n", "`B` is used before it is defined", 1);
     rejects("a, b = 1, 2\n\n@component\ndef E():\n    return p(a)\n", "unpacking assignment", 1);
     rejects("def span(x):\n    return x\n\n@component\ndef E():\n    return p(\"x\")\n", "cannot be named `span`: that name is an HTML element", 1);
-    rejects("def f(*args):\n    return 1\n\n@component\ndef E():\n    return p(f())\n", "`*args`", 1);
+    rejects("def f(a, /):\n    return a\n\n@component\ndef E():\n    return p(f(a=1))\n", "takes `a` by position only", 6);
     // Module dunders are metadata, not constants.
     compile("__all__ = [\"E\"]\n\n@component\ndef E():\n    return p(\"x\")\n").expect("compiles");
     // Inside a component, a prop or state shadows a module name, as in Python.
@@ -1647,12 +1647,12 @@ fn helper_statement_errors() {
     rejects(&helper_with("raise"), "a bare `raise` outside an `except`", 2);
     rejects(&helper_with("raise MyError()"), "`MyError` is not an error spidder knows", 2);
     rejects(&helper_with("try:\n    return 1\nexcept Oops:\n    return 2"), "`Oops` is not an error spidder knows", 4);
-    rejects(&helper_with("for y in x:\n    pass\nelse:\n    pass\nreturn 1"), "an `else` on a loop", 2);
-    rejects(&helper_with("with x:\n    pass\nreturn 1"), "a `with` block", 2);
+    rejects(&helper_with("with x:\n    pass\nreturn 1"), "spidder knows `with suppress(...)`", 2);
     rejects(&helper_with("x.upper()\nreturn 1"), "a line that computes a value and drops it", 2);
     rejects(&helper_with("a = b = 1\nreturn a"), "a chained assignment", 2);
     rejects(&helper_with("try:\n    return 1\nexcept:\n    return 2\nexcept ValueError:\n    return 3"), "a bare `except:` before another `except`", 4);
-    rejects(&helper_with("global y\nreturn 1"), "`global` or `nonlocal`", 2);
+    rejects(&helper_with("global y\nreturn 1"), "a `global` name that is not a constant set at the top of this file", 2);
+    rejects(&helper_with("nonlocal y\nreturn 1"), "a `nonlocal` name no function around it has", 2);
 }
 
 // --- Shared state ------------------------------------------------------------

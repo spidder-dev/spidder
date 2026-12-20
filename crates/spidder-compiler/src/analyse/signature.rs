@@ -87,8 +87,22 @@ pub(super) struct Param {
     /// The type hint as written, for diagnostics.
     pub(super) hint: Option<String>,
     pub(super) default: Option<Expr>,
-    /// Declared after `*`, so it can only be passed by keyword.
+    /// Declared after `*`, so it can only be passed by keyword. A helper's
+    /// `*args` and `**kwargs` count as keyword-only: no argument fills them
+    /// by position alone.
     pub(super) keyword_only: bool,
+    /// How a helper's parameter takes its arguments; a component's take one each.
+    pub(super) collects: Collects,
+}
+
+/// What a parameter collects: one argument, one given by position only
+/// (before a `/`), the extra positional ones, or the extra keyword ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Collects {
+    One,
+    ByPosition,
+    Positional,
+    Keywords,
 }
 
 /// Read a component's name and parameters.
@@ -203,7 +217,7 @@ pub(super) fn read_param(
     };
     let arity = annotation.and_then(callable_arity);
     let hint = annotation.map(|annotation| source[annotation.range()].to_string());
-    Ok(Param { name, role, kind, arity, hint, default, keyword_only })
+    Ok(Param { name, role, kind, arity, hint, default, keyword_only, collects: Collects::One })
 }
 
 /// Whether a type hint names `Callable`, bare or subscripted, from `typing`
@@ -584,23 +598,13 @@ fn js_function(func: &ast::StmtFunctionDef) -> Result<Top<'_>, CompileError> {
 /// A helper's parameters. Defaults are worked out where the `def` is.
 pub(super) fn helper_params(func: &ast::StmtFunctionDef, analyser: &Analyser) -> Result<Vec<Param>, CompileError> {
     let parameters = &func.parameters;
-    let unsupported = |found, at: TextSize| {
-        Err(CompileError::new(ErrorKind::UnsupportedParam { found }, at))
-    };
-    if let Some(param) = parameters.posonlyargs.first() {
-        return unsupported("positional-only parameters (`/`)", param.range().start());
-    }
-    if let Some(param) = &parameters.vararg {
-        return unsupported("`*args`", param.range().start());
-    }
-    if let Some(param) = &parameters.kwarg {
-        return unsupported("`**kwargs`", param.range().start());
-    }
-    let declared = parameters.args.iter().map(|param| (param, false));
-    let keyword_only = parameters.kwonlyargs.iter().map(|param| (param, true));
-    declared
+    let by_position = parameters.posonlyargs.iter().map(|param| (param, false, Collects::ByPosition));
+    let declared = parameters.args.iter().map(|param| (param, false, Collects::One));
+    let keyword_only = parameters.kwonlyargs.iter().map(|param| (param, true, Collects::One));
+    let mut params = by_position
+        .chain(declared)
         .chain(keyword_only)
-        .map(|(param, keyword_only)| {
+        .map(|(param, keyword_only, collects)| {
             let default = param.default.as_deref().map(|value| analyser.expr(value)).transpose()?;
             Ok(Param {
                 name: param.parameter.name.to_string(),
@@ -610,9 +614,35 @@ pub(super) fn helper_params(func: &ast::StmtFunctionDef, analyser: &Analyser) ->
                 hint: None,
                 default,
                 keyword_only,
+                collects,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, CompileError>>()?;
+    // `*args`, a tuple, after the positional parameters; `**kwargs`, a
+    // dict, last. Each is new and empty when nothing is left for it.
+    let collector = |param: &ast::Parameter, collects: Collects| {
+        let (kind, empty) = match collects {
+            Collects::Positional => (Kind::Tuple, Expr::Call { function: "tuple".into(), args: vec![Expr::List(Vec::new())] }),
+            _ => (Kind::Dict, Expr::Dict(Vec::new())),
+        };
+        Param {
+            name: param.name.to_string(),
+            role: PropRole::Value,
+            kind,
+            arity: None,
+            hint: None,
+            default: Some(empty),
+            keyword_only: true,
+            collects,
+        }
+    };
+    if let Some(param) = &parameters.vararg {
+        params.insert(parameters.posonlyargs.len() + parameters.args.len(), collector(param, Collects::Positional));
+    }
+    if let Some(param) = &parameters.kwarg {
+        params.push(collector(param, Collects::Keywords));
+    }
+    Ok(params)
 }
 
 pub(super) fn has_component_decorator(decorators: &[ast::Decorator]) -> bool {

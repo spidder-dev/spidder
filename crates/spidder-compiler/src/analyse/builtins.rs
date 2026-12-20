@@ -70,6 +70,9 @@ impl<'a> Analyser<'a> {
     pub(super) fn call_value_two(&self, function: &PyExpr, args: Vec<Expr>) -> Option<Result<Expr, CompileError>> {
         let PyExpr::Name(name) = function else { return None };
         let id = name.id.as_str();
+        if self.local(id) == Some(LocalKind::Function) {
+            return Some(Ok(Expr::Helper { name: id.to_string(), args: args.into_iter().map(Some).collect() }));
+        }
         if self.local(id).is_some() {
             return None;
         }
@@ -113,6 +116,10 @@ impl<'a> Analyser<'a> {
             }
             PyExpr::Name(name) => {
                 let id = name.id.as_str();
+                // A function this helper defined inside itself, given one item.
+                if self.local(id) == Some(LocalKind::Function) {
+                    return Some(Ok(Expr::Helper { name: id.to_string(), args: vec![Some(item)] }));
+                }
                 if self.local(id).is_some() {
                     return None;
                 }
