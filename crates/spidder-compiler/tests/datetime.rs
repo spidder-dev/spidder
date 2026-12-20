@@ -115,3 +115,31 @@ fn an_app_that_does_not_use_datetime_keeps_none_of_it() {
     assert!(dated.contains("function pyDtDate(") && !dated.contains("dtStrptime"), "{dated}");
     assert!(dated.contains("[RECORD].text(value,true)"), "{dated}");
 }
+
+#[test]
+fn a_release_ships_only_the_methods_and_types_an_app_uses() {
+    let bundle = |source: &str| compile_release(source).unwrap_or_else(|err| panic!("{}", err.report(source, "app.py")));
+    let app = |body: &str| format!("from datetime import date, timedelta\nfrom spidder import component, p\n\n@component\ndef App():\n    {body}\n");
+    // Dates only: no datetime, time or timezone, and of the methods only isoformat.
+    let dated = bundle(&app("return p(date.today().isoformat())"));
+    assert!(dated.contains("\nisoformat:"), "{dated}");
+    for left_out in ["strftime:", "weekday:", "replace:", "function dtStrftime", "const DtDatetime=", "const DtTime=", "const DtTimezone=", "\nformat:"] {
+        assert!(!dated.contains(left_out), "{left_out} in {dated}");
+    }
+    // A format spec keeps the format hooks and strftime's code, not the method.
+    let spec = bundle(&app("return p(f\"{date.today():%d %b}\")"));
+    assert!(spec.contains("\nformat:") && spec.contains("function dtStrftime") && !spec.contains("strftime:"), "{spec}");
+    // Calling strftime keeps it.
+    let called = bundle(&app("return p(date.today().strftime(\"%d\"))"));
+    assert!(called.contains("strftime:") && called.contains("function dtStrftime"), "{called}");
+    // A method of several lines goes whole: a match's group().
+    let matched = bundle(
+        "import re\nfrom spidder import component, p\n\n@component\ndef App():\n    m = re.search(r\"(a)\", \"cat\")\n    return p(m.group(1) if m else \"\")\n",
+    );
+    assert!(matched.contains("group:") && !matched.contains("groupdict"), "{matched}");
+    // A pattern's split, called as a str's, reaches the pattern's method by name.
+    let split = bundle(
+        "import re\nfrom spidder import component, p\n\n@component\ndef App():\n    return p(str(re.compile(\",\").split(\"a,b\")))\n",
+    );
+    assert!(split.contains("split:(p,"), "{split}");
+}

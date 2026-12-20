@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder library methods</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/records.py: the methods of dates, a Counter and
+  // patterns that it calls, which a release bundle keeps while leaving out
+  // the rest. With `?release`, the release bundle.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "records.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { Records } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+
+  try {
+    const app = document.getElementById("app");
+    mount(Records, app, {});
+    const text = (name) => app.querySelector(`.${name}`)?.textContent;
+    const shows = (name, want, what) => check(text(name) === want, `${what}: ${JSON.stringify(text(name))}, want ${JSON.stringify(want)}`);
+
+    shows("later", "2027-01-01", "a date plus a timedelta, isoformat()");
+    shows("weekday", "6", "weekday()");
+    shows("spec", "20 Dec 2026", "a date's format spec in an f-string");
+    shows("strftime", "Sunday", "strftime()");
+    shows("delta", "12 days, 0:00:00", "a date minus a date is a timedelta");
+    shows("less", "True", "dates compare");
+    shows("moment", "2026-12-20T09:30", "a datetime's isoformat(timespec=)");
+    shows("common", "[('the', 3)]", "Counter.most_common()");
+    shows("group", "1234", "a match's group()");
+    shows("split", "['a', 'b', 'c']", "a pattern's split(), called as a str's");
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    shows("today", today, "date.today() is the browser's local date");
+
+    if (release) {
+      // What the release bundle left out: the methods nothing calls.
+      const bundle = await (await fetch(dir + "records.js")).text();
+      for (const name of ["groupdict", "total_seconds", "astimezone", "most_common:", "group:", "split:"]) {
+        const kept = bundle.includes(name);
+        const want = name.endsWith(":");
+        check(kept === want, `the release bundle ${want ? "keeps" : "leaves out"} ${name.replace(":", "")}`);
+      }
+    }
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

@@ -659,6 +659,12 @@ datetimes`. `strftime()` writes what CPython on Linux writes, `%c` and `%e`
 included. 151 cases are checked against CPython, and local time against the
 browser (`tests/stdlib.mjs`).
 
+A release bundle ships only what the app uses: one that only makes dates
+ships no `datetime`, `time` or `timezone`, and a method ships only when the
+app calls it, so an app with no `strftime()` and no format spec ships none
+of `strftime`'s code. The same goes for the methods of a `Counter`, a
+pattern and a match.
+
 - **Local time is the browser's**: `date.today()`, `datetime.now()` and a
   naive datetime's `timestamp()` use the visitor's clock and timezone. A
   `timezone` is a fixed offset, as CPython's is: there is no `zoneinfo`,
