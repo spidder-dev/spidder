@@ -45,7 +45,20 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
             // A select can only show a value once its options exist, so its
             // `value` is written after the children are appended.
             let after_children = |name: &str| tag == "select" && name == "value";
-            for (name, value) in attrs.iter().filter(|(name, _)| !after_children(name)) {
+            let mut ordered: Vec<&(String, Expr)> = attrs.iter().filter(|(name, _)| !after_children(name)).collect();
+            // A range keeps its value within its bounds as each is written:
+            // `value=250` written before `min=100, max=500` is clamped to the
+            // default 0..100 first, and stays wrong. So `value` is written
+            // after `type`, `min`, `max` and `step`.
+            let bound = |name: &str| matches!(name, "type" | "min" | "max" | "step");
+            if let Some(at) = ordered.iter().position(|(name, _)| name == "value")
+                && let Some(last) = ordered.iter().rposition(|(name, _)| bound(name))
+                && last > at
+            {
+                let value = ordered.remove(at);
+                ordered.insert(last, value);
+            }
+            for (name, value) in ordered {
                 match (name.as_str(), value) {
                     // Shown with `showModal()` once on the page: Escape,
                     // focus kept inside, the rest of the page inert.

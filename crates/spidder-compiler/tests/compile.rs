@@ -2043,3 +2043,25 @@ def Todos():
     let js = compile(source).expect("should compile");
     assert!(!js.contains("str([])"), "{js}");
 }
+
+#[test]
+fn a_ranges_value_is_written_after_its_bounds() {
+    let source = r#"
+from spidder import component, state, input, div
+
+@component
+def App():
+    level, set_level = state(250)
+    return div(
+        input(type="range", value=level, min=100, max=500, step=50, on_input=set_level),
+        input(value=level, className="plain"),
+    )
+"#;
+    let js = compile(source).expect("should compile");
+    let at = |text: &str| js.find(text).unwrap_or_else(|| panic!("{text} in {js}"));
+    // Written first, `value` would be clamped to the default 0..100.
+    let value = at(r#"__rt.attr(__el2, "value", level.get())"#);
+    assert!(at(r#"__el2.setAttribute("step", "50")"#) < value, "{js}");
+    // Nothing moves where there are no bounds.
+    assert!(js.contains("__el3.className = \"plain\";\n  __rt.effect(() => __rt.attr(__el3, \"value\", level.get()));\n  __el1.appendChild(__el3);"), "{js}");
+}
