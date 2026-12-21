@@ -1239,6 +1239,14 @@ def Team():
 | `every(seconds, fn)` | repeatedly while it is on the page |
 | `after(seconds, fn)` | once, unless it leaves first |
 
+`page_title(text)` names the browser tab while the component is on the
+page: `page_title("Reports · Orbit")`, or `page_title(f"({unread}) Inbox")`
+to follow state. The tab shows the newest title still on the page, so a page
+a `Router` shows names itself over the layout around it, and when the last
+one leaves, the page's own `<title>` comes back. It goes on a line of its
+own in the component's body; a handler changes the title by setting the
+state it reads.
+
 `fetch(url)` unpacks into `data, loading, error`, plus an optional `reload`
 function. **There is no dependency list**: when the URL reads live values,
 `fetch(f"/api/users/{user_id}")`, changing them fetches again by itself. A
@@ -1966,7 +1974,8 @@ AssertionError: assert '1' == '5'
   Each is a small file named so, with a type from its name, or `type=`.
 - **Pages at a path:** `render(App(), url="/users/42?tab=posts")` opens an
   app with a `Router` at that path. `screen.url` is the path it is at now,
-  after a link or `navigate()`.
+  after a link or `navigate()`, and `screen.title` the tab's title, as
+  `page_title()` set it.
 
 ### Standing in for the server
 

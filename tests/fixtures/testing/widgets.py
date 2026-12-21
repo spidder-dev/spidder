@@ -3,7 +3,7 @@
 from typing import Callable
 
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
-from spidder import a, fetch, location, nav, navigate, post, Router
+from spidder import a, fetch, location, nav, navigate, page_title, post, Router
 
 # Shared state: each test must start with it fresh.
 visits, set_visits = state(0)
@@ -93,6 +93,7 @@ def Home():
 @component
 def User(id: str):
     path, query = location()
+    page_title(f"User {id}")
     return div(h1(f"User {id}"), p(f"tab {query.get('tab', 'about')}"), button("Back home", on_click=lambda: navigate("/")))
 
 

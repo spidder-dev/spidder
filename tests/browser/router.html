@@ -45,6 +45,7 @@
     history.replaceState(null, "", "/users/ada");
     const unmount = mount(App, app);
     check($(".user")?.textContent === "User ada", `opens at its path: /users/ada shows User ada (${app.textContent})`);
+    check(document.title === "User ada · Orbit", `page_title(): the page's title wins over the layout's (${document.title})`);
 
     // A link to one of the app's pages: no reload, new path, new page.
     const before = history.length;
@@ -52,11 +53,13 @@
     await settle();
     check(location.pathname === "/" && $(".home") && !$(".user"), `/ shows Home, and only Home (${app.textContent})`);
     check(history.length === before + 1, "the visit is added to the history, for the back button");
+    check(document.title === "Orbit", `a page with no title of its own shows the layout's (${document.title})`);
 
     // A trailing slash is ignored.
     click($(".nav-users"));
     await settle();
     check($(".users") !== null, `/users/ shows the /users page (${location.pathname})`);
+    check(document.title === "Users · Orbit", `the next page's title replaces it (${document.title})`);
 
     // To a page with a param, by a link inside a page.
     click($(".to-ada"));
@@ -81,6 +84,7 @@
     check($(".user") === heading, "a new id keeps the page: the same <h1> node is on the page");
     check(heading.textContent === "User grace", `and only the text that reads the param changes (${heading.textContent})`);
     check($(".bump").textContent === "clicks 1", `the page's state survives (${$(".bump").textContent})`);
+    check(document.title === "User grace · Orbit", `the title follows the param (${document.title})`);
 
     // The browser's back button.
     const back = popped();
@@ -95,6 +99,7 @@
     await back2;
     await settle();
     check($(".users") !== null && heading.isConnected === false, "leaving a route removes its page");
+    check(document.title === "Users · Orbit", `back on /users, its title is back (${document.title})`);
     $(".to-grace").click();
     await settle();
     check(location.pathname === "/users/grace" && $(".user")?.textContent === "User grace",
@@ -181,6 +186,7 @@
     dispatchEvent(new PopStateEvent("popstate"));
     await settle();
     check(app.childNodes.length === 0, "after unmount, nothing is written");
+    check(document.title === "spidder router tests", `after unmount, the page's own title is back (${document.title})`);
   } catch (error) {
     check(false, `threw: ${error.stack ?? error}`);
   }

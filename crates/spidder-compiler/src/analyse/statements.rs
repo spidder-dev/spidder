@@ -600,6 +600,9 @@ impl<'a> Analyser<'a> {
             ))
         };
         let PyExpr::Call(call) = line else { return drops() };
+        if call_to(line, "page_title").is_some() && self.spidders("page_title") {
+            return Err(CompileError::new(ErrorKind::PageTitleNotInBody, at));
+        }
         // In a function the component defines, `set_count(0)` and the other
         // calls a handler makes; never in a block, which works out values.
         if (self.own_function.is_some() || self.in_block) && self.acts(call) {
