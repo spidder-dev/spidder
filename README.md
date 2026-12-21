@@ -25,7 +25,7 @@
   <a href="https://spidder.in/docs/learn">Learn</a> ·
   <a href="https://spidder.in/docs">Docs</a> ·
   <a href="https://spidder.in/components">Components</a> ·
-  <a href="https://spidder.in/examples">Examples</a> ·
+  <a href="https://spidder.in/cookbook">Cookbook</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#contributing">Contributing</a>
 </p>
