@@ -42,11 +42,9 @@ def Sending(token: str):
     echo, echoing, echo_error = post("/api/echo?value=hi", then=set_answer)
     # A header that reads `token`: a new token fetches again.
     who, who_loading, who_error = fetch("/api/inspect", headers={"Authorization": f"Bearer {token}"})
-    # A `def` as `then=` and `optimistic=`, defined after the line that names it.
+    # A `def` as `then=` and `optimistic=`.
     heard, set_heard = state("-")
     ping_note, set_ping_note = state("-")
-    hear, hearing, hear_error = post("/api/echo?value=from-def", then=heard_back)
-    ping, pinging, ping_error = post("/api/echo?delay=300&value=x", then=pinged, optimistic=showing)
 
     def heard_back(reply):
         set_heard(reply["value"])
@@ -56,6 +54,9 @@ def Sending(token: str):
 
     def showing(body):
         set_ping_note(f"showing {body['n']}")
+
+    hear, hearing, hear_error = post("/api/echo?value=from-def", then=heard_back)
+    ping, pinging, ping_error = post("/api/echo?delay=300&value=x", then=pinged, optimistic=showing)
 
     return div(
         className="sending",
