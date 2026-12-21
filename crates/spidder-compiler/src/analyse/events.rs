@@ -108,6 +108,11 @@ impl<'a> Analyser<'a> {
             PyExpr::Name(callee) if self.is_function(callee.id.as_str()) => {
                 (Callback::Forward(callee.id.to_string()), false)
             }
+            // `on_submit=send(...)`, `on_click=save()`: called while the page
+            // is built, where the function itself was meant.
+            PyExpr::Call(call) if self.handler_called(name, call, has_value).is_some() => {
+                return Err(self.handler_called(name, call, has_value).expect("checked"));
+            }
             _ => {
                 return Err(CompileError::new(
                     ErrorKind::UnsupportedHandler { name: name.to_string() },
@@ -116,6 +121,35 @@ impl<'a> Analyser<'a> {
             }
         };
         Ok(Handler { event, callback, gives_value })
+    }
+
+    /// `on_submit=send(...)` or `on_click=save()`, where the call is to a
+    /// setter, a callback prop or a function of the component's: the error
+    /// that says to pass the function, not what it gives.
+    fn handler_called(&self, name: &str, call: &ast::ExprCall, has_value: bool) -> Option<CompileError> {
+        let PyExpr::Name(callee) = call.func.as_ref() else { return None };
+        let callee = callee.id.as_str();
+        let callable = self.is_setter(callee)
+            || self.prop(callee).is_some_and(|prop| prop.role == PropRole::Callback)
+            || self.own_fn(callee).is_some()
+            || self.is_function(callee);
+        if !callable {
+            return None;
+        }
+        let (args, fix) = if has_value && self.is_setter(callee) {
+            (
+                if call.arguments.is_empty() { "" } else { "..." },
+                format!("Pass the setter itself, which gets the event's value: `{name}={callee}`, or `{name}=lambda value: {callee}(...)`"),
+            )
+        } else if call.arguments.is_empty() {
+            ("", format!("Pass the function itself: `{name}={callee}`"))
+        } else {
+            ("...", format!("Wrap the call in a lambda, `{name}=lambda: {callee}(...)`, or call it in a `def` and pass that"))
+        };
+        Some(CompileError::new(
+            ErrorKind::HandlerCalled { name: name.to_string(), callee: callee.to_string(), args, fix },
+            call.range().start(),
+        ))
     }
 
     /// Analyse `lambda a, b: set_x(...)` or `lambda: on_select(...)`.

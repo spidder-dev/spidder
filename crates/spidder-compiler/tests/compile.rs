@@ -153,6 +153,17 @@ fn rejects_unknown_setter() {
 }
 
 #[test]
+fn a_handler_that_is_called_says_to_pass_the_function() {
+    let body = "@component\ndef E():\n    text, set_text = state(\"\")\n    send, sending, error = post(\"/api\")\n\n    def save():\n        set_text(\"\")\n\n";
+    rejects(&format!("{body}    return form(on_submit=send({{}}))\n"), "`on_submit=send(...)` calls `send` once, while the page is being built", 9);
+    rejects(&format!("{body}    return form(on_submit=send({{}}))\n"), "`on_submit=lambda: send(...)`", 9);
+    rejects(&format!("{body}    return button(\"x\", on_click=save())\n"), "Pass the function itself: `on_click=save`", 9);
+    rejects(&format!("{body}    return input(value=text, on_input=set_text(\"x\"))\n"), "Pass the setter itself, which gets the event's value: `on_input=set_text`", 9);
+    // Anything else gets the message that lists what a handler can be, a `def` first.
+    rejects(&format!("{body}    return button(\"x\", on_click=print)\n"), "`on_click` takes the function to run when it happens: a `def` of the component's", 9);
+}
+
+#[test]
 fn a_block_that_sets_nothing_says_so() {
     let source = "@component\ndef Broken():\n    if True:\n        pass\n    return div()\n";
     let err = compile(source).expect_err("should reject");
