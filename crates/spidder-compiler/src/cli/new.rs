@@ -172,7 +172,7 @@ def App():
                         children=[
                             Link("Learn", "The course, one chapter at a time.", "https://spidder.in/docs/learn"),
                             Link("Components", "Buttons, dialogs, tables and more.", "https://spidder.in/components"),
-                            Link("Examples", "Whole apps to read and copy from.", "https://spidder.in/examples"),
+                            Link("Practice", "Small apps to build, with tasks to try.", "https://spidder.in/docs/learn/practice"),
                             Link("Discord", "Ask questions and show what you build.", "https://discord.gg/Gth6aVUfzR"),
                         ],
                     ),
