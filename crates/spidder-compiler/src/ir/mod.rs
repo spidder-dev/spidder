@@ -233,6 +233,9 @@ pub struct ClassDef {
     pub frozen: bool,
     /// `@dataclass(order=True)`: ordered by its fields.
     pub order: bool,
+    /// A `NamedTuple`, or a class from `namedtuple()`: a frozen record
+    /// that is a tuple of its fields too.
+    pub tuple: bool,
     /// An error class's parent error, by its Python name.
     pub parent_error: Option<String>,
     /// Byte offset of the `class`, for the source map.

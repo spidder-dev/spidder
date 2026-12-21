@@ -212,6 +212,9 @@ pub enum ErrorKind {
     #[error("{problem}")]
     ClassUse { problem: String },
 
+    #[error("{problem}")]
+    Partial { problem: String },
+
     #[error(
         "`{what}` changes `{target}`, an object this function did not make: Python \
          would change the caller's object too, and spidder never changes a live \

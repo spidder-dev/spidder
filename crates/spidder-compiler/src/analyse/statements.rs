@@ -44,6 +44,8 @@ pub(super) enum Made {
     Set,
     /// An object of one of the app's classes: `stack = Stack()`.
     Object,
+    /// `queue = deque()`: a list that adds and takes at either end.
+    Deque,
 }
 
 impl Made {
@@ -53,6 +55,7 @@ impl Made {
             Made::Dict => "dict",
             Made::Set => "set",
             Made::Object => "object",
+            Made::Deque => "deque",
         }
     }
 }
@@ -78,6 +81,19 @@ const DICT_CHANGES: &[(&str, usize, usize)] = &[
 ];
 const SET_CHANGES: &[(&str, usize, usize)] =
     &[("add", 1, 1), ("discard", 1, 1), ("remove", 1, 1), ("update", 1, 1), ("clear", 0, 0)];
+const DEQUE_CHANGES: &[(&str, usize, usize)] = &[
+    ("append", 1, 1),
+    ("appendleft", 1, 1),
+    ("extend", 1, 1),
+    ("extendleft", 1, 1),
+    ("pop", 0, 0),
+    ("popleft", 0, 0),
+    ("insert", 2, 2),
+    ("remove", 1, 1),
+    ("rotate", 0, 1),
+    ("reverse", 0, 0),
+    ("clear", 0, 0),
+];
 
 /// A component block, read: its locals, its statements, and the names
 /// certainly set at its end.
@@ -179,6 +195,9 @@ impl<'a> Analyser<'a> {
         // `counts = Counter(words)` and `d = dict(pairs)` make a dict too;
         // `stack = Stack()` an object.
         let makes = |call: &ast::ExprCall| {
+            if self.library_function(call).is_some_and(|function| function.runtime == "pyColDeque") {
+                return Some(Made::Deque);
+            }
             if self.library_function(call).is_some_and(|function| function.runtime.starts_with("pyCol"))
                 || (matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "dict")
                     && !self.builtin_yields("dict"))
@@ -207,7 +226,7 @@ impl<'a> Analyser<'a> {
                 Made::List => Some((name, Kind::List)),
                 Made::Dict => Some((name, Kind::Dict)),
                 Made::Set => Some((name, Kind::Set)),
-                Made::Object => None,
+                Made::Object | Made::Deque => None,
             })
             .collect();
         let deep = deep_owned(&func.body, &made);
@@ -250,6 +269,9 @@ impl<'a> Analyser<'a> {
         }
         inner.assignable = inner.locals.len();
         let makes = |call: &ast::ExprCall| {
+            if inner.library_function(call).is_some_and(|function| function.runtime == "pyColDeque") {
+                return Some(Made::Deque);
+            }
             if inner.library_function(call).is_some_and(|function| function.runtime.starts_with("pyCol"))
                 || (matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "dict")
                     && !inner.builtin_yields("dict"))
@@ -630,6 +652,7 @@ impl<'a> Analyser<'a> {
         let hint = match method {
             "add" | "discard" => Made::Set,
             "update" | "subtract" => Made::Dict,
+            "appendleft" | "popleft" | "extendleft" | "rotate" => Made::Deque,
             _ => Made::List,
         };
         let (target, made) = self.made_target(&attribute.value, what, Some(hint), body, flow)?;
@@ -638,6 +661,7 @@ impl<'a> Analyser<'a> {
             Made::List => LIST_CHANGES,
             Made::Dict => DICT_CHANGES,
             Made::Set => SET_CHANGES,
+            Made::Deque => DEQUE_CHANGES,
             Made::Object => return Ok(Statement::Call(self.value(line, body, flow)?)),
         };
         let Some(&(_, fewest, most)) = table.iter().find(|(name, ..)| *name == method) else {
@@ -645,6 +669,7 @@ impl<'a> Analyser<'a> {
                 Made::List => "append, extend, insert, pop, remove, clear, sort, reverse",
                 Made::Dict => "update, pop, setdefault, popitem, clear, and a Counter's subtract",
                 Made::Set => "add, discard, remove, update, clear",
+                Made::Deque => "append, appendleft, extend, extendleft, pop, popleft, insert, remove, rotate, reverse, clear",
                 Made::Object => unreachable!("an object's methods are its own"),
             };
             return Err(CompileError::new(
@@ -699,6 +724,11 @@ impl<'a> Analyser<'a> {
             Ok(Statement::Call(Expr::Call { function: function.to_string(), args: all }))
         };
         match (made, method) {
+            // A deque's changes are its own methods, which keep its `maxlen`.
+            (Made::Deque, _) => {
+                let args: Vec<Expr> = (0..given).map(|_| next()).collect();
+                return call("pyMethod", vec![Expr::Str(method.to_string()), Expr::List(args)]);
+            }
             (Made::List, "reverse") => return call("pyReverseInPlace", Vec::new()),
             (Made::Dict, "setdefault") => return call("pySetdefault", (0..given).map(|_| next()).collect()),
             (Made::Dict, "popitem") => return call("pyPopitem", Vec::new()),
@@ -779,6 +809,8 @@ impl<'a> Analyser<'a> {
         let at = call.range().start();
         let what = format!("{id}.{method}");
         let function = match (made, method) {
+            // What a deque's `pop()` and `popleft()` take.
+            (Made::Deque, "pop" | "popleft") => ("pyMethod", 0, 0),
             (Made::List, "pop") => ("pyPop", 0, 1),
             (Made::Dict, "pop") => ("pyDictPop", 1, 2),
             (Made::Dict, "setdefault") => ("pySetdefault", 1, 2),
@@ -796,6 +828,9 @@ impl<'a> Analyser<'a> {
             )));
         }
         let mut args = vec![target];
+        if made == Made::Deque {
+            args.extend([Expr::Str(method.to_string()), Expr::List(Vec::new())]);
+        }
         for arg in call.arguments.args.iter() {
             match self.expr(arg) {
                 Ok(arg) => args.push(arg),
@@ -850,6 +885,7 @@ impl<'a> Analyser<'a> {
                     Some(Made::List) => format!("mine = list({id})"),
                     Some(Made::Dict) => format!("mine = {{**{id}}}"),
                     Some(Made::Set) => format!("mine = set({id})"),
+                    Some(Made::Deque) => format!("mine = deque({id})"),
                     Some(Made::Object) | None => format!("mine = list({id})` or `mine = {{**{id}}}"),
                 };
                 Err(CompileError::new(ErrorKind::ChangeOutside { what, target: id.to_string(), copy }, target.range().start()))

@@ -19,6 +19,10 @@ pub(super) fn expr_label(expr: &PyExpr) -> &'static str {
     match expr {
         PyExpr::Call(_) => "a function call",
         PyExpr::Attribute(_) => "an attribute access (use `item[\"field\"]` for dicts)",
+        // A `partial()`, read as a lambda: its body starts where it does.
+        PyExpr::Lambda(lambda) if lambda.body.range().start() == lambda.range.start() => {
+            "`partial()` here: it goes where a lambda goes, as a handler, a callback, a `key=` or `map()`'s function"
+        }
         PyExpr::Lambda(_) => "a lambda",
         PyExpr::Set(_) | PyExpr::SetComp(_) => "a set",
         PyExpr::Tuple(_) => "a tuple",

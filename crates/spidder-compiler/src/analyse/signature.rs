@@ -356,6 +356,8 @@ pub(super) enum Top<'s> {
     Js { func: &'s ast::StmtFunctionDef, module: String, export: String },
     /// A class: `@dataclass class Todo: ...`, `class Stack: ...`.
     Class(super::classes::ClassTop<'s>),
+    /// `Point = namedtuple("Point", "x y")`: a class too.
+    NamedTuple { name: String, call: &'s ast::ExprCall, at: TextSize },
     /// `def test_...():` in a test file.
     Test(&'s ast::StmtFunctionDef),
 }
@@ -371,7 +373,7 @@ pub(super) enum FieldDefault<'s> {
 impl Top<'_> {
     pub(super) fn name(&self) -> &str {
         match self {
-            Top::Constant { name, .. } | Top::Shared { name, .. } => name,
+            Top::Constant { name, .. } | Top::Shared { name, .. } | Top::NamedTuple { name, .. } => name,
             Top::Function(func) | Top::Js { func, .. } | Top::Test(func) => func.name.as_str(),
             Top::Class(top) => top.class.name.as_str(),
         }
@@ -387,7 +389,7 @@ impl Top<'_> {
 
     pub(super) fn at(&self) -> TextSize {
         match self {
-            Top::Constant { at, .. } | Top::Shared { at, .. } => *at,
+            Top::Constant { at, .. } | Top::Shared { at, .. } | Top::NamedTuple { at, .. } => *at,
             Top::Function(func) | Top::Js { func, .. } | Top::Test(func) => func.name.range().start(),
             Top::Class(top) => top.class.name.range().start(),
         }
@@ -433,6 +435,15 @@ pub(super) fn top_definition(stmt: &Stmt) -> Result<Option<Top<'_>>, CompileErro
             };
             if dunder(&name) {
                 return Ok(None);
+            }
+            if let PyExpr::Call(call) = assign.value.as_ref()
+                && match call.func.as_ref() {
+                    PyExpr::Name(callee) => callee.id.as_str() == "namedtuple",
+                    PyExpr::Attribute(attribute) => attribute.attr.as_str() == "namedtuple",
+                    _ => false,
+                }
+            {
+                return Ok(Some(Top::NamedTuple { name, call, at: target.range().start() }));
             }
             Ok(Some(Top::Constant { name, value: &assign.value, at: target.range().start() }))
         }

@@ -1708,6 +1708,7 @@ export function make(cls, values) {
 /** `value.name`: a field of a record; Python's AttributeError for anything else. */
 export function pyAttr(value, name) {
   if (isRecord(value) && value[RECORD].fields.includes(name)) return value[name];
+  if (value instanceof PyDeque && name === "maxlen") return value.maxlen; // hook for pyColDeque
   if (isRecord(value) && value[RECORD].object && name in value && !(name in Object.prototype)) return attrOf(value, name); // class hook
   if (typeof value === "function" && name === "__name__") return value.name; // class hook
   throw pyError("AttributeError", `'${typeOf(value)}' object has no attribute '${name}'`);
@@ -1777,6 +1778,45 @@ const objectId = (value) => {
   if (id === undefined) objectIds.set(value, (id = ++lastObjectId));
   return id;
 };
+
+/**
+ * A named tuple's class: a frozen record (`Point(x=1, y=2)`) that is a tuple
+ * of its fields too. It has a tuple's length, indexing, unpacking, `in`,
+ * order, and `==` with a tuple of the same items; and `_replace(**changes)`,
+ * `_asdict()`, `_make(iterable)` and `_fields`, as Python's has.
+ */
+export function pyNamedTuple(cls) {
+  const hooks = cls.prototype[RECORD];
+  const fields = hooks.fields;
+  const items = (value) => tuple(fields.map((field) => value[field]));
+  // Another named tuple, or a tuple: its items.
+  const other = (value) => (value?.[RECORD]?.named ? items(value) : isTuple(value) ? value : null);
+  Object.assign(hooks, {
+    named: true,
+    len: () => fields.length,
+    bool: () => fields.length > 0,
+    iter: items,
+    item: (value, index) => pyItem(items(value), index),
+    contains: (value, item) => items(value).some((x) => eq(x, item)),
+    eq: (a, b) => other(b) !== null && eq(items(a), other(b)),
+    hash: (value) => hashKey(items(value)),
+    compare: (a, b) => (other(b) === null ? undefined : compare(items(a), other(b))),
+  });
+  cls.prototype._replace = function (...changes) {
+    const values = Object.fromEntries(fields.map((field, i) => [field, changes[i] === undefined ? this[field] : changes[i]]));
+    return make(cls, values);
+  };
+  cls.prototype._asdict = function () {
+    return Object.fromEntries(fields.map((field) => [field, this[field]]));
+  };
+  cls._make = (iterable) => {
+    const values = [...toList(iterable)];
+    if (values.length !== fields.length) throw pyError("TypeError", `Expected ${fields.length} arguments, got ${values.length}`);
+    return make(cls, Object.fromEntries(fields.map((field, i) => [field, values[i]])));
+  };
+  cls._fields = tuple([...fields]);
+  return cls;
+}
 
 /** The dunder method for each operator `operate` is asked for. */
 const DUNDERS = {
@@ -2151,6 +2191,7 @@ export function pyTuple(value = []) {
 const typeName = (value) =>
   value === null || value === undefined
     ? "NoneType"
+    : value instanceof PyDeque ? "collections.deque" // hook for pyColDeque
     : Array.isArray(value)
       ? isTuple(value) ? "tuple" : "list"
       : value instanceof PySet
@@ -2188,6 +2229,7 @@ export function or(value, rest) {
 export function eq(a, b) {
   if (a === b) return true;
   if (Array.isArray(a)) {
+    if (a instanceof PyDeque !== b instanceof PyDeque) return false; // hook for pyColDeque
     return Array.isArray(b) && isTuple(a) === isTuple(b) && a.length === b.length && a.every((x, i) => eq(x, b[i]));
   }
   // Records are equal when they are of one class with equal fields.
@@ -2354,6 +2396,7 @@ function repr(value) {
   }
   // `{1, 2}`, and `set()` when empty: `{}` is a dict.
   if (isSet(value)) return value.size === 0 ? "set()" : "{" + value.values().map(repr).join(", ") + "}";
+  if (value instanceof PyDeque) return dequeText(value); // hook for pyColDeque
   if (Array.isArray(value)) return "[" + value.map(repr).join(", ") + "]";
   if (isDict(value)) {
     if (value[COLLECTION]) return value[COLLECTION].text(value); // record hook
@@ -2399,6 +2442,7 @@ function operands(symbol, a, b) {
 export function pyAdd(a, b) {
   if (isNum(a) && isNum(b)) return Number(a) + Number(b);
   if (typeof a === "string" && typeof b === "string") return a + b;
+  if (a instanceof PyDeque || b instanceof PyDeque) return dequeAdd(a, b); // hook for pyColDeque
   if (Array.isArray(a) && Array.isArray(b) && isTuple(a) === isTuple(b)) {
     return isTuple(a) ? tuple([...a, ...b]) : [...a, ...b];
   }
@@ -3413,6 +3457,7 @@ export function pyStrFormat(template, args, kwargs) {
 
 /** `list.copy()` and `dict.copy()`: a new one, holding the same items. */
 export function pyCopy(value) {
+  if (value instanceof PyDeque) return dequeOf(value, value.maxlen); // hook for pyColDeque
   if (Array.isArray(value) && !isTuple(value)) return [...value];
   if (isDict(value)) return { ...value };
   if (isSet(value)) return pySetOf(value.values());
@@ -4399,7 +4444,7 @@ function dtCheckTime(hour, minute, second, microsecond, tzinfo) {
     if (value < 0 || value > most) throw pyError("ValueError", `${name} must be in 0..${most}, not ${value}`);
     return value;
   });
-  if (tzinfo !== null && !(tzinfo instanceof DtTimezone)) {
+  if (tzinfo !== null && !isTzinfo(tzinfo)) {
     throw pyError("TypeError", `tzinfo argument must be None or of a tzinfo subclass, not type '${typeOf(tzinfo)}'`);
   }
   return values;
@@ -4529,6 +4574,13 @@ const DtTimedelta = dtClass("timedelta", ["days", "seconds", "microseconds"], {
 });
 
 // --- timezone: a fixed offset from UTC, in microseconds.
+//
+// A tzinfo is a record whose hooks say its offset: `fixed` for a timezone,
+// whose `offset` is its own; else `zoneOffset(zone, wall, fold)` for a wall
+// time (microseconds since 1970, as if it were UTC), `zoneAt(zone, instant)`
+// for the [offset, fold] at a moment, and `zoneName(zone, instant)`.
+
+const isTzinfo = (value) => isRecord(value) && Boolean(value[RECORD].zoneOffset);
 
 function dtZone(offset, name) {
   return dtNew(DtTimezone, { offset, name });
@@ -4560,6 +4612,8 @@ const DtTimezone = dtClass("timezone", [], {
   },
   eq: (a, b) => b instanceof DtTimezone && a.offset === b.offset,
   hash: (zone) => String(zone.offset),
+  fixed: true,
+  zoneOffset: (zone) => zone.offset,
   methods: {
     utcoffset: (zone) => dtDelta(BigInt(zone.offset)), // method
     tzname: (zone) => zone.name ?? dtOffsetText(zone.offset, ":", true), // method
@@ -4592,6 +4646,200 @@ export function pyDtTimezone(offset, name = null) {
   return micros === 0 && name === null ? DT_UTC : dtZone(micros, name);
 }
 
+// --- zoneinfo: a zone of the IANA database, as the browser has its offsets.
+//
+// `ZoneInfo(key)` is one record per key, as CPython's cache makes it. Its
+// offset at a moment is the browser's (`Intl.DateTimeFormat`); a wall time
+// in an hour the clocks skip or repeat takes the offset `fold` picks, as
+// PEP 495 says. Its names are tzdata's, from the table below.
+
+/** The offset of `zone` at `instant` (microseconds since 1970 in UTC), to the second. */
+function zoneOffsetAt(zone, instant) {
+  const seconds = Math.floor(instant / 1e6);
+  const parts = {};
+  for (const { type, value } of zone.format.formatToParts(new Date(seconds * 1000))) parts[type] = value;
+  const wall = new Date(0);
+  wall.setUTCFullYear(Number(parts.year), Number(parts.month) - 1, Number(parts.day));
+  wall.setUTCHours(Number(parts.hour) % 24, Number(parts.minute), Number(parts.second));
+  return (wall.getTime() / 1000 - seconds) * 1e6;
+}
+
+/** The offset of `zone` at a wall time: of the two a skipped or repeated hour has, `fold` picks. */
+function zoneOffsetFor(zone, wall, fold) {
+  const before = zoneOffsetAt(zone, wall - DT_DAY);
+  const after = zoneOffsetAt(zone, wall + DT_DAY);
+  if (before === after) return before;
+  const fits = (offset) => zoneOffsetAt(zone, wall - offset) === offset;
+  const [early, late] = [fits(before), fits(after)];
+  if (early !== late) return early ? before : after;
+  return fold ? after : before;
+}
+
+// zone names: begin (tools/zone-names.py writes these lines)
+const ZONE_NAMES = {
+  "ACDT 630 ACST 570": "Australia/Adelaide Broken_Hill Yancowinna",
+  "ACST 570": "Australia/Darwin",
+  "AEDT 660 AEST 600": "Antarctica/Macquarie Australia/Canberra Currie Hobart Melbourne Sydney",
+  "AEST 600": "Australia/Brisbane Lindeman",
+  "AKST -540 AKDT -480": "America/Anchorage Juneau Metlakatla Nome Sitka Yakutat",
+  "AST -240": "America/Anguilla Antigua Aruba Barbados Blanc-Sablon Curacao Dominica Grenada Guadeloupe Kralendijk Lower_Princes Marigot Martinique Montserrat Port_of_Spain Puerto_Rico Santo_Domingo St_Barthelemy St_Kitts St_Lucia St_Thomas St_Vincent Tortola Virgin",
+  "AST -240 ADT -180": "America/Glace_Bay Goose_Bay Halifax Moncton Thule Atlantic/Bermuda",
+  "AWST 480": "Australia/Perth",
+  "CAT 120": "Africa/Blantyre Bujumbura Gaborone Harare Juba Khartoum Kigali Lubumbashi Lusaka Maputo Windhoek",
+  "CET 60": "Africa/Algiers Tunis",
+  "CET 60 CEST 120": "Africa/Ceuta Arctic/Longyearbyen Atlantic/Jan_Mayen Europe/Amsterdam Andorra Belgrade Berlin Bratislava Brussels Budapest Busingen Copenhagen Gibraltar Ljubljana Luxembourg Madrid Malta Monaco Oslo Paris Podgorica Prague Rome San_Marino Sarajevo Skopje Stockholm Tirane Vaduz Vatican Vienna Warsaw Zagreb Zurich",
+  "CST -300 CDT -240": "America/Havana",
+  "CST -360": "America/Bahia_Banderas Belize Chihuahua Costa_Rica El_Salvador Guatemala Managua Merida Mexico_City Monterrey Regina Swift_Current Tegucigalpa",
+  "CST -360 CDT -300": "America/Chicago America/Indiana/Knox Tell_City America/Matamoros Menominee America/North_Dakota/Beulah Center New_Salem America/Ojinaga Rainy_River Rankin_Inlet Resolute Winnipeg",
+  "CST 480": "Asia/Chongqing Harbin Macau Shanghai Taipei",
+  "ChST 600": "Pacific/Guam Saipan",
+  "EAT 180": "Africa/Addis_Ababa Asmara Dar_es_Salaam Djibouti Kampala Mogadishu Nairobi Indian/Antananarivo Comoro Mayotte",
+  "EET 120": "Africa/Tripoli Europe/Kaliningrad",
+  "EET 120 EEST 180": "Africa/Cairo Asia/Beirut Famagusta Gaza Hebron Nicosia Europe/Athens Bucharest Chisinau Helsinki Kyiv Mariehamn Nicosia Riga Sofia Tallinn Tiraspol Vilnius",
+  "EST -300": "America/Atikokan Cancun Cayman Coral_Harbour Jamaica Panama",
+  "EST -300 EDT -240": "America/Detroit Grand_Turk America/Indiana/Indianapolis Marengo Petersburg Vevay Vincennes Winamac America/Iqaluit America/Kentucky/Louisville Monticello America/Montreal Nassau New_York Nipigon Pangnirtung Port-au-Prince Thunder_Bay Toronto",
+  "GMT 0": "Africa/Abidjan Accra Bamako Banjul Bissau Conakry Dakar Freetown Lome Monrovia Nouakchott Ouagadougou Sao_Tome Timbuktu America/Danmarkshavn Atlantic/Reykjavik St_Helena Etc/GMT GMT+0 GMT-0 GMT0 Greenwich /GMT",
+  "GMT 0 BST 60": "Europe/Belfast Guernsey Isle_of_Man Jersey London",
+  "GMT 0 IST 60": "Europe/Dublin",
+  "HKT 480": "Asia/Hong_Kong",
+  "HST -600": "Pacific/Honolulu Johnston",
+  "HST -600 HDT -540": "America/Adak Atka",
+  "IST 120 IDT 180": "Asia/Jerusalem Tel_Aviv",
+  "IST 330": "Asia/Kolkata /localtime",
+  "JST 540": "Asia/Tokyo",
+  "KST 540": "Asia/Pyongyang Seoul",
+  "MSK 180": "Europe/Kirov Moscow Simferopol Volgograd",
+  "MST -420": "America/Creston Dawson Dawson_Creek Fort_Nelson Hermosillo Mazatlan Phoenix Whitehorse",
+  "MST -420 MDT -360": "America/Boise Cambridge_Bay Ciudad_Juarez Denver Edmonton Inuvik Shiprock Yellowknife",
+  "NST -210 NDT -150": "America/St_Johns",
+  "NZDT 780 NZST 720": "Antarctica/McMurdo Pacific/Auckland",
+  "PKT 300": "Asia/Karachi",
+  "PST -480 PDT -420": "America/Ensenada Los_Angeles Santa_Isabel Tijuana Vancouver",
+  "PST 480": "Asia/Manila",
+  "SAST 120": "Africa/Johannesburg Maseru Mbabane",
+  "SST -660": "Pacific/Midway Pago_Pago Samoa",
+  "UTC 0": "Etc/UCT UTC Universal Zulu /UTC",
+  "WAT 60": "Africa/Bangui Brazzaville Douala Kinshasa Lagos Libreville Luanda Malabo Ndjamena Niamey Porto-Novo",
+  "WET 0 WEST 60": "Atlantic/Canary Faroe Madeira Europe/Lisbon",
+  "WIB 420": "Asia/Jakarta Pontianak",
+  "WIT 540": "Asia/Jayapura",
+  "WITA 480": "Asia/Makassar",
+};
+// zone names: end
+
+let zoneNames = null;
+
+/** tzdata's name for `zone` at `instant`, with `offset`: `EST`, or `+0530` for an offset with no name. */
+function zoneName(zone, instant, offset = zoneOffsetAt(zone, instant)) {
+  if (zoneNames === null) {
+    zoneNames = new Map();
+    for (const [names, keys] of Object.entries(ZONE_NAMES)) {
+      const pairs = names.split(" ");
+      const byOffset = new Map();
+      for (let i = 0; i < pairs.length; i += 2) byOffset.set(Number(pairs[i + 1]) * 60e6, pairs[i]);
+      // `Europe/Paris Berlin` is Europe/Paris and Europe/Berlin; `/UTC` is UTC.
+      let region = "";
+      for (const key of keys.split(" ")) {
+        if (key.includes("/")) region = key.slice(0, key.lastIndexOf("/") + 1);
+        zoneNames.set(key.startsWith("/") ? key.slice(1) : key.includes("/") ? key : region + key, byOffset);
+      }
+    }
+  }
+  const named = (zoneNames.get(zone.key) ?? zoneNames.get(zone.format.resolvedOptions().timeZone))?.get(offset);
+  if (named) return named;
+  // Only local mean time, before a zone's first standard time, is to the second.
+  if (offset % 60e6 !== 0) return "LMT";
+  const text = dtOffsetText(offset, "");
+  return text.endsWith("00") && text.length === 5 ? text.slice(0, 3) : text;
+}
+
+/** The smaller of a zone's offsets in the year of `instant`: its standard time, for `dst()`. */
+function zoneStandard(zone, instant) {
+  const year = new Date(Math.floor(instant / 1000)).getUTCFullYear();
+  const at = (month) => {
+    const date = new Date(0);
+    date.setUTCFullYear(year, month, 1);
+    return zoneOffsetAt(zone, date.getTime() * 1000);
+  };
+  return Math.min(at(0), at(6));
+}
+
+/** A datetime's wall time, as microseconds since 1970 as if it were UTC. */
+const dtWall = (value) => (dtDayOf(value) - 719163) * DT_DAY + dtClockOf(value);
+
+/** A zone with one offset, ever: UTC, or `Etc/GMT+5`. */
+const ZONE_FIXED = /^(Etc\/)?(UTC|UCT|Universal|Zulu|Greenwich|GMT(0|[+-]\d{1,2})?)$/;
+
+/**
+ * `ZoneInfo.utcoffset(dt)` and the like: what `get` gives for `dt`'s wall
+ * time. For None, a zone with one offset gives it, and any other None.
+ */
+function zoneMethod(name, zone, args, named, get) {
+  const [value] = dtArgs(name, args, named, [["dt"]]);
+  if (value === null) return ZONE_FIXED.test(zone.key) ? get(zoneOffsetAt(zone, 0), 0) : null;
+  if (!isDtDatetime(value)) throw pyError("TypeError", `${name}() argument 1 must be datetime.datetime or None, not ${typeOf(value)}`);
+  const offset = zoneOffsetFor(zone, dtWall(value), value.fold);
+  return get(offset, dtWall(value) - offset);
+}
+
+const DtZoneInfo = class {};
+Object.defineProperty(DtZoneInfo, "name", { value: "ZoneInfo" });
+
+DtZoneInfo.prototype[RECORD] = {
+  fields: ["key"],
+  short: "ZoneInfo",
+  text: (zone, forStr) => (forStr ? zone.key : `zoneinfo.ZoneInfo(key=${repr(zone.key)})`),
+  eq: (a, b) => a === b,
+  hash: (zone) => "z" + zone.key,
+  zoneOffset: zoneOffsetFor,
+  zoneAt: (zone, instant) => {
+    const offset = zoneOffsetAt(zone, instant);
+    return [offset, zoneOffsetFor(zone, instant + offset, 0) === offset ? 0 : 1];
+  },
+  zoneName, // hook for dtTzname
+  timeName: (zone, offset) => zoneName(zone, 0, offset), // hook for dtTimeTzname
+  // A time has no date: only a zone with one offset has an offset for it.
+  zoneNone: (zone) => (ZONE_FIXED.test(zone.key) ? zoneOffsetAt(zone, 0) : null),
+  methods: {
+    utcoffset: (zone, args, named) => zoneMethod("utcoffset", zone, args, named, (offset) => dtDelta(BigInt(offset))), // method
+    tzname: (zone, args, named) => zoneMethod("tzname", zone, args, named, (offset, instant) => zoneName(zone, instant, offset)), // method
+    dst: (zone, args, named) => zoneMethod("dst", zone, args, named, (offset, instant) => dtDelta(BigInt(offset - zoneStandard(zone, instant)))), // method
+  },
+};
+DtZoneInfo.prototype[NOT_DICT] = "record";
+
+const ZONES = new Map();
+
+/** `ZoneInfo(key)`: the zone of the IANA database named `key`, as `"Europe/Paris"`. */
+export function pyZoneInfo(key) {
+  if (typeof key !== "string") throw pyError("TypeError", `expected str, bytes or os.PathLike object, not ${typeOf(key)}`);
+  const known = ZONES.get(key);
+  if (known) return known;
+  if (key.startsWith("/")) throw pyError("ValueError", `ZoneInfo keys may not be absolute paths, got: ${key}`);
+  const steps = key.split("/");
+  if (steps.includes("..")) throw pyError("ValueError", `ZoneInfo keys must refer to subdirectories of TZPATH, got: ${key}`);
+  if (steps.some((step) => step === "" || step === ".")) throw pyError("ValueError", `ZoneInfo keys must be normalized relative paths, got: ${key}`);
+  let format = null;
+  try {
+    // An offset such as `+05:30` is a zone to the browser, not to tzdata.
+    if (/^[A-Za-z]/.test(key)) {
+      format = new Intl.DateTimeFormat("en-US", {
+        timeZone: key, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+      });
+    }
+  } catch {
+    // Not a zone the browser knows.
+  }
+  // The browser reads keys whatever their case; tzdata's files do not.
+  const resolved = format?.resolvedOptions().timeZone;
+  if (format === null || (resolved !== key && resolved.toLowerCase() === key.toLowerCase())) {
+    throw pyError("ZoneInfoNotFoundError", repr(`No time zone found with key ${key}`));
+  }
+  const zone = Object.freeze(Object.assign(new DtZoneInfo(), { key, format }));
+  ZONES.set(key, zone);
+  return zone;
+}
+
 // --- date, datetime and time.
 
 const isDtDate = (value) => value instanceof DtDate;
@@ -4609,7 +4857,7 @@ function dtDateFrom(ordinal) {
 }
 
 /** A datetime `micros` after the start of day `ordinal`, carried into whole days. */
-function dtMoment(ordinal, micros, tzinfo) {
+function dtMoment(ordinal, micros, tzinfo, fold = 0) {
   const days = Math.floor(micros / DT_DAY);
   ordinal += days;
   micros -= days * DT_DAY;
@@ -4619,13 +4867,59 @@ function dtMoment(ordinal, micros, tzinfo) {
   return dtNew(DtDatetime, {
     year, month, day,
     hour: Math.floor(second / 3600), minute: Math.floor(second / 60) % 60, second: second % 60,
-    microsecond: micros % 1e6, tzinfo,
+    microsecond: micros % 1e6, tzinfo, fold,
   });
 }
 
+/** A datetime's offset from UTC, in microseconds, or null for a naive one. */
+function dtOffsetOf(value, fold = value.fold ?? 0) {
+  const zone = value.tzinfo;
+  if (!zone) return null;
+  if (zone[RECORD].fixed) return zone.offset;
+  return zone[RECORD].zoneOffset(zone, dtWall(value), fold);
+}
+
+/** A datetime's `tzname()`. */
+function dtTzname(value) {
+  const zone = value.tzinfo;
+  if (!zone) return null;
+  if (zone[RECORD].fixed) return zone.name ?? dtOffsetText(zone.offset, ":", true);
+  const offset = dtOffsetOf(value);
+  return zone[RECORD].zoneName(zone, dtWall(value) - offset, offset);
+}
+
+/**
+ * A time's offset: a time has no date, so of the zones whose offset changes
+ * none gives it one. Apart from a datetime's, so that an app of dates and
+ * times ships none of a datetime's.
+ */
+function dtTimeOffset(value) {
+  const zone = value.tzinfo;
+  if (!zone) return null;
+  return zone[RECORD].fixed ? zone.offset : zone[RECORD].zoneNone(zone);
+}
+
+/** A time's `tzname()`. */
+function dtTimeTzname(value) {
+  const zone = value.tzinfo;
+  if (!zone) return null;
+  if (zone[RECORD].fixed) return zone.name ?? dtOffsetText(zone.offset, ":", true);
+  const offset = zone[RECORD].zoneNone(zone);
+  return offset === null ? null : zone[RECORD].timeName(zone, offset);
+}
+
+/** A datetime's or time's `utcoffset()`, through its own hooks. */
+const dtOffsetDelta = (value) => {
+  const offset = value[RECORD].offsetOf(value);
+  return offset === null ? null : dtDelta(BigInt(offset));
+};
+
+/** Whether a datetime's offset is one of two, as a skipped or repeated hour's is. */
+const dtFoldMatters = (value) => !value.tzinfo[RECORD].fixed && dtOffsetOf(value, 0) !== dtOffsetOf(value, 1);
+
 /** An aware datetime's moment in UTC, as [day, microsecond of day]; a naive one's as written. */
-function dtUtc(value) {
-  const micros = dtClockOf(value) - (value.tzinfo ? value.tzinfo.offset : 0);
+function dtUtc(value, fold = value.fold) {
+  const micros = dtClockOf(value) - (dtOffsetOf(value, fold) ?? 0);
   const days = Math.floor(micros / DT_DAY);
   return [dtDayOf(value) + days, micros - days * DT_DAY];
 }
@@ -4633,14 +4927,18 @@ function dtUtc(value) {
 function dtDatetimeCompare(a, b) {
   if (!isDtDatetime(b)) return undefined;
   if (!a.tzinfo !== !b.tzinfo) throw pyError("TypeError", "can't compare offset-naive and offset-aware datetimes");
-  const [x, y] = [dtUtc(a), dtUtc(b)];
+  // In the same zone, by their clocks, as CPython compares them.
+  const same = a.tzinfo === b.tzinfo;
+  const [x, y] = same ? [[dtDayOf(a), dtClockOf(a)], [dtDayOf(b), dtClockOf(b)]] : [dtUtc(a), dtUtc(b)];
   return x[0] - y[0] || x[1] - y[1];
 }
 
 function dtTimeCompare(a, b) {
   if (!isDtTime(b)) return undefined;
-  if (!a.tzinfo !== !b.tzinfo) throw pyError("TypeError", "can't compare offset-naive and offset-aware times");
-  return dtClockOf(a) - (a.tzinfo?.offset ?? 0) - (dtClockOf(b) - (b.tzinfo?.offset ?? 0));
+  if (a.tzinfo === b.tzinfo) return dtClockOf(a) - dtClockOf(b);
+  const [x, y] = [dtTimeOffset(a), dtTimeOffset(b)];
+  if ((x === null) !== (y === null)) throw pyError("TypeError", "can't compare offset-naive and offset-aware times");
+  return dtClockOf(a) - (x ?? 0) - (dtClockOf(b) - (y ?? 0));
 }
 
 /** `HH:MM:SS.ffffff+05:30`, cut to `timespec`, as CPython's isoformat writes a time. */
@@ -4654,7 +4952,8 @@ function dtClockText(value, timespec = "auto") {
   if (parts > 2) text += ":" + dtPad(value.second);
   if (parts === 4) text += "." + dtPad(Math.floor(value.microsecond / 1000), 3);
   if (parts === 5) text += "." + dtPad(value.microsecond, 6);
-  return text + (value.tzinfo ? dtOffsetText(value.tzinfo.offset) : "");
+  const offset = value[RECORD].offsetOf(value);
+  return text + (offset === null ? "" : dtOffsetText(offset));
 }
 
 const dtDateText = (value) => `${dtPad(value.year, 4)}-${dtPad(value.month)}-${dtPad(value.day)}`;
@@ -4664,6 +4963,7 @@ function dtReprTail(value, head) {
   const parts = [...head, value.hour, value.minute, value.second, value.microsecond];
   if (parts.at(-1) === 0) parts.pop();
   if (parts.at(-1) === 0) parts.pop();
+  if (value.fold) parts.push("fold=1");
   return parts.join(", ") + (value.tzinfo ? `, tzinfo=${repr(value.tzinfo)}` : "");
 }
 
@@ -4701,7 +5001,8 @@ function dtStrftime(value, format) {
   const yday = ordinal - dtOrdinal(date.year, 1, 1);
   const hour12 = clock.hour % 12 || 12;
   const iso = () => dtIso(date);
-  const zone = clock.tzinfo;
+  // Through the value's hooks: a date has no zone, and an app of dates ships none of this.
+  const offset = clock.tzinfo ? clock[RECORD].offsetOf(clock) : null;
   const codes = {
     a: () => DT_DAY_NAMES[weekday].slice(0, 3),
     A: () => DT_DAY_NAMES[weekday],
@@ -4730,8 +5031,8 @@ function dtStrftime(value, format) {
     M: () => dtPad(clock.minute),
     S: () => dtPad(clock.second),
     f: () => dtPad(clock.microsecond, 6),
-    z: () => (zone ? dtOffsetText(zone.offset, "") : ""),
-    Z: () => (zone ? zone.name ?? dtOffsetText(zone.offset, ":", true) : ""),
+    z: () => (offset === null ? "" : dtOffsetText(offset, "")),
+    Z: () => (clock.tzinfo ? clock[RECORD].nameOf(clock) ?? "" : ""),
     // glibc writes the year in %c as it is; CPython pads only its own %Y.
     c: () => run("%a %b %e %H:%M:%S ") + date.year,
     x: () => run("%m/%d/%y"),
@@ -4747,7 +5048,7 @@ function dtStrftime(value, format) {
   };
   const run = (text) =>
     text.replace(/%(:z|.)/gs, (whole, code) =>
-      code === ":z" ? (zone ? dtOffsetText(zone.offset) : "") : Object.hasOwn(codes, code) ? codes[code]() : whole,
+      code === ":z" ? (offset === null ? "" : dtOffsetText(offset)) : Object.hasOwn(codes, code) ? codes[code]() : whole,
     );
   return run(format);
 }
@@ -4855,10 +5156,12 @@ function dtLocal(millis, micros = 0) {
 /** A moment `micros` after 1970 in UTC, in `zone`, or in local time when there is none. */
 function dtAt(micros, zone) {
   if (zone === null) return dtLocal(Math.floor(micros / 1000), ((micros % 1000) + 1000) % 1000);
-  if (!(zone instanceof DtTimezone)) {
+  if (!isTzinfo(zone)) {
     throw pyError("TypeError", `tzinfo argument must be None or of a tzinfo subclass, not type '${typeOf(zone)}'`);
   }
-  return dtMoment(719163, micros + zone.offset, zone);
+  if (zone[RECORD].fixed) return dtMoment(719163, micros + zone.offset, zone);
+  const [offset, fold] = zone[RECORD].zoneAt(zone, micros);
+  return dtMoment(719163, micros + offset, zone, fold);
 }
 
 /** Microseconds since 1970 in UTC, for a datetime: a naive one is taken as local time. */
@@ -4908,6 +5211,7 @@ function dtArgs(name, args, named, params) {
 
 const DT_DATE_FIELDS = ["year", "month", "day"];
 const DT_TIME_FIELDS = ["hour", "minute", "second", "microsecond", "tzinfo"];
+const DT_DATETIME_FIELDS = [...DT_DATE_FIELDS, ...DT_TIME_FIELDS, "fold"];
 
 const DtDate = dtClass("date", DT_DATE_FIELDS, {
   text: (value, forStr) => (forStr ? dtDateText(value) : `datetime.date(${value.year}, ${value.month}, ${value.day})`),
@@ -4932,14 +5236,20 @@ const DtDate = dtClass("date", DT_DATE_FIELDS, {
   },
 });
 
-const DtDatetime = dtClass("datetime", [...DT_DATE_FIELDS, ...DT_TIME_FIELDS], {
+const DtDatetime = dtClass("datetime", DT_DATETIME_FIELDS, {
+  offsetOf: dtOffsetOf,
+  nameOf: dtTzname,
   text: (value, forStr) =>
     forStr
       ? `${dtDateText(value)} ${dtClockText(value)}`
       : `datetime.datetime(${dtReprTail(value, [value.year, value.month, value.day])})`,
   compare: dtDatetimeCompare,
-  eq: (a, b) => isDtDatetime(b) && !a.tzinfo === !b.tzinfo && dtDatetimeCompare(a, b) === 0,
-  hash: (value) => "t" + dtUtc(value).join(":"),
+  eq: (a, b) =>
+    isDtDatetime(b) && !a.tzinfo === !b.tzinfo
+    // Across zones, a time whose offset is one of two equals nothing, as PEP 495 says.
+    && (a.tzinfo === b.tzinfo || !a.tzinfo || !(dtFoldMatters(a) || dtFoldMatters(b)))
+    && dtDatetimeCompare(a, b) === 0,
+  hash: (value) => "t" + dtUtc(value, 0).join(":"),
   operate: (symbol, value, other, reflected) => {
     if (isDtDelta(other) && (symbol === "+" || (symbol === "-" && !reflected))) {
       const micros = Number(dtMicros(other)) * (symbol === "+" ? 1 : -1);
@@ -4947,7 +5257,9 @@ const DtDatetime = dtClass("datetime", [...DT_DATE_FIELDS, ...DT_TIME_FIELDS], {
     }
     if (symbol === "-" && isDtDatetime(other) && !reflected) {
       if (!value.tzinfo !== !other.tzinfo) throw pyError("TypeError", "can't subtract offset-naive and offset-aware datetimes");
-      const [a, b] = [dtUtc(value), dtUtc(other)];
+      // In the same zone, by their clocks, as CPython subtracts them.
+      const same = value.tzinfo === other.tzinfo;
+      const [a, b] = same ? [[dtDayOf(value), dtClockOf(value)], [dtDayOf(other), dtClockOf(other)]] : [dtUtc(value), dtUtc(other)];
       return dtDelta(BigInt(a[0] - b[0]) * 86400000000n + BigInt(a[1] - b[1]));
     }
     return undefined;
@@ -4969,29 +5281,36 @@ const DtDatetime = dtClass("datetime", [...DT_DATE_FIELDS, ...DT_TIME_FIELDS], {
     isoweekday: (value) => ((dtDayOf(value) + 6) % 7) + 1, // method
     toordinal: (value) => dtDayOf(value), // method
     timestamp: (value) => dtEpoch(value) / 1e6, // method
-    utcoffset: (value) => (value.tzinfo ? dtDelta(BigInt(value.tzinfo.offset)) : null), // method
-    tzname: (value) => (value.tzinfo ? value.tzinfo.name ?? dtOffsetText(value.tzinfo.offset, ":", true) : null), // method
+    utcoffset: dtOffsetDelta, // method
+    tzname: dtTzname, // method
+    dst: (value) => { // method
+      const zone = value.tzinfo;
+      if (!zone || zone[RECORD].fixed) return null;
+      return zone[RECORD].methods.dst(zone, [value], {});
+    },
     ctime: (value) => dtStrftime(value, "%a %b %e %H:%M:%S %Y"), // method
     astimezone: (value, args, named) => { // method
       const [zone] = dtArgs("astimezone", args, named, [["tz", null]]);
       const micros = dtEpoch(value);
       return dtAt(micros, zone ?? dtLocalZone(Math.floor(micros / 1000)));
     },
-    replace: (value, args, named) => dtReplace(value, args, named, [...DT_DATE_FIELDS, ...DT_TIME_FIELDS], pyDtDatetime), // method
+    replace: (value, args, named) => dtReplace(value, args, named, DT_DATETIME_FIELDS, pyDtDatetime), // method
   },
 });
 
 const DtTime = dtClass("time", DT_TIME_FIELDS, {
+  offsetOf: dtTimeOffset,
+  nameOf: dtTimeTzname,
   text: (value, forStr) => (forStr ? dtClockText(value) : `datetime.time(${dtReprTail(value, [])})`),
   compare: dtTimeCompare,
   eq: (a, b) => isDtTime(b) && !a.tzinfo === !b.tzinfo && dtTimeCompare(a, b) === 0,
-  hash: (value) => "c" + (dtClockOf(value) - (value.tzinfo?.offset ?? 0)),
+  hash: (value) => "c" + (dtClockOf(value) - (dtTimeOffset(value) ?? 0)),
   format: (value, spec) => (spec === "" ? dtClockText(value) : dtStrftime(value, spec)), // hook for pyFormat
   methods: {
     isoformat: (value, args, named) => dtClockText(value, ...dtArgs("isoformat", args, named, [["timespec", "auto"]])), // method
     strftime: (value, args, named) => dtStrftime(value, ...dtArgs("strftime", args, named, [["format"]])), // method
-    utcoffset: (value) => (value.tzinfo ? dtDelta(BigInt(value.tzinfo.offset)) : null), // method
-    tzname: (value) => (value.tzinfo ? value.tzinfo.name ?? dtOffsetText(value.tzinfo.offset, ":", true) : null), // method
+    utcoffset: dtOffsetDelta, // method
+    tzname: dtTimeTzname, // method
     replace: (value, args, named) => dtReplace(value, args, named, DT_TIME_FIELDS, pyDtTime), // method
   },
 });
@@ -5002,11 +5321,13 @@ export function pyDtDate(year, month, day) {
   return dtNew(DtDate, { year, month, day });
 }
 
-/** `datetime(year, month, day, hour=0, minute=0, second=0, microsecond=0, tzinfo=None)`. */
-export function pyDtDatetime(year, month, day, hour = 0, minute = 0, second = 0, microsecond = 0, tzinfo = null) {
+/** `datetime(year, month, day, hour=0, minute=0, second=0, microsecond=0, tzinfo=None, *, fold=0)`. */
+export function pyDtDatetime(year, month, day, hour = 0, minute = 0, second = 0, microsecond = 0, tzinfo = null, fold = 0) {
   [year, month, day] = dtCheckDate(year, month, day);
   [hour, minute, second, microsecond] = dtCheckTime(hour, minute, second, microsecond, tzinfo);
-  return dtNew(DtDatetime, { year, month, day, hour, minute, second, microsecond, tzinfo });
+  fold = dtInt(fold);
+  if (fold !== 0 && fold !== 1) throw pyError("ValueError", `fold must be either 0 or 1, not ${fold}`);
+  return dtNew(DtDatetime, { year, month, day, hour, minute, second, microsecond, tzinfo, fold });
 }
 
 /** `time(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)`. */
@@ -5285,6 +5606,120 @@ export function pyColDefaultdict(factory = null, initial = null) {
   if (initial !== null) pyUpdate(dict, initial);
   return dict;
 }
+// --- deque: a list that adds and takes at either end, perhaps at most so long.
+//
+// A deque is an array, so `len()`, indexing, `in` and loops treat it as
+// they treat a list, as fast; it adds Python's own name, repr and `==`, and
+// its methods, through `pyMethod`. With a `maxlen`, adding at one end drops
+// from the other once it is full.
+
+/** A deque of `items`, at most `maxlen` of them, the last ones. */
+function dequeOf(items, maxlen) {
+  const made = new PyDeque();
+  made.maxlen = maxlen;
+  for (const item of items) dequeAdd1(made, item, false);
+  return made;
+}
+
+/** Add `item` at the right end, or the left; a full deque drops one from the other. */
+function dequeAdd1(deque, item, left) {
+  if (deque.maxlen === 0) return;
+  if (deque.maxlen !== null && deque.length === deque.maxlen) {
+    if (left) deque.pop();
+    else deque.shift();
+  }
+  if (left) deque.unshift(item);
+  else deque.push(item);
+}
+
+function dequeText(deque) {
+  const items = "deque([" + deque.map(repr).join(", ") + "]";
+  return deque.maxlen === null ? items + ")" : `${items}, maxlen=${deque.maxlen})`;
+}
+
+/** `a + b`: two deques, as one, `a`'s `maxlen` kept. */
+function dequeAdd(a, b) {
+  if (!(a instanceof PyDeque && b instanceof PyDeque)) {
+    const kind = typeOf(a) === "collections.deque" ? "deque" : typeOf(a);
+    if (a instanceof PyDeque) throw pyError("TypeError", `can only concatenate deque (not "${typeOf(b)}") to deque`);
+    throw pyError("TypeError", `can only concatenate ${kind} (not "deque") to ${kind}`);
+  }
+  return dequeOf([...a, ...b], a.maxlen);
+}
+
+/** A deque method's one argument, or Python's TypeError for another count. */
+function dequeArg(name, args, fewest = 1) {
+  if (args.length < fewest || args.length > 1) {
+    const takes = fewest ? "exactly one argument" : "at most 1 argument";
+    throw pyError("TypeError", `deque.${name}() takes ${takes} (${args.length} given)`);
+  }
+  return args[0];
+}
+
+const dequeEmpty = (deque) => {
+  if (deque.length === 0) throw pyError("IndexError", "pop from an empty deque");
+};
+
+class PyDeque extends Array {
+  // What `map` and `slice` make of one is a plain list.
+  static get [Symbol.species]() {
+    return Array;
+  }
+}
+
+PyDeque.prototype[NOT_DICT] = "deque";
+PyDeque.prototype[COLLECTION] = {
+  name: "collections.deque",
+  methods: {
+    append: (deque, args) => (dequeAdd1(deque, dequeArg("append", args), false), null), // method
+    appendleft: (deque, args) => (dequeAdd1(deque, dequeArg("appendleft", args), true), null), // method
+    extend: (deque, args) => { // method
+      for (const item of [...toList(dequeArg("extend", args))]) dequeAdd1(deque, item, false);
+      return null;
+    },
+    extendleft: (deque, args) => { // method
+      for (const item of [...toList(dequeArg("extendleft", args))]) dequeAdd1(deque, item, true);
+      return null;
+    },
+    pop: (deque) => (dequeEmpty(deque), deque.pop()), // method
+    popleft: (deque) => (dequeEmpty(deque), deque.shift()), // method
+    insert: (deque, args) => { // method
+      if (args.length !== 2) throw pyError("TypeError", `insert expected 2 arguments, got ${args.length}`);
+      if (deque.maxlen !== null && deque.length === deque.maxlen) throw pyError("IndexError", "deque already at its maximum size");
+      let at = integer(args[0]);
+      if (at < 0) at = Math.max(0, deque.length + at);
+      deque.splice(Math.min(at, deque.length), 0, args[1]);
+      return null;
+    },
+    remove: (deque, args) => { // method
+      const at = deque.findIndex((item) => eq(item, dequeArg("remove", args)));
+      if (at < 0) throw pyError("ValueError", "deque.remove(x): x not in deque");
+      deque.splice(at, 1);
+      return null;
+    },
+    rotate: (deque, args) => { // method
+      const steps = args.length ? integer(dequeArg("rotate", args, 0)) : 1;
+      if (deque.length > 1) {
+        const n = ((steps % deque.length) + deque.length) % deque.length;
+        deque.unshift(...deque.splice(deque.length - n, n));
+      }
+      return null;
+    },
+    reverse: (deque) => (deque.reverse(), null), // method
+    clear: (deque) => ((deque.length = 0), null), // method
+  },
+};
+
+/** `deque(iterable=(), maxlen=None)`. */
+export function pyColDeque(iterable = null, maxlen = null) {
+  if (maxlen !== null) {
+    if (!isInt(maxlen)) throw pyError("TypeError", "an integer is required");
+    maxlen = Number(maxlen);
+    if (maxlen < 0) throw pyError("ValueError", "maxlen must be non-negative");
+  }
+  return dequeOf(iterable === null ? [] : [...toList(iterable)], maxlen);
+}
+
 // --- itertools and functools.reduce -----------------------------------------
 //
 // `import itertools`, as CPython's itertools does it, each giving a list
@@ -5869,6 +6304,230 @@ export function pyStatQuantiles(data, n = 4, method = "exclusive") {
 export function pyStringCapwords(s, sep = null) {
   return pyJoin(sep === null ? " " : sep, pySplit(s, sep).map((word) => pyCapitalize(word)));
 }
+// --- statistics.NormalDist: a normal distribution, worked out as CPython's.
+//
+// `cdf()` and `overlap()` need erfc, which JavaScript lacks. spidder's sums
+// its series in double-double arithmetic, so it is within a unit in the
+// last place of the C library's, as `math`'s other functions are.
+
+/** `a + b` exactly, as a double and what it rounded away. */
+const ddTwoSum = (a, b) => {
+  const sum = a + b;
+  const v = sum - a;
+  return [sum, a - (sum - v) + (b - v)];
+};
+
+/** `a * b` exactly, as a double and what it rounded away: Dekker's product. */
+function ddTwoProd(a, b) {
+  const product = a * b;
+  const split = (x) => {
+    const t = 134217729 * x;
+    const high = t - (t - x);
+    return [high, x - high];
+  };
+  const [ah, al] = split(a);
+  const [bh, bl] = split(b);
+  return [product, ah * bh - product + ah * bl + al * bh + al * bl];
+}
+
+const ddAdd = ([ah, al], [bh, bl]) => {
+  const [sum, err] = ddTwoSum(ah, bh);
+  return ddTwoSum(sum, err + al + bl);
+};
+const ddMul = ([ah, al], [bh, bl]) => {
+  const [product, err] = ddTwoProd(ah, bh);
+  return ddTwoSum(product, err + ah * bl + al * bh);
+};
+const ddDiv = ([ah, al], b) => {
+  const q = ah / b;
+  const [product, err] = ddTwoProd(q, b);
+  return ddTwoSum(q, (ah - product - err + al) / b);
+};
+
+/** 2/sqrt(pi), as a double-double. */
+const DD_TWO_OVER_ROOT_PI = [1.1283791670955126, 1.533545961316588e-17];
+
+/** erfc(x): its Taylor series near 0, a continued fraction in the tails. */
+function mathErfc(x) {
+  if (Number.isNaN(x)) return NaN;
+  if (x <= -3) return 2 - mathErfc(-x);
+  if (x >= 27) return 0;
+  if (x < 3) {
+    // 1 - (2/sqrt(pi)) * sum of (-1)^n x^(2n+1) / (n! (2n+1)).
+    const square = ddTwoProd(x, x);
+    let term = [x, 0];
+    let sum = [x, 0];
+    for (let n = 1; n < 200; n++) {
+      term = ddDiv(ddMul(term, square), -n);
+      const part = ddDiv(term, 2 * n + 1);
+      sum = ddAdd(sum, part);
+      if (Math.abs(part[0]) < 1e-34 * Math.abs(sum[0])) break;
+    }
+    const erf = ddMul(sum, DD_TWO_OVER_ROOT_PI);
+    const rest = ddAdd([1, 0], [-erf[0], -erf[1]]);
+    return rest[0] + rest[1];
+  }
+  // e^(-x^2) / sqrt(pi) / (x + (1/2) / (x + 1 / (x + (3/2) / (x + ...)))), from its far end.
+  let f = x;
+  for (let n = 160; n >= 1; n--) f = x + n / 2 / f;
+  const [square, err] = ddTwoProd(x, x);
+  return (Math.exp(-square) * (1 - err)) / (1.7724538509055159 * f);
+}
+
+/** CPython's `_normal_dist_inv_cdf`: Wichura's algorithm AS241. */
+function ndInvCdf(p, mu, sigma) {
+  const q = p - 0.5;
+  if (Math.abs(q) <= 0.425) {
+    const r = 0.180625 - q * q;
+    const num = (((((((2.5090809287301226727e+3 * r + 3.3430575583588128105e+4) * r + 6.7265770927008700853e+4) * r +
+      4.5921953931549871457e+4) * r + 1.3731693765509461125e+4) * r + 1.9715909503065514427e+3) * r +
+      1.3314166789178437745e+2) * r + 3.3871328727963666080e+0) * q;
+    const den = (((((((5.2264952788528545610e+3 * r + 2.8729085735721942674e+4) * r + 3.9307895800092710610e+4) * r +
+      2.1213794301586595867e+4) * r + 5.3941960214247511077e+3) * r + 6.8718700749205790830e+2) * r +
+      4.2313330701600911252e+1) * r + 1.0);
+    return mu + (num / den) * sigma;
+  }
+  let r = Math.sqrt(-Math.log(q <= 0 ? p : 1 - p));
+  let num;
+  let den;
+  if (r <= 5) {
+    r -= 1.6;
+    num = (((((((7.74545014278341407640e-4 * r + 2.27238449892691845833e-2) * r + 2.41780725177450611770e-1) * r +
+      1.27045825245236838258e+0) * r + 3.64784832476320460504e+0) * r + 5.76949722146069140550e+0) * r +
+      4.63033784615654529590e+0) * r + 1.42343711074968357734e+0);
+    den = (((((((1.05075007164441684324e-9 * r + 5.47593808499534494600e-4) * r + 1.51986665636164571966e-2) * r +
+      1.48103976427480074590e-1) * r + 6.89767334985100004550e-1) * r + 1.67638483018380384940e+0) * r +
+      2.05319162663775882187e+0) * r + 1.0);
+  } else {
+    r -= 5;
+    num = (((((((2.01033439929228813265e-7 * r + 2.71155556874348757815e-5) * r + 1.24266094738807843860e-3) * r +
+      2.65321895265761230930e-2) * r + 2.96560571828504891230e-1) * r + 1.78482653991729133580e+0) * r +
+      5.46378491116411436990e+0) * r + 6.65790464350110377720e+0);
+    den = (((((((2.04426310338993978564e-15 * r + 1.42151175831644588870e-7) * r + 1.84631831751005468180e-5) * r +
+      7.86869131145613259100e-4) * r + 1.48753612908506148525e-2) * r + 1.36929880922735805310e-1) * r +
+      5.99832206555887937690e-1) * r + 1.0);
+  }
+  const x = num / den;
+  return mu + (q < 0 ? -x : x) * sigma;
+}
+
+/** A float as Python's repr() writes it: `100.0`, not `100`. */
+const floatRepr = (x) => (Number.isInteger(x) && Math.abs(x) < 1e16 ? `${x}.0` : str(x));
+
+/** A number argument, as a float. */
+function ndNumber(x) {
+  if (!isNum(x)) throw pyError("TypeError", `must be real number, not ${typeOf(x)}`);
+  return Number(x);
+}
+
+function ndOf(mu, sigma) {
+  return Object.freeze(Object.assign(new PyNormalDist(), { mean: mu, stdev: sigma, variance: sigma * sigma, median: mu, mode: mu }));
+}
+
+function ndCdf(dist, x) {
+  if (!dist.stdev) throw statError("cdf() not defined when sigma is zero");
+  return 0.5 * mathErfc((dist.mean - ndNumber(x)) / (dist.stdev * Math.SQRT2));
+}
+
+function ndInverse(dist, p) {
+  p = ndNumber(p);
+  if (p <= 0 || p >= 1) throw statError("p must be in the range 0.0 < p < 1.0");
+  return ndInvCdf(p, dist.mean, dist.stdev);
+}
+
+const PyNormalDist = class {};
+Object.defineProperty(PyNormalDist, "name", { value: "NormalDist" });
+
+PyNormalDist.prototype[RECORD] = {
+  fields: ["mean", "stdev", "variance", "median", "mode"],
+  short: "NormalDist",
+  text: (dist) => `NormalDist(mu=${floatRepr(dist.mean)}, sigma=${floatRepr(dist.stdev)})`,
+  eq: (a, b) => b instanceof PyNormalDist && a.mean === b.mean && a.stdev === b.stdev,
+  hash: (dist) => `nd${dist.mean},${dist.stdev}`,
+  operate: (symbol, dist, other, reflected) => {
+    const isDist = other instanceof PyNormalDist;
+    if (symbol === "pos") return ndOf(dist.mean, dist.stdev);
+    if (symbol === "neg") return ndOf(-dist.mean, dist.stdev);
+    if (symbol === "+" && isDist) return ndOf(dist.mean + other.mean, Math.hypot(dist.stdev, other.stdev));
+    if (symbol === "-" && isDist) {
+      const [a, b] = reflected ? [other, dist] : [dist, other];
+      return ndOf(a.mean - b.mean, Math.hypot(a.stdev, b.stdev));
+    }
+    if (!isNum(other)) return undefined;
+    const n = Number(other);
+    if (symbol === "+") return ndOf(dist.mean + n, dist.stdev);
+    if (symbol === "-") return ndOf(reflected ? n - dist.mean : dist.mean - n, dist.stdev);
+    if (symbol === "*") return ndOf(dist.mean * n, dist.stdev * Math.abs(n));
+    if (symbol === "/" && !reflected) {
+      if (n === 0) throw pyError("ZeroDivisionError", "float division by zero");
+      return ndOf(dist.mean / n, dist.stdev / Math.abs(n));
+    }
+    return undefined;
+  },
+  methods: {
+    pdf: (dist, args, named) => { // method
+      const [x] = dtArgs("pdf", args, named, [["x"]]);
+      const variance = dist.stdev * dist.stdev;
+      if (!variance) throw statError("pdf() not defined when sigma is zero");
+      const diff = ndNumber(x) - dist.mean;
+      return Math.exp((diff * diff) / (-2 * variance)) / Math.sqrt(2 * Math.PI * variance);
+    },
+    cdf: (dist, args, named) => ndCdf(dist, ...dtArgs("cdf", args, named, [["x"]])), // method
+    inv_cdf: (dist, args, named) => ndInverse(dist, ...dtArgs("inv_cdf", args, named, [["p"]])), // method
+    zscore: (dist, args, named) => { // method
+      const [x] = dtArgs("zscore", args, named, [["x"]]);
+      if (!dist.stdev) throw statError("zscore() not defined when sigma is zero");
+      return (ndNumber(x) - dist.mean) / dist.stdev;
+    },
+    quantiles: (dist, args, named) => { // method
+      const n = integer(dtArgs("quantiles", args, named, [["n", 4]])[0]);
+      return Array.from({ length: Math.max(n - 1, 0) }, (_, i) => ndInverse(dist, (i + 1) / n));
+    },
+    overlap: (dist, args, named) => { // method
+      const [other] = dtArgs("overlap", args, named, [["other"]]);
+      if (!(other instanceof PyNormalDist)) throw pyError("TypeError", "Expected another NormalDist instance");
+      let [x, y] = [dist, other];
+      if (y.stdev < x.stdev || (y.stdev === x.stdev && y.mean < x.mean)) [x, y] = [y, x];
+      const [xVar, yVar] = [x.variance, y.variance];
+      if (!xVar || !yVar) throw statError("overlap() not defined when sigma is zero");
+      const dv = yVar - xVar;
+      const dm = Math.abs(y.mean - x.mean);
+      if (!dv) return mathErfc(dm / (2 * x.stdev * Math.SQRT2));
+      const a = x.mean * yVar - y.mean * xVar;
+      const b = x.stdev * y.stdev * Math.sqrt(dm * dm + dv * Math.log(yVar / xVar));
+      const [x1, x2] = [(a + b) / dv, (a - b) / dv];
+      return 1 - (Math.abs(ndCdf(y, x1) - ndCdf(x, x1)) + Math.abs(ndCdf(y, x2) - ndCdf(x, x2)));
+    },
+    samples: (dist, args, named) => { // method
+      if (args.length > 1) throw pyError("TypeError", `NormalDist.samples() takes 2 positional arguments but ${args.length + 1} were given`);
+      const n = integer(dtArgs("samples", args, {}, [["n"]])[0]);
+      const seed = named.seed ?? null;
+      // A seed gives its own numbers, as `random.Random(seed)` does, and leaves `random`'s alone.
+      const [state, next] = [randomState?.slice() ?? null, randomNext];
+      if (seed !== null) pyRandomSeed(seed);
+      try {
+        return Array.from({ length: Math.max(n, 0) }, () => ndInvCdf(pyRandomRandom(), dist.mean, dist.stdev));
+      } finally {
+        if (seed !== null) [randomState, randomNext] = [state, next];
+      }
+    },
+  },
+};
+PyNormalDist.prototype[NOT_DICT] = "record";
+
+/** `NormalDist(mu=0.0, sigma=1.0)`. */
+export function pyStatNormalDist(mu = 0, sigma = 1) {
+  if (isNum(sigma) && sigma < 0) throw statError("sigma must be non-negative");
+  return ndOf(pyFloat(mu), pyFloat(sigma));
+}
+
+/** `NormalDist.from_samples(data)`: the sample's mean and standard deviation. */
+export function pyStatNormalDistFromSamples(data) {
+  const items = [...toList(data)];
+  const stdev = pyStatStdev(items);
+  return ndOf(Number(pyStatMean(items)), stdev);
+}
+
 // --- re ----------------------------------------------------------------------
 //
 // `import re`, as CPython's re: a Python pattern is read as CPython's parser
@@ -6597,6 +7256,126 @@ export function pyReEscape(pattern) {
 
 
 
+// --- time --------------------------------------------------------------------
+//
+// `import time`: the clock. A page cannot wait without freezing, so there
+// is no `sleep()`: `after(seconds, ...)` runs something later instead.
+
+/** `time.time()`: seconds since 1970, as a float. */
+export function pyTimeTime() {
+  return (performance.timeOrigin + performance.now()) / 1000;
+}
+
+/** `time.monotonic()` and `time.perf_counter()`: seconds on a clock that never goes back. */
+export function pyTimeMonotonic() {
+  return performance.now() / 1000;
+}
+
+/** `time.monotonic_ns()` and `time.perf_counter_ns()`: the same, in whole nanoseconds. */
+export function pyTimeMonotonicNs() {
+  return Math.round(performance.now() * 1e6);
+}
+
+/** `time.strftime(format)`: the browser's local time now, formatted. */
+export function pyTimeStrftime(format) {
+  if (typeof format !== "string") throw pyError("TypeError", `strftime() argument 1 must be str, not ${typeOf(format)}`);
+  return dtStrftime(pyDtNow(), format);
+}
+
+// --- uuid --------------------------------------------------------------------
+//
+// `import uuid`: a UUID is a record of its 32 hex digits. It prints, compares
+// and hashes as Python's does, so it can be a dict key. `uuid4()` takes the
+// browser's crypto randomness; `uuid5()` hashes with SHA-1, as CPython does.
+
+/** `12345678-1234-...` from 32 hex digits. */
+const uuidText = (hex) => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+
+const PyUuid = class {};
+Object.defineProperty(PyUuid, "name", { value: "UUID" });
+
+PyUuid.prototype[RECORD] = {
+  fields: ["hex", "version", "urn"],
+  short: "UUID",
+  text: (uuid, forStr) => (forStr ? uuidText(uuid.hex) : `UUID('${uuidText(uuid.hex)}')`),
+  eq: (a, b) => b instanceof PyUuid && a.hex === b.hex,
+  hash: (uuid) => "u" + uuid.hex,
+  compare: (a, b) => (b instanceof PyUuid ? (a.hex < b.hex ? -1 : a.hex > b.hex ? 1 : 0) : undefined),
+};
+PyUuid.prototype[NOT_DICT] = "record";
+
+/** The UUID of 32 lowercase hex digits. Its version is Python's: only an RFC 4122 one has one. */
+function uuidOf(hex) {
+  const rfc = (parseInt(hex[16], 16) & 0xc) === 0x8;
+  return Object.freeze(Object.assign(new PyUuid(), { hex, version: rfc ? parseInt(hex[12], 16) : null, urn: "urn:uuid:" + uuidText(hex) }));
+}
+
+const uuidHex = (bytes) => [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/** `UUID(hex)`: from its digits, with or without `-`, `{}` and `urn:uuid:`. */
+export function pyUuid(hex) {
+  if (typeof hex !== "string") throw pyError("AttributeError", `'${typeOf(hex)}' object has no attribute 'replace'`);
+  const digits = hex.replace("urn:", "").replace("uuid:", "").replace(/^[{}]+|[{}]+$/g, "").replaceAll("-", "");
+  if (digits.length !== 32) throw pyError("ValueError", "badly formed hexadecimal UUID string");
+  if (!/^[0-9a-fA-F]+$/.test(digits)) throw pyError("ValueError", `invalid literal for int() with base 16: ${repr(digits)}`);
+  return uuidOf(digits.toLowerCase());
+}
+
+/** `uuid4()`: a random UUID. */
+export function pyUuid4() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  return uuidOf(uuidHex(bytes));
+}
+
+/** SHA-1 of some bytes: its 20 bytes. */
+function sha1(bytes) {
+  const padded = new Uint8Array(((bytes.length + 72) >> 6) << 6);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor(bytes.length / 0x20000000));
+  view.setUint32(padded.length - 4, (bytes.length * 8) >>> 0);
+  const h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+  const w = new Uint32Array(80);
+  for (let block = 0; block < padded.length; block += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(block + i * 4);
+    for (let i = 16; i < 80; i++) {
+      const x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+      w[i] = (x << 1) | (x >>> 31);
+    }
+    let [a, b, c, d, e] = h;
+    for (let i = 0; i < 80; i++) {
+      const f = i < 20 ? (b & c) | (~b & d) : i < 40 || i >= 60 ? b ^ c ^ d : (b & c) | (b & d) | (c & d);
+      const k = i < 20 ? 0x5a827999 : i < 40 ? 0x6ed9eba1 : i < 60 ? 0x8f1bbcdc : 0xca62c1d6;
+      const t = (((a << 5) | (a >>> 27)) + f + e + k + w[i]) | 0;
+      [e, d, c, b, a] = [d, c, (b << 30) | (b >>> 2), a, t];
+    }
+    [a, b, c, d, e].forEach((part, i) => (h[i] = (h[i] + part) | 0));
+  }
+  const out = new Uint8Array(20);
+  h.forEach((part, i) => new DataView(out.buffer).setUint32(i * 4, part >>> 0));
+  return out;
+}
+
+/** `uuid5(namespace, name)`: the same UUID for the same name, always. */
+export function pyUuid5(namespace, name) {
+  if (!(namespace instanceof PyUuid)) throw pyError("AttributeError", `'${typeOf(namespace)}' object has no attribute 'bytes'`);
+  if (typeof name !== "string") throw pyError("TypeError", `can't concat ${typeOf(name)} to bytes`);
+  const space = namespace.hex.match(/../g).map((pair) => parseInt(pair, 16));
+  const bytes = sha1(Uint8Array.from([...space, ...new TextEncoder().encode(name)])).slice(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  return uuidOf(uuidHex(bytes));
+}
+
+/** `uuid.NAMESPACE_DNS` and the others, for `uuid5()`. */
+export const pyUuidNamespaceDns = () => uuidOf("6ba7b8109dad11d180b400c04fd430c8");
+export const pyUuidNamespaceUrl = () => uuidOf("6ba7b8119dad11d180b400c04fd430c8");
+export const pyUuidNamespaceOid = () => uuidOf("6ba7b8129dad11d180b400c04fd430c8");
+export const pyUuidNamespaceX500 = () => uuidOf("6ba7b8149dad11d180b400c04fd430c8");
+
 // --- Statements in helper functions ----------------------------------------
 //
 // A helper may change a list or dict it made itself (the compiler checks
@@ -6693,6 +7472,7 @@ export function pyBound(value, name) {
 
 /** `a, b = value`: exactly `count` values, or Python's ValueError. */
 export function pyUnpack(value, count) {
+  if (isRecord(value) && value[RECORD].iter) value = toList(value); // class hook
   if (!(typeof value === "string" || Array.isArray(value) || isDict(value))) {
     throw pyError("TypeError", `cannot unpack non-iterable ${typeOf(value)} object`);
   }
@@ -6722,6 +7502,7 @@ function destructureInto(value, shape, out) {
   if (star < 0) {
     items = pyUnpack(value, shape.length);
   } else {
+    if (isRecord(value) && value[RECORD].iter) value = toList(value); // class hook
     if (!(typeof value === "string" || Array.isArray(value) || isDict(value))) {
       throw pyError("TypeError", `cannot unpack non-iterable ${typeOf(value)} object`);
     }
@@ -6912,6 +7693,7 @@ export function pyRaise(name, message) {
 const PARENT_ERRORS = {
   JSONDecodeError: "ValueError", // record hook
   StatisticsError: "ValueError", // record hook
+  ZoneInfoNotFoundError: "KeyError", // hook for pyZoneInfo
   ZeroDivisionError: "ArithmeticError",
   OverflowError: "ArithmeticError",
   KeyError: "LookupError",

@@ -270,7 +270,8 @@ fn declarations(runtime: &str) -> Vec<Declaration> {
 /// classes, a builtin type from `type()`), and those whose errors are kinds
 /// of another (a JSONDecodeError and a StatisticsError are ValueErrors, an
 /// error class of the app's is a kind of its base).
-const RECORD_LIBRARIES: &[&str] = &["pyDt", "pyCol", "pyJson", "pyStat", "pyRe", "pyClass", "pyType", "pyErrorClass"];
+const RECORD_LIBRARIES: &[&str] =
+    &["pyDt", "pyCol", "pyJson", "pyStat", "pyRe", "pyClass", "pyType", "pyErrorClass", "pyUuid", "pyZoneInfo", "pyTimeStrftime"];
 
 /// The runtime functions that need lines marked `// class hook`, the checks
 /// only objects of the app's own classes reach (`len()` calling `__len__`,

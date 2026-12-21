@@ -44,6 +44,8 @@ const TRANSCENDENTAL = new Set([
   "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "hypot", "dist", "root",
   // statistics.geometric_mean is exp(fsum(log(x)) / n).
   "other_means", "geometric",
+  // NormalDist's cdf is erfc's, and the sum of two is a hypot.
+  "normal_tails", "normal_maths",
 ]);
 /** Two numbers within the last binary digit of each other, or two lists of such numbers, item by item. */
 const lastDigit = (a, b) =>

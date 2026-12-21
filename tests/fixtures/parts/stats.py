@@ -10,7 +10,7 @@ spidder. Both ways to import are used.
 import math
 import statistics
 import string
-from statistics import StatisticsError, mean, median, stdev
+from statistics import NormalDist, StatisticsError, mean, median, stdev
 from string import capwords, digits
 
 
@@ -131,3 +131,35 @@ def strong_password(text):
 def report(scores):
     """A helper as an app writes one."""
     return f"mean {mean(scores):.1f}, median {median(scores)}, spread {stdev(scores):.2f}, best {max(scores)}"
+
+
+def normal(mu, sigma, x):
+    curve = NormalDist(mu, sigma)
+    return [
+        curve.mean, curve.stdev, curve.variance, curve.median, curve.mode, curve.pdf(x), curve.cdf(x),
+        curve.inv_cdf(0.9), curve.zscore(x), curve.quantiles(4), curve.overlap(NormalDist(mu + 1, sigma * 2)),
+    ]
+
+
+def normal_tails(x):
+    curve = NormalDist()
+    return [curve.cdf(x), curve.cdf(-x), curve.pdf(x)]
+
+
+def normal_maths(mu, sigma):
+    curve = NormalDist(mu, sigma)
+    both = curve + NormalDist(1, 2)
+    return [repr(curve), str(curve * 2), (curve + 5).mean, (curve - 5).mean, (curve / 2).stdev, both.mean, both.stdev, (-curve).mean, curve == NormalDist(mu, sigma), len({curve: 1})]
+
+
+def normal_fit(data):
+    curve = NormalDist.from_samples(data)
+    return [curve.mean, curve.stdev]
+
+
+def normal_draws(seed):
+    return NormalDist(10, 2).samples(3, seed=seed)
+
+
+def normal_errors(sigma, p):
+    return NormalDist(0, sigma).inv_cdf(p)

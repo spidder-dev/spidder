@@ -32,7 +32,7 @@ def App():
 "#,
     );
     assert!(js.contains("__rt.pyDtDate(2024, 1, 31)"), "{js}");
-    assert!(js.contains("__rt.pyDtDatetime(2024, 1, 31, 10, 30, 0, 0, __rt.pyDtUtc())"), "{js}");
+    assert!(js.contains("__rt.pyDtDatetime(2024, 1, 31, 10, 30, 0, 0, __rt.pyDtUtc(), 0)"), "{js}");
     assert!(js.contains("__rt.pyDtTimedelta(0, 0, 0, 0, 0, 36, 0)"), "{js}");
     assert!(js.contains("__rt.pyDtToday()"), "{js}");
     assert!(js.contains("__rt.pyDtNow(__rt.pyDtUtc())"), "{js}");
