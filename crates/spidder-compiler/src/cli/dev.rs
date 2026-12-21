@@ -76,7 +76,8 @@ pub fn serve(options: Options) -> Result<(), String> {
         .map_err(|err| format!("cannot listen on port {}: {err}", options.port))?;
     let address = listener.local_addr().map_err(|err| err.to_string())?;
 
-    let (first, sources) = compile(&options.input, options.component.as_deref());
+    let entry = std::slice::from_ref(&options.input);
+    let (first, sources, seen) = compile_watched(&options.input, options.component.as_deref(), entry);
     report(&first, &options.input);
     let shared = Arc::new(Shared {
         build: Mutex::new(Build { version: 1, outcome: first }),
@@ -94,7 +95,7 @@ pub fn serve(options: Options) -> Result<(), String> {
     {
         let shared = Arc::clone(&shared);
         thread::spawn(move || {
-            watch(&options.input, options.component.as_deref(), &shared, sources);
+            watch(&options.input, options.component.as_deref(), &shared, sources, seen);
         });
     }
 
@@ -109,34 +110,56 @@ pub fn serve(options: Options) -> Result<(), String> {
     Ok(())
 }
 
-/// Recompile whenever the file's modification time changes.
 /// Recompile whenever any file of the project changes: the entry, or a file
-/// it imports components from.
-fn watch(input: &Path, component: Option<&str>, shared: &Shared, mut sources: Vec<PathBuf>) {
-    let stamps = |sources: &[PathBuf]| -> Vec<Option<SystemTime>> {
-        sources.iter().map(|source| modified(source)).collect()
-    };
-    let mut seen = stamps(&sources);
+/// it imports components from. `seen` is how `sources` stood when they were
+/// compiled.
+fn watch(
+    input: &Path,
+    component: Option<&str>,
+    shared: &Shared,
+    mut sources: Vec<PathBuf>,
+    mut seen: Vec<Option<SystemTime>>,
+) {
     loop {
         thread::sleep(POLL);
         if stamps(&sources) == seen {
             continue;
         }
-        let (outcome, found) = compile(input, component);
+        let (outcome, now_sources, now_seen) = compile_watched(input, component, &sources);
         report(&outcome, input);
-        // A broken build may not know every file; keep watching the old ones
-        // too, so fixing any of them is noticed.
-        for source in found {
-            if !sources.contains(&source) {
-                sources.push(source);
-            }
-        }
-        seen = stamps(&sources);
+        (sources, seen) = (now_sources, now_seen);
         let mut build = shared.build.lock().expect("build lock");
         build.version += 1;
         build.outcome = outcome;
         shared.changed.notify_all();
     }
+}
+
+/// Compile the project, and say which files to watch and how they stood when
+/// it read them. The `known` files are stamped before it reads them, so one
+/// saved while it compiles, or just after, differs and is built again. A file
+/// this compile is the first to find can only be stamped after it. A broken
+/// build may not find every file, so the `known` ones stay watched, and
+/// fixing any of them is noticed.
+fn compile_watched(
+    input: &Path,
+    component: Option<&str>,
+    known: &[PathBuf],
+) -> (Result<Compiled, String>, Vec<PathBuf>, Vec<Option<SystemTime>>) {
+    let mut seen = stamps(known);
+    let (outcome, found) = compile(input, component);
+    let mut sources = known.to_vec();
+    for source in found {
+        if !sources.contains(&source) {
+            seen.push(modified(&source));
+            sources.push(source);
+        }
+    }
+    (outcome, sources, seen)
+}
+
+fn stamps(sources: &[PathBuf]) -> Vec<Option<SystemTime>> {
+    sources.iter().map(|source| modified(source)).collect()
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
