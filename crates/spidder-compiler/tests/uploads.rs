@@ -207,7 +207,7 @@ def App():
 "#
         );
         let report = error(&source);
-        assert!(report.contains("`on_click` must be a lambda"), "{line}: {report}");
+        assert!(report.contains("`on_click` takes the function to run when it happens"), "{line}: {report}");
     }
 }
 

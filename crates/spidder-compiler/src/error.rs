@@ -260,13 +260,20 @@ pub enum ErrorKind {
     HelperArguments { name: String, problem: String },
 
     #[error(
-        "`{name}` must be a lambda calling a state setter or a callback prop, \
-         e.g. `{name}=lambda: set_count(count + 1)`, or a setter itself where \
-         the event gives a value, `on_input=set_text`. To do more, use a tuple, \
-         `lambda: (add(), set_text(\"\"))`, or a condition, \
-         `lambda: add() if ready else None`"
+        "`{name}` takes the function to run when it happens: a `def` of the \
+         component's, `{name}=save`; a lambda that calls a state setter, a \
+         callback prop or a function of the component's, \
+         `{name}=lambda: set_count(count + 1)`; or a setter, where the event \
+         gives a value (`on_input`, `on_change`): `on_input=set_text`. To do \
+         more than one thing, write a `def` and pass it"
     )]
     UnsupportedHandler { name: String },
+
+    #[error(
+        "`{name}={callee}({args})` calls `{callee}` once, while the page is being \
+         built, not when the event happens. {fix}"
+    )]
+    HandlerCalled { name: String, callee: String, args: &'static str, fix: String },
 
     #[error("`{setter}` is not a state setter or callback prop of this component")]
     UnknownSetter { setter: String },
