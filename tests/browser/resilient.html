@@ -72,7 +72,8 @@
     pick(new File(["héllo\nwörld\n"], "note.txt", { type: "text/plain" }));
     await applied();
     check(text(".read-state").startsWith("True"), `reading is True while the file is read (${text(".read-state")})`);
-    await until(() => text(".read-state").startsWith("False") && text(".latin") !== "None None");
+    // The three reads of the file finish in any order: wait for each.
+    await until(() => text(".read-state").startsWith("False") && text(".latin") !== "None None" && text(".odd") !== "None");
     check(text(".text") === "'héllo\\nwörld\\n'", `the text, decoded as utf-8 (${text(".text")})`);
     check(text(".read-state") === "False None 2", `then not reading, no error, and text methods work (${text(".read-state")})`);
     check(text(".latin") === "None 'hÃ©llo\\nwÃ¶rld\\n'", `encoding= reads it as latin-1 instead (${text(".latin")})`);
