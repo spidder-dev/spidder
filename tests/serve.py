@@ -5,9 +5,13 @@ would, and a few endpoints the `fetch` tests need:
 
     /api/echo?value=X&delay=MS   {"value": "X"}, after MS milliseconds
     /api/count                   {"count": N}, N going up by one per request
-    /api/status?code=404&delay=MS
-                                 that status, with a short text body, after MS
-                                 milliseconds (any method)
+    /api/status?code=404&delay=MS&say=TEXT&as=KIND
+                                 that status, after MS milliseconds (any
+                                 method). Its body is the status's reason
+                                 phrase, as plain text, or TEXT: as plain text,
+                                 or as={"detail": TEXT} (as=detail), FastAPI's
+                                 validation list (as=list) or an HTML page
+                                 (as=html)
     /api/text                    a plain-text body
     /api/todos                   a to-do list in memory: GET it, POST {"text"} to
                                  add, PATCH /api/todos/ID to change, DELETE
@@ -27,6 +31,7 @@ Listens on 127.0.0.1 only, on a free port, which it prints first.
 """
 
 import json
+from http import HTTPStatus
 import sys
 from email.parser import BytesParser
 from email.policy import HTTP
@@ -60,8 +65,7 @@ class Handler(SimpleHTTPRequestHandler):
                 value = count
             return self.send(200, "application/json", json.dumps({"count": value}))
         if url.path == "/api/status":
-            code = int(query.get("code", "500"))
-            return self.send(code, "text/plain", f"status {code}")
+            return self.status(query)
         if url.path == "/api/text":
             return self.send(200, "text/plain; charset=utf-8", "hello, text")
         if url.path == "/api/todos":
@@ -82,7 +86,7 @@ class Handler(SimpleHTTPRequestHandler):
             tried = tries[key]
         if tried <= int(query.get("fail", "0")):
             code = int(query.get("code", "503"))
-            data = f"status {code}".encode()
+            data = HTTPStatus(code).phrase.encode()
             self.send_response(code)
             self.send_header("Content-Type", "text/plain")
             self.send_header("Content-Length", str(len(data)))
@@ -143,8 +147,7 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path == "/api/status":
             self.body()
             time.sleep(int(query.get("delay", "0")) / 1000)
-            code = int(query.get("code", "500"))
-            return self.send(code, "text/plain", f"status {code}")
+            return self.status(query)
         if url.path == "/api/flaky":
             return self.flaky(query)
         if url.path == "/api/echo":
@@ -185,6 +188,20 @@ class Handler(SimpleHTTPRequestHandler):
     do_PUT = sending
     do_PATCH = sending
     do_DELETE = sending
+
+    def status(self, query):
+        """An error answer, the way servers write them (see /api/status above)."""
+        code = int(query.get("code", "500"))
+        say = query.get("say", HTTPStatus(code).phrase)
+        kind = query.get("as", "text")
+        if kind == "detail":
+            return self.send(code, "application/json", json.dumps({"detail": say}))
+        if kind == "list":
+            problem = {"type": "value_error", "loc": ["body", "email"], "msg": say, "input": "ada"}
+            return self.send(code, "application/json", json.dumps({"detail": [problem]}))
+        if kind == "html":
+            return self.send(code, "text/html", f"<html><body><h1>{say}</h1></body></html>")
+        return self.send(code, "text/plain", say)
 
     def send(self, code, kind, body):
         data = body.encode()

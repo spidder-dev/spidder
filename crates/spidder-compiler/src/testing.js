@@ -781,8 +781,10 @@ async function mockedFetch(input, init = {}) {
 
 /** A response in a test's page: one with a body to read counts as on its
  * way, for `settle`, until it is read. The runtime makes one too, from an
- * upload's answer, so `Response` is this in the test's page. An app reads
- * no body from an error status, so that one has arrived as it is made. */
+ * upload's answer, so `Response` is this in the test's page. An error
+ * status's body is read for the server's message, but one that is retried
+ * is dropped unread, so it counts as arrived as it is made: reading it
+ * takes a task, which `settle`'s quiet tasks wait out. */
 const UNREAD = Symbol("unread");
 
 class CountedResponse extends Response {

@@ -1573,18 +1573,66 @@ export function xhrFetch(url, init, progress) {
 
 /**
  * A response's answer: parsed JSON, or text, or None for an empty answer
- * (such as 204 No Content). An HTTP error status becomes an Error with
- * a message like "404 Not Found".
+ * (such as 204 No Content). An HTTP error status becomes an Error whose
+ * message starts with the status, "404 Not Found", so `error.startswith("404")`
+ * tells them apart, and goes on with what the server said, when it said
+ * something short a person can read: "413 Content Too Large: Pictures can
+ * be up to 5 MB." (see `serverMessage`).
  */
 function readResponse(response) {
-  if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText}`.trim());
-  }
   const type = response.headers.get("content-type") || "";
+  if (!response.ok) {
+    const status = `${response.status} ${response.statusText}`.trim();
+    return response.text().then(
+      (text) => {
+        const said = serverMessage(text, type);
+        // Many servers only say the status again: {"detail": "Not Found"}.
+        const again = [response.statusText, status].some((words) => words && said.toLowerCase() === words.toLowerCase());
+        throw new Error(said && !again ? `${status}: ${said}` : status);
+      },
+      () => {
+        throw new Error(status);
+      },
+    );
+  }
   return response.text().then((text) => {
     if (text === "") return null;
     return type.includes("json") ? JSON.parse(text) : text;
   });
+}
+
+/** The longest message from a server that an error keeps; past it, the answer is likely a page, not a sentence. */
+const SERVER_MESSAGE_LIMIT = 300;
+
+/**
+ * What a server said in a failed answer, or "" when it said nothing an app
+ * could show: in JSON, a string `detail` (FastAPI's HTTPException), the
+ * `msg` of the first item of a `detail` list (FastAPI's validation errors),
+ * or a string `message` or `error`; in plain text, the text itself. HTML
+ * error pages, and messages longer than SERVER_MESSAGE_LIMIT, are left out.
+ */
+function serverMessage(text, type) {
+  let said = "";
+  if (type.includes("json")) {
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return "";
+    }
+    if (typeof body === "string") said = body;
+    else if (body && typeof body === "object" && !Array.isArray(body)) {
+      const detail = body.detail;
+      if (typeof detail === "string") said = detail;
+      else if (Array.isArray(detail) && detail[0] && typeof detail[0].msg === "string") said = detail[0].msg;
+      else if (typeof body.message === "string") said = body.message;
+      else if (typeof body.error === "string") said = body.error;
+    }
+  } else if (type.startsWith("text/plain")) {
+    said = text;
+  }
+  said = said.trim();
+  return said.length <= SERVER_MESSAGE_LIMIT ? said : "";
 }
 
 /**

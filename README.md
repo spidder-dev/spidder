@@ -1246,6 +1246,13 @@ slow old answer never overwrites a newer one, leaving the page cancels the
 request, and a URL of `None` fetches nothing yet. Timers stop with their
 component, so neither can leak. See `examples/team.py`.
 
+When a request fails, `error` starts with the status, so
+`error.startswith("409")` tells failures apart. When the server said why,
+its words follow: a JSON `detail` (FastAPI's `HTTPException`, or the first
+`msg` of its validation errors), `message` or `error`, or a short plain-text
+answer. So `"413 Content Too Large: Pictures can be up to 5 MB."`. HTML error
+pages, and answers that only say the status again, are left out.
+
 `retries=3` tries again when the network fails or the server answers 408,
 429, 500, 502, 503 or 504, which say to try later: after 0.5 seconds, then
 1, then 2, or as long as a `Retry-After` header asks (up to 30). `loading`
@@ -1274,7 +1281,7 @@ form(
 |---|---|
 | `create(body)` | sends; a dict or list as JSON, a string as text |
 | `creating` | True while it is out; further calls are ignored, so a double-click sends once |
-| `create_error` | a message when it fails, e.g. `"500 Internal Server Error"` |
+| `create_error` | a message when it fails: the status, `"409 Conflict"`, and what the server said, if anything: `"409 Conflict: That email is already on the list."` |
 | fourth name (optional) | the server's answer |
 | `then=` | runs after success: `reload`, a callback, or a lambda that receives the answer |
 
