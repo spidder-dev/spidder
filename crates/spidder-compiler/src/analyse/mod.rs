@@ -37,6 +37,7 @@ mod kinds;
 mod matching;
 mod names;
 mod own;
+mod partial;
 mod records;
 mod router;
 mod signature;
@@ -115,7 +116,8 @@ fn analyse_file_partly(source: &str, imported: &[Imported], tests: bool) -> Resu
     let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
         CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
     })?;
-    let suite = parsed.into_suite();
+    let mut suite = parsed.into_suite();
+    partial::rewrite(&mut suite)?;
     Ok(first_pass(source, imported, &suite, tests)?.bodies())
 }
 
@@ -349,6 +351,11 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 let name = top.class.name.to_string();
                 (None, vec![Signature { name, params, returns: None, single: false, defines, class: Some(info) }])
             }
+            Top::NamedTuple { name, call, .. } => {
+                let (info, params, made) = analyser.resolve_namedtuple(name, call).map_err(above)?;
+                class_values.push(Some(made));
+                (None, vec![Signature { name: name.clone(), params, returns: None, single: false, defines: Defines::Record, class: Some(info) }])
+            }
             Top::Js { func, .. } => {
                 let params = helper_params(func, &analyser).map_err(above)?;
                 let name = func.name.to_string();
@@ -445,6 +452,16 @@ pub(super) fn unsupported_library_name(module: &str, name: &str, at: TextSize) -
             ErrorKind::LibraryCall {
                 function: name.to_string(),
                 problem: "never ends, and spidder gives itertools' results as lists: use `range()`, or `repeat(x, times)`".into(),
+            },
+            at,
+        );
+    }
+    // A page never waits: the browser would freeze.
+    if module == "time" && name == "sleep" {
+        return CompileError::new(
+            ErrorKind::LibraryCall {
+                function: name.to_string(),
+                problem: "would freeze the page, so it is not compiled: to run something later, use `after(seconds, fn)`".into(),
             },
             at,
         );
@@ -559,6 +576,25 @@ impl FirstPass<'_> {
                             Err(error) => errors.push(error),
                         },
                     }
+                }
+                (Top::NamedTuple { name, at: offset, .. }, _) => {
+                    let info = signatures[at].class.clone().expect("a named tuple's signature");
+                    let made = class_values[index].clone().expect("a named tuple's values");
+                    definitions.push(Definition::Class(Box::new(crate::ir::ClassDef {
+                        name: name.clone(),
+                        kind: crate::ir::ClassKind::Record,
+                        base: None,
+                        fields: info.fields.clone(),
+                        defaults: made.defaults,
+                        attrs: Vec::new(),
+                        members: Vec::new(),
+                        methods: Vec::new(),
+                        frozen: true,
+                        order: true,
+                        tuple: true,
+                        parent_error: None,
+                        at: offset.to_u32(),
+                    })));
                 }
                 (Top::Js { func, module, export }, _) => {
                     definitions.push(Definition::Js {

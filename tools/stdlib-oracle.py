@@ -2,7 +2,8 @@
 """Write the answers spidder's standard-library helpers must give, from CPython.
 
 Runs every case below on its module's helpers (tests/fixtures/parts/maths.py
-for math, randoms.py for random, jsons.py for json, dates.py for datetime, counters.py for collections, iters.py for itertools, stats.py for statistics, patterns.py for re) in CPython, and writes what each returned,
+for math, randoms.py for random, jsons.py for json, dates.py for datetime, counters.py for collections, iters.py for itertools, stats.py for statistics, patterns.py for re,
+clocks.py for time, uuid and zoneinfo, queues.py for deque, named tuples and partial) in CPython, and writes what each returned,
 or the exception it raised and its message. tests/stdlib.mjs then runs the
 same calls on what spidder compiled.
 
@@ -318,7 +319,58 @@ PATTERNS = [
     ("slugify", ["Hello, World! It's 2024"]), ("slugify", [""]), ("is_email", ["ada@example.com"]), ("is_email", ["ada@example"]), ("is_email", ["a b@c.d"]),
 ]
 
-MODULES = {"maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES, "counters": COLLECTIONS, "iters": ITERS, "stats": STATS, "patterns": PATTERNS}
+# For time, uuid and zoneinfo. Offsets in 2024, whose rules every browser has.
+CLOCKS = [
+    ("clocks", []), ("named", ["dns", "python.org"]), ("named", ["url", "https://spidder.in/"]), ("named", ["oid", "1.2.3"]),
+    ("parsed", ["{12345678-1234-5678-1234-567812345678}"]), ("parsed", ["urn:uuid:886313e1-3b8a-5372-9b90-0c9aee199e5d"]),
+    ("parsed", ["886313E13B8A53729B900C9AEE199E5D"]), ("parsed", ["886313e1-3b8a"]), ("parsed", ["zz6313e13b8a53729b900c9aee199e5d"]),
+    ("parsed", [12]), ("fresh", []),
+    ("ordered", ["886313e1-3b8a-5372-9b90-0c9aee199e5d", "6ba7b810-9dad-11d1-80b4-00c04fd430c8"]),
+    ("ordered", ["6ba7b810-9dad-11d1-80b4-00c04fd430c8", "6ba7b8109dad11d180b400c04fd430c8"]),
+    ("zoned", ["America/New_York", 2024, 1, 15, 9, 30]), ("zoned", ["America/New_York", 2024, 7, 15, 9, 30]),
+    ("zoned", ["Europe/Paris", 2024, 7, 1, 12, 0]), ("zoned", ["Asia/Kolkata", 2024, 3, 1, 8, 15]),
+    ("zoned", ["Asia/Kathmandu", 2024, 3, 1, 8, 15]), ("zoned", ["Australia/Sydney", 2024, 1, 1, 0, 0]),
+    ("zoned", ["America/Sao_Paulo", 2024, 6, 1, 18, 0]), ("zoned", ["Asia/Dubai", 2024, 6, 1, 18, 0]),
+    ("zoned", ["Europe/London", 2024, 7, 1, 12, 0]), ("zoned", ["Asia/Tokyo", 2024, 7, 1, 12, 0]), ("zoned", ["UTC", 2024, 7, 1, 12, 0]),
+    ("zoned", ["Etc/GMT+5", 2024, 7, 1, 12, 0]), ("zoned", ["Asia/Kolkata", 1850, 1, 1, 0, 0]), ("zoned", ["Asia/Kolkata", 1943, 1, 1, 0, 0]),
+    ("folded", ["America/New_York", 2024, 3, 10, 2, 30]), ("folded", ["America/New_York", 2024, 11, 3, 1, 30]),
+    ("folded", ["Europe/Paris", 2024, 10, 27, 2, 30]), ("folded", ["Australia/Sydney", 2024, 4, 7, 2, 30]),
+    ("folded", ["Europe/Paris", 2024, 6, 1, 12, 0]),
+    ("from_utc", ["America/New_York", 2024, 11, 3, 5, 30]), ("from_utc", ["America/New_York", 2024, 11, 3, 6, 30]),
+    ("from_utc", ["Asia/Kolkata", 2024, 12, 31, 20, 0]), ("from_utc", ["America/Los_Angeles", 2024, 3, 10, 10, 0]),
+    ("converted", ["Europe/Paris", "Asia/Tokyo", 2024, 7, 1, 9]), ("converted", ["America/New_York", "Europe/London", 2024, 3, 20, 23]),
+    ("across", ["America/New_York"]), ("across", ["Europe/Paris"]), ("zone_values", ["America/New_York"]), ("zone_values", ["UTC"]), ("zone_values", ["Etc/GMT-14"]),
+    ("found", ["Foo/Bar"]), ("found", ["america/new_york"]), ("found", ["Asia/Kolkata"]), ("found_as_key_error", ["Nowhere/City"]),
+    ("zone", ["../etc"]), ("zone", ["/etc/zone"]), ("zone", ["Europe/Paris/"]), ("zone", [""]), ("zone", [5]),
+]
+
+# For collections.deque, collections.namedtuple, typing.NamedTuple and functools.partial.
+QUEUES = [
+    ("reachable", [{"a": ["b", "c"], "b": ["d"], "c": ["d", "e"], "e": ["a"]}, "a"]), ("reachable", [{}, "x"]),
+    ("window_sums", [[1, 2, 3, 4, 5, 6], 3]), ("window_sums", [[1, 2], 3]),
+    ("turned", [[1, 2, 3, 4], 2]), ("turned", [[1, 2, 3, 4], -1]), ("turned", [[], 5]),
+    ("bounded", [[1, 2, 3], 3]), ("bounded", [[1, 2, 3], 0]), ("bounded", [[], 2]),
+    ("changed", [["a", "b", "c"]]), ("changed", [[1]]), ("emptied", [[1, 2]]),
+    ("made", [[1, 2], -1]), ("made", [[1, 2], "2"]), ("made", [[1, 2, 3, 4], 2]),
+    ("cards", ["A", "spades"]), ("cards", ["10", "hearts"]),
+    ("points", [3, -4]), ("points", [0, 0]), ("made_from", [[1, 2]]), ("made_from", [[1]]), ("made_from", [[1, 2, 3]]),
+    ("partials", [[1, 2, 3]]), ("partials", [[9, 4, 1, 6]]),
+]
+
+# For statistics.NormalDist.
+NORMAL = [
+    ("normal", [100, 15, 120]), ("normal", [0, 1, 0.5]), ("normal", [2.5, 0.5, 2.0]), ("normal", [-3, 4, 10]),
+    ("normal_tails", [0.5]), ("normal_tails", [2]), ("normal_tails", [5]), ("normal_tails", [8.5]),
+    ("normal_maths", [100, 15]), ("normal_maths", [0.5, 2.5]),
+    ("normal_fit", [[2.5, 3.25, 5.5, 11.25, 11.75]]), ("normal_fit", [[1, 2]]), ("normal_fit", [[1]]),
+    ("normal_draws", [42]), ("normal_draws", [7]),
+    ("normal_errors", [1, 0]), ("normal_errors", [1, 1.5]), ("normal_errors", [-1, 0.5]), ("normal_errors", [0, 0.5]),
+]
+
+MODULES = {
+    "maths": MATH, "randoms": RANDOM, "jsons": JSON, "dates": DATES, "counters": COLLECTIONS, "iters": ITERS,
+    "stats": STATS + NORMAL, "patterns": PATTERNS, "clocks": CLOCKS, "queues": QUEUES,
+}
 
 
 def decode(value):

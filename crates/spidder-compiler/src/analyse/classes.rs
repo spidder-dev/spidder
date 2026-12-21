@@ -66,6 +66,8 @@ pub(super) struct ClassInfo {
     pub(super) frozen: bool,
     /// `@dataclass(order=True)`: compared by its fields, in order.
     pub(super) order: bool,
+    /// A `NamedTuple`: a frozen record that is a tuple of its fields too.
+    pub(super) tuple: bool,
     pub(super) base: Option<Arc<ClassInfo>>,
     /// An error class's parent: a builtin error, or another error class.
     pub(super) parent_error: Option<String>,
@@ -148,6 +150,32 @@ impl ClassInfo {
             && self.base.is_none()
             && !self.order
             && !self.frozen
+            && !self.tuple
+    }
+
+    /// What a named tuple has beside its fields: `_replace(**changes)`,
+    /// `_asdict()`, `_make(iterable)` and `_fields`, which the runtime's
+    /// `pyNamedTuple` gives it.
+    pub(super) fn add_tuple_parts(&mut self) {
+        let param = |name: &str, default: Option<Expr>, keyword_only: bool| Param {
+            name: name.to_string(),
+            role: PropRole::Value,
+            kind: Kind::Unknown,
+            arity: None,
+            hint: None,
+            default,
+            keyword_only,
+            collects: Collects::One,
+        };
+        let changes = self.fields.iter().map(|field| param(field, Some(Expr::None), true)).collect();
+        for (name, kind, params) in [
+            ("_replace", MethodKind::Instance, changes),
+            ("_asdict", MethodKind::Instance, Vec::new()),
+            ("_make", MethodKind::Class, vec![param("iterable", None, false)]),
+        ] {
+            self.methods.push(Method { name: name.to_string(), kind, params, changes: false, calls: Vec::new() });
+        }
+        self.class_attrs.push("_fields".to_string());
     }
 }
 
@@ -362,6 +390,7 @@ enum Base<'i> {
     None,
     Enum,
     TypedDict,
+    NamedTuple,
     Error(String),
     Class(&'i Signature),
 }
@@ -406,7 +435,7 @@ impl<'a> Analyser<'a> {
                         "IntEnum" | "StrEnum" | "Flag" | "IntFlag" => {
                             return fail(format!("cannot inherit from `{id}` yet: use `Enum`, and `.value` for the value"), at);
                         }
-                        "NamedTuple" => return fail("cannot inherit from `NamedTuple` yet: use `@dataclass(frozen=True)`", at),
+                        "NamedTuple" => Base::NamedTuple,
                         "Protocol" | "Generic" => return fail(format!("cannot inherit from `{id}`: leave it out, spidder does not check types"), at),
                         _ => return fail(format!("inherits from `{id}`, which spidder does not know: inherit from a class of the app, `Enum`, `TypedDict` or an error"), at),
                     },
@@ -423,6 +452,10 @@ impl<'a> Analyser<'a> {
             (Base::Enum, None) => Form::Enum,
             (Base::TypedDict, None) => Form::TypedDict,
             (Base::Error(_), None) => Form::Error,
+            (Base::NamedTuple, None) => Form::Record,
+            (Base::Class(_), _) if base_info.as_ref().is_some_and(|base| base.tuple) => {
+                return fail("cannot inherit from a NamedTuple: give the class every field itself", start);
+            }
             (Base::Class(_), dataclass) => {
                 let inherited = base_info.as_ref().expect("a class").form;
                 match (inherited, dataclass.is_some()) {
@@ -436,6 +469,7 @@ impl<'a> Analyser<'a> {
                     (_, true) => return fail("that is a `@dataclass` must inherit from a `@dataclass`", start),
                 }
             }
+            (Base::NamedTuple, Some(_)) => return fail("that is a NamedTuple is not a `@dataclass` too: leave `@dataclass` out", start),
             (_, Some(_)) => return fail("that is a `@dataclass` cannot also inherit from `Enum`, `TypedDict` or an error", start),
         };
         if top.total != (form == Form::TypedDict) && !top.total {
@@ -445,8 +479,10 @@ impl<'a> Analyser<'a> {
             name: name.clone(),
             form,
             frozen: top.dataclass.is_some_and(|(frozen, _)| frozen)
-                || base_info.as_ref().is_some_and(|base| base.frozen),
-            order: top.dataclass.is_some_and(|(_, order)| order),
+                || base_info.as_ref().is_some_and(|base| base.frozen)
+                || matches!(base, Base::NamedTuple),
+            order: top.dataclass.is_some_and(|(_, order)| order) || matches!(base, Base::NamedTuple),
+            tuple: matches!(base, Base::NamedTuple),
             base: base_info.clone(),
             parent_error: match &base {
                 Base::Error(error) => Some(error.clone()),
@@ -593,7 +629,16 @@ impl<'a> Analyser<'a> {
             }
         }
         if form == Form::Record && info.methods.iter().any(|method| method.name == "__init__") {
+            if info.tuple {
+                return fail("that is a NamedTuple makes its own `__init__` from its fields", start);
+            }
             return fail("that is a `@dataclass` makes its own `__init__`: set up the rest in `__post_init__(self)`", start);
+        }
+        if info.tuple {
+            if let Some(method) = top.methods.iter().find(|method| method.func.name.as_str() == "__post_init__") {
+                return fail("that is a NamedTuple has no `__post_init__`: it is made from its fields only", method.func.range().start());
+            }
+            info.add_tuple_parts();
         }
         self.changes(top, &mut info)?;
 
@@ -634,6 +679,111 @@ impl<'a> Analyser<'a> {
             _ => params,
         };
         info.init = params.clone();
+        Ok((Arc::new(info), params, values))
+    }
+
+    /// `Point = namedtuple("Point", "x y", defaults=(0,))`: a class of a
+    /// named tuple, as `class Point(NamedTuple)` makes one.
+    pub(super) fn resolve_namedtuple(&self, name: &str, call: &ast::ExprCall) -> Result<(Arc<ClassInfo>, Vec<Param>, ClassValues), CompileError> {
+        let at = call.range().start();
+        let bad = |problem: String, at: TextSize| -> CompileError { CompileError::new(ErrorKind::ClassUse { problem }, at) };
+        if self.library_function(call).is_none_or(|function| function.runtime != "pyNamedtuple") {
+            return Err(bad("`namedtuple` comes from `collections`: `from collections import namedtuple`".into(), at));
+        }
+        let [typename, names] = call.arguments.args.as_ref() else {
+            return Err(bad(format!("`namedtuple()` takes the class's name and its fields: `{name} = namedtuple(\"{name}\", \"x y\")`"), at));
+        };
+        match typename {
+            PyExpr::StringLiteral(text) if text.value.to_str() == name => {}
+            _ => return Err(bad(format!("`namedtuple()`'s first argument is the name it is given here, `\"{name}\"`"), typename.range().start())),
+        }
+        let words = |text: &str| -> Vec<String> { text.replace(',', " ").split_whitespace().map(str::to_string).collect() };
+        let fields: Vec<(String, TextSize)> = match names {
+            PyExpr::StringLiteral(text) => words(text.value.to_str()).into_iter().map(|field| (field, names.range().start())).collect(),
+            PyExpr::List(ast::ExprList { elts, .. }) | PyExpr::Tuple(ast::ExprTuple { elts, .. }) => {
+                let mut fields = Vec::new();
+                for elt in elts {
+                    let PyExpr::StringLiteral(text) = elt else {
+                        return Err(bad("`namedtuple()` takes its fields as strs written out: `[\"x\", \"y\"]` or `\"x y\"`".into(), elt.range().start()));
+                    };
+                    fields.push((text.value.to_str().to_string(), elt.range().start()));
+                }
+                fields
+            }
+            other => return Err(bad("`namedtuple()` takes its fields as strs written out: `[\"x\", \"y\"]` or `\"x y\"`".into(), other.range().start())),
+        };
+        for (i, (field, at)) in fields.iter().enumerate() {
+            let identifier = field.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                && field.chars().all(|c| c.is_alphanumeric() || c == '_');
+            if !identifier || matches!(
+                    field.as_str(),
+                    "False" | "None" | "True" | "and" | "as" | "assert" | "async" | "await" | "break" | "class" | "continue" | "def"
+                        | "del" | "elif" | "else" | "except" | "finally" | "for" | "from" | "global" | "if" | "import" | "in" | "is"
+                        | "lambda" | "nonlocal" | "not" | "or" | "pass" | "raise" | "return" | "try" | "while" | "with" | "yield"
+                ) {
+                return Err(bad(format!("`namedtuple()`'s field `{field}` is not a name Python allows"), *at));
+            }
+            if field.starts_with('_') {
+                return Err(bad(format!("`namedtuple()`'s field `{field}` starts with `_`, which Python does not allow"), *at));
+            }
+            if fields[..i].iter().any(|(earlier, _)| earlier == field) {
+                return Err(bad(format!("`namedtuple()` names the field `{field}` twice"), *at));
+            }
+            reserved(field, *at)?;
+        }
+        let mut defaults: Vec<Expr> = Vec::new();
+        for keyword in &call.arguments.keywords {
+            match (keyword.arg.as_ref().map(|arg| arg.as_str()), &keyword.value) {
+                (Some("defaults"), PyExpr::List(ast::ExprList { elts, .. }) | PyExpr::Tuple(ast::ExprTuple { elts, .. })) => {
+                    defaults = elts.iter().map(|elt| self.expr(elt)).collect::<Result<_, _>>()?;
+                }
+                _ => return Err(bad("`namedtuple()` takes `defaults=` only, written out: `defaults=(0,)`".into(), keyword.range().start())),
+            }
+        }
+        if defaults.len() > fields.len() {
+            return Err(bad("`namedtuple()` got more defaults than fields".into(), at));
+        }
+        let first_default = fields.len() - defaults.len();
+        let mut values = ClassValues::default();
+        let mut params = Vec::new();
+        for (i, (field, _)) in fields.iter().enumerate() {
+            let default = (i >= first_default).then(|| defaults[i - first_default].clone());
+            if let Some(default) = &default {
+                values.defaults.push((field.clone(), default.clone()));
+            }
+            params.push(Param {
+                name: field.clone(),
+                role: PropRole::Value,
+                kind: Kind::Unknown,
+                arity: None,
+                hint: None,
+                default,
+                keyword_only: false,
+                collects: Collects::One,
+            });
+        }
+        let mut info = ClassInfo {
+            name: name.to_string(),
+            form: Form::Record,
+            frozen: true,
+            order: true,
+            tuple: true,
+            base: None,
+            parent_error: None,
+            fields: fields.into_iter().map(|(field, _)| field).collect(),
+            methods: Vec::new(),
+            class_attrs: Vec::new(),
+            fresh: Vec::new(),
+            shared: Vec::new(),
+            changed: Vec::new(),
+            inherited_changes: Vec::new(),
+            abstracts: Vec::new(),
+            attrs: Vec::new(),
+            init: params.clone(),
+            setters: Vec::new(),
+            total: true,
+        };
+        info.add_tuple_parts();
         Ok((Arc::new(info), params, values))
     }
 
@@ -1604,6 +1754,7 @@ impl Analyser<'_> {
             methods,
             frozen: info.frozen,
             order: info.order,
+            tuple: info.tuple,
             parent_error: info.parent_error.clone(),
             at: top.class.range().start().to_u32(),
         })))

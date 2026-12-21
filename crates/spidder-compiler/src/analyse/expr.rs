@@ -979,8 +979,8 @@ impl<'a> Analyser<'a> {
         if let PyExpr::Lambda(lambda) = arg {
             let params: Vec<String> = match lambda.parameters.as_deref() {
                 Some(params)
+                    // A default is never used: every argument is given.
                     if params.args.len() == arity
-                        && params.args.iter().all(|param| param.default.is_none())
                         && params.vararg.is_none()
                         && params.kwarg.is_none()
                         && params.posonlyargs.is_empty()
@@ -1030,6 +1030,20 @@ impl<'a> Analyser<'a> {
         };
         // `shuffle(items)` changes the list itself: a helper does it, on a
         // list of its own, as a line of its own (`statements.rs`).
+        // `Point = namedtuple("Point", "x y")` is read as a class, at the
+        // top of the file (`classes.rs`); `partial(...)` as a lambda
+        // (`partial.rs`).
+        match function.runtime {
+            "pyNamedtuple" => {
+                return Err(problem(
+                    "makes a class, so it is called at the top of the file, as a line of its own: \
+                     `Point = namedtuple(\"Point\", \"x y\")`"
+                        .into(),
+                ));
+            }
+            "pyFtPartial" => return Err(problem("takes the function first, by its name: `partial(save, row)`".into())),
+            _ => {}
+        }
         if function.runtime == "pyRandomShuffle" {
             return Err(problem(
                 "changes a list in place, so here it would change a value without the page knowing. \
@@ -1140,7 +1154,6 @@ impl<'a> Analyser<'a> {
                 let param = match params {
                     Some(params)
                         if params.args.len() == 1
-                            && params.args[0].default.is_none()
                             && params.vararg.is_none()
                             && params.kwarg.is_none()
                             && params.posonlyargs.is_empty()

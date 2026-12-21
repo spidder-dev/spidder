@@ -447,7 +447,7 @@ def Invoice():
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | Dict keys | strs, and also ints, floats, `True`/`False`, `None`, tuples of them, dates, enum members and frozen records: `{(0, 1): "start"}`, `counts[3] += 1`, `dict.fromkeys(ids, 0)`. As in Python, `1`, `1.0` and `True` are one key while `1` and `"1"` are two, a list cannot be a key, and a dict keeps the order keys were added in (see [Dict keys](#dict-keys)) |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
-| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)), `import itertools` and `functools.reduce` (see [`itertools`](#pythons-itertools-and-functoolsreduce)), `import statistics` and `string` (see [`statistics`](#pythons-statistics-and-string)), `import re` (see [`re`](#pythons-re)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
+| Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `zoneinfo` (see [`zoneinfo`](#pythons-zoneinfo)), `import time` and `import uuid` (see [`time` and `uuid`](#pythons-time-and-uuid)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)), `deque` (see [`deque`](#pythons-deque)), `namedtuple` and `NamedTuple` (see [Named tuples](#named-tuples)), `import itertools` and `functools.reduce` (see [`itertools`](#pythons-itertools-and-functoolsreduce)), `functools.partial` (see [`partial`](#functoolspartial)), `import statistics` and `string` (see [`statistics`](#pythons-statistics-and-string)), `import re` (see [`re`](#pythons-re)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
@@ -832,11 +832,11 @@ CPython:
 
 | | |
 |---|---|
-| Making them | `date(2024, 1, 31)`, `datetime(2024, 1, 31, 10, 30, tzinfo=timezone.utc)`, `time(10, 30)`, `timedelta(days=1, hours=2)`, `timezone(timedelta(hours=5, minutes=30))`, `timezone.utc` |
+| Making them | `date(2024, 1, 31)`, `datetime(2024, 1, 31, 10, 30, tzinfo=timezone.utc)`, `time(10, 30)`, `timedelta(days=1, hours=2)`, `timezone(timedelta(hours=5, minutes=30))`, `timezone.utc`, `ZoneInfo("Asia/Kolkata")` (see [`zoneinfo`](#pythons-zoneinfo)) |
 | From now and from text | `date.today()`, `datetime.now()`, `datetime.now(tz)`, `datetime.today()`, `fromisoformat()`, `datetime.strptime(text, "%d/%m/%Y")`, `fromtimestamp()`, `date.fromordinal()`, `datetime.combine()` |
 | Arithmetic | `day + timedelta(days=7)`, `later - earlier` (a timedelta), timedeltas added, scaled (`gap * 1.5`), divided (`gap / timedelta(hours=1)`, `gap // 2`) and negated |
 | Comparing | `<`, `==`, `sorted()`, `min()`, `max()`, and dates in sets |
-| Reading | `.year` to `.microsecond`, `.days`, `.seconds`, `weekday()`, `isoweekday()`, `toordinal()`, `total_seconds()`, `utcoffset()`, `tzname()`, `timestamp()` |
+| Reading | `.year` to `.microsecond`, `.fold`, `.days`, `.seconds`, `weekday()`, `isoweekday()`, `toordinal()`, `total_seconds()`, `utcoffset()`, `tzname()`, `dst()`, `timestamp()` |
 | Writing | `str()`, `repr()`, `isoformat()` (with `sep` and `timespec`), `strftime("%A %d %B")`, `f"{day:%d %b}"`, `ctime()` |
 | Changing | `replace(day=1)`, `astimezone(tz)`, `.date()`, `.time()` |
 
@@ -857,17 +857,104 @@ pattern and a match.
 
 - **Local time is the browser's**: `date.today()`, `datetime.now()` and a
   naive datetime's `timestamp()` use the visitor's clock and timezone. A
-  `timezone` is a fixed offset, as CPython's is: there is no `zoneinfo`,
-  and `astimezone()` with no zone gives the browser's offset at that
-  moment, with no name (`UTC+05:30`, not `IST`).
+  `timezone` is a fixed offset, as CPython's is, and `astimezone()` with no
+  zone gives the browser's offset at that moment, with no name
+  (`UTC+05:30`, not `IST`). For a named zone, use `ZoneInfo`.
 - **The clock is the browser's, to the millisecond**: `now()` has zeros in
   its last three digits of microseconds.
 - **`strptime()` does not read `%U`, `%W`, `%G` or `%V`**, and reads only
   `UTC` and `GMT` for `%Z`: the rest raise `ValueError`.
-- **Not compiled yet:** `isinstance(x, date)`, `isocalendar()`,
-  `timetuple()` and `zoneinfo`.
+- **Not compiled yet:** `isinstance(x, date)`, `isocalendar()` and
+  `timetuple()`.
   A whole float counts as an int, as everywhere in spidder:
   `date(2024.0, 1, 1)` is a date, where CPython raises `TypeError`.
+
+### Python's `zoneinfo`
+
+```python
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+CITIES = ["America/New_York", "Europe/Paris", "Asia/Kolkata"]
+
+def meeting(start):
+    return [f"{city}: {start.astimezone(ZoneInfo(city)):%H:%M %Z}" for city in CITIES]
+
+meeting(datetime(2025, 3, 14, 15, tzinfo=timezone.utc))
+# ['America/New_York: 11:00 EDT', 'Europe/Paris: 16:00 CET', 'Asia/Kolkata: 20:30 IST']
+```
+
+`ZoneInfo("Europe/Paris")` is a zone of the IANA time zone database, as in
+CPython: a datetime in it has the zone's offset at that moment, summer time
+included, so `astimezone()`, `utcoffset()`, `dst()`, `tzname()`,
+`isoformat()`, `timestamp()`, `%z` and `%Z` give CPython's answers. A wall
+time in an hour the clocks skip or repeat takes the offset its `fold`
+picks, as PEP 495 says, and `astimezone()` sets `fold=1` on the second of a
+repeated hour. Two datetimes in the same zone compare and subtract by their
+clocks, as CPython's do (a day after noon is noon, across a change of
+offset). There is one `ZoneInfo` per key, so `==` and dict keys work, and a
+key the browser does not know raises `ZoneInfoNotFoundError`, a `KeyError`,
+with CPython's message. 52 cases of `zoneinfo`, `time` and `uuid` are
+checked against CPython (`tests/stdlib.mjs`).
+
+A release ships `zoneinfo` only for an app that imports it: about 1 KB
+gzipped, and about 2.4 KB more for one that asks for a zone's name
+(`tzname()`, `%Z`).
+
+- **The offsets are the browser's**, from its own copy of the database
+  (`Intl.DateTimeFormat`). CPython reads the machine's: for a zone whose
+  rules changed recently, an old browser or an old machine gives the old
+  offset.
+- **The names are tzdata's for each zone's offsets of today**: `EST`,
+  `CEST`, `IST`, from a table in the runtime (`tools/zone-names.py` writes
+  it), and `LMT` for local mean time. Another offset a zone had only in the
+  past is written as tzdata writes an offset with no name (`+0630` for
+  Kolkata in 1943, as in CPython), and a past offset equal to one of today's
+  takes today's name: New York's war time of 1943 is `EDT` here, `EWT` in
+  CPython.
+- **`dst()` counts from the smaller of the year's two offsets**, which is
+  CPython's answer for every zone whose summer time is ahead of its winter
+  time, not for one the database writes the other way round
+  (`Europe/Dublin`).
+- **A `time` in a zone has no offset** (`utcoffset()` is `None`), as in
+  CPython, unless the zone has had one offset ever (`UTC`, `Etc/GMT+5`).
+- **A key differs from CPython's only where the two databases do**: the
+  browser knows old names such as `US/Eastern` that a machine without
+  tzdata's legacy package does not.
+
+### Python's `time` and `uuid`
+
+```python
+import time
+import uuid
+
+started = time.perf_counter()
+...
+took = time.perf_counter() - started          # seconds, as a float
+
+order_id = str(uuid.uuid4())                  # '9f0c1e1a-...'
+user_key = uuid.uuid5(uuid.NAMESPACE_URL, "https://example.com/u/42")
+```
+
+From `time`: `time()`, `monotonic()`, `perf_counter()`, `monotonic_ns()`,
+`perf_counter_ns()` and `strftime(format)` (the browser's local time, as
+`datetime.now().strftime()` writes it). `monotonic()` and `perf_counter()`
+are the browser's `performance.now()`, which browsers round, to 0.1 ms or
+coarser, against timing attacks.
+
+From `uuid`: `UUID(text)` (with or without `-`, `{}` and `urn:uuid:`),
+`uuid4()` (from the browser's `crypto.getRandomValues`), `uuid5(namespace,
+name)` (SHA-1, as CPython's), and `NAMESPACE_DNS`, `NAMESPACE_URL`,
+`NAMESPACE_OID` and `NAMESPACE_X500`. A UUID has `.hex`, `.version` and
+`.urn`, prints as CPython's (`str()` and `repr()`), compares (`==`, `<`,
+`sorted()`) and is a dict key. A malformed one raises CPython's
+`ValueError`.
+
+- **`time.sleep()` is not compiled**: it would freeze the page. Use
+  `after(seconds, fn)` (see [Lifetime and data](#lifetime-and-data)).
+- **Not compiled yet:** `time_ns()`, `localtime()`, `gmtime()`,
+  `uuid1()` (it needs the machine's address), `uuid3()` (MD5), and a
+  UUID's `.int`, `.bytes` and `.fields`.
 
 ### Python's `Counter` and `defaultdict`
 
@@ -900,9 +987,78 @@ into any dict it made. 37 cases are checked against CPython
 - **A `defaultdict`'s factory is a type**: `defaultdict(list)`, not
   `defaultdict(lambda: [])`. `Counter(a=1)` with counts by name is not
   compiled either; pass a dict, `Counter({"a": 1})`.
-- **`namedtuple`, `deque`, `OrderedDict` and `ChainMap` are not compiled
-  yet.** A `@dataclass` does what a namedtuple does, and a dict keeps its
+- **`OrderedDict` and `ChainMap` are not compiled yet.** A dict keeps its
   order.
+
+### Python's `deque`
+
+```python
+from collections import deque
+
+def reachable(edges, start):
+    seen = [start]
+    queue = deque([start])
+    while queue:
+        node = queue.popleft()
+        for after in edges.get(node, []):
+            if after not in seen:
+                seen.append(after)
+                queue.append(after)
+    return seen
+
+def last_three(events):
+    recent = deque(maxlen=3)
+    for event in events:
+        recent.append(event)
+    return list(recent)
+```
+
+A `deque` is a list that also adds and takes at its left end:
+`append()`, `appendleft()`, `extend()`, `extendleft()`, `pop()`,
+`popleft()`, `insert()`, `remove()`, `rotate()`, `reverse()`, `clear()`,
+`count()`, `index()` and `.copy()`, with `maxlen` (a full deque drops from
+the other end, `deque(items, 3)`), `len()`, `in`, `for`, indexing, `+`,
+`==` and CPython's `repr()` (`deque([1, 2], maxlen=3)`). A helper changes
+only a deque it made, as with a list. 25 cases of `deque`, named tuples
+and `partial` are checked against CPython (`tests/stdlib.mjs`).
+
+- **Adding or taking at the left moves the rest**: a deque here is an
+  array, so `appendleft()` and `popleft()` are the array's `unshift()` and
+  `shift()`, fast in browsers at the sizes a page holds but not the
+  constant time CPython's take.
+- **A deque can be sliced**, `queue[1:3]`, giving a list, where CPython
+  raises `TypeError`.
+
+### Named tuples
+
+```python
+from collections import namedtuple
+from typing import NamedTuple
+
+Card = namedtuple("Card", "rank suit")
+
+class Point(NamedTuple):
+    x: float
+    y: float = 0.0
+
+    def moved(self, dx):
+        return self._replace(x=self.x + dx)
+```
+
+Both make a class whose values are tuples too: fields by name (`p.x`) and
+by position (`p[0]`), unpacking (`x, y = p`), `len()`, `in`, `for`, `==`
+and `<` (with each other and with a plain tuple), a hash (a dict key),
+`repr()`, `_replace()`, `_asdict()`, `_make()` and `_fields`. A
+`NamedTuple` class may have defaults and methods; it makes its own
+`__init__`. `namedtuple()` takes its fields as one str or a list of strs,
+and `defaults=`; it is called at the top of the file, where a class is
+defined, with the name it is given (`Card = namedtuple("Card", ...)`).
+
+- **`(1, 2) == p` is `False` when the plain tuple is on the left**, where
+  `p == (1, 2)` is `True`, as in CPython. As a dict key, a named tuple
+  and the plain tuple equal to it are two keys, where CPython's are one.
+- **Not compiled:** `namedtuple()`'s `rename=` and `module=`, and a class
+  that inherits from a named tuple.
 
 ### Python's `itertools` and `functools.reduce`
 
@@ -935,7 +1091,39 @@ helper of the app. 64 cases are checked against CPython
 - **`count()` and `cycle()` are not compiled**: they never end, and no list
   holds them. `range()` and `repeat(x, times)` do what a page needs of them.
 - **Not compiled yet:** `starmap`, `tee`, `operator` (`itemgetter` and the
-  like), `functools.partial`, `lru_cache` and `cmp_to_key`.
+  like), `lru_cache` and `cmp_to_key`.
+
+### `functools.partial`
+
+```python
+from functools import partial
+
+def power(base, exponent):
+    return base ** exponent
+
+def squares(numbers):
+    return list(map(partial(power, exponent=2), numbers))
+
+button("Clear", on_click=partial(set_query, ""))
+```
+
+`partial(f, ...)` is read as the lambda it stands for: `partial(power,
+exponent=2)` is `lambda base: power(base, 2)`, and `partial(set_query, "")`
+is `lambda: set_query("")`. So it goes wherever a lambda goes (a handler, a
+callback, a `key=`, `map()`'s function) and costs what the lambda costs.
+`f` is a function the file defines (at its top, or in the function the
+partial is in), a setter, or a callback prop typed `Callable[[...], ...]`
+(`partial(on_pick, item.id)`), so spidder knows what it takes. As in
+CPython, a keyword fills the parameter it names, and the parameters after
+it are no longer the lambda's: `partial(between, middle=5)`, for
+`between(low, middle, high=10)`, is `lambda low: between(low, middle=5)`.
+
+- **Its arguments are read when it is called**, as a lambda's are:
+  CPython reads them once, when `partial()` runs. In a component, where
+  the body runs once, that is what a handler wants, the value now.
+- **It is not kept in a variable in a helper**, as a lambda is not, and
+  takes no `*args` or `**kwargs`. For a builtin, write the lambda:
+  `partial(int, base=2)` is `lambda text: int(text, 2)`.
 
 ### Python's `statistics` and `string`
 
@@ -962,13 +1150,23 @@ They work as CPython's do, in exact fractions rounded once, so
 square root, to the last digit; `math.fsum` is compiled too. From `string`:
 `ascii_letters`, `ascii_lowercase`, `ascii_uppercase`, `digits`,
 `hexdigits`, `octdigits`, `punctuation`, `whitespace`, `printable` and
-`capwords()`. 85 cases are checked against CPython (`tests/stdlib.mjs`).
+`capwords()`.
+
+`NormalDist(mu, sigma)` and `NormalDist.from_samples(data)` work too:
+`.mean`, `.median`, `.mode`, `.stdev`, `.variance`, `pdf()`, `cdf()`,
+`inv_cdf()`, `zscore()`, `quantiles()`, `overlap()`, `samples(n,
+seed=...)` (CPython's numbers for a seed), `+`, `-`, `*` and `/` with a
+number, `+` and `-` with another, negation, `==` and `repr()`. 104 cases
+are checked against CPython (`tests/stdlib.mjs`).
 
 - **`geometric_mean` may differ in its last binary digit**, as `math.log`
   and `math.exp` may: the browser's maths library is not the C one.
 - **`linear_regression` gives a tuple**, `slope, intercept =
   linear_regression(x, y)`, not a named tuple with `.slope`.
-- **Not compiled yet:** `NormalDist`, `kde`, and `string.Template` and
+- **`NormalDist` may differ in the last binary digit** far in the tails of
+  `cdf()`, where CPython calls the C library's `erfc`, and in the `sigma`
+  of a sum, a `hypot`.
+- **Not compiled yet:** `kde`, and `string.Template` and
   `string.Formatter`.
 
 ### Python's `re`
@@ -1965,12 +2163,15 @@ Known gaps worth knowing about:
 - **Python's standard library:** only `math`, `random`, `json` and
   `datetime` (most of each, see [Python's `math`](#pythons-math),
   [`random`](#pythons-random), [`json`](#pythons-json) and
-  [`datetime`](#pythons-datetime)), `Counter` and `defaultdict` from
-  [`collections`](#pythons-counter-and-defaultdict), most of
-  [`itertools`](#pythons-itertools-and-functoolsreduce) and
-  `functools.reduce`, [`statistics`](#pythons-statistics-and-string) and
-  `string`, [`re`](#pythons-re), and `quote`, `quote_plus` and
-  `urlencode` from `urllib.parse`. Other modules aren't compiled.
+  [`datetime`](#pythons-datetime)), [`zoneinfo`](#pythons-zoneinfo),
+  [`time` and `uuid`](#pythons-time-and-uuid), `Counter`, `defaultdict`,
+  [`deque`](#pythons-deque) and [`namedtuple`](#named-tuples) from
+  `collections`, `typing.NamedTuple`, most of
+  [`itertools`](#pythons-itertools-and-functoolsreduce), `functools.reduce`
+  and [`partial`](#functoolspartial),
+  [`statistics`](#pythons-statistics-and-string) and `string`,
+  [`re`](#pythons-re), and `quote`, `quote_plus` and `urlencode` from
+  `urllib.parse`. Other modules aren't compiled.
 - **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
   with Tailwind's standalone program, which the first build downloads (about
   100 MB, checksum-verified, then cached); later builds work offline. Behind

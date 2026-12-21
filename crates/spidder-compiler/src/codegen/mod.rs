@@ -206,7 +206,9 @@ fn emit_class(class: &ClassDef, export: &str, out: &mut String) {
         return;
     }
     let base = class.base.as_deref().map_or("__rt.PyObject".to_string(), js_ident);
-    out.push_str(&format!("{export}const {name} = __rt.pyClass(class {name} extends {base} {{\n"));
+    // A named tuple's class is a record that is a tuple too.
+    let (open, close) = if class.tuple { ("__rt.pyNamedTuple(", ")") } else { ("", "") };
+    out.push_str(&format!("{export}const {name} = {open}__rt.pyClass(class {name} extends {base} {{\n"));
     let mut generators = Vec::new();
     let mut statics = Vec::new();
     for method in &class.methods {
@@ -284,7 +286,7 @@ fn emit_class(class: &ClassDef, export: &str, out: &mut String) {
     if class.order {
         info.push("order: true".to_string());
     }
-    out.push_str(&format!("}}, {{{}}});\n", info.join(", ")));
+    out.push_str(&format!("}}, {{{}}}){close};\n", info.join(", ")));
 }
 
 /// Whether `name` can be written bare in an import: `drawChart`, `default`.

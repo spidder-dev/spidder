@@ -373,8 +373,10 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
             ("second", Some(ParamDefault::Num("0"))),
             ("microsecond", Some(ParamDefault::Num("0"))),
             ("tzinfo", Some(ParamDefault::None)),
+            ("fold", Some(ParamDefault::Num("0"))),
         ],
-    ),
+    )
+    .positional(8),
     LibraryFunction::new(
         "datetime",
         "time",
@@ -512,6 +514,33 @@ pub(super) const LIBRARY: &[LibraryFunction] = &[
         "pyColDefaultdict",
         &[("default_factory", Some(ParamDefault::None)), ("mapping", Some(ParamDefault::None))],
     ),
+    // A list that adds and takes at either end.
+    LibraryFunction::new("collections", "deque", "pyColDeque", &[("iterable", Some(ParamDefault::None)), ("maxlen", Some(ParamDefault::None))]),
+    // Only as `Point = namedtuple("Point", "x y")` at the top of a file, which classes.rs reads.
+    LibraryFunction::new("collections", "namedtuple", "pyNamedtuple", &[]),
+    // Only as a call, `partial(save, row)`, read as the lambda it stands for.
+    LibraryFunction::new("functools", "partial", "pyFtPartial", &[]).variadic(),
+    // `statistics.NormalDist`: a normal distribution, as CPython's.
+    LibraryFunction::new(
+        "statistics",
+        "NormalDist",
+        "pyStatNormalDist",
+        &[("mu", Some(ParamDefault::Num("0.0"))), ("sigma", Some(ParamDefault::Num("1.0")))],
+    ),
+    LibraryFunction::new("statistics", "NormalDist.from_samples", "pyStatNormalDistFromSamples", DATA),
+    // `time`: the clock.
+    LibraryFunction::new("time", "time", "pyTimeTime", &[]),
+    LibraryFunction::new("time", "monotonic", "pyTimeMonotonic", &[]),
+    LibraryFunction::new("time", "perf_counter", "pyTimeMonotonic", &[]),
+    LibraryFunction::new("time", "monotonic_ns", "pyTimeMonotonicNs", &[]),
+    LibraryFunction::new("time", "perf_counter_ns", "pyTimeMonotonicNs", &[]),
+    LibraryFunction::new("time", "strftime", "pyTimeStrftime", &[("format", None)]),
+    // `uuid`.
+    LibraryFunction::new("uuid", "UUID", "pyUuid", &[("hex", None)]),
+    LibraryFunction::new("uuid", "uuid4", "pyUuid4", &[]),
+    LibraryFunction::new("uuid", "uuid5", "pyUuid5", &[("namespace", None), ("name", None)]),
+    // `zoneinfo`: a time zone by its name, for datetimes.
+    LibraryFunction::new("zoneinfo", "ZoneInfo", "pyZoneInfo", &[("key", None)]),
 ];
 
 /// The classes of the standard library that spidder compiles, whose class
@@ -523,6 +552,7 @@ pub(super) const LIBRARY_CLASSES: &[(&str, &str)] = &[
     ("datetime", "timedelta"),
     ("datetime", "timezone"),
     ("itertools", "chain"),
+    ("statistics", "NormalDist"),
 ];
 
 /// The parameters of standard-library functions that take a function, with
@@ -544,6 +574,8 @@ pub(super) const LIBRARY_METHODS: &[&str] = &[
     // A compiled pattern's, and a match's.
     "search", "match", "fullmatch", "findall", "finditer", "sub", "subn", "group", "groups", "groupdict", "start", "end",
     "span", "expand",
+    // A deque's own, and a NormalDist's.
+    "appendleft", "popleft", "extendleft", "rotate", "pdf", "cdf", "inv_cdf", "overlap", "zscore", "quantiles", "samples",
 ];
 
 /// A value from Python's standard library: `from math import pi`.
@@ -581,6 +613,11 @@ pub(super) const LIBRARY_CONSTANTS: &[LibraryConstant] = &[
     LibraryConstant { module: "datetime", name: "MAXYEAR", value: ConstantValue::Num("9999") },
     LibraryConstant { module: "statistics", name: "StatisticsError", value: ConstantValue::Error("StatisticsError") },
     LibraryConstant { module: "re", name: "error", value: ConstantValue::Error("PatternError") },
+    LibraryConstant { module: "uuid", name: "NAMESPACE_DNS", value: ConstantValue::Call("pyUuidNamespaceDns") },
+    LibraryConstant { module: "uuid", name: "NAMESPACE_URL", value: ConstantValue::Call("pyUuidNamespaceUrl") },
+    LibraryConstant { module: "uuid", name: "NAMESPACE_OID", value: ConstantValue::Call("pyUuidNamespaceOid") },
+    LibraryConstant { module: "uuid", name: "NAMESPACE_X500", value: ConstantValue::Call("pyUuidNamespaceX500") },
+    LibraryConstant { module: "zoneinfo", name: "ZoneInfoNotFoundError", value: ConstantValue::Error("ZoneInfoNotFoundError") },
     LibraryConstant { module: "re", name: "PatternError", value: ConstantValue::Error("PatternError") },
     LibraryConstant { module: "re", name: "NOFLAG", value: ConstantValue::Num("0") },
     LibraryConstant { module: "re", name: "I", value: ConstantValue::Num("2") },
@@ -724,8 +761,12 @@ pub(super) fn call_kind(function: &str) -> Kind {
         "pyJsonLoads" => Kind::Unknown,
         // A date, a timedelta, or what one of their methods gives.
         name if name.starts_with("pyDt") || name == "pyMethod" => Kind::Unknown,
-        // A Counter or a defaultdict is a dict.
+        // A Counter or a defaultdict is a dict; a deque is its own kind of list.
         "pyColCounter" | "pyColDefaultdict" => Kind::Dict,
+        "pyColDeque" => Kind::Unknown,
+        // A UUID, a NormalDist and a time zone are records.
+        "pyUuid" | "pyUuid4" | "pyUuid5" | "pyStatNormalDist" | "pyStatNormalDistFromSamples" | "pyZoneInfo" => Kind::Unknown,
+        name if name.starts_with("pyUuidNamespace") => Kind::Unknown,
         // Every itertools function gives a list here.
         name if name.starts_with("pyIt") => Kind::List,
         "pyFtReduce" => Kind::Unknown,
@@ -761,7 +802,7 @@ pub(super) fn is_python_function(call: &ast::ExprCall) -> bool {
 /// Methods that change a list, dict or set in place.
 pub(super) const MUTATORS: &[&str] = &[
     "append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse", "update", "subtract",
-    "setdefault", "popitem", "add", "discard",
+    "setdefault", "popitem", "add", "discard", "appendleft", "popleft", "extendleft", "rotate",
 ];
 
 /// Whether an assignment's right-hand side is a `state(...)` call.

@@ -30,8 +30,8 @@ impl<'a> Analyser<'a> {
                 let params = lambda.parameters.as_deref();
                 let param = match params {
                     Some(params)
+                        // A default is never used: the argument is given.
                         if params.args.len() == 1
-                            && params.args[0].default.is_none()
                             && params.vararg.is_none()
                             && params.kwarg.is_none()
                             && params.posonlyargs.is_empty()

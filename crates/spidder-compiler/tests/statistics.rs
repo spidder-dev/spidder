@@ -60,7 +60,7 @@ fn a_mistake_is_a_compile_error_in_python_terms() {
         assert!(report.contains(wanted), "{body}: {report}");
     };
     check("statistics.quantiles([1, 2], 4)", "`quantiles()` takes 1 argument(s) by position, found 2: give `n=` and `method=` by name");
-    check("statistics.NormalDist(0, 1)", "`NormalDist` from `statistics` is not supported yet");
+    check("statistics.kde([1, 2], 1)", "`kde` from `statistics` is not supported yet");
     check("statistics.StatisticsError", "`statistics.StatisticsError` is an error to catch");
     check("string.Template('$x')", "`Template` from `string` is not supported yet");
 }
