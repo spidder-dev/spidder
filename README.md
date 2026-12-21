@@ -2329,14 +2329,14 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 433 Rust tests
+cargo test                                        # 556 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1493 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1493 in Firefox (and `webkit`: Safari's engine)
-node tests/python-semantics.mjs                   # 434 answers checked against CPython
-node tests/helpers.mjs                            # 168 helper calls checked against CPython, both runtimes
+./tests/run-browser.sh                            # 1735 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1735 in Firefox (and `webkit`: Safari's engine)
+node tests/python-semantics.mjs                   # 874 answers checked against CPython
+node tests/helpers.mjs                            # 335 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
-node tests/stdlib.mjs                             # 972 standard-library calls (math to re) checked against CPython, both runtimes
+node tests/stdlib.mjs                             # 1068 standard-library calls (math to re) checked against CPython, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
 node tests/class-merge.mjs                        # 26 className merges, source and release
