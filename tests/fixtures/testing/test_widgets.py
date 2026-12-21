@@ -175,10 +175,12 @@ def test_shows_what_the_server_said():
 def test_opens_at_a_path():
     screen = render(Pages(), url="/users/ada?tab=posts")
     assert screen.find(role="heading").text == "User ada"
+    assert screen.title == "User ada"
     assert screen.has(text="tab posts")
     click(screen.find(text="Back home"))
     assert screen.url == "/"
     assert screen.find(role="heading").text == "Home"
+    assert screen.title != "User ada"
     click(screen.find(role="link", name="Ada"))
     assert screen.url == "/users/ada"
     assert screen.find(role="heading").text == "User ada"

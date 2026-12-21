@@ -14,6 +14,7 @@ impl<'a> Analyser<'a> {
         let mut fetches = Vec::new();
         let mut sends = Vec::new();
         let mut lifecycle = Vec::new();
+        let mut titles = Vec::new();
         let mut ids = Vec::new();
         self.find_own(&func.body)?;
 
@@ -107,6 +108,10 @@ impl<'a> Analyser<'a> {
                 Stmt::Expr(_) | Stmt::Delete(_) if self.changes_own(stmt) => {
                     self.body_block(std::slice::from_ref(stmt), stmt.range().start())?;
                 }
+                // `page_title(f"{unread} unread")`.
+                Stmt::Expr(expr) if call_to(&expr.value, "page_title").is_some() && self.spidders("page_title") => {
+                    titles.push(self.page_title(&expr.value)?);
+                }
                 // `on_mount(lambda: ...)`, `every(1, lambda: ...)`, ...
                 Stmt::Expr(expr)
                     if LIFECYCLE.iter().any(|name| call_to(&expr.value, name).is_some()) =>
@@ -171,9 +176,20 @@ impl<'a> Analyser<'a> {
             fetches,
             sends,
             lifecycle,
+            titles,
             functions,
             root,
         })
+    }
+
+    /// Analyse `page_title(text)`: one value, the title.
+    fn page_title(&self, value: &PyExpr) -> Result<PageTitle, CompileError> {
+        let call = call_to(value, "page_title").expect("caller checked");
+        let at = call.range().start();
+        let ([text], []) = (call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) else {
+            return Err(CompileError::new(ErrorKind::PageTitleArguments, at));
+        };
+        Ok(PageTitle { text: self.expr(text)?, at: at.to_u32() })
     }
 
     /// Analyse `field = unique_id()` or `field = unique_id("field")`: one

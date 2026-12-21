@@ -440,7 +440,9 @@ export function read(target, name) {
     if (name === "text") return textOf(target[ELEMENT]);
     // Where the app is: its path and query, as a link in it would write.
     if (name === "url") return location.pathname + location.search;
-    throw failure("AttributeError", `the screen has no attribute '${name}'. It has text and url; find an element on it with find()`);
+    // The tab's title, as page_title() set it.
+    if (name === "title") return document.title;
+    throw failure("AttributeError", `the screen has no attribute '${name}'. It has text, url and title; find an element on it with find()`);
   }
   if (target instanceof FetchMock) {
     if (name === "requests") return [...target.requests];

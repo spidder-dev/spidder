@@ -503,8 +503,12 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, out: &mut String) 
         };
         out.push_str(&format!("  {line};\n"));
     }
+    for title in &ir.titles {
+        out.push_str(&crate::sourcemap::marker(title.at));
+        out.push_str(&format!("  __rt.pageTitle(() => {});\n", js(&title.text)));
+    }
     let own_signals = ir.signals.iter().any(|signal| signal.origin != Origin::Shared);
-    if own_signals || !ir.lifecycle.is_empty() || !ir.sends.is_empty() || !ir.functions.is_empty() {
+    if own_signals || !ir.lifecycle.is_empty() || !ir.titles.is_empty() || !ir.sends.is_empty() || !ir.functions.is_empty() {
         out.push('\n');
     }
 

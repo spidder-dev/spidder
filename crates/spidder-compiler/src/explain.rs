@@ -259,6 +259,10 @@ impl<'a> Explainer<'a> {
         for item in &self.component.lifecycle {
             self.handler_reads(&Callback::Lambda { params: Vec::new(), action: item.action.clone(), at: 0 }, &Context::default());
         }
+        for title in &self.component.titles {
+            let at = self.place(title.at);
+            self.wire(&title.text, "the page's title".to_string(), at, &Context::default());
+        }
         for fetch in &self.component.fetches {
             let at = self.place(fetch.at);
             let what = if fetch.text.is_some() { "the file `{}` is read from" } else { "the URL `{}` fetches" };

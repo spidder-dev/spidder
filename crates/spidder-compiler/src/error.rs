@@ -374,6 +374,12 @@ pub enum ErrorKind {
     )]
     LifecycleArguments { name: String },
 
+    #[error("`page_title()` takes the title, a string, and nothing else: `page_title(\"Reports\")`, or `page_title(f\"({{unread}}) Inbox\")` to follow state")]
+    PageTitleArguments,
+
+    #[error("`page_title()` goes in the component's body, on a line of its own, not in a handler or helper. It follows the state it reads, so a handler changes the title by setting that state")]
+    PageTitleNotInBody,
+
     #[error("`{name}` is the name of spidder's `{name}()`, so it cannot also be a prop here; rename the prop")]
     ReservedProp { name: String },
 

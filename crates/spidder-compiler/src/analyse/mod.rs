@@ -20,7 +20,7 @@ use ruff_text_size::{Ranged, TextSize};
 use crate::error::{CompileError, ErrorKind};
 use crate::ir::{
     Action, Arg, ArithOp, Definition, Builder, Builtin, Callback, Choice, CompareOp, ComponentIR, DictEntry, Expr, Fetch, Handler, Index,
-    Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Origin, Prop, PropRole,
+    Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Origin, PageTitle, Prop, PropRole,
     RequestOptions, Send, Signal, UniqueId, Use,
 };
 
