@@ -471,6 +471,18 @@ impl<'a> Analyser<'a> {
                             let (params, action) = self.lambda(name, lambda)?;
                             Callback::Lambda { params, action, at: lambda.body.range().start().to_u32() }
                         }
+                        // `then=saved`: a function the component defines,
+                        // given the answer (or the body) if it takes it.
+                        PyExpr::Name(callee) if self.own_fn(callee.id.as_str()).is_some() => {
+                            let own = self.own_fn(callee.id.as_str()).expect("checked");
+                            if own.takes().0 > 1 {
+                                return Err(CompileError::new(
+                                    ErrorKind::CallbackArity { name: own.name.clone(), expected: 1, found: own.takes().0 },
+                                    keyword.value.range().start(),
+                                ));
+                            }
+                            Callback::Forward(own.name.clone())
+                        }
                         // `then=set_user`: the setter gets the server's answer;
                         // `optimistic=add`, the body.
                         PyExpr::Name(callee)

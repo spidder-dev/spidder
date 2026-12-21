@@ -338,8 +338,8 @@ pub enum ErrorKind {
 
     #[error(
         "`optimistic=` takes a function that shows the result before the server answers: \
-         a setter, a callback prop, or a lambda with at most one parameter, which receives \
-         the body sent, e.g. `optimistic=lambda todo: set_todos(todos + [todo])`"
+         a setter, a callback prop, or a `def` or lambda with at most one parameter, which \
+         receives the body sent, e.g. `optimistic=lambda todo: set_todos(todos + [todo])`"
     )]
     OptimisticExpected,
 
@@ -362,8 +362,8 @@ pub enum ErrorKind {
     ReadTextArguments,
 
     #[error(
-        "`then=` takes a function to run after it succeeds: `reload`, a callback prop, \
-         or a lambda with at most one parameter, which receives the answer"
+        "`then=` takes a function to run after it succeeds: `reload`, a setter, a callback \
+         prop, or a `def` or lambda with at most one parameter, which receives the answer"
     )]
     ThenExpected,
 

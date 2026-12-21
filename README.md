@@ -1276,7 +1276,7 @@ form(
 | `creating` | True while it is out; further calls are ignored, so a double-click sends once |
 | `create_error` | a message when it fails, e.g. `"500 Internal Server Error"` |
 | fourth name (optional) | the server's answer |
-| `then=` | runs after success: `reload`, a callback, or a lambda that receives the answer |
+| `then=` | runs after success: `reload`, a setter, a callback, or a `def` or lambda that receives the answer |
 
 The URL is read when the function is called, so a list row can declare its
 own `delete(f"/api/todos/{todo['id']}", then=on_changed)`. `fetch` and all

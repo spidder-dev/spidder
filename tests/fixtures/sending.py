@@ -42,6 +42,20 @@ def Sending(token: str):
     echo, echoing, echo_error = post("/api/echo?value=hi", then=set_answer)
     # A header that reads `token`: a new token fetches again.
     who, who_loading, who_error = fetch("/api/inspect", headers={"Authorization": f"Bearer {token}"})
+    # A `def` as `then=` and `optimistic=`, defined after the line that names it.
+    heard, set_heard = state("-")
+    ping_note, set_ping_note = state("-")
+    hear, hearing, hear_error = post("/api/echo?value=from-def", then=heard_back)
+    ping, pinging, ping_error = post("/api/echo?delay=300&value=x", then=pinged, optimistic=showing)
+
+    def heard_back(reply):
+        set_heard(reply["value"])
+
+    def pinged():
+        set_ping_note("pinged")
+
+    def showing(body):
+        set_ping_note(f"showing {body['n']}")
 
     return div(
         className="sending",
@@ -74,5 +88,9 @@ def Sending(token: str):
             p(fail_error if fail_error else "no error", className="fail-error"),
             button("slow", className="slow", on_click=lambda: slow()),
             p(f"who {who['authorization']}" if who else "who -", className="who"),
+            button("hear", className="hear", on_click=lambda: hear()),
+            p(heard, className="heard"),
+            button("ping", className="ping", on_click=lambda: ping({"n": 2})),
+            p(ping_note, className="ping-note"),
         ],
     )
