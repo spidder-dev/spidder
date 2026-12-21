@@ -36,6 +36,7 @@ mod imports;
 mod kinds;
 mod matching;
 mod names;
+mod own;
 mod records;
 mod router;
 mod signature;
@@ -700,6 +701,25 @@ struct Analyser<'a> {
     /// How many of `locals`, from the first, are a helper's own parameters
     /// and variables, which `:=` may set. None outside a helper's body.
     assignable: usize,
+    /// The functions a component defines in its body.
+    own: Vec<own::Own>,
+    /// A component's values set more than once, `total += tax`: each name
+    /// and the JavaScript name of its latest value, `total$2`.
+    versions: Vec<(String, String)>,
+    /// Names a block of a component's body sets on some paths only, and
+    /// where the block is: reading one after it is an error.
+    partial: Vec<(String, TextSize)>,
+    /// The functions made of a component's own `def`s and blocks so far.
+    own_made: Vec<crate::ir::OwnFunction>,
+    /// While reading the body of a function a component defines: its name.
+    /// Its lines may set state, as a handler does.
+    own_function: Option<String>,
+    /// While reading a block of a component's body, which works out values.
+    in_block: bool,
+    /// The body's values set to a constant, `groups = {}`, by JavaScript
+    /// name, with the line that sets them: a block that changes or sets one
+    /// again starts from that line, as a function of its own would.
+    constants_set: Vec<(String, Stmt)>,
 }
 
 impl<'a> Analyser<'a> {
@@ -731,6 +751,13 @@ impl<'a> Analyser<'a> {
             plain_methods: false,
             nested: Vec::new(),
             assignable: 0,
+            own: Vec::new(),
+            versions: Vec::new(),
+            partial: Vec::new(),
+            own_made: Vec::new(),
+            own_function: None,
+            in_block: false,
+            constants_set: Vec::new(),
         }
     }
 

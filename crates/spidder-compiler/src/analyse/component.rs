@@ -15,6 +15,7 @@ impl<'a> Analyser<'a> {
         let mut sends = Vec::new();
         let mut lifecycle = Vec::new();
         let mut ids = Vec::new();
+        self.find_own(&func.body)?;
 
         for stmt in &func.body {
             if root.is_some() {
@@ -69,19 +70,35 @@ impl<'a> Analyser<'a> {
                     self.locals.push((id.name.clone(), LocalKind::Value));
                     ids.push(id);
                 }
-                // `total = sum(...)`: a computed value.
-                Stmt::Assign(assign) => {
-                    let [target] = assign.targets.as_slice() else {
-                        return Err(CompileError::new(ErrorKind::ComputedTarget, assign.range().start()));
-                    };
-                    let computed = self.computed(target, &assign.value, signature)?;
-                    self.signals.push(computed);
-                }
+                // `inc = lambda: set_count(count + 1)`, and `def save(): ...`:
+                // functions of the component's own, read once the body is.
+                Stmt::Assign(assign)
+                    if matches!(
+                        (assign.targets.as_slice(), assign.value.as_ref()),
+                        ([PyExpr::Name(_)], PyExpr::Lambda(_))
+                    ) => {}
+                Stmt::FunctionDef(_) => {}
+                // `total = sum(...)`: a computed value. Set again, a new one.
+                Stmt::Assign(assign) => match assign.targets.as_slice() {
+                    [target @ PyExpr::Name(_)] => self.body_assign(stmt, target, &assign.value)?,
+                    // `first, *rest = parts`, `counts["a"] = 1`: a block.
+                    [_] => self.body_block(std::slice::from_ref(stmt), stmt.range().start())?,
+                    _ => return Err(CompileError::new(ErrorKind::ComputedTarget, assign.range().start())),
+                },
                 // `total: float = sum(...)`.
                 Stmt::AnnAssign(assign) if assign.value.is_some() => {
                     let value = assign.value.as_deref().expect("checked");
-                    let computed = self.computed(&assign.target, value, signature)?;
-                    self.signals.push(computed);
+                    self.body_assign(stmt, &assign.target, value)?;
+                }
+                // `total += tax`.
+                Stmt::AugAssign(aug) => self.body_aug(aug)?,
+                // Blocks that work out values, and `rows.append(row)` on a
+                // list of the body's own.
+                Stmt::If(_) | Stmt::For(_) | Stmt::While(_) | Stmt::Try(_) | Stmt::Match(_) | Stmt::With(_) => {
+                    self.body_block(std::slice::from_ref(stmt), stmt.range().start())?;
+                }
+                Stmt::Expr(_) | Stmt::Delete(_) if self.changes_own(stmt) => {
+                    self.body_block(std::slice::from_ref(stmt), stmt.range().start())?;
                 }
                 // `on_mount(lambda: ...)`, `every(1, lambda: ...)`, ...
                 Stmt::Expr(expr)
@@ -115,6 +132,8 @@ impl<'a> Analyser<'a> {
                 func.range().start(),
             )
         })?;
+        let mut functions = std::mem::take(&mut self.own_made);
+        functions.extend(self.own_bodies(&func.body)?);
 
         Ok(ComponentIR {
             name: func.name.to_string(),
@@ -145,6 +164,7 @@ impl<'a> Analyser<'a> {
             fetches,
             sends,
             lifecycle,
+            functions,
             root,
         })
     }
@@ -472,46 +492,6 @@ impl<'a> Analyser<'a> {
             value(path, Origin::UrlPath, Expr::Str(String::new())),
             value(query, Origin::UrlQuery, Expr::Dict(Vec::new())),
         ])
-    }
-
-    /// `total = sum(...)` in a component body: a value worked out from the
-    /// values above it, recalculated when they change. As in Python, it can
-    /// only use names defined above it.
-    pub(super) fn computed(
-        &self,
-        target: &PyExpr,
-        value: &PyExpr,
-        signature: &Signature,
-    ) -> Result<Signal, CompileError> {
-        let PyExpr::Name(name) = target else {
-            return Err(CompileError::new(ErrorKind::ComputedTarget, target.range().start()));
-        };
-        let id = name.id.to_string();
-        let at = target.range().start();
-        if signature.param(&id).is_some() {
-            return Err(CompileError::new(ErrorKind::ComputedShadowsProp { name: id }, at));
-        }
-        if self.signals.iter().any(|signal| signal.name == id || signal.setter == id)
-            || self.is_function(&id)
-        {
-            return Err(CompileError::new(ErrorKind::ComputedRedefined { name: id }, at));
-        }
-        // Python's would be used up by the first read; this one would not.
-        if matches!(value, PyExpr::Generator(_)) {
-            return Err(CompileError::new(
-                ErrorKind::UnsupportedExpr {
-                    found: "a generator expression kept in a name: spidder makes its whole list at once, so write a list comprehension, `[...]`",
-                },
-                value.range().start(),
-            ));
-        }
-        Ok(Signal {
-            name: id,
-            setter: String::new(),
-            origin: Origin::Computed,
-            initial: self.expr(value)?,
-            at: at.to_u32(),
-        })
     }
 
     // --- View nodes -----------------------------------------------------

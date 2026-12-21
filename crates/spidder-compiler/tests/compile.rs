@@ -153,20 +153,10 @@ fn rejects_unknown_setter() {
 }
 
 #[test]
-fn if_statements_point_to_the_supported_form() {
+fn a_block_that_sets_nothing_says_so() {
     let source = "@component\ndef Broken():\n    if True:\n        pass\n    return div()\n";
     let err = compile(source).expect_err("should reject");
-    // Teaching the working syntax is kinder than "unsupported statement".
-    let message = err.to_string();
-    assert!(message.contains("runs once"), "{message}");
-    assert!(message.contains("if is_open else"), "{message}");
-}
-
-#[test]
-fn for_loops_point_to_comprehensions() {
-    let source = "@component\ndef Broken():\n    for x in y:\n        pass\n    return div()\n";
-    let err = compile(source).expect_err("should reject");
-    assert!(err.to_string().contains("ul([li(t) for t in todos])"), "{err}");
+    assert!(err.to_string().contains("sets nothing the component reads"), "{err}");
 }
 
 #[test]
@@ -1893,14 +1883,12 @@ fn computed_values_have_kinds() {
 fn computed_value_errors() {
     let body = |line: &str| format!("@component\ndef C(label: str):\n    n, set_n = state(1)\n    {line}\n    return p(\"x\")\n");
     rejects(&body("label = label.strip()"), "`label` is a prop, and a prop keeps its name", 4);
-    rejects(&body("n = n + 1"), "`n` is already defined in this component", 4);
+    rejects(&body("n = n + 1"), "`n` is state, and the body works out values from it: change it in a handler, with `set_n(...)`", 4);
+    rejects(&body("n += 1"), "`n` is state", 4);
     rejects(&body("set_n = 1"), "`set_n` is already defined in this component", 4);
-    rejects(&body("a, b = n, n"), "a computed value is assigned to one name", 4);
     rejects(&body("a = b = n"), "a computed value is assigned to one name", 4);
     // As in Python, only names defined above can be used.
     rejects(&body("double = later * 2\n    later = n"), "`later` is not defined", 4);
-    let twice = "@component\ndef C():\n    n, set_n = state(1)\n    a = n\n    a = n * 2\n    return p(a)\n";
-    rejects(twice, "`a` is already defined in this component", 5);
 }
 
 #[test]

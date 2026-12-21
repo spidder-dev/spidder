@@ -455,10 +455,48 @@ pub enum ErrorKind {
     PropShadowed { name: String },
 
     #[error(
-        "`{name}` is already defined in this component. A computed value is set \
-         once: give the new value its own name"
+        "`{name}` is already defined in this component, as a setter, a request \
+         or a function: give this value its own name"
     )]
     ComputedRedefined { name: String },
+
+    #[error(
+        "`{name}` is state, and the body works out values from it: change it \
+         in a handler, with `{setter}(...)`"
+    )]
+    StateSetInBody { name: String, setter: String },
+
+    #[error(
+        "this block sets nothing the component reads afterwards: a component's \
+         body works out values, so set a name the view can use"
+    )]
+    BlockSetsNothing,
+
+    #[error(
+        "a component returns its view once, at the end: choose in the view \
+         instead, `return p(\"Loading...\") if loading else ul(...)`"
+    )]
+    BlockReturns,
+
+    #[error(
+        "`{name}` changes state, so it runs from a handler (`on_click={name}`), \
+         not while a value is worked out"
+    )]
+    OwnChangesState { name: String },
+
+    #[error(
+        "a component's body works out values, again whenever what they read \
+         changes, so it does not change state: do this in a handler, or in a \
+         function the component defines, `def save(): ...`"
+    )]
+    ActionInBody,
+
+    #[error(
+        "`{name}` is set on some paths through the block above but not all, so \
+         it may not exist here: give it a value before the block, or set it on \
+         every path"
+    )]
+    SetOnSomePaths { name: String },
 
     #[error(
         "a computed value is assigned to one name, e.g. `total = sum(prices)`; \

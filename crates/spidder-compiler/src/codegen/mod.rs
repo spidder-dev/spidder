@@ -444,6 +444,29 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, out: &mut String) 
             options = options_js(&send.options).unwrap_or_else(|| "null".to_string()),
         ));
     }
+    // `def save(): ...`, `inc = lambda: ...` and the body's blocks: declared,
+    // so a computed value above one may call it.
+    for function in &ir.functions {
+        out.push_str(&crate::sourcemap::marker(function.at));
+        let params: Vec<String> = function
+            .params
+            .iter()
+            .map(|(param, default)| match default {
+                Some(default) => format!("{} = {}", js_ident(param), js(default)),
+                None => js_ident(param),
+            })
+            .collect();
+        out.push_str(&format!("  function {}({}) {{\n", js_ident(&function.name), params.join(", ")));
+        if !function.locals.is_empty() {
+            let locals: Vec<String> = function.locals.iter().map(|local| js_ident(local)).collect();
+            out.push_str(&format!("    let {};\n", locals.join(", ")));
+        }
+        statement::emit_statements(&function.body, 2, &mut Vec::new(), out);
+        if statement::falls_through(&function.body) {
+            out.push_str("    return null;\n");
+        }
+        out.push_str("  }\n");
+    }
     for item in &ir.lifecycle {
         out.push_str(&crate::sourcemap::marker(item.at));
         // A breakpoint on its line stops when it runs, not when it is set up.
@@ -457,7 +480,7 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, out: &mut String) 
         out.push_str(&format!("  {line};\n"));
     }
     let own_signals = ir.signals.iter().any(|signal| signal.origin != Origin::Shared);
-    if own_signals || !ir.lifecycle.is_empty() || !ir.sends.is_empty() {
+    if own_signals || !ir.lifecycle.is_empty() || !ir.sends.is_empty() || !ir.functions.is_empty() {
         out.push('\n');
     }
 

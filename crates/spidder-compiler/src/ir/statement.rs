@@ -1,10 +1,10 @@
-//! Statements: the body of a helper function.
+//! Statements: the body of a helper function, and of the functions a
+//! component's body makes (its own `def`s, and its blocks).
 //!
-//! A component's body runs once and holds no statements of its own; a helper
-//! is plain Python that runs each time it is called, so it may branch, loop,
-//! catch errors and build up a list or dict of its own.
+//! A helper is plain Python that runs each time it is called, so it may
+//! branch, loop, catch errors and build up a list or dict of its own.
 
-use super::Expr;
+use super::{Action, Expr};
 
 /// One statement in a helper's body, with its Python meaning decided.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +35,9 @@ pub enum Statement {
     Return(Expr),
     /// `log_event(name)`: a JavaScript function called for what it does.
     Call(Expr),
+    /// In a function a component defines, `set_count(count + 1)` and the
+    /// other calls a handler makes.
+    Action(Action),
     /// A change to a list or dict this function made itself, `target`
     /// being the read of its name.
     Change { target: Expr, change: Change },
@@ -149,6 +152,77 @@ impl Statement {
             matches!(statement, Statement::Break(Some(target)) if *target == label)
                 || statement.blocks().into_iter().any(|block| Statement::breaks_to(block, label))
         })
+    }
+
+    /// Every expression these statements evaluate, those of the statements
+    /// inside them (and of functions they define) too.
+    pub fn exprs(statements: &[Statement]) -> Vec<&Expr> {
+        let mut found = Vec::new();
+        for statement in statements {
+            statement.own_exprs(&mut found);
+            for block in statement.blocks() {
+                found.extend(Statement::exprs(block));
+            }
+            if let Statement::Function { body, .. } = statement {
+                found.extend(Statement::exprs(body));
+            }
+        }
+        found
+    }
+
+    /// The expressions this statement evaluates itself.
+    fn own_exprs<'s>(&'s self, found: &mut Vec<&'s Expr>) {
+        match self {
+            Statement::Assign { value, .. } | Statement::Unpack { value, .. } => found.push(value),
+            Statement::If { test, .. } | Statement::While { test, .. } => found.push(test),
+            Statement::For { source, .. } => found.push(source),
+            Statement::Return(value) | Statement::Call(value) | Statement::Yield(value) | Statement::YieldFrom(value) => {
+                found.push(value)
+            }
+            Statement::Action(action) => found.extend(action.exprs()),
+            Statement::Change { target, change } => {
+                found.push(target);
+                match change {
+                    Change::Append(value)
+                    | Change::Extend(value)
+                    | Change::Remove(value)
+                    | Change::Update(value)
+                    | Change::Subtract(value)
+                    | Change::Add(value)
+                    | Change::Discard(value)
+                    | Change::SetRemove(value)
+                    | Change::SetUpdate(value)
+                    | Change::DeleteItem(value)
+                    | Change::SetAttr { value, .. } => found.push(value),
+                    Change::Insert(at, value) | Change::SetItem { at, value } => {
+                        found.push(at);
+                        found.push(value);
+                    }
+                    Change::Pop { at, .. } => found.extend(at.as_ref()),
+                    Change::Clear => {}
+                }
+            }
+            Statement::Raise(Some(raised)) => found.push(&raised.message),
+            Statement::Function { params, .. } => found.extend(params.iter().filter_map(|(_, default)| default.as_ref())),
+            Statement::Assert { check, message } => {
+                match check {
+                    Assertion::Truthy(value) => found.push(value),
+                    Assertion::Compare { left, right, .. } => {
+                        found.push(left);
+                        found.push(right);
+                    }
+                }
+                found.extend(message.as_ref());
+            }
+            Statement::With { manager, .. } => found.push(manager),
+            Statement::Mark(_)
+            | Statement::At(_)
+            | Statement::Break(_)
+            | Statement::Continue
+            | Statement::Raise(None)
+            | Statement::Try { .. }
+            | Statement::Block(_) => {}
+        }
     }
 
     /// The statements directly inside this one.

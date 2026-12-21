@@ -90,6 +90,20 @@ impl<'a> Analyser<'a> {
                     ));
                 }
             },
+            // `on_click=save`, `on_input=search`: a function the component
+            // defines, given the event's value if it takes one.
+            PyExpr::Name(callee) if self.own_fn(callee.id.as_str()).is_some() => {
+                let own = self.own_fn(callee.id.as_str()).expect("checked");
+                let (least, most) = own.takes();
+                let wants = usize::from(has_value);
+                if least > wants {
+                    return Err(CompileError::new(
+                        ErrorKind::CallbackArity { name: own.name.clone(), expected: wants, found: least },
+                        offset,
+                    ));
+                }
+                (Callback::Forward(own.name.clone()), has_value && most >= 1)
+            }
             // `on_click=reload`: takes nothing, so gets nothing.
             PyExpr::Name(callee) if self.is_function(callee.id.as_str()) => {
                 (Callback::Forward(callee.id.to_string()), false)
@@ -231,6 +245,17 @@ impl<'a> Analyser<'a> {
                         call.range().start(),
                     ));
                 }
+            return Ok(Action::Call { callback: callee, args });
+        }
+        // `save()`, `add(item)`: a function the component defines.
+        if let Some(own) = scope.own_fn(&callee) {
+            let (least, most) = own.takes();
+            if args.len() < least || args.len() > most {
+                return Err(CompileError::new(
+                    ErrorKind::CallbackArity { name: callee, expected: most, found: args.len() },
+                    call.range().start(),
+                ));
+            }
             return Ok(Action::Call { callback: callee, args });
         }
         // `reload()`, `create({"text": text})`.

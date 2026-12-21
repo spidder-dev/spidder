@@ -132,7 +132,23 @@ pub struct ComponentIR {
     pub fetches: Vec<Fetch>,
     pub sends: Vec<Send>,
     pub lifecycle: Vec<Lifecycle>,
+    /// Functions the body defines, `def save(): ...` or `inc = lambda: ...`,
+    /// and its blocks (an `if`, a loop, a `try`), each a function its
+    /// computed values call.
+    pub functions: Vec<OwnFunction>,
     pub root: Node,
+}
+
+/// A function of a component's own: `def save(): ...`, `inc = lambda:
+/// ...`, or a block of its body, which returns what it sets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnFunction {
+    pub name: String,
+    pub params: Vec<(String, Option<Expr>)>,
+    pub locals: Vec<String>,
+    pub body: Vec<Statement>,
+    /// Byte offset of the `def`, the lambda or the block.
+    pub at: u32,
 }
 
 /// Every component in one source file, in source order.

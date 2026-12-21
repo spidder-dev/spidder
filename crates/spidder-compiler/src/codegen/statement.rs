@@ -20,6 +20,7 @@ fn emit_statement(statement: &Statement, depth: usize, errors: &mut Vec<String>,
         Statement::Assign { target, value } => {
             out.push_str(&format!("{pad}{} = {};\n", js_ident(target), js(value)));
         }
+        Statement::Action(action) => out.push_str(&format!("{pad}{};\n", super::view::action_js(action))),
         Statement::Unpack { targets, value, written_out } => {
             let names: Vec<String> = targets.iter().map(|name| js_ident(name)).collect();
             let value = if *written_out {

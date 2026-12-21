@@ -57,6 +57,10 @@ that shows it, and the places that show it are written only if the result is
 different. A change to something it does not read costs nothing. It is what
 React's `useMemo` is for, without the dependency list.
 
+The body may also work a value out with `+=`, `if`, loops, `try` or
+`match`: each such block is one computed value for the names it sets, and
+the body still runs once.
+
 ### Wire
 
 A **wire** is the compiled link from a live value to the **one thing on the

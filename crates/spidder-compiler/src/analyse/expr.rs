@@ -192,6 +192,15 @@ impl<'a> Analyser<'a> {
                             }
                         }
                     }
+                    // A value the body set more than once: its latest.
+                    None if self.version_of(&id).is_some() => Ok(Expr::SignalRead(self.version_of(&id).expect("checked"))),
+                    // A function the component defines, given as a value.
+                    None if self.own_fn(&id).is_some() => {
+                        if self.own_fn(&id).expect("checked").changes {
+                            return Err(CompileError::new(ErrorKind::OwnChangesState { name: id }, offset));
+                        }
+                        Ok(Expr::VarRead(id))
+                    }
                     None if self.signals.iter().any(|signal| signal.name == id) => {
                         // A read inside a dynamic position is what creates
                         // the subscription — this is the whole dependency graph.
@@ -242,6 +251,10 @@ impl<'a> Analyser<'a> {
                     None if self.library.iter().any(|(local, _)| *local == id) => {
                         let (_, index) = self.library.iter().find(|(local, _)| *local == id).expect("checked");
                         Err(library_function_as_value(&id, &LIBRARY[*index], offset))
+                    }
+                    // Set by a block above, but not on every path.
+                    None if self.partial.iter().any(|(name, _)| *name == id) => {
+                        Err(CompileError::new(ErrorKind::SetOnSomePaths { name: id }, offset))
                     }
                     None => {
                         let suggestion = crate::error::closest(&id, self.names_in_scope());
@@ -728,6 +741,18 @@ impl<'a> Analyser<'a> {
                     "filter" => self.map_or_filter(call, true),
                     _ => self.isinstance(call),
                 }
+            }
+
+            // `fmt(total)`: a function the component defines in its body.
+            PyExpr::Call(call)
+                if matches!(call.func.as_ref(), PyExpr::Name(name) if self.own_fn(name.id.as_str()).is_some()) =>
+            {
+                let PyExpr::Name(name) = call.func.as_ref() else { unreachable!("checked") };
+                let own = self.own_fn(name.id.as_str()).cloned().expect("checked");
+                if own.changes {
+                    return Err(CompileError::new(ErrorKind::OwnChangesState { name: own.name }, call.range().start()));
+                }
+                Ok(Expr::Own { name: own.name.clone(), args: self.bind_args(call, &own.name, &own.params)? })
             }
 
             // `inner(x)`: a function this helper defined inside itself.
