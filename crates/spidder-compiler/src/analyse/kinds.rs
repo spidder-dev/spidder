@@ -185,6 +185,13 @@ impl<'a> Analyser<'a> {
         }
     }
 
+    /// Whether a value is a dict whatever happens: a dict made here, a
+    /// constant or prop that is one, or a call that makes one. A state's
+    /// first value says nothing of the values it is set to.
+    pub(super) fn surely_dict(&self, expr: &Expr) -> bool {
+        !matches!(expr, Expr::SignalRead(_)) && self.kind(expr) == Kind::Dict
+    }
+
     /// Whether a value is surely a float, so a whole one is shown with
     /// Python's `.0`: `2.0`, not `2`. JavaScript has one kind of number, so
     /// this is known only from how the value was made, and it says `true`

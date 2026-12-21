@@ -645,6 +645,20 @@ def L():
 }
 
 #[test]
+fn a_dict_key_read_as_an_attribute_is_refused() {
+    let constant = "ACCOUNT = {\"name\": \"Ada\"}\n\n@component\ndef App():\n    return p(ACCOUNT.name)\n";
+    rejects(constant, "`ACCOUNT` is a dict, so `ACCOUNT.name` raises AttributeError: a dict's keys are read with `ACCOUNT[\"name\"]`", 5);
+    let prop = "@component\ndef Card(user: dict):\n    return p(user.name)\n";
+    rejects(prop, "`user` is a dict", 3);
+    // A dict's own methods, read without calling them.
+    let method = "ACCOUNT = {\"name\": \"Ada\"}\n\n@component\ndef App():\n    return p(str(ACCOUNT.items))\n";
+    compile(method).expect("a dict's method");
+    // A state's first value says nothing of the next.
+    let state = "@component\ndef App():\n    user, set_user = state({})\n    return p(user.name)\n";
+    compile(state).expect("a state that starts as a dict");
+}
+
+#[test]
 fn unsupported_calls_name_the_supported_builtins() {
     let source = "@component\ndef U():\n    return p(callable(1))\n";
     let err = compile(source).expect_err("should reject");

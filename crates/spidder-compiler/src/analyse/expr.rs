@@ -736,10 +736,16 @@ impl<'a> Analyser<'a> {
                 self.class_attribute(attribute).expect("checked")
             }
             // `todo.text`: a record's field; Python's AttributeError for any other value.
-            PyExpr::Attribute(attribute) => Ok(Expr::Call {
-                function: "pyAttr".into(),
-                args: vec![self.expr(&attribute.value)?, Expr::Str(attribute.attr.to_string())],
-            }),
+            PyExpr::Attribute(attribute) => {
+                let value = self.expr(&attribute.value)?;
+                let key = attribute.attr.as_str();
+                // `ACCOUNT.name` of a dict, as JavaScript would read it.
+                if self.surely_dict(&value) && !DICT_ATTRIBUTES.contains(&key) && !key.starts_with("__") {
+                    let dict = dotted(&attribute.value).unwrap_or_else(|| "...".to_string());
+                    return Err(CompileError::new(ErrorKind::DictAttribute { dict, key: key.to_string() }, offset));
+                }
+                Ok(Expr::Call { function: "pyAttr".into(), args: vec![value, Expr::Str(key.to_string())] })
+            }
 
             // `format_date(ts)`: a JavaScript function declared with `@js`.
             PyExpr::Call(call) if self.js_of(call).is_some() => {

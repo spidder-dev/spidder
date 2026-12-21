@@ -440,6 +440,12 @@ pub enum ErrorKind {
     #[error("unsupported index: {found}. Use a literal, e.g. `item[\"name\"]` or `items[0]`")]
     UnsupportedIndex { found: &'static str },
 
+    #[error(
+        "`{dict}` is a dict, so `{dict}.{key}` raises AttributeError: a dict's keys are read \
+         with `{dict}[\"{key}\"]`, or `{dict}.get(\"{key}\")` for one that may be missing"
+    )]
+    DictAttribute { dict: String, key: String },
+
     #[error("`{name}()` is not supported. Supported builtins: len, list, reversed, sorted, range, enumerate, zip, min, max, sum, abs, round, str, int, float, bool, any, all, map, filter, isinstance")]
     UnsupportedCall { name: String },
 

@@ -489,9 +489,10 @@ post_todo(asdict(todo))                                 # back to a dict, to sen
 A call is checked against the fields when it compiles (`Todo(1)` is missing
 `text`), and `Todo(**row)` when it runs. Records print, compare and refuse
 to go in a set as Python's do, and reading a field they do not have raises
-`AttributeError`. A record is not changed in place: `todo.done = True` is an
-error that says to write `replace(todo, done=True)`, which is how a live
-value is updated anyway. A record may have methods too; see
+`AttributeError`. A dict's keys are not fields: `ACCOUNT.name` of a dict is
+an error when it compiles that says to write `ACCOUNT["name"]`. A record is
+not changed in place: `todo.done = True` is an error that says to write
+`replace(todo, done=True)`, which is how a live value is updated anyway. A record may have methods too; see
 [Classes](#classes).
 
 A helper is plain Python, run each time it is called: `if`/`elif`/`else`,
