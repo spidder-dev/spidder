@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (6bdb330)
+# Generated from https://github.com/spidder-dev/components (fe1ce22)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -121,6 +121,16 @@ ICONS = {
     "mail": "M4 6h16v12H4zM4 7l8 6 8-6",
     "user": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0",
     "settings": "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8",
+    "users": "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18.5 14.4a6.5 6.5 0 0 1 3 5.6",
+    "home": "M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM10 20v-5.5h4V20",
+    "folder": "M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z",
+    "chart": "M4 4v15a1 1 0 0 0 1 1h15M8.5 16v-4M12.5 16V8M16.5 16v-6",
+    "help": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.5M12 17v.01",
+    "log-out": "M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9",
+    "panel-left": "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9.5 4v16",
+    "trending-up": "M3 17l6-6 4 4 8-8M15 7h6v6",
+    "trending-down": "M3 7l6 6 4-4 8 8M15 17h6v-6",
+    "clock": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5V12l3 2",
     "edit": "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
     "copy": "M9 9h11v11H9zM5 15H4V4h11v1",
     "trash": "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
@@ -228,8 +238,10 @@ _STEP = (
 def Icon(name: str, size: str = "md", className: str = ""):
     """An icon from the set in `ICONS`, drawn in the current text colour:
     check, x, plus, minus, chevron-down/up/left/right, chevrons-up-down,
-    arrow-right, info, success, warning, error, search, mail, user, settings,
-    edit, copy, trash, download, upload, file, image, more, calendar. `size` is "sm", "md" or "lg"."""
+    arrow-right, info, success, warning, error, search, mail, user, users,
+    settings, home, folder, chart, help, log-out, panel-left, trending-up,
+    trending-down, clock, edit, copy, trash, download, upload, file, image,
+    more, calendar. `size` is "sm", "md" or "lg"."""
     return svg(
         view_box="0 0 24 24",
         fill="none",
