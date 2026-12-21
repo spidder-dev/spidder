@@ -116,6 +116,11 @@
     check(await until(() => text(".last") === '{"a":1}'), "then= receives the server's answer");
     $(".echo").click();
     check(await until(() => text(".answer") === "hi"), "then= can be a setter, which receives the answer");
+    $(".hear").click();
+    check(await until(() => text(".heard") === "from-def"), "then= can be a def, which receives the answer");
+    $(".ping").click();
+    check(await until(() => text(".ping-note") === "showing 2"), "optimistic= can be a def, which receives the body");
+    check(await until(() => text(".ping-note") === "pinged"), "then= can be a def that takes nothing");
 
     // ---- failure ------------------------------------------------------------
     $(".fail").click();

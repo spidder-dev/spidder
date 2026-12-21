@@ -1432,6 +1432,13 @@ fn sending_misuse_is_reported() {
     let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", then=\"done\")\n    return p(\"x\")\n";
     rejects(source, "`then=` takes a function to run after it succeeds", 3);
 
+    // A `def` the component defines.
+    let source = "@component\ndef App():\n    def saved(answer):\n        print(answer)\n    def shown():\n        print(1)\n    save, saving, error = post(\"/x\", then=saved, optimistic=shown)\n    return p(\"x\")\n";
+    let js = compile(source).expect("a def as then= and optimistic=");
+    assert!(js.contains(", saved, { optimistic: shown"), "{js}");
+    let source = "@component\ndef App():\n    def saved(answer, extra):\n        print(answer)\n    save, saving, error = post(\"/x\", then=saved)\n    return p(\"x\")\n";
+    rejects(source, "callback `saved` takes 1 argument(s), found 2", 5);
+
     let source = "@component\ndef App():\n    save, saving, error = post(\"/x\")\n    return button(\"x\", on_click=lambda: save(1, 2))\n";
     rejects(source, "callback `save` takes 1 argument(s), found 2", 4);
 }

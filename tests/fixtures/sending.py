@@ -48,6 +48,21 @@ def Sending(token: str):
     repeated, repeated_loading, repeated_error, repeated_reload = fetch("/api/status?code=404&as=detail&say=Not%20Found")
     # A header that reads `token`: a new token fetches again.
     who, who_loading, who_error = fetch("/api/inspect", headers={"Authorization": f"Bearer {token}"})
+    # A `def` as `then=` and `optimistic=`.
+    heard, set_heard = state("-")
+    ping_note, set_ping_note = state("-")
+
+    def heard_back(reply):
+        set_heard(reply["value"])
+
+    def pinged():
+        set_ping_note("pinged")
+
+    def showing(body):
+        set_ping_note(f"showing {body['n']}")
+
+    hear, hearing, hear_error = post("/api/echo?value=from-def", then=heard_back)
+    ping, pinging, ping_error = post("/api/echo?delay=300&value=x", then=pinged, optimistic=showing)
 
     return div(
         className="sending",
@@ -85,5 +100,9 @@ def Sending(token: str):
             p(repeated_error, className="said-again"),
             button("slow", className="slow", on_click=lambda: slow()),
             p(f"who {who['authorization']}" if who else "who -", className="who"),
+            button("hear", className="hear", on_click=lambda: hear()),
+            p(heard, className="heard"),
+            button("ping", className="ping", on_click=lambda: ping({"n": 2})),
+            p(ping_note, className="ping-note"),
         ],
     )
