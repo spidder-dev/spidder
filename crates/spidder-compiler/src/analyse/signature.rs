@@ -24,10 +24,11 @@ pub struct Signature {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Defines {
     Component,
-    /// A plain `def`: its parameters are the signature's params.
-    Function,
-    /// `NAME = value`, of this kind.
-    Constant(Kind),
+    /// A plain `def`: its parameters are the signature's params. `true`
+    /// when every value it returns is surely a float.
+    Function(bool),
+    /// `NAME = value`, of this kind; `true` when the value is surely a float.
+    Constant(Kind, bool),
     /// `cart` of `cart, set_cart = state([])` at the top of a file: a live
     /// value every component shares, of this kind.
     SharedValue(Kind),

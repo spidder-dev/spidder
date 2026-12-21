@@ -49,7 +49,7 @@ def App():
 "#,
     );
     assert!(js.contains("cell: (row, key) => {\n    const __build"), "{js}");
-    assert!(js.contains(r#"return () => (__rt.truthy(row.get()["old"]) ? __build"#), "{js}");
+    assert!(js.contains(r#"return () => (__rt.truthy(__rt.pyKey(row.get(), "old")) ? __build"#), "{js}");
     assert!(js.contains(": null);"), "{js}");
     assert!(js.contains("set_people([])"), "{js}");
 }

@@ -4,6 +4,16 @@
 
 use super::*;
 
+/// The runtime functions that always give a float.
+pub(super) const FLOAT_FUNCTIONS: &[&str] = &[
+    "pyFloat", "pyMathSqrt", "pyMathCbrt", "pyMathExp", "pyMathExp2", "pyMathExpm1", "pyMathLog", "pyMathLog2",
+    "pyMathLog10", "pyMathLog1p", "pyMathPow", "pyMathFabs", "pyMathFmod", "pyMathHypot", "pyMathDist", "pyMathSin",
+    "pyMathCos", "pyMathTan", "pyMathAsin", "pyMathAcos", "pyMathAtan", "pyMathAtan2", "pyMathSinh", "pyMathCosh",
+    "pyMathTanh", "pyMathAsinh", "pyMathAcosh", "pyMathAtanh", "pyMathDegrees", "pyMathRadians", "pyMathFsum",
+    "pyStatFmean", "pyStatGeometricMean", "pyStatHarmonicMean", "pyStatStdev", "pyStatPstdev", "pyStatCovariance",
+    "pyStatCorrelation", "pyTimeTime", "pyTimeMonotonic", "pyMathCopysign",
+];
+
 /// The kind of a value that is one of two kinds.
 pub(super) fn join_kinds(a: Kind, b: Kind) -> Kind {
     if a == b { a } else { Kind::Unknown }
@@ -144,7 +154,7 @@ impl<'a> Analyser<'a> {
             }
             // A constant's kind is known; a loop variable's is not.
             Expr::VarRead(name) if self.local(name).is_none() => match self.definition(name) {
-                Some(Signature { defines: Defines::Constant(kind), .. }) => *kind,
+                Some(Signature { defines: Defines::Constant(kind, _), .. }) => *kind,
                 _ => Kind::Unknown,
             },
             // A JavaScript function's `->` annotation says what it returns.
@@ -173,6 +183,59 @@ impl<'a> Analyser<'a> {
                 Kind::Unknown
             }
         }
+    }
+
+    /// Whether a value is surely a float, so a whole one is shown with
+    /// Python's `.0`: `2.0`, not `2`. JavaScript has one kind of number, so
+    /// this is known only from how the value was made, and it says `true`
+    /// only where an int cannot be: a type hint does not count, as Python
+    /// takes an int for `x: float`. A value that is not a number at all is
+    /// shown as it would be anyway.
+    pub(super) fn floaty(&self, expr: &Expr) -> bool {
+        match expr {
+            Expr::Num(text) => text.contains(['.', 'e']) || text.ends_with("Infinity"),
+            Expr::Arith { op: ArithOp::Div, .. } => true,
+            Expr::Arith { left, right, .. } => self.floaty(left) || self.floaty(right),
+            Expr::Concat(parts) => {
+                !parts.iter().any(|part| matches!(part, Expr::Str(_))) && parts.iter().any(|part| self.floaty(part))
+            }
+            Expr::Neg(inner) => self.floaty(inner),
+            Expr::Cond { then, otherwise, .. } => self.floaty(then) && self.floaty(otherwise),
+            Expr::Call { function, args } => match function.as_str() {
+                "pyAdd" => args.iter().any(|arg| self.floaty(arg)),
+                // `abs(x)` and `round(x, 2)` are of `x`'s type; `round(x)` is an int.
+                "pyAbs" => args.first().is_some_and(|arg| self.floaty(arg)),
+                "pyRound" => args.len() == 2 && args[1] != Expr::None && self.floaty(&args[0]),
+                "pySum" => args.get(1).is_some_and(|start| self.floaty(start)),
+                function => FLOAT_FUNCTIONS.contains(&function),
+            },
+            // A helper of the file whose every `return` is a float.
+            Expr::Helper { name, .. } if self.local(name).is_none() => {
+                matches!(self.definition(name), Some(Signature { defines: Defines::Function(true), .. }))
+            }
+            // A constant set once, to a float.
+            Expr::VarRead(name) if self.local(name).is_none() => {
+                matches!(self.definition(name), Some(Signature { defines: Defines::Constant(_, true), .. }))
+            }
+            // A helper's own local, every one of whose values is a float.
+            Expr::VarRead(name) => {
+                let own = self.locals.iter().rposition(|(local, _)| local == name).is_some_and(|at| at < self.assignable);
+                own && self.floats_here.iter().any(|local| local == name)
+            }
+            // `state(0.0)`, or a value worked out from floats. A state set to
+            // an int later is shown as a float: the one guess here.
+            Expr::SignalRead(name) if self.local(name).is_none() => {
+                self.signals.iter().rev().find(|signal| &signal.name == name).is_some_and(|signal| self.floaty(&signal.initial))
+            }
+            _ => false,
+        }
+    }
+
+    /// A value as text shows it, through `str()`: `floatStr` for a float,
+    /// which gives `str()` of what turns out not to be a number. Never for
+    /// `repr()`, which differs from `str()` for those.
+    pub(super) fn shown(&self, expr: Expr) -> Expr {
+        if self.floaty(&expr) { Expr::Call { function: "floatStr".into(), args: vec![expr] } } else { expr }
     }
 
     // --- Diagnostics ----------------------------------------------------

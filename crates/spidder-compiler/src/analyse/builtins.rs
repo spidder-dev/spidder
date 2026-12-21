@@ -83,7 +83,7 @@ impl<'a> Analyser<'a> {
                 .then(|| Ok(Expr::Call { function: runtime.to_string(), args }));
         }
         let function = self.definition(id)?;
-        if !matches!(function.defines, Defines::Function | Defines::Js(_)) {
+        if !matches!(function.defines, Defines::Function(_) | Defines::Js(_)) {
             return None;
         }
         let positional = function.params.iter().take_while(|param| !param.keyword_only).count();
@@ -141,7 +141,7 @@ impl<'a> Analyser<'a> {
                 }
                 let function = self.definition(id)?;
                 match function.defines {
-                    Defines::Function | Defines::Js(_) => {}
+                    Defines::Function(_) | Defines::Js(_) => {}
                     _ => return None,
                 }
                 // A helper that waits for the page is called with `await`,

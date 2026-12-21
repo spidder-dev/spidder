@@ -4183,6 +4183,190 @@
     2
    ],
    "ok": "other"
+  },
+  {
+   "call": "field",
+   "args": [
+    {
+     "name": "a",
+     "price": 2
+    },
+    "name"
+   ],
+   "ok": "a"
+  },
+  {
+   "call": "field",
+   "args": [
+    {
+     "name": "a"
+    },
+    "price"
+   ],
+   "error": "KeyError"
+  },
+  {
+   "call": "field",
+   "args": [
+    {},
+    "name"
+   ],
+   "error": "KeyError"
+  },
+  {
+   "call": "field",
+   "args": [
+    {
+     "name": null
+    },
+    "name"
+   ],
+   "ok": null
+  },
+  {
+   "call": "field",
+   "args": [
+    {
+     "constructor": 1
+    },
+    "name"
+   ],
+   "error": "KeyError"
+  },
+  {
+   "call": "field",
+   "args": [
+    [
+     1
+    ],
+    "name"
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "ends",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "ok": [
+    1,
+    3
+   ]
+  },
+  {
+   "call": "ends",
+   "args": [
+    []
+   ],
+   "error": "IndexError"
+  },
+  {
+   "call": "ends",
+   "args": [
+    "ab"
+   ],
+   "ok": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "call": "ends",
+   "args": [
+    ""
+   ],
+   "error": "IndexError"
+  },
+  {
+   "call": "ends",
+   "args": [
+    [
+     null
+    ]
+   ],
+   "ok": [
+    null,
+    null
+   ]
+  },
+  {
+   "call": "colour",
+   "args": [
+    0
+   ],
+   "ok": "red"
+  },
+  {
+   "call": "colour",
+   "args": [
+    1
+   ],
+   "ok": "green"
+  },
+  {
+   "call": "colour",
+   "args": [
+    2
+   ],
+   "error": "IndexError"
+  },
+  {
+   "call": "shown_floats",
+   "args": [
+    8
+   ],
+   "ok": [
+    "4.0",
+    "28.0",
+    "4.0|   4.0|4.0|4.0",
+    "8.0",
+    "4",
+    "4",
+    "4.0",
+    "8.0",
+    "8.0",
+    "-4.0"
+   ]
+  },
+  {
+   "call": "shown_floats",
+   "args": [
+    3
+   ],
+   "ok": [
+    "1.5",
+    "3.0",
+    "1.5|   1.5|1.5|1.5",
+    "3.0",
+    "1",
+    "2",
+    "1.5",
+    "3.0",
+    "3.0",
+    "-1.5"
+   ]
+  },
+  {
+   "call": "shown_floats",
+   "args": [
+    0
+   ],
+   "ok": [
+    "0.0",
+    "0.0",
+    "0.0|   0.0|0.0|0.0",
+    "0.0",
+    "0",
+    "0",
+    "0.0",
+    "0.0",
+    "0.0",
+    "-0.0"
+   ]
   }
  ]
 }

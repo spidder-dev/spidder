@@ -1604,7 +1604,7 @@ impl<'a> Analyser<'a> {
             _ => None,
         };
         if let Some(class) = on_class {
-            let read = |base: Expr| Ok(Expr::Index { base: Box::new(base), index: Index::Key(attr.to_string()) });
+            let read = |base: Expr| Ok(Expr::Index { base: Box::new(base), index: Index::Field(attr.to_string()) });
             return Some(match class.form {
                 _ if attr == "__name__" => Ok(Expr::Str(class.name.clone())),
                 Form::Enum if class.fields.iter().any(|member| member == attr) => self.expr(receiver).and_then(read),
@@ -1618,7 +1618,7 @@ impl<'a> Analyser<'a> {
         if !surely {
             return None;
         }
-        Some(self.expr(receiver).map(|base| Expr::Index { base: Box::new(base), index: Index::Key(attr.to_string()) }))
+        Some(self.expr(receiver).map(|base| Expr::Index { base: Box::new(base), index: Index::Field(attr.to_string()) }))
     }
 
     /// `obj.x = value`: on an object this function may change.

@@ -77,8 +77,9 @@ pub enum Expr {
     /// A Python builtin or method, carried out by a runtime function:
     /// `round(x, 2)` calls `pyRound`, `name.upper()` calls `pyUpper(name)`.
     Call { function: String, args: Vec<Expr> },
-    /// `{value:spec}` or `{value!r}` in an f-string.
-    Format { value: Box<Expr>, spec: String, repr: bool },
+    /// `{value:spec}` or `{value!r}` in an f-string. `float` when the value
+    /// is surely a float, so a whole one keeps its `.0`.
+    Format { value: Box<Expr>, spec: String, repr: bool, float: bool },
     /// A call to a helper function defined at the top of a file:
     /// `money(total)`. `None` is an argument left to its default.
     Helper { name: String, args: Vec<Option<Expr>> },
@@ -432,14 +433,19 @@ pub enum DictEntry {
     Spread(Expr),
 }
 
-/// A subscript index. Literal only, so a bad index is a compile error, not a
-/// silent `undefined`.
+/// A subscript index.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Index {
-    /// `value["key"]`.
+    /// `value["key"]`: a missing key raises KeyError, as in Python.
     Key(String),
-    /// `value[0]`, `value[-1]`.
+    /// `value[0]`, `value[-1]`: a position past the end raises IndexError.
     Position(i64),
+    /// A field the compiler knows is there, such as a class attribute: read
+    /// with no check.
+    Field(String),
+    /// A position the compiler knows is there, such as a part of a loop's
+    /// row: read with no check.
+    Part(i64),
     /// `value[i]`, read at run time: a list position (negative counts from
     /// the end) or a dict key.
     Dynamic(Box<Expr>),

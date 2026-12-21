@@ -434,7 +434,7 @@ impl<'a> Analyser<'a> {
             self.signals.push(Signal { name: all.clone(), setter: String::new(), origin: Origin::Computed, initial: run, at: at.to_u32() });
             for (position, name) in outputs.iter().enumerate() {
                 let js = self.rebind(name, at)?;
-                let read = Expr::Index { base: Box::new(Expr::SignalRead(all.clone())), index: Index::Position(position as i64) };
+                let read = Expr::Index { base: Box::new(Expr::SignalRead(all.clone())), index: Index::Part(position as i64) };
                 self.push_computed(name, js, read, at);
             }
         }

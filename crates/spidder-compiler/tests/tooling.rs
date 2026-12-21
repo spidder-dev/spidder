@@ -31,7 +31,7 @@ fn app(body: &str, shown: &str) -> String {
 #[test]
 fn read_text_reads_the_picked_file_again_when_it_changes() {
     let js = compiles(&app("text, reading, error = read_text(files[0] if files else None)", "p(text or \"-\"), p(str(reading)), p(error or \"\")"));
-    assert!(js.contains("__rt.readText(() => (__rt.truthy(files.get()) ? files.get().at(0) : null), text, reading, error, \"utf-8\");"), "{js}");
+    assert!(js.contains("__rt.readText(() => (__rt.truthy(files.get()) ? __rt.pyPosition(files.get(), 0) : null), text, reading, error, \"utf-8\");"), "{js}");
     // Three values, set by the runtime alone: no setters.
     assert!(js.contains("const text = __rt.signal(null);") && js.contains("const reading = __rt.signal(false);"), "{js}");
     let js = compiles(&app("text, reading, error = read_text(files[0], encoding=\"utf-8-sig\")", "p(text)"));

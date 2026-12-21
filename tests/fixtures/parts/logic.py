@@ -1627,3 +1627,37 @@ def keys_match(which):
             return two
         case _:
             return "other"
+
+
+def field(row, which):
+    if which == "name":
+        return row["name"]
+    return row["price"]
+
+
+def ends(xs):
+    return [xs[0], xs[-1]]
+
+
+def colour(i):
+    colours = ["red", "green"]
+    if i == 0:
+        return colours[0]
+    if i == 1:
+        return colours[-1]
+    return colours[2]
+
+
+def mean_of(xs):
+    return sum(xs) / len(xs)
+
+
+def shown_floats(n):
+    half = n / 2
+    total = 0.0
+    for i in range(n):
+        total += i
+    return [
+        str(half), str(total), f"{half}|{half:>6}|{half:,}|{half!r}", str(n * 1.0), str(n // 2),
+        str(round(half)), str(round(half, 1)), str(mean_of([n, n])), repr(n / 1), str(-(n / 2)),
+    ]

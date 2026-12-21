@@ -332,12 +332,14 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 // A helper may set it to a value of another kind.
                 let changes = globals.iter().any(|(global, _)| global == name);
                 let kind = if changes { Kind::Unknown } else { analyser.kind(&value) };
-                (Some(value), vec![signature(name, Defines::Constant(kind))])
+                let float = !changes && analyser.floaty(&value);
+                (Some(value), vec![signature(name, Defines::Constant(kind, float))])
             }
             Top::Function(func) => {
                 let params = helper_params(func, &analyser).map_err(above)?;
                 let name = func.name.to_string();
-                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Function, class: None }])
+                let float = analyser.float_returns(func);
+                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Function(float), class: None }])
             }
             // Run by `spidder test`, not called.
             Top::Test(func) => (None, vec![signature(func.name.as_str(), Defines::Test)]),
@@ -718,6 +720,9 @@ struct Analyser<'a> {
     /// helper's `parts = text.split()`, a drop's files. `xs[0]` on one needs
     /// no check of what it is.
     kinds_here: Vec<(String, Kind)>,
+    /// A helper's locals that hold a float wherever they are read, so a
+    /// whole one is shown as `2.0`.
+    floats_here: Vec<String>,
     /// In a method: its class, the name its first parameter gives the
     /// object or class (`self`, `cls`), and how the method is reached.
     this_class: Option<std::sync::Arc<classes::ClassInfo>>,
@@ -778,6 +783,7 @@ impl<'a> Analyser<'a> {
             in_helper: false,
             owned: Vec::new(),
             kinds_here: Vec::new(),
+            floats_here: Vec::new(),
             this_class: None,
             this: None,
             this_kind: None,
