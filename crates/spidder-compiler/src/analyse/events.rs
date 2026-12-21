@@ -240,6 +240,10 @@ impl<'a> Analyser<'a> {
         let PyExpr::Name(callee) = call.func.as_ref() else {
             return Err(unsupported());
         };
+        // `lambda: delete("/api/x")`: a request is declared in the body.
+        if let Some(error) = scope.request_in_handler(call) {
+            return Err(error);
+        }
         // `navigate("/users/" + id)`, `navigate(url, replace=True)`.
         if callee.id.as_str() == "navigate" {
             return scope.navigate(call);

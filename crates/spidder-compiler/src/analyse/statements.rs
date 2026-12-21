@@ -600,6 +600,10 @@ impl<'a> Analyser<'a> {
             ))
         };
         let PyExpr::Call(call) = line else { return drops() };
+        // `put("/api/x")` on a line of its own in a handler.
+        if let Some(error) = self.request_in_handler(call) {
+            return Err(error);
+        }
         if call_to(line, "page_title").is_some() && self.spidders("page_title") {
             return Err(CompileError::new(ErrorKind::PageTitleNotInBody, at));
         }

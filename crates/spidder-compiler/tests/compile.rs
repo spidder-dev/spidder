@@ -153,6 +153,26 @@ fn rejects_unknown_setter() {
 }
 
 #[test]
+fn a_request_in_a_handler_says_where_it_goes() {
+    let in_def = |line: &str| format!("@component\ndef App():\n    def save():\n        {line}\n    return button(\"Save\", on_click=save)\n");
+    let body = "goes on a line of the component's body, not in a handler";
+    rejects(&in_def("send, saving, error = put(\"/api/x\")"), body, 4);
+    rejects(
+        &in_def("send, saving, error = put(\"/api/x\")"),
+        "`send, sending, error = put(\"/api/x\")` declares the request once, and the handler calls `send(...)`",
+        4,
+    );
+    rejects(&in_def("post(\"/api/x\")"), "`post()` goes on a line", 4);
+    rejects(&in_def("rows, loading, error, reload = fetch(url)"), "`data, loading, error, reload = fetch(...)` loads it, and a handler calls `reload()`", 4);
+    rejects(&in_def("text, reading, error = read_text(file)"), "`read_text()` goes on a line", 4);
+    let lambda = "@component\ndef App():\n    return button(\"Remove\", on_click=lambda: delete(\"/api/x\"))\n";
+    rejects(lambda, "`delete()` goes on a line", 3);
+    // An app's own `put` is its own.
+    let own = "def put(url):\n    return url\n\n@component\ndef App():\n    def save():\n        put(\"/api/x\")\n    return button(\"Save\", on_click=save)\n";
+    compile(own).expect("an app's own put()");
+}
+
+#[test]
 fn a_handler_that_is_called_says_to_pass_the_function() {
     let body = "@component\ndef E():\n    text, set_text = state(\"\")\n    send, sending, error = post(\"/api\")\n\n    def save():\n        set_text(\"\")\n\n";
     rejects(&format!("{body}    return form(on_submit=send({{}}))\n"), "`on_submit=send(...)` calls `send` once, while the page is being built", 9);
@@ -670,11 +690,11 @@ fn a_dict_key_read_as_an_attribute_is_refused() {
 }
 
 #[test]
-fn unsupported_calls_name_the_supported_builtins() {
+fn unsupported_calls_say_where_the_builtins_are_listed() {
     let source = "@component\ndef U():\n    return p(callable(1))\n";
     let err = compile(source).expect_err("should reject");
-    assert!(err.to_string().contains("len, list, reversed, sorted"), "{err}");
-    assert!(err.to_string().contains("range"), "{err}");
+    assert!(err.to_string().contains("`callable()` is not supported"), "{err}");
+    assert!(err.to_string().contains("the builtins under \"Everyday Python\" in the README"), "{err}");
 }
 
 // --- Dynamic attributes ---------------------------------------------------

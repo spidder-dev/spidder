@@ -465,8 +465,14 @@ pub enum ErrorKind {
     )]
     DictAttribute { dict: String, key: String },
 
-    #[error("`{name}()` is not supported. Supported builtins: len, list, reversed, sorted, range, enumerate, zip, min, max, sum, abs, round, str, int, float, bool, any, all, map, filter, isinstance")]
+    #[error(
+        "`{name}()` is not supported: spidder compiles the app's own functions, its own \
+         (`state()`, `fetch()`, ...) and the builtins under \"Everyday Python\" in the README"
+    )]
     UnsupportedCall { name: String },
+
+    #[error("`{name}()` goes on a line of the component's body, not in a handler: {fix}")]
+    RequestInHandler { name: String, fix: String },
 
     // --- Components and props ---------------------------------------------
 

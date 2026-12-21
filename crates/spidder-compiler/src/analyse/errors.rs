@@ -138,6 +138,31 @@ impl<'a> Analyser<'a> {
         ))
     }
 
+    /// The error for `fetch()`, `read_text()` or a sender called where a
+    /// handler runs: each is declared once, on a line of the body.
+    pub(super) fn request_in_handler(&self, call: &ast::ExprCall) -> Option<CompileError> {
+        let PyExpr::Name(callee) = call.func.as_ref() else { return None };
+        let name = callee.id.as_str();
+        let request = name == "fetch" || name == "read_text" || SENDERS.iter().any(|(sender, _)| *sender == name);
+        if !request || !self.spidders(name) {
+            return None;
+        }
+        let url = match call.arguments.args.first() {
+            Some(PyExpr::StringLiteral(url)) => format!("{:?}", url.value.to_str()),
+            _ => "...".to_string(),
+        };
+        let fix = match name {
+            "fetch" => format!(
+                "`data, loading, error, reload = fetch({url})` loads it, and a handler calls `reload()` to load it again"
+            ),
+            "read_text" => "`text, reading, error = read_text(file)` reads `file`, a state the handler sets".to_string(),
+            _ => format!(
+                "`send, sending, error = {name}({url})` declares the request once, and the handler calls `send(...)` to make it"
+            ),
+        };
+        Some(CompileError::new(ErrorKind::RequestInHandler { name: name.to_string(), fix }, call.range().start()))
+    }
+
     /// The error for a call that is neither an element nor a builtin.
     pub(super) fn call_error(&self, call: &ast::ExprCall) -> CompileError {
         let offset = call.range().start();
@@ -162,6 +187,10 @@ impl<'a> Analyser<'a> {
             // `focus(...)` outside a handler: it moves focus when something happens.
             PyExpr::Name(name) if name.id.as_str() == "focus" && self.spidders("focus") => {
                 CompileError::new(ErrorKind::FocusPlace, offset)
+            }
+            // `put(...)` in a handler: a request is declared in the body.
+            PyExpr::Name(_) if self.request_in_handler(call).is_some() => {
+                self.request_in_handler(call).expect("checked")
             }
             PyExpr::Name(name) => {
                 CompileError::new(ErrorKind::UnsupportedCall { name: name.id.to_string() }, offset)
