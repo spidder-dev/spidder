@@ -4,6 +4,90 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.19.1
+
+Name the browser tab with `page_title()`, see what the server said when a
+request fails, pass a `def` to `then=`, and ship less of `datetime`.
+Clearer errors for a request or a call in a handler, and the built-in
+`spidder.ui` from spidder-ui 0.8.0. `pip install -U spidder`.
+
+Two kinds of code that never worked are now errors when the app compiles:
+a top-level line that would never run, and a dict's key read as an
+attribute. **Fixed** and **Changed** below say what to write instead.
+
+### Added
+
+- `page_title(text)`, on a line of a component's body, names the browser
+  tab while the component is on the page, and follows the state `text`
+  reads: `page_title(f"{user['name']} · Orbit")`. When the component
+  leaves, the title goes back to what it was. It is `page_title`, not
+  `title`, because `title` is SVG's element. In `spidder test`,
+  `screen.title` reads it (#170).
+- `then=` and `optimistic=` take a `def` of the component's by name, as
+  event handlers do: `then=saved` instead of
+  `then=lambda answer: saved(answer)`. It gets the answer (or the body
+  sent) and takes at most one parameter (#174).
+
+### Changed
+
+- A failed request's error keeps what the server said after its status:
+  `"422 Unprocessable Content: name is required"` instead of
+  `"422 Unprocessable Content"`, so `error.startswith("422")` still
+  works. It is read from a JSON body's `detail` (FastAPI's, including its
+  list of errors), `message` or `error`, or from a text/plain body, up to
+  300 characters; HTML error pages are left out, and so is a message that
+  only repeats the status. `fetch`, `post`, `put`, `patch`, `delete` and
+  uploads all do this (#169).
+- Reading a key of a dict as an attribute, `ACCOUNT.name`, is an error
+  when the app compiles, so `spidder check` reports it. It raised
+  `AttributeError` when the page ran. Write `ACCOUNT["name"]`, or
+  `ACCOUNT.get("name")` for a key that may be missing. This applies when
+  the value is surely a dict: a dict literal, a constant or a prop
+  annotated `dict`, or a call such as `dict(...)` or `Counter(...)`. A
+  state is not checked, and a dict's own methods (`ACCOUNT.items`) are
+  fine (#175).
+- Errors say more:
+  - A request made in a handler (`put(...)` inside `def save():`) says it
+    goes on a line of the component's body and shows the line to write. It
+    used to call `put()` unsupported (#173).
+  - A handler that was called instead of passed, `on_click=save()`, says
+    to pass the function, or for a setter with a value event, the setter
+    itself. The message that lists what a handler can be names a `def`
+    first (#172).
+  - A call spidder doesn't know no longer lists builtins, a list that was
+    out of date; it points to "Everyday Python" in the README (#173).
+- A release build ships less of `datetime` when an app uses little of it:
+  `datetime.now().strftime("%H:%M")` is 5.7 KB gzipped instead of 8.0 KB.
+  The arithmetic, ordering and `==` of dates, times, timedeltas,
+  `Counter`s, `NormalDist`, UUIDs and `re` patterns ship only with an app
+  that adds, orders or compares values (#176).
+- The built-in `spidder.ui` is taken from components v0.8.0 (7444ac4),
+  spidder-ui 0.8.0: `Button` takes an `id`, so `focus()` can move to it,
+  and `Icon` has ten more icons for app shells, from spidder-ui 0.7.0.
+  `pip install spidder` needs `spidder-ui>=0.8.0` (#159, #177).
+- `spidder new`'s starter page links to the practice projects on
+  spidder.in, and the README's links name the Cookbook (#160).
+
+### Fixed
+
+- A top-level line that is not a definition, such as `PEOPLE.sort()`, a
+  `for` loop or a bare call, was left out of the build without a word,
+  where Python runs it when the file loads. It is now an error that says
+  what to write instead, such as sorting it where it is made:
+  `PEOPLE = sorted([...])`. `if __name__ == "__main__":` and
+  `if TYPE_CHECKING:` blocks are still allowed. A component's body that
+  changes a constant in place, `PEOPLE.sort()`, says to make a sorted copy,
+  `people = sorted(PEOPLE)` (#171).
+
+### Size
+
+Gzipped release builds of the 42 examples and fixtures of 0.19.0 and
+three one-component apps, against 0.19.0 with spidder-ui 0.7.0: 33 are
+the same size. An app that makes requests is 270 to 293 B larger, for the
+server's message, and one with a `Button` 5 to 23 B, for its `id`. The
+records and standard-library fixtures, which use dates, are 205 and 258 B
+smaller. In all, +1.3 KB (+0.36%) over the 45 apps.
+
 ## 0.19.0
 
 Much more of Python compiles: classes, `match`, generators,
