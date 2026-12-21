@@ -600,6 +600,10 @@ impl<'a> Analyser<'a> {
             ))
         };
         let PyExpr::Call(call) = line else { return drops() };
+        // `put("/api/x")` on a line of its own in a handler.
+        if let Some(error) = self.request_in_handler(call) {
+            return Err(error);
+        }
         // In a function the component defines, `set_count(0)` and the other
         // calls a handler makes; never in a block, which works out values.
         if (self.own_function.is_some() || self.in_block) && self.acts(call) {
