@@ -380,7 +380,7 @@ impl<'a> Analyser<'a> {
                 // `use=lambda el: draw_chart(el, points)`: JavaScript given the element.
                 "use" => uses.push(self.element_use(&keyword.value)?),
                 handler if handler.starts_with("on_") => {
-                    handlers.push(self.handler(handler, &tag, &keyword.value)?);
+                    handlers.push(self.handler(handler, &tag, file_input, &keyword.value)?);
                 }
                 // `dialog(modal=True, ...)`: shown as a modal once on the page.
                 "modal" => {

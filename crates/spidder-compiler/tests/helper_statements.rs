@@ -87,7 +87,6 @@ fn match_errors() {
     rejects(&helper("", "match xs:\n    case [a] | []:\n        return 1\nreturn 2"), "alternatives in a pattern that bind different names", 5);
     rejects(&helper("", "match xs:\n    case _ | []:\n        return 1\nreturn 2"), "an alternative that matches anything before another", 5);
     rejects(&helper("", "match xs:\n    case other:\n        return 1\n    case []:\n        return 2"), "a `case` that matches anything before other cases", 5);
-    rejects(&helper("", "match xs:\n    case {1: a}:\n        return a\nreturn 2"), "a mapping pattern with a key that is not a string", 5);
     rejects(&helper("", "match xs:\n    case [*a, *b]:\n        return a\nreturn 2"), "a sequence pattern with more than one `*`", 5);
     rejects(&helper("", "match xs:\n    case Thing(a):\n        return a\nreturn 2"), "this class pattern", 5);
 }

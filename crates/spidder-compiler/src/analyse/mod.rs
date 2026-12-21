@@ -678,6 +678,10 @@ struct Analyser<'a> {
     in_helper: bool,
     /// In a helper, the lists, dicts and sets it made itself, which it may change.
     owned: Vec<(String, statements::Made)>,
+    /// Locals known to hold a list, dict or set wherever they are read: a
+    /// helper's `parts = text.split()`, a drop's files. `xs[0]` on one needs
+    /// no check of what it is.
+    kinds_here: Vec<(String, Kind)>,
     /// In a method: its class, the name its first parameter gives the
     /// object or class (`self`, `cls`), and how the method is reached.
     this_class: Option<std::sync::Arc<classes::ClassInfo>>,
@@ -718,6 +722,7 @@ impl<'a> Analyser<'a> {
             waiting: &[],
             in_helper: false,
             owned: Vec::new(),
+            kinds_here: Vec::new(),
             this_class: None,
             this: None,
             this_kind: None,

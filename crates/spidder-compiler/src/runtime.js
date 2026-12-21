@@ -135,7 +135,8 @@ function devJson(value) {
     typeof v === "boolean" ||
     (typeof v === "number" && Number.isFinite(v)) ||
     (Array.isArray(v) && !isTuple(v) && v.every(plain)) ||
-    (typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype && Object.values(v).every(plain));
+    // A dict with keys that are not strs keeps them in a table JSON would lose.
+    (typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype && !v[KEYS] && Object.values(v).every(plain));
   return plain(value) ? JSON.stringify(value) : undefined;
 }
 
@@ -1724,8 +1725,9 @@ export function pyDataclassReplace(value, changes) {
 export function pyAsdict(value) {
   if (!isRecord(value) || value[RECORD].short) throw pyError("TypeError", "asdict() should be called on dataclass instances");
   if (value[RECORD].plain) throw pyError("TypeError", "asdict() should be called on dataclass instances"); // class hook
-  const plain = (item) =>
-    isRecord(item)
+  const plain = (item) => {
+    if (isDict(item) && item[KEYS]) return mapDict(item, plain); // hook for putItem
+    return isRecord(item)
       ? Object.fromEntries(item[RECORD].fields.map((field) => [field, plain(item[field])]))
       : isTuple(item)
         ? tuple(item.map(plain))
@@ -1734,6 +1736,7 @@ export function pyAsdict(value) {
           : isDict(item)
             ? Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, plain(inner)]))
             : item;
+  };
   return plain(value);
 }
 
@@ -2036,6 +2039,87 @@ function hashKey(value) {
   throw pyError("TypeError", `unhashable type: '${typeOf(value)}'`);
 }
 
+// --- Dict keys ---------------------------------------------------------------
+//
+// A dict is a plain object, so JSON, props and `@js` functions take it as it
+// is. A str key is its property name. Any other key (an int, a float, a bool,
+// None, a tuple, a frozen record) is kept under "\0" and what Python would
+// hash, so `1`, `1.0` and `True` are one key and `1` and `"1"` are two; such a
+// name is never an integer-like one, so it keeps its place in the order too.
+// The key itself is kept in the dict's `KEYS` table, name to key, which only
+// a dict with such a key has. `{**d}` copies the table with the names, so two
+// dicts may share one: a table is copied before an entry another dict may
+// read changes. Only `putItem` makes a table, so a release without it keeps
+// none of the lines that read one, marked as hooks for it.
+
+/** A dict's table of its keys that are not strs: property name to key. */
+const KEYS = Symbol("keys");
+
+/** The property a dict keeps `key` under. */
+function keyName(key) {
+  if (typeof key === "string") return key;
+  return "\0" + hashKey(key); // hook for putItem
+  return "\0"; // With no `putItem`, no dict has a key that is not a str.
+}
+
+/** The key a dict keeps under the property `name`. */
+function keyUnder(dict, name) {
+  if (name.charCodeAt(0) !== 0) return name;
+  const table = dict[KEYS];
+  return table?.has(name) ? table.get(name) : unhash(name.slice(1));
+}
+
+/** A key from what `hashKey` made of it: for a name whose table is lost (JSON). */
+function unhash(code) {
+  if (code === "N") return null;
+  if (code.startsWith("n:")) return Number(code.slice(2));
+  if (code.startsWith("s:")) return code.slice(2);
+  if (code.startsWith("t:")) return tuple(JSON.parse(code.slice(2)).map(unhash));
+  return code;
+}
+
+/** Set the property `name` of `dict`, whose key is `key`, to `value`. */
+function putItem(dict, name, key, value) {
+  if (name.charCodeAt(0) === 0 && !Object.hasOwn(dict, name)) {
+    let table = dict[KEYS];
+    if (!table) dict[KEYS] = table = new Map();
+    else if (table.has(name) && table.get(name) !== key) dict[KEYS] = table = new Map(table);
+    table.set(name, key);
+  }
+  dict[name] = value;
+}
+
+/** Python `dict[key] = value`. */
+function setItem(dict, key, value) {
+  if (typeof key === "string") dict[key] = value;
+  else putItem(dict, "\0" + hashKey(key), key, value);
+}
+
+/** A dict's keys, in the order they were added. */
+function dictKeys(dict) {
+  if (dict[KEYS]) return Object.keys(dict).map((name) => keyUnder(dict, name)); // hook for putItem
+  return Object.keys(dict);
+}
+
+/** A dict's `[key, value]` pairs, in order. */
+function dictEntries(dict) {
+  if (dict[KEYS]) return Object.keys(dict).map((name) => [keyUnder(dict, name), dict[name]]); // hook for putItem
+  return Object.entries(dict);
+}
+
+/** Every item of `source` set in `target`, as `target.update(source)` does. */
+function mergeDict(target, source) {
+  if (source[KEYS]) return Object.keys(source).reduce((dict, name) => (putItem(dict, name, keyUnder(source, name), source[name]), dict), target); // hook for putItem
+  return Object.assign(target, source);
+}
+
+/** A new dict of `dict`'s keys, each with its value given to `fn`. */
+function mapDict(dict, fn) {
+  const out = {};
+  for (const name of Object.keys(dict)) putItem(out, name, keyUnder(dict, name), fn(dict[name]));
+  return out;
+}
+
 const isSet = (value) => value instanceof PySet;
 
 /** Python's `{a, b}`: a new set of `items`. */
@@ -2139,7 +2223,7 @@ export function contains(container, item) {
   if (typeof container === "string") return container.includes(item);
   if (Array.isArray(container)) return container.some((x) => eq(x, item));
   if (isSet(container)) return container.has(item);
-  if (isDict(container)) return Object.hasOwn(container, item);
+  if (isDict(container)) return Object.hasOwn(container, keyName(item));
   if (isIterator(container)) return seek(container, (x) => eq(x, item));
   if (isRecord(container) && container[RECORD].contains) return container[RECORD].contains(container, item); // class hook
   if (isRecord(container) && container[RECORD].iter) return toList(container).some((x) => eq(x, item)); // class hook
@@ -2218,6 +2302,7 @@ function toList(value) {
   if (Array.isArray(value)) return value;
   if (isSet(value)) return value.values();
   if (typeof value === "string") return [...value];
+  if (isDict(value) && value[KEYS]) return dictKeys(value); // hook for putItem
   if (isDict(value)) return Object.keys(value);
   if (isIterator(value)) return [...value];
   if (isRecord(value) && value[RECORD].iter) return toList(value[RECORD].iter(value)); // class hook
@@ -2272,6 +2357,7 @@ function repr(value) {
   if (Array.isArray(value)) return "[" + value.map(repr).join(", ") + "]";
   if (isDict(value)) {
     if (value[COLLECTION]) return value[COLLECTION].text(value); // record hook
+    if (value[KEYS]) return "{" + dictEntries(value).map(([k, v]) => `${repr(k)}: ${repr(v)}`).join(", ") + "}"; // hook for putItem
     return "{" + Object.entries(value).map(([k, v]) => `${repr(k)}: ${repr(v)}`).join(", ") + "}";
   }
   return str(value);
@@ -2711,7 +2797,7 @@ export function pyDict(source, keywords = {}) {
   const dict = {};
   if (source !== undefined) {
     if (isDict(source)) {
-      Object.assign(dict, source);
+      mergeDict(dict, source);
     } else {
       if (!(Array.isArray(source) || typeof source === "string" || isSet(source) || isIterator(source))) {
         throw pyError("TypeError", `'${typeOf(source)}' object is not iterable`);
@@ -2724,10 +2810,7 @@ export function pyDict(source, keywords = {}) {
         if (parts.length !== 2) {
           throw pyError("ValueError", `dictionary update sequence element #${i} has length ${parts.length}; 2 is required`);
         }
-        if (typeof parts[0] !== "string") {
-          throw pyError("TypeError", `dict keys are strings in spidder for now, not ${typeOf(parts[0])}: write str(key)`);
-        }
-        dict[parts[0]] = parts[1];
+        setItem(dict, parts[0], parts[1]);
       });
     }
   }
@@ -3339,12 +3422,13 @@ export function pyCopy(value) {
 /** `dict.get()`: the value, or `default` (None) when the key is missing. */
 export function pyGet(dict, key, fallback = null) {
   receiver(dict, "dict", "get");
-  return Object.hasOwn(dict, key) ? dict[key] : fallback;
+  const name = keyName(key);
+  return Object.hasOwn(dict, name) ? dict[name] : fallback;
 }
 
 /** `dict.keys()`, as a list. */
 export function pyKeys(dict) {
-  return Object.keys(receiver(dict, "dict", "keys"));
+  return dictKeys(receiver(dict, "dict", "keys"));
 }
 
 /** `dict.values()`, as a list. */
@@ -3354,7 +3438,7 @@ export function pyValues(dict) {
 
 /** `dict.items()`, as a list of `[key, value]` pairs. */
 export function pyItems(dict) {
-  return Object.entries(receiver(dict, "dict", "items")).map(tuple);
+  return dictEntries(receiver(dict, "dict", "items")).map(tuple);
 }
 
 // --- urllib.parse ------------------------------------------------------------
@@ -3405,7 +3489,7 @@ export function pyQuotePlus(text, safe = "") {
 export function pyUrlencode(query, doseq = false, safe = "") {
   let pairs;
   if (isDict(query)) {
-    pairs = Object.entries(query);
+    pairs = dictEntries(query);
   } else {
     // Python takes any sequence whose first item is a tuple; a tuple arrives here as a list.
     let valid;
@@ -4032,6 +4116,14 @@ function jsonString(text, ascii) {
 }
 
 /** A number as CPython's json writes it: an int's digits, or a float's `repr()`. */
+/** A dict key as JSON has it: a str; an int, float, bool or None as JSON writes it. Else undefined. */
+function jsonKey(key, allowNan) {
+  if (typeof key === "string") return key;
+  if (key === true || key === false || key === null) return String(key);
+  if (typeof key === "number") return jsonNumber(key, allowNan);
+  return undefined;
+}
+
 function jsonNumber(x, allowNan) {
   if (!Number.isFinite(x)) {
     if (!allowNan) {
@@ -4068,11 +4160,21 @@ export function pyJsonDumps(obj, skipkeys = false, ensureAscii = true, allowNan 
     if (!list && !isDict(value)) {
       throw pyError("TypeError", `Object of type ${isRecord(value) ? value[RECORD].short ?? typeOf(value) : typeOf(value)} is not JSON serializable`);
     }
-    let entries = list ? value : Object.entries(value);
+    let entries = list ? value : dictEntries(value);
     if (!entries.length) return list ? "[]" : "{}";
     if (open.has(value)) throw pyError("ValueError", "Circular reference detected");
     open.add(value);
     if (!list && truthy(sortKeys)) entries = sorted(entries, (entry) => entry[0]);
+    if (!list) {
+      // An int, float, bool or None key is written as JSON writes it, as a str.
+      entries = entries.flatMap(([key, item]) => {
+        const text = jsonKey(key, nan);
+        if (text !== undefined) return [[text, item]];
+        if (truthy(skipkeys)) return [];
+        throw pyError("TypeError", `keys must be str, int, float, bool or None, not ${typeOf(key)}`);
+      });
+      if (!entries.length) return "{}";
+    }
     const inner = step === null ? "" : "\n" + step.repeat(level + 1);
     const parts = entries.map((entry) =>
       list ? write(entry, level + 1) : jsonString(entry[0], ascii) + keySeparator + write(entry[1], level + 1),
@@ -4081,8 +4183,6 @@ export function pyJsonDumps(obj, skipkeys = false, ensureAscii = true, allowNan 
     const close = step === null ? "" : "\n" + step.repeat(level);
     return (list ? "[" : "{") + inner + parts.join(itemSeparator + inner) + close + (list ? "]" : "}");
   };
-  // `skipkeys`: every dict key is already a str in spidder, so there is never one to skip.
-  void skipkeys;
   return write(obj, 0);
 }
 
@@ -5078,26 +5178,29 @@ const hooked = (value) => libraryHooks(value) !== undefined;
 function counterAdd(counter, from, sign) {
   if (from === null || from === undefined) return null;
   if (isDict(from)) {
-    for (const [key, count] of Object.entries(from)) counter[key] = sign > 0 ? pyAdd(counter[key], count) : pySub(counter[key], count);
+    for (const name of Object.keys(from)) {
+      const count = from[name];
+      putItem(counter, name, keyUnder(from, name), sign > 0 ? pyAdd(counter[name], count) : pySub(counter[name], count));
+    }
   } else {
     for (const item of toList(from)) {
-      hashKey(item);
-      counter[item] = pyAdd(counter[item], sign);
+      const name = keyName(item);
+      putItem(counter, name, item, pyAdd(counter[name], sign));
     }
   }
   return null;
 }
 
 /** `most_common()`'s order: by count, highest first, ties in the order first counted. */
-const counterOrder = (counter) => sorted(Object.entries(counter), (entry) => entry[1], true).map(tuple);
+const counterOrder = (counter) => sorted(dictEntries(counter), (entry) => entry[1], true).map(tuple);
 
 /** A Counter's operator, as CPython's Counter keeps only the counts above zero. */
 function counterOperate(symbol, counter, other, reflected) {
   const result = pyColCounter();
   if (symbol === "pos" || symbol === "neg") {
-    for (const [key, count] of Object.entries(counter)) {
-      const value = symbol === "pos" ? count : pySub(0, count);
-      if (pyGt(value, 0)) result[key] = value;
+    for (const name of Object.keys(counter)) {
+      const value = symbol === "pos" ? counter[name] : pySub(0, counter[name]);
+      if (pyGt(value, 0)) putItem(result, name, keyUnder(counter, name), value);
     }
     return result;
   }
@@ -5106,9 +5209,9 @@ function counterOperate(symbol, counter, other, reflected) {
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
   const pick = { "+": (x, y) => pyAdd(x, y), "-": (x, y) => pySub(x, y), "|": (x, y) => (pyLt(x, y) ? y : x), "&": (x, y) => (pyLt(x, y) ? x : y) }[symbol];
   if (!pick) return undefined;
-  for (const key of keys) {
-    const value = pick(a[key], b[key]);
-    if (pyGt(value, 0)) result[key] = value;
+  for (const name of keys) {
+    const value = pick(a[name], b[name]);
+    if (pyGt(value, 0)) putItem(result, name, keyUnder(Object.hasOwn(a, name) ? a : b, name), value);
   }
   return result;
 }
@@ -5133,7 +5236,7 @@ const COUNTER = {
       return n === null ? order : order.slice(0, Math.max(0, integer(n)));
     },
     total: (counter) => Object.values(counter).reduce((sum, count) => pyAdd(sum, count), 0), // method
-    elements: (counter) => Object.entries(counter).flatMap(([key, count]) => Array(Math.max(0, integer(count))).fill(key)), // method
+    elements: (counter) => dictEntries(counter).flatMap(([key, count]) => Array(Math.max(0, integer(count))).fill(key)), // method
     update: (counter, args) => counterAdd(counter, args[0], 1), // method
     subtract: (counter, args) => counterAdd(counter, args[0], -1), // method
   },
@@ -5173,8 +5276,9 @@ export function pyColDefaultdict(factory = null, initial = null) {
     name: "collections.defaultdict",
     missing: (self, key) => {
       if (factory === null) throw pyError("KeyError", repr(key));
-      self[key] = DEFAULTS[factory]();
-      return self[key];
+      const value = DEFAULTS[factory]();
+      setItem(self, key, value);
+      return value;
     },
     text: (self) => `defaultdict(${factory === null ? "None" : `<class '${factory}'>`}, ${repr({ ...self })})`,
   });
@@ -6514,13 +6618,14 @@ export function pyMatchRest(value, start, after) {
 
 /** `case {"type": t}:` matches a dict that has every one of `keys`. */
 export function pyMatchMapping(value, keys) {
-  return isDict(value) && keys.every((key) => typeof key === "string" && Object.hasOwn(value, key));
+  return isDict(value) && keys.every((key) => Object.hasOwn(value, keyName(key)));
 }
 
 /** What `**rest` binds: a new dict of the other keys. */
 export function pyMatchMappingRest(value, keys) {
+  const taken = keys.map(keyName);
   const rest = {};
-  for (const key of Object.keys(value)) if (!keys.includes(key)) rest[key] = value[key];
+  for (const name of Object.keys(value)) if (!taken.includes(name)) putItem(rest, name, keyUnder(value, name), value[name]);
   return rest;
 }
 
@@ -6566,6 +6671,14 @@ export function pyIsinstance(value, types) {
 function sendable(key, value) {
   if (isSet(value) || isRecord(value)) {
     throw pyError("TypeError", `Object of type ${typeOf(value)} is not JSON serializable`);
+  }
+  // A dict with keys that are not strs: its keys as `json.dumps` writes them.
+  if (isDict(value) && value[KEYS]) { // hook for putItem
+    return Object.fromEntries(dictEntries(value).map(([dictKey, item]) => {
+      const text = jsonKey(dictKey, true);
+      if (text === undefined) throw pyError("TypeError", `keys must be str, int, float, bool or None, not ${typeOf(dictKey)}`);
+      return [text, item];
+    }));
   }
   return value;
 }
@@ -6638,18 +6751,39 @@ export function pyFlat(lists) {
   return lists.flat();
 }
 
+/** A dict literal with a key that is not a str: `{1: "a", **rest}`. Its
+ * parts, in order, are `[key, value]` pairs and `[mapping]`s to spread. */
+export function pyDictOf(...parts) {
+  const dict = {};
+  for (const part of parts) {
+    if (part.length === 2) setItem(dict, part[0], part[1]);
+    else if (isDict(part[0])) mergeDict(dict, part[0]);
+    else throw pyError("TypeError", `'${typeOf(part[0])}' object is not a mapping`);
+  }
+  return dict;
+}
+
+/** `dict.fromkeys(keys, value)`: each key, with `value`. */
+export function pyDictFromkeys(keys, value = null) {
+  const dict = {};
+  for (const key of toList(keys)) setItem(dict, key, value);
+  return dict;
+}
+
+/** `xs[0]` on a value of unknown kind: a dict's key `0`; for anything else,
+ * `.at()`, as a list, tuple, str, match or object of the app's gives it. */
+export function pyItem(base, index) {
+  if (Array.isArray(base) || typeof base === "string") return base.at(index);
+  return isDict(base) ? pyAt(base, index) : base.at(index);
+}
+
 /**
  * `{k: v for ...}`: a dict from key and value pairs. A dict's keys are
  * strings here, so a key of another kind is refused, not turned into one.
  */
 export function pyDictFrom(pairs) {
   const dict = {};
-  for (const [key, value] of pairs) {
-    if (typeof key !== "string") {
-      throw pyError("TypeError", `dict keys are strings in spidder for now, not ${typeOf(key)}: write str(key)`);
-    }
-    dict[key] = value;
-  }
+  for (const [key, value] of pairs) setItem(dict, key, value);
   return dict;
 }
 
@@ -6678,31 +6812,31 @@ export function pyPop(items, index = -1) {
 
 /** `d.pop(key)`, or `d.pop(key, default)`, which gives the default for a missing key. */
 export function pyDictPop(dict, key, ...fallback) {
-  if (!Object.hasOwn(dict, key)) {
+  const name = keyName(key);
+  if (!Object.hasOwn(dict, name)) {
     if (fallback.length) return fallback[0];
     throw pyError("KeyError", repr(key));
   }
-  const value = dict[key];
-  delete dict[key];
+  const value = dict[name];
+  delete dict[name];
   return value;
 }
 
 /** `d.setdefault(key, default)`: the value, set to the default first if missing. */
 export function pySetdefault(dict, key, fallback = null) {
-  if (typeof key !== "string") {
-    throw pyError("TypeError", `dict keys are strings in spidder for now, not ${typeOf(key)}: write str(key)`);
-  }
-  if (!Object.hasOwn(dict, key)) dict[key] = fallback;
-  return dict[key];
+  const name = keyName(key);
+  if (!Object.hasOwn(dict, name)) putItem(dict, name, key, fallback);
+  return dict[name];
 }
 
 /** `d.popitem()`: the last key and value put in, taken out. */
 export function pyPopitem(dict) {
   const keys = Object.keys(dict);
   if (keys.length === 0) throw pyError("KeyError", "'popitem(): dictionary is empty'");
-  const key = keys[keys.length - 1];
-  const value = dict[key];
-  delete dict[key];
+  const name = keys[keys.length - 1];
+  const value = dict[name];
+  const key = keyUnder(dict, name);
+  delete dict[name];
   return tuple([key, value]);
 }
 
@@ -6735,20 +6869,20 @@ export function pyClear(value) {
 export function pyUpdate(dict, other) {
   if (dict[COLLECTION]?.update) return dict[COLLECTION].update(dict, other); // record hook
   if (isDict(other)) {
-    Object.assign(dict, other);
+    mergeDict(dict, other);
     return;
   }
   if (!Array.isArray(other) && !isIterator(other)) throw pyError("TypeError", `'${typeOf(other)}' object is not iterable`);
   for (const pair of other) {
     const [key, value] = pyUnpack(pair, 2);
-    dict[key] = value;
+    setItem(dict, key, value);
   }
 }
 
 /** `items[i] = x` or `d[key] = x`. */
 export function pySetAt(base, index, value) {
   if (isDict(base)) {
-    base[index] = value;
+    setItem(base, index, value);
     return;
   }
   if (typeof base === "string" || isTuple(base)) {
@@ -6761,8 +6895,9 @@ export function pySetAt(base, index, value) {
 export function pyDelAt(base, index) {
   if (isTuple(base)) throw pyError("TypeError", "'tuple' object doesn't support item deletion");
   if (isDict(base)) {
-    if (!Object.hasOwn(base, index)) throw pyError("KeyError", repr(index));
-    delete base[index];
+    const name = keyName(index);
+    if (!Object.hasOwn(base, name)) throw pyError("KeyError", repr(index));
+    delete base[name];
     return;
   }
   base.splice(position(base, index, "list assignment index out of range"), 1);
@@ -6808,8 +6943,9 @@ function sequence(value, what) {
 export function pyAt(base, index) {
   if (isRecord(base) && base[RECORD].item) return base[RECORD].item(base, index); // record hook
   if (isDict(base)) {
-    if (Object.hasOwn(base, index)) return base[index];
-    if (base[COLLECTION]) return base[COLLECTION].missing(base, String(index)); // record hook
+    const name = keyName(index);
+    if (Object.hasOwn(base, name)) return base[name];
+    if (base[COLLECTION]) return base[COLLECTION].missing(base, index); // record hook
     throw pyError("KeyError", repr(index));
   }
   sequence(base, "subscriptable");

@@ -126,9 +126,7 @@ fn main_bundle(runtime: &str, modules: &[Module], elsewhere: &[&Module], share: 
     let (declarations, kept) = if uses(RECORD_LIBRARIES) {
         without_unused_entries(&runtime, &all, &used)
     } else {
-        let declarations = declarations(&without_marked(&runtime, "// record hook"));
-        let kept = keep(&declarations, &used);
-        (declarations, kept)
+        without_unused_entries(&without_marked(&runtime, "// record hook"), &all, &used)
     };
 
     let mut out = String::from("// Built by spidder (release). Do not edit.\n");

@@ -41,8 +41,8 @@ def App():
     );
     assert!(js.contains(r#"__rt.pyReCompile("(?P\u003cw>\\w+)", __rt.pyBitOr(2, 8))"#), "{js}");
     assert!(js.contains(r#"__rt.pyMethod(WORD, "search", [text], ({}))"#), "{js}");
-    // `m["w"]` and `m[0]` reach the Match as a key and as `.at()`.
-    assert!(js.contains(r#"m["w"]"#) && js.contains("m.at(0)"), "{js}");
+    // `m["w"]` and `m[0]` reach the Match as a key and, through `pyItem`, as `.at()`.
+    assert!(js.contains(r#"m["w"]"#) && js.contains("__rt.pyItem(m, 0)"), "{js}");
     assert!(js.contains(r#"__rt.pyReFindall("\\d", text.get(), 0)"#), "{js}");
     assert!(js.contains(r#"__rt.pyReSub("\\d", ((m) => "*"), text.get(), 0, 0)"#), "{js}");
     assert!(js.contains(r#"__rt.pyReSub("\\d", ((__arg0_0) => double(__arg0_0)), text.get(), 0, 0)"#), "{js}");

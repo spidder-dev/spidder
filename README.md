@@ -428,9 +428,10 @@ def Invoice():
 | Tuples | `(x, y)`, `(item,)`, `return low, high`, `tuple(xs)`; they print, compare and join as Python's do, `enumerate`, `zip` and `.items()` give them, and they cannot change |
 | Sets | `{1, 2}`, `set()`, `set(xs)`, `{t for t in tags}`, `in`, `len`, `| & - ^`, `<=` and `<` as subset, `union intersection difference symmetric_difference issubset issuperset isdisjoint`; a helper's own set can `add discard remove update clear`. `1` and `True`, or two equal tuples, are one item, and a list cannot be one. A set keeps the order items were added in, where Python's order is its own |
 | Methods | `upper lower casefold swapcase strip lstrip rstrip capitalize title split rsplit splitlines partition rpartition join replace removeprefix removesuffix startswith endswith find rfind index rindex count center ljust rjust zfill format`, the tests `isdigit isdecimal isnumeric isalpha isalnum isspace isupper islower istitle`, `index count copy` on lists and `get keys values items copy` on dicts. Positions count UTF-16 units, as `len()` and slices do; widths count characters, as format specs do |
-| Comprehensions | `[x for x in xs if x]`, several `for` clauses, `[x for row in rows for x in row]`, dicts, `{k: v for k, v in pairs}` (string keys for now), sets, and generator expressions, `sum(x for x in xs)`, which make their whole list at once |
+| Comprehensions | `[x for x in xs if x]`, several `for` clauses, `[x for row in rows for x in row]`, dicts, `{k: v for k, v in pairs}`, sets, and generator expressions, `sum(x for x in xs)`, which make their whole list at once |
 | Unpacking | `a, b = b, a`, `first, *rest = xs`, `for i, (a, b) in enumerate(pairs)`, `[*a, *b]`, `(*a, x)`, `{*a, *b}`, and `(n := len(xs))` in a helper |
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
+| Dict keys | strs, and also ints, floats, `True`/`False`, `None`, tuples of them, dates, enum members and frozen records: `{(0, 1): "start"}`, `counts[3] += 1`, `dict.fromkeys(ids, 0)`. As in Python, `1`, `1.0` and `True` are one key while `1` and `"1"` are two, a list cannot be a key, and a dict keeps the order keys were added in (see [Dict keys](#dict-keys)) |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
 | Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)), `import itertools` and `functools.reduce` (see [`itertools`](#pythons-itertools-and-functoolsreduce)), `import statistics` and `string` (see [`statistics`](#pythons-statistics-and-string)), `import re` (see [`re`](#pythons-re)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
@@ -524,7 +525,7 @@ Helpers also take:
 
 - **`match`**, with values, `None`/`True`/`False`, sequences
   (`case [first, *rest]:`, never a `str`), mappings
-  (`case {"type": kind, **others}:`, string keys), classes
+  (`case {"type": kind, 0: first, **others}:`), classes
   (`case int(n):`, `case Point(x=0, y=y):` for a class of yours), `|`,
   `as`, `_` and `if` guards;
 - **`*args`, `**kwargs` and `/`**: `def total(first, *rest, scale=1, **extra)`,
@@ -545,6 +546,36 @@ is run in CPython and compiled by spidder, and the answers must match, errors
 included (`tests/helpers.mjs`). One difference from Python: JavaScript has
 one number type, so a whole-valued float shows as `4`, not `4.0`; format it
 (`f"{x:.1f}"`) when the decimal point matters.
+
+### Dict keys
+
+A dict is a plain JavaScript object, so a dict whose keys are all strs costs
+what it always did. Other keys work too:
+
+```python
+grid = {(0, 0): "start", (2, 3): "goal"}
+by_day = {date(2024, 1, 2): 3}
+counts = Counter([3, 1, 3])              # counts 3 and 1, not '3' and '1'
+seen = dict.fromkeys(ids, False)
+```
+
+A key that is not a str is stored under a coded name, with the key itself
+kept beside the dict, so `keys()`, `items()`, `for`, `repr()` and `==` give
+back the keys you put in. As in Python, `1`, `1.0` and `True` are one key,
+`1` and `"1"` are two, and a list or a dict cannot be a key (`TypeError`).
+The keys in [tests/fixtures/parts/logic.py](tests/fixtures/parts/logic.py)
+(`keys_*`) are checked against CPython.
+
+- **`json.dumps()` and request bodies** (`post`, `put`, `patch`) write keys
+  as Python's `json` does: `1` as `"1"`, `True` as `"true"`, `None` as
+  `"null"`, and a tuple key is a `TypeError` unless `skipkeys=True`.
+- **A dict with such keys, passed to an `@js` function,** shows JavaScript
+  the coded names, not the keys; convert it first, `{str(k): v for k, v in
+  d.items()}`.
+- **Keys that are strs of digits come first**: `list({"b": 1, "10": 2})` is
+  `["10", "b"]`, where Python gives `["b", "10"]`, because JavaScript orders
+  an object's whole-number names before the rest. Int keys are not affected:
+  `list({5: 1, 1: 2})` is `[5, 1]`.
 
 ### Classes
 
@@ -791,7 +822,7 @@ pattern and a match.
 - **`strptime()` does not read `%U`, `%W`, `%G` or `%V`**, and reads only
   `UTC` and `GMT` for `%Z`: the rest raise `ValueError`.
 - **Not compiled yet:** `isinstance(x, date)`, `isocalendar()`,
-  `timetuple()`, `zoneinfo`, and dates as dict keys (they work in sets).
+  `timetuple()` and `zoneinfo`.
   A whole float counts as an int, as everywhere in spidder:
   `date(2024.0, 1, 1)` is a date, where CPython raises `TypeError`.
 
@@ -823,8 +854,6 @@ count into one it made (`counts[word] += 1`, `counts.update(more)`), as
 into any dict it made. 37 cases are checked against CPython
 (`tests/stdlib.mjs`).
 
-- **Keys are strs**, as in every spidder dict: `Counter([3, 1, 3])` counts
-  `'3'` and `'1'`.
 - **A `defaultdict`'s factory is a type**: `defaultdict(list)`, not
   `defaultdict(lambda: [])`. `Counter(a=1)` with counts by name is not
   compiled either; pass a dict, `Counter({"a": 1})`.
@@ -1715,7 +1744,8 @@ are carried over.
 - Change a `state()`'s starting value, `state(0)` to `state(10)`, and the
   new value is used.
 - Numbers, text, booleans, `None`, and lists and dicts of them are kept.
-  Records, sets and tuples start afresh.
+  Records, sets, tuples, and dicts with keys that are not strs start
+  afresh.
 - A save that does not compile keeps them until the save that fixes it.
 - Reloading the page yourself starts afresh, as does `spidder build`: none
   of this is in a release bundle.
@@ -1909,7 +1939,7 @@ Known gaps worth knowing about:
   `4.0`, because JavaScript has one number type. The value is right; use
   `f"{x:.1f}"` when the decimal point matters. Every other float displays
   as Python's `repr()` writes it, `2e-05` and `1.5e-07` included.
-- **Missing dict keys** with a literal key (`d["k"]`) give `None` rather
+- **Missing dict keys** with a literal str key (`d["k"]`) give `None` rather
   than raising `KeyError`. A computed key (`d[key]`) raises, as in Python.
 
 ## Why JavaScript first
