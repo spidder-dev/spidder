@@ -40,6 +40,35 @@ pub(super) fn expr_label(expr: &PyExpr) -> &'static str {
 }
 
 impl<'a> Analyser<'a> {
+    /// `PEOPLE.sort()` on a line of its own in a component's body, where
+    /// `PEOPLE` is a constant of the file: the error that says to work out a
+    /// new value from it instead.
+    pub(super) fn constant_changed(&self, line: &PyExpr) -> Option<CompileError> {
+        let PyExpr::Call(call) = line else { return None };
+        let PyExpr::Attribute(attribute) = call.func.as_ref() else { return None };
+        let PyExpr::Name(name) = attribute.value.as_ref() else { return None };
+        let (name, method) = (name.id.as_str(), attribute.attr.as_str());
+        if !MUTATORS.contains(&method) || self.local(name).is_some() || self.definition(name).is_none() {
+            return None;
+        }
+        let mine = if name.to_lowercase() != name { name.to_lowercase() } else { format!("my_{name}") };
+        let fix = match method {
+            "sort" => format!("`{mine} = sorted({name})`"),
+            "reverse" => format!("`{mine} = list(reversed({name}))`"),
+            "append" => format!("`{mine} = {name} + [item]`"),
+            "extend" => format!("`{mine} = {name} + more`"),
+            "remove" | "pop" | "discard" => format!("`{mine} = [x for x in {name} if x != item]`"),
+            "add" => format!("`{mine} = {name} | {{item}}`"),
+            "update" => format!("`{mine} = {{**{name}, \"key\": value}}`"),
+            "clear" => format!("`{mine} = []`"),
+            _ => format!("`{mine} = ...`, made from `{name}`"),
+        };
+        Some(CompileError::new(
+            ErrorKind::ConstantChanged { what: format!("{name}.{method}()"), name: name.to_string(), fix },
+            call.range().start(),
+        ))
+    }
+
     /// If `call` mutates a value in place, explain the immutable alternative.
     pub(super) fn mutation_error(&self, call: &ast::ExprCall) -> Option<CompileError> {
         let PyExpr::Attribute(attribute) = call.func.as_ref() else {

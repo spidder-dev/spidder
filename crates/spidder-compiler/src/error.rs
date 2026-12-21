@@ -247,6 +247,12 @@ pub enum ErrorKind {
     #[error("a top-level `{found}` is not supported: write `NAME = value`")]
     TopLevelAssign { found: &'static str },
 
+    #[error("{found} at the top of a file is never run: only `NAME = value`, `def`, `class` and imports are. {fix}")]
+    TopLevelStatement { found: String, fix: String },
+
+    #[error("`{what}` changes `{name}`, a constant of the file, in place, and a component's body only works out values: {fix}")]
+    ConstantChanged { what: String, name: String, fix: String },
+
     #[error("`{name}` is used before it is defined: move it below `{name} = ...`")]
     UsedBeforeDefined { name: String },
 

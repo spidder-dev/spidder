@@ -437,6 +437,12 @@ def Invoice():
     )
 ```
 
+The top of a file holds `NAME = value`, `def`, `class` and imports. A line
+that would do something when the file runs, `PEOPLE.sort()`, `N += 1` or a
+`for` loop, is an error rather than left out: write the value it should end
+up with, `PEOPLE = sorted([...])`. `if __name__ == "__main__":` and
+`if TYPE_CHECKING:` blocks are for plain Python and are left out.
+
 | Kind | Supported |
 |---|---|
 | Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
