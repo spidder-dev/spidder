@@ -123,6 +123,18 @@
       `a failed request fills error (${text(".fail-error")})`);
     check(text(".last") === '{"a":1}', "then= does not run when the request fails");
 
+    // ---- what the server said ---------------------------------------------
+    check(await until(() => /^413 [A-Za-z ]+: Pictures can be up to 5 MB\.$/.test(text(".said-detail"))),
+      `a JSON detail follows the status (${text(".said-detail")})`);
+    check(await until(() => /^422 [A-Za-z ]+: value is not a valid email address$/.test(text(".said-list"))),
+      `FastAPI's validation list gives its first msg (${text(".said-list")})`);
+    check(await until(() => text(".said-plain") === "409 Conflict: That name is taken."),
+      `a plain-text answer follows the status (${text(".said-plain")})`);
+    check(await until(() => text(".said-html") === "502 Bad Gateway"),
+      `an HTML error page is left out (${text(".said-html")})`);
+    check(await until(() => text(".said-again") === "404 Not Found"),
+      `an answer that only says the status again is left out (${text(".said-again")})`);
+
     // ---- fetch headers that read state ----------------------------------
     check(await until(() => text(".who") === "who Bearer abc"), "fetch sends headers=");
     token.set("xyz");

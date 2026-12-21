@@ -40,6 +40,12 @@ def Sending(token: str):
     slow, slow_pending, slow_error = post("/api/echo?delay=300&value=slow")
     # A setter as `then=`: it gets the server's answer.
     echo, echoing, echo_error = post("/api/echo?value=hi", then=set_answer)
+    # What the server said comes after the status.
+    detail, detail_loading, detail_error, detail_reload = fetch("/api/status?code=413&as=detail&say=Pictures%20can%20be%20up%20to%205%20MB.")
+    listed, listed_loading, listed_error, listed_reload = fetch("/api/status?code=422&as=list&say=value%20is%20not%20a%20valid%20email%20address")
+    plain, plain_loading, plain_error, plain_reload = fetch("/api/status?code=409&say=That%20name%20is%20taken.")
+    page, page_loading, page_error, page_reload = fetch("/api/status?code=502&as=html&say=Bad%20Gateway%20from%20nginx")
+    repeated, repeated_loading, repeated_error, repeated_reload = fetch("/api/status?code=404&as=detail&say=Not%20Found")
     # A header that reads `token`: a new token fetches again.
     who, who_loading, who_error = fetch("/api/inspect", headers={"Authorization": f"Bearer {token}"})
 
@@ -72,6 +78,11 @@ def Sending(token: str):
             p(answer["value"] if answer else "-", className="answer"),
             button("fail", className="fail", on_click=lambda: fail()),
             p(fail_error if fail_error else "no error", className="fail-error"),
+            p(detail_error, className="said-detail"),
+            p(listed_error, className="said-list"),
+            p(plain_error, className="said-plain"),
+            p(page_error, className="said-html"),
+            p(repeated_error, className="said-again"),
             button("slow", className="slow", on_click=lambda: slow()),
             p(f"who {who['authorization']}" if who else "who -", className="who"),
         ],
