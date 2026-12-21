@@ -455,7 +455,76 @@ pub(super) fn top_definition(stmt: &Stmt) -> Result<Option<Top<'_>>, CompileErro
             }
             _ => Ok(None),
         },
+        // A docstring, `...`, and the blocks plain Python runs and the
+        // browser has no use for: `if __name__ == "__main__":` and
+        // `if TYPE_CHECKING:`.
+        Stmt::Expr(expr) if matches!(expr.value.as_ref(), PyExpr::StringLiteral(_) | PyExpr::EllipsisLiteral(_)) => Ok(None),
+        Stmt::If(block) if python_only(&block.test) => Ok(None),
+        // Anything else would do something when the file runs, which a
+        // compiled file never does, so dropping it would quietly change
+        // what the app does.
+        Stmt::Expr(_) | Stmt::AugAssign(_) | Stmt::For(_) | Stmt::While(_) | Stmt::If(_) | Stmt::Delete(_) | Stmt::Try(_)
+        | Stmt::With(_) | Stmt::Match(_) | Stmt::Raise(_) | Stmt::Assert(_) => {
+            let (found, fix) = top_statement(stmt);
+            Err(CompileError::new(ErrorKind::TopLevelStatement { found, fix }, stmt.range().start()))
+        }
         _ => Ok(None),
+    }
+}
+
+/// `__name__ == "__main__"` or `TYPE_CHECKING`: a test only plain Python passes.
+fn python_only(test: &PyExpr) -> bool {
+    let named = |expr: &PyExpr, name: &str| match expr {
+        PyExpr::Name(found) => found.id.as_str() == name,
+        PyExpr::Attribute(attribute) => attribute.attr.as_str() == name,
+        _ => false,
+    };
+    match test {
+        PyExpr::Compare(compare) => {
+            compare.operands.iter().any(|side| named(side, "__name__"))
+        }
+        other => named(other, "TYPE_CHECKING"),
+    }
+}
+
+/// What a top-level statement that is never run is, and what to write instead.
+fn top_statement(stmt: &Stmt) -> (String, String) {
+    let finished = "Write the value it should end up with where the name is made";
+    match stmt {
+        Stmt::Expr(expr) => match expr.value.as_ref() {
+            PyExpr::Call(call) => match call.func.as_ref() {
+                PyExpr::Attribute(attribute) if matches!(attribute.value.as_ref(), PyExpr::Name(_)) => {
+                    let PyExpr::Name(name) = attribute.value.as_ref() else { unreachable!("matched") };
+                    let (name, method) = (name.id.as_str(), attribute.attr.as_str());
+                    let fix = match method {
+                        "sort" => format!("Sort it where it is made: `{name} = sorted([...])`"),
+                        "reverse" => format!("Reverse it where it is made: `{name} = list(reversed([...]))`"),
+                        _ => format!("{finished}: `{name} = [...]`"),
+                    };
+                    (format!("`{name}.{method}()`"), fix)
+                }
+                _ => ("A call on a line of its own".into(), "Call it where its value is used, or set a name to what it gives".into()),
+            },
+            _ => ("An expression on a line of its own".into(), "Set a name to it, or remove it".into()),
+        },
+        Stmt::AugAssign(aug) => {
+            let name = match aug.target.as_ref() {
+                PyExpr::Name(name) => name.id.to_string(),
+                _ => "NAME".into(),
+            };
+            (format!("`{name} {}= ...`", aug.op.as_str()), format!("{finished}: `{name} = ...`"))
+        }
+        Stmt::For(_) | Stmt::While(_) => (
+            format!("A `{}` loop", if matches!(stmt, Stmt::For(_)) { "for" } else { "while" }),
+            "Build the value with a comprehension, `NAME = [... for ... in ...]`, or in a function".into(),
+        ),
+        Stmt::If(_) => ("An `if`".into(), "Choose the value in one expression: `NAME = a if test else b`".into()),
+        Stmt::Delete(_) => ("`del`".into(), format!("{finished}, without what `del` removes")),
+        Stmt::Try(_) => ("A `try`".into(), "Do the work in a function, and call it where its value is used".into()),
+        Stmt::With(_) => ("A `with`".into(), "Do the work in a function, and call it where its value is used".into()),
+        Stmt::Match(_) => ("A `match`".into(), "Do the work in a function, and call it where its value is used".into()),
+        Stmt::Raise(_) => ("`raise`".into(), "Raise it in the function where the problem is found".into()),
+        _ => ("`assert`".into(), "Check it in a test instead (`spidder test`)".into()),
     }
 }
 

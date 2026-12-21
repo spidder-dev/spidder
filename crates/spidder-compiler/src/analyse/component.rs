@@ -129,6 +129,10 @@ impl<'a> Analyser<'a> {
                 }
                 // A docstring or other bare literal is harmless; skip it.
                 Stmt::Expr(expr) if matches!(expr.value.as_ref(), PyExpr::StringLiteral(_)) => {}
+                // `PEOPLE.sort()`: the file's constant, changed in place.
+                Stmt::Expr(expr) if self.constant_changed(&expr.value).is_some() => {
+                    return Err(self.constant_changed(&expr.value).expect("checked"));
+                }
                 other => {
                     return Err(CompileError::new(
                         ErrorKind::UnsupportedStatement { found: stmt_label(other) },

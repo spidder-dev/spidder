@@ -1571,6 +1571,31 @@ fn helper_and_constant_errors() {
     assert!(js.contains("__rt.str(N())"), "{js}");
 }
 
+#[test]
+fn top_level_statements_that_would_never_run_are_errors() {
+    let app = "\n\n@component\ndef E():\n    return p(\", \".join(PEOPLE))\n";
+    // Once these were left out of the build without a word: the page showed
+    // the list unsorted where Python sorts it.
+    rejects(&format!("PEOPLE = [\"b\", \"a\"]\nPEOPLE.sort(){app}"), "`PEOPLE.sort()` at the top of a file is never run", 2);
+    rejects(&format!("PEOPLE = [\"b\", \"a\"]\nPEOPLE.sort(){app}"), "`PEOPLE = sorted([...])`", 2);
+    rejects(&format!("PEOPLE = [\"b\"]\nPEOPLE.append(\"a\"){app}"), "`PEOPLE = [...]`", 2);
+    rejects(&format!("PEOPLE = []\nN = 1\nN += 1{app}"), "`N += ...` at the top of a file", 3);
+    rejects(&format!("PEOPLE = []\nfor x in range(3):\n    PEOPLE = PEOPLE + [x]{app}"), "A `for` loop at the top of a file", 2);
+    rejects(&format!("PEOPLE = []\nif len(PEOPLE) == 0:\n    PEOPLE = [\"a\"]{app}"), "`NAME = a if test else b`", 2);
+    rejects(&format!("PEOPLE = []\nprint(PEOPLE){app}"), "A call on a line of its own at the top of a file", 2);
+    // What plain Python runs and the browser has no use for is still left out.
+    compile(&format!("\"\"\"Docs.\"\"\"\nPEOPLE = []\n...\nif __name__ == \"__main__\":\n    print(PEOPLE){app}")).expect("compiles");
+    compile(&format!("from typing import TYPE_CHECKING\nPEOPLE = []\nif TYPE_CHECKING:\n    pass{app}")).expect("compiles");
+}
+
+#[test]
+fn changing_a_constant_in_a_body_says_to_work_out_a_new_value() {
+    let constant = "PEOPLE = [\"b\", \"a\"]\n\n@component\ndef E():\n";
+    rejects(&format!("{constant}    PEOPLE.sort()\n    return p(\"x\")\n"), "`PEOPLE.sort()` changes `PEOPLE`, a constant of the file", 5);
+    rejects(&format!("{constant}    PEOPLE.sort()\n    return p(\"x\")\n"), "`people = sorted(PEOPLE)`", 5);
+    rejects(&format!("{constant}    PEOPLE.append(\"c\")\n    return p(\"x\")\n"), "`people = PEOPLE + [item]`", 5);
+}
+
 // --- Statements in helpers -------------------------------------------------
 
 /// A helper whose body is `body` (indented four spaces), called by a component.
