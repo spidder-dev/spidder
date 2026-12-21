@@ -54,6 +54,7 @@ impl<'a> Analyser<'a> {
             || self.js_of(call).is_some()
             || self.record_of(call).is_some()
             || self.dataclass_function(call).is_some()
+            || matches!(call.func.as_ref(), PyExpr::Name(name) if self.own_fn(name.id.as_str()).is_some())
     }
 
     /// A helper call's arguments, in parameter order. A trailing argument

@@ -165,6 +165,7 @@ impl<'a> Analyser<'a> {
             | Expr::Index { .. }
             | Expr::Logical { .. }
             | Expr::Helper { .. }
+            | Expr::Own { .. }
             | Expr::Lambda { .. }
             | Expr::Function { .. }
             | Expr::New { .. }

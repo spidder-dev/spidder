@@ -1,0 +1,99 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Component bodies</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // A component body with `if`, loops, `try`, `match`, a name set again and
+  // functions of its own (tests/fixtures/body.py): what it shows, what its
+  // handlers do, and how often each text is written. With `?release`, the
+  // release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "body.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  try {
+    const app = document.getElementById("app");
+    mount(module.Todos, app);
+    await settle();
+    const $ = (selector) => app.querySelector(selector);
+    const text = (selector) => $(selector).textContent;
+    const rows = () => [...app.querySelectorAll(".row")].map((li) => li.textContent);
+    const click = async (name) => {
+      $("." + name).click();
+      await settle();
+    };
+    const type = async (value) => {
+      const field = $(".text");
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await settle();
+    };
+
+    // Count every write to a text, from here on.
+    const watched = ["left", "mood", "total", "first", "open", "owner"];
+    const writes = {};
+    for (const name of watched) {
+      const observer = new MutationObserver((records) => (writes[name] += records.length));
+      writes[name] = 0;
+      observer.observe($("." + name), { characterData: true, childList: true, subtree: true });
+    }
+    const written = async () => {
+      await settle();
+      const counts = { ...writes };
+      for (const name in writes) writes[name] = 0;
+      return counts;
+    };
+
+    check(text(".left") === "2 left", "a loop counts with `+=`, and a lambda of the component's formats it");
+    check(text(".mood") === "2 to go", "`match` picks a case");
+    check(text(".total") === "total 3", "`total += wanted` adds to the value above it");
+    check(text(".first") === "first milk, then 2", "`first, *rest = ...` unpacks");
+    check(text(".open") === "milk, tea", "a loop fills a dict of the body's own with `setdefault(...).append(...)`");
+    check(JSON.stringify(rows()) === JSON.stringify(["milk", "eggs", "tea"]), "a name set again under `if` shows its first value when the test is false");
+
+    await click("hide");
+    check(JSON.stringify(rows()) === JSON.stringify(["milk", "tea"]), "and its new value when the test is true");
+    let counts = await written();
+    check(Object.values(counts).every((n) => n === 0), `hiding done items writes none of the other texts (${JSON.stringify(counts)})`);
+
+    await type("4");
+    check(text(".total") === "total 7", "`try` turns what was typed into a number");
+    counts = await written();
+    check(counts.total === 1 && counts.left === 0 && counts.open === 0, `typing writes the total once and nothing else (${JSON.stringify(counts)})`);
+
+    await type("x4");
+    check(text(".total") === "total 3", "and gives 0 where `int()` raises `ValueError`");
+
+    await type("Bread");
+    await click("add");
+    check(text(".text") === "" && $(".text").value === "", "`def add():` sets state, then empties the field");
+    check(rows().at(-1) === "bread", "`def typed(value):` gets what was typed; `add` reads it");
+    check(text(".left") === "3 left" && text(".mood") === "3 to go", "the loop and the `match` work again from the new list");
+    counts = await written();
+    check(counts.left === 1 && counts.mood === 1 && counts.first === 1 && counts.owner === 0, `adding writes the count, the mood and the rest's length once each, and not the owner (${JSON.stringify(counts)})`);
+
+    await click("toggle");
+    check(text(".left") === "2 left" && text(".open") === "tea, bread", "`def toggle(i):` changes its own copy of the list, then sets it");
+
+    await click("rename");
+    check(text(".owner") === "ADA", "a lambda of the component's is passed to a child as its callback");
+
+    await type("");
+    await click("add");
+    check(text(".total") === "total 4", "`return` in a handler leaves it early: nothing is added for an empty field");
+  } catch (error) {
+    check(false, `threw ${error.name}: ${error.message}`);
+  }
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

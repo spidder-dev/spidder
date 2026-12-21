@@ -82,6 +82,10 @@ pub enum Expr {
     /// A call to a helper function defined at the top of a file:
     /// `money(total)`. `None` is an argument left to its default.
     Helper { name: String, args: Vec<Option<Expr>> },
+    /// A call to a function a component defined in its body, `fmt(total)`,
+    /// or to one of its blocks. It may read the component's values, so it
+    /// counts as reading what it is named: never written only once.
+    Own { name: String, args: Vec<Option<Expr>> },
     /// A call to a supported builtin, e.g. `len(items)`.
     Builtin { func: Builtin, arg: Box<Expr> },
     /// `item in container`.
@@ -167,7 +171,7 @@ impl Expr {
                 found.extend([start, stop, step].into_iter().flatten().map(|part| &mut **part));
                 found
             }
-            Expr::Helper { args, .. } => args.iter_mut().flatten().collect(),
+            Expr::Helper { args, .. } | Expr::Own { args, .. } => args.iter_mut().flatten().collect(),
             Expr::Cond { test, then, otherwise } => vec![test, then, otherwise],
             Expr::Dict(entries) => entries
                 .iter_mut()
@@ -237,7 +241,7 @@ impl Expr {
                 found.extend([start, stop, step].into_iter().flatten().map(|part| &**part));
                 found
             }
-            Expr::Helper { args, .. } => args.iter().flatten().collect(),
+            Expr::Helper { args, .. } | Expr::Own { args, .. } => args.iter().flatten().collect(),
             Expr::Cond { test, then, otherwise } => vec![test, then, otherwise],
             Expr::Dict(entries) => entries
                 .iter()
@@ -327,6 +331,15 @@ impl Expr {
             Expr::Neg(inner) | Expr::Format { value: inner, .. } => inner.collect_deps(found),
             Expr::Call { args, .. } => {
                 for arg in args {
+                    arg.collect_deps(found);
+                }
+            }
+            // A function of the component's own may read any of its values.
+            Expr::Own { name, args } => {
+                if !found.iter().any(|existing| existing == name) {
+                    found.push(name.clone());
+                }
+                for arg in args.iter().flatten() {
                     arg.collect_deps(found);
                 }
             }

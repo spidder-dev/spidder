@@ -37,6 +37,11 @@ impl<'a> Analyser<'a> {
         let read = Expr::VarRead(subject.clone());
 
         let mut cases = Vec::new();
+        // Where the cases meet after the `match`: each case's end, and the
+        // start too unless the last case matches anything.
+        let catches_all =
+            stmt.cases.last().is_some_and(|case| case.guard.is_none() && irrefutable(&case.pattern));
+        let mut after: Option<Flow> = (!catches_all).then(|| flow.clone());
         for (index, case) in stmt.cases.iter().enumerate() {
             // As Python: a case that matches anything leaves the rest unreachable.
             if case.guard.is_none() && irrefutable(&case.pattern) && index + 1 < stmt.cases.len() {
@@ -56,7 +61,14 @@ impl<'a> Analyser<'a> {
                 checks.push(self.test(guard, body, &inside)?);
             }
             let statements = self.block(&case.body, body, &mut inside)?;
+            after = Some(match after {
+                Some(other) => Flow::join(other, inside),
+                None => inside,
+            });
             cases.push((all(checks), statements));
+        }
+        if let Some(after) = after {
+            *flow = after;
         }
         // The last case first, each earlier one an `if` with the rest as its `else`.
         let mut chain: Vec<Statement> = Vec::new();

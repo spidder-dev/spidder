@@ -161,6 +161,18 @@ impl<'a> Analyser<'a> {
                     }
                     Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
                 }
+                // `Editor(on_save=save)`: a function the component defines.
+                PyExpr::Name(name) if self.own_fn(name.id.as_str()).is_some() => {
+                    let own = self.own_fn(name.id.as_str()).expect("checked");
+                    let (least, most) = own.takes();
+                    if let Some(expected) = param.arity.filter(|expected| *expected < least || *expected > most) {
+                        return Err(CompileError::new(
+                            ErrorKind::CallbackArity { name: param.name.clone(), expected, found: most },
+                            offset,
+                        ));
+                    }
+                    Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
+                }
                 // `Button("Reload", on_click=reload)`.
                 PyExpr::Name(name) if self.is_function(name.id.as_str()) => {
                     if let Some(expected) = param.arity.filter(|expected| *expected != 0) {

@@ -5,19 +5,12 @@ use super::*;
 
 pub(super) fn stmt_label(stmt: &Stmt) -> &'static str {
     match stmt {
-        Stmt::If(_) => {
-            "an `if` statement. A component body runs once, so branch in the view \
-             instead: `p(\"Open\") if is_open else p(\"Closed\")`"
-        }
-        Stmt::For(_) => {
-            "a `for` loop. A component body runs once, so render lists in the view \
-             with a comprehension instead: `ul([li(t) for t in todos])`"
-        }
-        Stmt::While(_) => "`while`",
-        Stmt::FunctionDef(_) => "a nested function",
-        Stmt::ClassDef(_) => "a class",
-        Stmt::Assign(_) => "an assignment that is not `state(...)`",
+        Stmt::ClassDef(_) => "a class: define it at the top of the file",
         Stmt::Import(_) | Stmt::ImportFrom(_) => "an import inside a component",
+        Stmt::Expr(_) => {
+            "a call on a line of its own. A component's body works out values: \
+             call this in a handler, or set a name to what it gives"
+        }
         _ => "this statement",
     }
 }
@@ -64,8 +57,9 @@ impl<'a> Analyser<'a> {
                 call.range().start(),
             ));
         }
-        // In a helper there is no setter: a value it did not make is the caller's.
-        if self.in_helper {
+        // In a helper there is no setter: a value it did not make is the
+        // caller's. A component's own function has the component's setters.
+        if self.in_helper && self.own_function.is_none() {
             let copy = match method {
                 "add" | "discard" => format!("mine = set({target})"),
                 "update" | "setdefault" | "popitem" | "subtract" => format!("mine = {{**{target}}}"),

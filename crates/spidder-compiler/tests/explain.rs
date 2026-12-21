@@ -292,3 +292,34 @@ def Users():
     // A name that contains another, `errors` and `error`, is not mistaken for it.
     assert!(json.contains(r#"{"name":"errors","kind":"state","detail":null,"line":5,"column":5,"#), "{json}");
 }
+
+#[test]
+fn a_body_that_sets_names_again_shows_its_python_names() {
+    let source = r#"
+@component
+def App():
+    items, set_items = state([])
+    hide, set_hide = state(False)
+    shown = items
+    if hide:
+        shown = [i for i in items if i]
+    left = 0
+    for i in items:
+        left += 1
+    first, *rest = items
+    def label(i):
+        return f"{i} of {left}"
+    return div(p(f"{left} {first} {rest}"), ul([li(label(i)) for i in shown]))
+"#;
+    let report = explain(source, "app.py").expect("should explain");
+    // No JavaScript names: `shown$2`, `$values3`.
+    assert!(!report.contains('$'), "{report}");
+    let app = section(&report, "App");
+    let at = |line: &str| app.iter().position(|found| *found == line).unwrap_or_else(|| panic!("{line}: {report}"));
+    // What a block reads inside, `hide`, is a wire to what it sets.
+    assert!(app[at("  hide  state, line 5") + 1].starts_with("    → `shown`, computed"), "{report}");
+    // A constant the block sets again from scratch says so.
+    assert_eq!(app[at("  left  computed, line 9") + 1], "    · set again on line 11 before anything reads it", "{report}");
+    // Each value of an unpacking is read from what the right side reads.
+    assert!(app[at("  items  state, line 4")..].iter().any(|line| line.starts_with("    → `rest`, computed")), "{report}");
+}

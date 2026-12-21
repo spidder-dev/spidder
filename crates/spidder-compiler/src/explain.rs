@@ -21,7 +21,7 @@
 use std::fmt::Write as _;
 
 use crate::error::CompileError;
-use crate::ir::{Arg, Builder, Callback, Choice, ComponentIR, Expr, ModuleIR, Node, PropRole};
+use crate::ir::{Arg, Builder, Callback, Choice, ComponentIR, Expr, ModuleIR, Node, PropRole, Statement};
 
 /// Explain every component in `source`: its live values and their wires.
 pub fn explain(source: &str, filename: &str) -> Result<String, CompileError> {
@@ -161,7 +161,11 @@ enum Kind {
 
 /// One live value and where it goes.
 struct Live {
+    /// Its Python name.
     name: String,
+    /// Its name in the JavaScript: a name the body sets again is a new
+    /// value each time, `total$2` after `total`.
+    js: String,
     kind: Kind,
     /// Where it is defined; 0 for nowhere in this file.
     line: usize,
@@ -226,6 +230,11 @@ impl<'a> Explainer<'a> {
             }
         }
         for signal in &component.signals {
+            // What a block works out together, read through the values
+            // it sets.
+            if signal.name.starts_with('$') {
+                continue;
+            }
             if signal.origin == crate::ir::Origin::Shared {
                 live.push(Live::new(&signal.name, Kind::Shared, (0, 0), String::new()));
                 continue;
@@ -238,7 +247,7 @@ impl<'a> Explainer<'a> {
                 crate::ir::Origin::UrlPath | crate::ir::Origin::UrlQuery => "from the URL".to_string(),
                 crate::ir::Origin::Shared => "shared".to_string(),
             };
-            let at = name_in_targets(source, signal.at, &signal.name);
+            let at = name_in_targets(source, signal.at, python_name(&signal.name));
             live.push(Live::new(&signal.name, Kind::State, place(source, at), detail));
         }
         Self { source, component, live, static_elements: 0, static_texts: 0 }
@@ -274,9 +283,10 @@ impl<'a> Explainer<'a> {
         }
         // A computed value is a wire from what it reads.
         for signal in &self.component.signals {
-            if signal.origin == crate::ir::Origin::Computed {
-                let at = self.place(signal.at);
-                self.wire(&signal.initial, format!("`{}`, computed", signal.name), at, &Context::default());
+            if signal.origin == crate::ir::Origin::Computed && !signal.name.starts_with('$') {
+                let name = python_name(&signal.name);
+                let at = self.place(name_in_targets(self.source, signal.at, name));
+                self.wire(&signal.initial, format!("`{name}`, computed"), at, &Context::default());
             }
         }
         self.node(&self.component.root, &Context::default());
@@ -301,12 +311,41 @@ impl<'a> Explainer<'a> {
         }
         self.live
             .iter()
-            .position(|live| live.name == name && matches!(live.kind, Kind::Prop | Kind::State | Kind::Shared))
+            .position(|live| live.js == name && matches!(live.kind, Kind::Prop | Kind::State | Kind::Shared))
+    }
+
+    /// The values `expr` reads: through the functions the component
+    /// defines (its blocks among them), and what a block works out
+    /// together.
+    fn reads(&self, expr: &Expr) -> Vec<String> {
+        let mut found = Vec::new();
+        self.collect_reads(expr, &mut found, &mut Vec::new());
+        found
+    }
+
+    fn collect_reads(&self, expr: &Expr, found: &mut Vec<String>, seen: &mut Vec<String>) {
+        for name in expr.dependencies() {
+            if seen.contains(&name) {
+                continue;
+            }
+            if let Some(signal) = self.component.signals.iter().find(|signal| signal.name == name && name.starts_with('$')) {
+                seen.push(name);
+                self.collect_reads(&signal.initial, found, seen);
+            } else if let Some(function) = self.component.functions.iter().find(|function| function.name == name) {
+                seen.push(name);
+                let defaults = function.params.iter().filter_map(|(_, default)| default.as_ref());
+                for inner in Statement::exprs(&function.body).into_iter().chain(defaults) {
+                    self.collect_reads(inner, found, seen);
+                }
+            } else if !found.contains(&name) {
+                found.push(name);
+            }
+        }
     }
 
     /// Record a wire from every live value `expr` reads.
     fn wire(&mut self, expr: &Expr, target: String, (line, column): (usize, usize), context: &Context) {
-        for name in expr.dependencies() {
+        for name in self.reads(expr) {
             if let Some(index) = self.resolve(&name, context) {
                 self.live[index].wires.push(Wire {
                     target: target.clone(),
@@ -319,20 +358,26 @@ impl<'a> Explainer<'a> {
     }
 
     fn handler_reads(&mut self, callback: &Callback, context: &Context) {
-        let Callback::Lambda { params, action, .. } = callback else { return };
-        let args: Vec<&Expr> = action.exprs();
-        let mut read = Vec::new();
-        for arg in args {
-            for name in arg.dependencies() {
-                // A lambda's own parameters shadow everything else.
-                if params.contains(&name) {
-                    continue;
-                }
-                if let Some(index) = self.resolve(&name, context)
-                    && !read.contains(&index) {
-                        read.push(index);
-                    }
+        let (params, names) = match callback {
+            Callback::Lambda { params, action, .. } => {
+                (params.as_slice(), action.exprs().into_iter().flat_map(|arg| self.reads(arg)).collect::<Vec<_>>())
             }
+            // A function the component defines reads when it is called.
+            Callback::Forward(name) if self.component.functions.iter().any(|function| &function.name == name) => {
+                (&[][..], self.reads(&Expr::Own { name: name.clone(), args: Vec::new() }))
+            }
+            _ => return,
+        };
+        let mut read = Vec::new();
+        for name in names {
+            // A lambda's own parameters shadow everything else.
+            if params.contains(&name) {
+                continue;
+            }
+            if let Some(index) = self.resolve(&name, context)
+                && !read.contains(&index) {
+                    read.push(index);
+                }
         }
         for index in read {
             self.live[index].handler_reads += 1;
@@ -523,7 +568,7 @@ fn describe(node: &Node) -> String {
 
 impl Live {
     fn new(name: &str, kind: Kind, (line, column): (usize, usize), detail: String) -> Self {
-        Self { name: name.to_string(), kind, line, column, detail, wires: Vec::new(), handler_reads: 0 }
+        Self { name: python_name(name).to_string(), js: name.to_string(), kind, line, column, detail, wires: Vec::new(), handler_reads: 0 }
     }
 
     /// Its kind, as `spidder explain --json` names it.
@@ -581,7 +626,16 @@ impl Report {
                 let context = wire.context.as_deref().map(|note| format!("  ({note})")).unwrap_or_default();
                 let _ = writeln!(out, "    → {:<40} {place}{context}", wire.target);
             }
-            if live.wires.is_empty() {
+            // A value the body sets again before anything reads it.
+            let again = self.live.iter().find(|later| {
+                later.name == live.name && later.js != live.js && later.kind == Kind::State && later.line > live.line
+            });
+            if live.wires.is_empty()
+                && live.handler_reads == 0
+                && let Some(later) = again
+            {
+                let _ = writeln!(out, "    · set again on line {} before anything reads it", later.line);
+            } else if live.wires.is_empty() {
                 let reason = match (live.handler_reads, live.kind) {
                     (0, Kind::Prop) => "not used",
                     (0, _) => "never read",
@@ -616,6 +670,14 @@ fn static_summary(elements: usize, texts: usize) -> String {
         plural(elements, "element", "elements"),
         plural(texts, "node", "nodes"),
     )
+}
+
+/// The Python name of a value the body sets again: `total` for `total$2`.
+fn python_name(js: &str) -> &str {
+    match js.split_once('$') {
+        Some((python, _)) if !python.is_empty() => python,
+        _ => js,
+    }
 }
 
 fn plural<'w>(count: usize, one: &'w str, many: &'w str) -> &'w str {

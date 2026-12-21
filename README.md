@@ -177,13 +177,10 @@ Only the condition's *truthiness* is tracked: when `count` goes from 3 to 4,
 `count >= 3` stays true and the branch is left alone. A hidden branch is never
 built. A removed branch's effects are disposed, so they stop updating.
 
-A statement-level `if` is rejected, because a component body runs only once:
-
-```
-error: statement not supported in a component body: an `if` statement. A component
-body runs once, so branch in the view instead: `p("Open") if is_open else p("Closed")`
-  --> panel.py:4:5
-```
+An `if` statement in the body works out a value (see
+[the component body](#the-component-body)); what is shown is chosen in the
+view, so a `return` under an `if` is an error that says to write
+`return p("Loading...") if loading else ul(...)`.
 
 ## Lists
 
@@ -361,6 +358,23 @@ A setter can be passed directly when the event gives a value:
 `on_input=set_text` is `lambda t: set_text(t)`. A tuple runs several calls
 in order, and `... if test else ...` picks one. Submitting a form never
 reloads the page.
+
+A handler that does more is a function of the component's own, defined in
+its body and passed by name, to an element or a child's callback prop:
+
+```python
+def add():
+    if not text.strip():
+        return
+    set_todos(todos + [text.strip()])
+    set_text("")
+
+form(on_submit=add, children=[input(value=text, on_input=set_text), button("Add")])
+```
+
+It is plain Python, as a [helper](#everyday-python) is, that may also call
+setters, callback props, request functions, `navigate` and `focus`, and the
+component's other functions. It reads what is current when it runs.
 
 ### Ids and keyboard focus
 
@@ -546,6 +560,35 @@ is run in CPython and compiled by spidder, and the answers must match, errors
 included (`tests/helpers.mjs`). One difference from Python: JavaScript has
 one number type, so a whole-valued float shows as `4`, not `4.0`; format it
 (`f"{x:.1f}"`) when the decimal point matters.
+
+### The component body
+
+The body may work a value out step by step, as a helper does: `+=`, a name
+set again, `if`, `for` and `while`, `try`, `match`, unpacking, and
+changes to a list or dict it made itself.
+
+```python
+shown = todos
+if hide_done:
+    shown = [t for t in todos if not t["done"]]
+left = 0
+for t in todos:
+    if not t["done"]:
+        left += 1
+first, *rest = names
+label = lambda n: f"{n} left"     # a function of its own, for the view
+return div(p(label(left)), ul([li(t["text"]) for t in shown]))
+```
+
+Each block is one computed value for the names it sets, worked out again
+when what it reads changes; the view reads the latest. The body still runs
+once, and the rules that keep it a description of the page stay:
+
+- State is changed in handlers, never in the body: `count += 1` there is an
+  error that says to call `set_count`.
+- A name the view reads must be set on every path through a block: give it
+  a value before the block.
+- A function that changes state is called from a handler, not the view.
 
 ### Dict keys
 
@@ -1885,8 +1928,9 @@ list, dict and set comprehensions and generator expressions with several
 their keyword arguments and `key=` functions), `str.format()` and most
 string, list and dict methods, `import math`, `random`, `json` and `datetime`, `Counter` and `defaultdict`, `itertools` and `functools.reduce`, `statistics` and `string`, `re`, `@dataclass` records (fields, defaults, `replace`
 and `asdict`), classes (methods, properties, one base class, dunder methods, `Enum`,
-`TypedDict` and error classes), computed values,
-constants, helper functions with
+`TypedDict` and error classes), computed values (worked out with `+=`,
+`if`, loops, `try` and `match` too), functions a component defines for its
+handlers and its view, constants, helper functions with
 `if`, loops, `try`/`except`, `match`, generators, `*args`/`**kwargs`,
 functions inside functions and changes to their own lists and dicts,
 conditional rendering, keyed lists, dynamic attributes, components with

@@ -79,6 +79,14 @@ const DICT_CHANGES: &[(&str, usize, usize)] = &[
 const SET_CHANGES: &[(&str, usize, usize)] =
     &[("add", 1, 1), ("discard", 1, 1), ("remove", 1, 1), ("update", 1, 1), ("clear", 0, 0)];
 
+/// A component block, read: its locals, its statements, and the names
+/// certainly set at its end.
+pub(super) struct BlockRead {
+    pub(super) locals: Vec<String>,
+    pub(super) statements: Vec<Statement>,
+    pub(super) certain: BTreeSet<String>,
+}
+
 /// What is known about the body being read.
 pub(super) struct Body {
     /// Every name the body assigns: its local variables.
@@ -110,7 +118,7 @@ pub(super) struct Flow {
 impl Flow {
     /// Where two paths meet: a name is certainly set if it is set on every
     /// path that can reach here.
-    fn join(a: Flow, b: Flow) -> Flow {
+    pub(super) fn join(a: Flow, b: Flow) -> Flow {
         match (a.reachable, b.reachable) {
             (true, false) | (false, false) => a,
             (false, true) => b,
@@ -220,6 +228,53 @@ impl<'a> Analyser<'a> {
             _ => self.block(&func.body, &mut body, &mut flow)?,
         };
         Ok((body.locals, statements))
+    }
+
+    /// A block of a component's body (an `if`, a loop, a `try`, ...) read
+    /// as a function's statements. `locals` are the names it sets or
+    /// changes; `inputs` those of them that hold a value coming in (the
+    /// block's parameters), each with what it is when the block may change
+    /// it (a copy, then). Returns its locals (with any the reading added,
+    /// such as a `match`'s subject), its statements, and the names certainly
+    /// set at the end.
+    pub(super) fn component_block(
+        &self,
+        stmts: &[Stmt],
+        locals: &[String],
+        inputs: &[(String, Expr, Option<Made>)],
+    ) -> Result<BlockRead, CompileError> {
+        let mut inner = self.clone();
+        inner.in_block = true;
+        for name in locals {
+            inner.locals.push((name.clone(), LocalKind::Value));
+        }
+        inner.assignable = inner.locals.len();
+        let makes = |call: &ast::ExprCall| {
+            if inner.library_function(call).is_some_and(|function| function.runtime.starts_with("pyCol"))
+                || (matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "dict")
+                    && !inner.builtin_yields("dict"))
+            {
+                return Some(Made::Dict);
+            }
+            inner.made_by_class(call)
+        };
+        let mut assigned = Vec::new();
+        bound_names(stmts, &mut assigned);
+        let mut made = made_here(stmts, locals, &makes);
+        // A value it only changes is its own copy.
+        for (name, _, input) in inputs {
+            if let Some(input) = input
+                && !assigned.contains(name)
+            {
+                made.insert(name.clone(), *input);
+            }
+        }
+        let deep = deep_owned(stmts, &made);
+        inner.owned = made.iter().map(|(name, made)| (name.clone(), *made)).collect();
+        let mut body = Body { locals: locals.to_vec(), made, deep, loops: Vec::new(), labels: 0, excepts: 0, test: false };
+        let mut flow = Flow { reachable: true, assigned: inputs.iter().map(|(name, _, _)| name.clone()).collect() };
+        let statements = inner.block(stmts, &mut body, &mut flow)?;
+        Ok(BlockRead { locals: body.locals, statements, certain: flow.assigned })
     }
 
     pub(super) fn block(&self, stmts: &[Stmt], body: &mut Body, flow: &mut Flow) -> Result<Vec<Statement>, CompileError> {
@@ -520,6 +575,18 @@ impl<'a> Analyser<'a> {
             ))
         };
         let PyExpr::Call(call) = line else { return drops() };
+        // In a function the component defines, `set_count(0)` and the other
+        // calls a handler makes; never in a block, which works out values.
+        if (self.own_function.is_some() || self.in_block) && self.acts(call) {
+            let Some(function) = &self.own_function else {
+                return Err(CompileError::new(ErrorKind::ActionInBody, at));
+            };
+            return Ok(Statement::Action(self.action(function, line, at)?));
+        }
+        // `fmt(x)` on a line of its own: a function the component defines.
+        if matches!(call.func.as_ref(), PyExpr::Name(name) if self.own_fn(name.id.as_str()).is_some()) {
+            return Ok(Statement::Call(self.value(line, body, flow)?));
+        }
         // A JavaScript function, called for what it does; in a test, the test
         // runtime: `click(button)`, or `screen.find(...)` to say it is there.
         if self.js_of(call).is_some() || self.is_testing_call(line) {
@@ -1168,7 +1235,7 @@ fn names(elts: &[PyExpr]) -> Option<Vec<String>> {
 
 /// Every name the statements assign, in order of first appearance: the
 /// function's local variables, as Python decides them.
-fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
+pub(super) fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
     fn add(name: &str, out: &mut Vec<String>) {
         if !out.iter().any(|known| known == name) {
             out.push(name.to_string());
@@ -1366,7 +1433,7 @@ pub(super) fn pattern_names(pattern: &ast::Pattern, out: &mut Vec<String>) {
 
 /// The names `:=` sets anywhere in the statements, a comprehension's
 /// included, as Python decides: they are the function's locals too.
-fn walrus_names(stmts: &[Stmt], out: &mut Vec<String>) {
+pub(super) fn walrus_names(stmts: &[Stmt], out: &mut Vec<String>) {
     use ruff_python_ast::visitor::{self, Visitor};
     struct Walrus<'o>(&'o mut Vec<String>);
     impl<'a> Visitor<'a> for Walrus<'_> {
@@ -1397,7 +1464,7 @@ fn walrus_names(stmts: &[Stmt], out: &mut Vec<String>) {
 
 /// The locals every assignment of which makes a new list, or a new dict:
 /// the values the function owns, and may change in place.
-fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCall) -> Option<Made>) -> BTreeMap<String, Made> {
+pub(super) fn made_here(stmts: &[Stmt], locals: &[String], makes_dict: &dyn Fn(&ast::ExprCall) -> Option<Made>) -> BTreeMap<String, Made> {
     let mut seen: BTreeMap<String, Option<Made>> = BTreeMap::new();
     fn note(name: &str, made: Option<Made>, seen: &mut BTreeMap<String, Option<Made>>) {
         let entry = seen.entry(name.to_string()).or_insert(made);
@@ -1511,7 +1578,7 @@ fn collect_names(target: &PyExpr, found: &mut Vec<String>) {
 /// empty, or of new values (`{}`, `{"a": []}`, `defaultdict(list)`), and
 /// every value later put in it is new or one of its own lists, dicts or
 /// sets. A value in one of them is the function's own, so it may change.
-fn deep_owned(stmts: &[Stmt], made: &BTreeMap<String, Made>) -> BTreeSet<String> {
+pub(super) fn deep_owned(stmts: &[Stmt], made: &BTreeMap<String, Made>) -> BTreeSet<String> {
     use ruff_python_ast::visitor::{self, Visitor};
     let own = |value: &PyExpr| -> bool {
         match value {
