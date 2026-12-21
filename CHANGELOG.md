@@ -4,6 +4,126 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.19.0
+
+Much more of Python compiles: classes, `match`, generators,
+comprehensions of every kind, dict keys that are not strs, blocks and
+functions in a component's body, and seven more standard-library modules.
+There is a new `spidder deploy` command, and the built-in `spidder.ui` comes
+from spidder-ui 0.6.0.
+
+Three changes can make an app that works today behave differently, as
+Python would: a missing literal key or position now raises, a whole float
+shows its `.0`, and dict keys keep their type. **Changed** below says what
+to write instead. Release bundles grow by 55 B to 0.9 KB gzipped.
+
+### Added
+
+- **HTML and SVG** (#134):
+  - Elements: `details`, `summary`, `figure`, `blockquote`, `dl`/`dt`/`dd`,
+    `br`, `mark`, `time`, `progress`, `meter`, `picture` and more.
+  - SVG shapes for charts: `g`, `rect`, `line`, `polyline`, `polygon`,
+    `ellipse`, `text`, gradients and `clip_path`.
+  - Attributes for forms on phones (`inputmode`, `enterkeyhint`, `pattern`),
+    media (`controls`, `muted`, `playsinline`), images (`srcset`,
+    `loading`), frames (`sandbox`, `allow`) and any element (`hidden`,
+    `draggable`, `contenteditable`, `lang`).
+  - A new element name such as `text` or `title` gives way to a helper,
+    constant or import the app already has by that name.
+- **Expressions** (#138): generator expressions (made into a list at once),
+  dict comprehensions, several `for` clauses, nested and starred unpacking
+  (`first, *rest = xs`), spreads (`[*a, *b]`), `:=` in a helper, and a list
+  of children joined with `+`.
+- **Builtins and methods** (#140):
+  - `divmod`, `pow` (with a modulus), `chr`, `ord`, `hex`, `oct`, `bin`,
+    `repr`, `format`, `dict` and `print`, which writes to the console.
+  - `key=` and `default=` on `min`, `max` and `sorted`, and keyword
+    arguments on `round`, `sum`, `enumerate` and `split`.
+  - 23 more `str` methods, `str.format()`, and `index`, `count`, `copy`,
+    `sort`, `reverse`, `setdefault` and `popitem` on lists and dicts.
+- **Statements in helper functions** (#142): a loop's `else`, `assert`,
+  `match` (values, sequences, mappings, class patterns, `|`, guards),
+  `*args`/`**kwargs`/`/`, generators with `yield`, `iter()` and `next()`,
+  nested functions with `nonlocal`, `global`, `with suppress(...)`, and
+  `try` with `else` and `finally`.
+- **Classes** (#144): methods, `@property`, `@staticmethod`,
+  `@classmethod`, one base class with `super()`, `ABC`, dunder methods,
+  dataclasses with methods, `order=True` and `frozen=True`, `Enum`,
+  `TypedDict`, and error classes that `except` catches by their base.
+- **Dict keys that are not strs** (#146): ints, floats, bools, `None`,
+  tuples, dates, enum members and frozen records, with Python's rules
+  (`1`, `1.0` and `True` are one key), in every dict operation, `Counter`,
+  `defaultdict`, `json.dumps()` and `dict.fromkeys()`.
+- **A component's body** (#148) can set a name again, use `+=`, run `if`,
+  `for`, `while`, `try` and `match` blocks, and define its own functions
+  with `def`. A function that changes state is a handler; the others can
+  be called in the view.
+- **Standard library** (#150): `time`, `uuid`, `zoneinfo`,
+  `collections.deque`, `namedtuple` and `typing.NamedTuple`,
+  `statistics.NormalDist`, and `functools.partial`. `datetime` gains
+  `fold` and `dst()`.
+- **`spidder deploy`** (#152) builds the app and puts it online: on GitHub
+  Pages, by pushing the `gh-pages` branch with git, or on Netlify, Vercel,
+  Cloudflare Pages or Surge through their own tools. spidder holds no
+  sign-in.
+- **Packages** (#152): `from widgets import Stat` reads
+  `widgets/__init__.py`, and a name can be imported through any number of
+  files.
+- **`read_text(file)`** (#152) reads a picked file's text, as
+  `text, reading, error = read_text(file)`, with Python's decoding rules.
+- **`retries=` and `optimistic=`** (#152) on `fetch`, `post`, `put`,
+  `patch` and `delete`: retry network failures and busy servers with a
+  growing wait, and show a change before the server answers, putting it
+  back if the request fails.
+- **`spidder.ui` from spidder-ui 0.6.0** (#155): `TextField` takes `id=`,
+  so `focus()` can reach it, plus `autocomplete=` and `on_blur=`. Its
+  [changelog](https://github.com/spidder-dev/components/blob/main/CHANGELOG.md#060)
+  has the details.
+
+### Changed
+
+- **`d["missing"]` raises `KeyError`** when the key is written as a literal.
+  It used to give `None`. Write `d.get("missing")` for a key that may not
+  be there. `d["constructor"]` and `d["toString"]` raise too; they used to
+  give JavaScript's own functions (#154).
+- **`xs[5]` raises `IndexError`** when the position is written as a literal
+  and the list is shorter. It used to give `None`. Write
+  `xs[5] if len(xs) > 5 else None` where the list may be short (#154).
+- **A whole float shows its `.0`** wherever the compiler can tell the value
+  is a float: `8 / 2` shows `4.0`, as in Python. It used to show `4`.
+  Write `8 // 2` or `int(...)` for an int. A parameter, a fetched value or
+  a float inside a list still shows as an int, as before; the README's
+  known gaps list where (#154).
+- **Dict keys keep their type.** `Counter([3, 1, 3])` counts `3` and `1`,
+  not `"3"` and `"1"`, and `1 in {"1": x}` is `False`. Write `str(key)`
+  where the code relied on keys becoming strs (#146).
+- **`spidder build` removes the files it wrote last time** before it
+  writes new ones, once the app has compiled. It never removes a file it
+  didn't write, such as a `CNAME` (#152).
+- **`import widgets`, `from widgets import stat` and `from . import stat`**
+  are errors that name the import to write. They used to compile and fail
+  at the first use (#152).
+- **Error messages:** a misspelled attribute is named, with a suggestion
+  (#134); a void element given children says so (#134); a wrong keyword
+  argument lists the ones there are (#140); and an unknown name in a helper
+  says "not defined in this function" (#140).
+- **Release bundles are larger.** Measured on 63 example, fixture and
+  one-component apps, gzipped:
+  - every app grows by about 60 B, for telling a generator from a dict
+    (#142);
+  - an app that reads a literal key or position grows by about 0.3 KB
+    more, for the `KeyError` and `IndexError` checks and their messages
+    (#154);
+  - the largest growth is 914 B (+5.1%), for the records fixture.
+- `pip install spidder` now needs spidder-ui 0.6.0 or newer.
+
+### Fixed
+
+- A `tuple` position out of range raised `list index out of range`, and a
+  list or tuple read with a str said `list indices must be integers, not
+  'str'`. They now give CPython 3.14's messages: `tuple index out of
+  range` and `list indices must be integers or slices, not str` (#154).
+
 ## 0.18.3
 
 Smaller release builds for apps that use dates, five fixes, and the
