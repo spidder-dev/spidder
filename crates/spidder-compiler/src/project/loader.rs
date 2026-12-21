@@ -119,6 +119,20 @@ impl<'a> Loader<'a> {
             } else {
                 self.resolve(&line.module, path).map(|file| self.load(&file))
             };
+            // `from . import stat`: a module, beside this file.
+            if loaded.is_none()
+                && line.module.chars().all(|c| c == '.')
+                && let Some(name) =
+                    line.names.iter().find(|name| self.resolve(&format!("{}{}", line.module, name.name), path).is_some())
+            {
+                self.stack.pop();
+                let problem = format!(
+                    "`{}` is a module, and spidder imports names, not whole modules: import what \
+                     it defines by name, `from {}{} import ...`",
+                    name.name, line.module, name.name
+                );
+                return Err(report(CompileError::new(ErrorKind::ModuleImport { problem }, name.at.into())));
+            }
             let Some(loaded) = loaded else { continue };
             let index = match loaded {
                 Ok(index) => index,
@@ -132,19 +146,64 @@ impl<'a> Loader<'a> {
             }
             let dep = &self.modules[index];
             for name in &line.names {
+                // A name the file imports itself, as a package's
+                // `__init__.py` does, is imported from where it is defined.
+                if let Some(again) = dep.imported.iter().find(|import| import.local == name.name) {
+                    let (_, target) = dep.deps.iter().find(|(spec, _)| *spec == again.module).expect("resolved");
+                    let target = *target;
+                    // Keyed by where its JavaScript goes, which no module
+                    // name written in Python can be.
+                    let key = self.modules[target].out.to_string_lossy().replace('\\', "/");
+                    if !deps.iter().any(|(dep, _)| *dep == key) {
+                        deps.push((key.clone(), target));
+                    }
+                    imported.push(Imported {
+                        module: key,
+                        name: again.name.clone(),
+                        local: name.local.clone(),
+                        signature: again.signature.clone(),
+                    });
+                    continue;
+                }
                 let Some(signature) =
                     dep.analysis.signatures.iter().find(|signature| signature.name() == name.name)
                 else {
+                    // `from widgets import stat`, naming a module of a package.
+                    let submodule = format!("{}{}{}", line.module, if line.module.ends_with('.') { "" } else { "." }, name.name);
+                    if let Some(file) = self.resolve(&submodule, path) {
+                        let defined = self.load(&file).ok().and_then(|index| {
+                            self.modules[index].analysis.signatures.first().map(|signature| signature.name().to_string())
+                        });
+                        self.stack.pop();
+                        let problem = format!(
+                            "`{}` is a module of `{}`, and spidder imports names, not whole modules: \
+                             import what it defines by name, `from {submodule} import {}`",
+                            name.name,
+                            line.module,
+                            defined.as_deref().unwrap_or("...")
+                        );
+                        return Err(report(CompileError::new(ErrorKind::ModuleImport { problem }, name.at.into())));
+                    }
+                    let dep = &self.modules[index];
                     self.stack.pop();
-                    let found: Vec<&str> =
-                        dep.analysis.signatures.iter().map(|signature| signature.name()).collect();
+                    let found: Vec<&str> = dep
+                        .analysis
+                        .signatures
+                        .iter()
+                        .map(|signature| signature.name())
+                        .chain(dep.imported.iter().map(|import| import.local.as_str()))
+                        .collect();
                     let suggestion = crate::error::closest(&name.name, found.iter().copied());
                     return Err(report(
                         CompileError::new(
                             ErrorKind::NoSuchComponent {
                                 module: line.module.clone(),
                                 name: name.name.clone(),
-                                found: found.join(", "),
+                                found: if found.is_empty() {
+                                    "it defines nothing".to_string()
+                                } else {
+                                    format!("it defines: {}", found.join(", "))
+                                },
                             },
                             name.at.into(),
                         )
@@ -160,6 +219,17 @@ impl<'a> Loader<'a> {
             }
         }
         self.stack.pop();
+        // `import widgets`: the whole module, which a file of the project
+        // cannot be imported as.
+        for (module, at) in analyse::whole_module_imports(&source).map_err(report)? {
+            if self.resolve(&module, path).is_some() {
+                let problem = format!(
+                    "`import {module}` imports the whole module, and spidder imports names, not whole \
+                     modules: import what this file uses by name, `from {module} import ...`"
+                );
+                return Err(report(CompileError::new(ErrorKind::ModuleImport { problem }, at.into())));
+            }
+        }
 
         // A test file's `def test_...()` functions are tests.
         let tests = path.file_name().is_some_and(|name| analyse::is_test_file(&name.to_string_lossy()));
@@ -217,16 +287,19 @@ impl<'a> Loader<'a> {
             // `from . import ui` names modules, not components.
             return None;
         }
-        let file_name = format!("{}.py", name.replace('.', "/"));
+        // A package's `__init__.py` comes before a file of the same name, as
+        // in Python.
+        let folder = name.replace('.', "/");
+        let files = [format!("{folder}/__init__.py"), format!("{folder}.py")];
+        let find = |base: &Path| files.iter().map(|file| base.join(file)).find(|file| self.exists(file));
         if level == 0 {
-            return self.search.iter().map(|base| base.join(&file_name)).find(|file| self.exists(file));
+            return self.search.iter().find_map(|base| find(base));
         }
         let mut base = importer.parent().map(Path::to_path_buf).unwrap_or_default();
         for _ in 1..level {
             base = base.parent().map(Path::to_path_buf).unwrap_or_default();
         }
-        let file = base.join(file_name);
-        self.exists(&file).then_some(file)
+        find(&base)
     }
 
     /// Where a file's JavaScript goes, mirroring its place under the root.

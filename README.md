@@ -70,6 +70,7 @@ spidder dev                    # http://127.0.0.1:8000, live reload
 spidder check                  # every error and warning, without building
 spidder test                   # the tests in tests/, in a browser on this machine
 spidder build                  # dist/: index.html, one bundle, Tailwind CSS
+spidder deploy                 # build, then put it online (GitHub Pages by default)
 ```
 
 `spidder new` makes a small project (`app.py`, `components/`, `tests/`,
@@ -83,7 +84,10 @@ in or a counter at 7 stays that way while you change how it looks (see
 [Keeping state when you save](#keeping-state-when-you-save)). It works
 offline: Tailwind's in-browser compiler comes with spidder,
 so the page loads nothing from the internet. `spidder build` writes a folder
-ready for any static host. Its Tailwind CSS is made automatically: the first
+ready for any static host, and removes what its last build wrote there that
+this one does not, so a page you deleted doesn't stay online (it lists what
+it wrote in `dist/.spidder-files`, and leaves any other file in the folder
+alone). Its Tailwind CSS is made automatically: the first
 build downloads Tailwind's standalone program once (checksum-verified, then
 cached), so there is nothing to install, and later builds work offline.
 
@@ -1241,6 +1245,14 @@ slow old answer never overwrites a newer one, leaving the page cancels the
 request, and a URL of `None` fetches nothing yet. Timers stop with their
 component, so neither can leak. See `examples/team.py`.
 
+`retries=3` tries again when the network fails or the server answers 408,
+429, 500, 502, 503 or 504, which say to try later: after 0.5 seconds, then
+1, then 2, or as long as a `Retry-After` header asks (up to 30). `loading`
+stays True meanwhile, and the error is the last attempt's. Any other answer,
+a 404 included, is the answer. `post`, `put`, `patch` and `delete` take it
+too; a server that has received a `post` but failed to answer may then see
+it twice, so give `post` retries only where that is harmless.
+
 ### Sending data
 
 `post`, `put`, `patch` and `delete` give you a function that sends, and the
@@ -1270,6 +1282,22 @@ own `delete(f"/api/todos/{todo['id']}", then=on_changed)`. `fetch` and all
 four take `headers=` (a dict; a header that reads state, such as a sign-in
 token, refetches when it changes) and `credentials=` (`"include"` sends
 cookies to another origin).
+
+**Showing the result before the answer.** `optimistic=` runs as the request
+goes, with the body sent, so the page changes at once. If the request fails,
+is cancelled, or its component leaves the page first, every value it set
+goes back:
+
+```python
+liked, set_liked = state(False)
+like, liking, like_error = put("/api/like", optimistic=lambda on: set_liked(on))
+
+button("Liked" if liked else "Like", on_click=lambda: like(not liked))
+```
+
+A value goes back only while it still holds what `optimistic=` gave it: a
+change made since, such as a reload's answer, is kept. Show `like_error`, so
+a like that did not stick says why.
 
 ### Uploading files
 
@@ -1310,6 +1338,15 @@ div(
   drop zone is on the page a file dropped beside it is refused too.
   `on_dragenter` and `on_dragleave` fire as the drag crosses the element's
   edge, not its children's, so they can switch a highlight on and off.
+- **`read_text(file)`** reads a picked file's contents, as `fetch` reads a
+  URL: `text, reading, error = read_text(files[0] if files else None)` in
+  the component's body. Picking another file reads that one. `text` is
+  None while it reads, for no file, and when the file cannot be read: bytes
+  that are not valid UTF-8 are an error, as in Python. `encoding=` reads
+  another, with Python's names: `"latin-1"`, `"utf-16"`, or `"utf-8-sig"`,
+  which drops the byte-order mark spreadsheet programs put at the start of
+  a CSV (`"utf-8"` keeps it, as Python's does). The file is read in the
+  browser and sent nowhere.
 - `multiple=True` picks several; `accept=` and `capture=` work as in HTML. A
   file input takes no `value=`: only the person can choose its files, so it
   is a compile error.
@@ -1446,6 +1483,24 @@ from .ui import Badge as Label         # relative, renamed
 
 Constants and helper functions import the same way
 (`from lib.money import money, TAX`), and a file may hold only those.
+
+A folder with an `__init__.py` is a package, as in Python. `from widgets
+import Stat` reads `widgets/__init__.py`, which comes before a `widgets.py`
+beside it. What it imports, others can import from it, so it can name what
+the package offers:
+
+```python
+# widgets/__init__.py
+from .stat import Stat
+from .chart import Chart, colours
+
+__all__ = ["Stat", "Chart", "colours"]
+```
+
+Each name still comes from the file that defines it, checked against its
+real signature, and ships once. spidder imports names, not whole modules:
+`import widgets` and `from widgets import stat` (a module) are errors that
+name the import to write instead, `from widgets.stat import Stat`.
 
 `spidder` compiles the file you give it together with every file it imports
 from, and checks each call against the real signature in the other file, so
@@ -1725,6 +1780,34 @@ host = "github"
 GitHub Pages serves `404.html` with the status 404: people see the right
 page, but a search engine sees a missing one. `spidder dev` serves an app
 with pages at every path, always from the root.
+
+### `spidder deploy`
+
+```sh
+spidder deploy                          # GitHub Pages
+spidder deploy --host netlify           # or vercel, cloudflare, surge
+```
+
+builds the app, with the options `spidder build` takes, then puts `dist/`
+online. spidder holds no sign-in of yours:
+
+- **GitHub Pages** is a branch of the app's own repository. The build is
+  committed as the whole of the `gh-pages` branch, on top of what the
+  remote `origin` has there, and pushed with git, which asks for a password
+  if it needs one. Your own branch, index and files are not touched. The
+  folder is worked out from the remote: `you.github.io/notes/` for the
+  repository `notes` (as if built with `--base /notes/`), the root for
+  `you.github.io` or a site with a `CNAME` in `public/`. The first time, set
+  the repository's Pages source to the `gh-pages` branch. A deploy that
+  changes nothing pushes nothing. `--remote` and `--branch` name others.
+- **Netlify, Vercel, Cloudflare Pages and Surge** have their own tools,
+  which you install and sign in to once: spidder runs `netlify deploy --dir
+  dist --prod`, `vercel deploy dist --prod`, `wrangler pages deploy dist
+  --project-name NAME` (the app's folder name, or `--project`), or `surge
+  dist [--domain]`. If the tool is missing, it says how to install it.
+
+`--dry-run` builds and says what it would do. `host`, `project` and
+`domain` can go under `[tool.spidder]` in `pyproject.toml`.
 
 ## Checking an app
 
@@ -2133,11 +2216,13 @@ handlers and its view, constants, helper functions with
 functions inside functions and changes to their own lists and dicts,
 conditional rendering, keyed lists, dynamic attributes, components with
 props, callbacks and `children`, components imported from other files,
-state shared across components (`state()` at the top of a file), calling
+state shared across components (`state()` at the top of a file), packages
+with an `__init__.py`, calling
 JavaScript (`@js` functions and `use=` on elements),
 event values and forms, the `spidder.ui` component library, lifetime
 functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, `post`,
-`put`, `patch` and `delete`, file uploads with progress, pages with `Router` and `navigate`, and `on_*`
+`put`, `patch` and `delete` with retries and optimistic updates, file
+uploads with progress, reading a picked file (`read_text`), pages with `Router` and `navigate`, and `on_*`
 handlers that call setters or callback props.
 
 Anything outside that subset is **rejected with a Python line number**, never

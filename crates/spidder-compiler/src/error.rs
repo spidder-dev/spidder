@@ -333,6 +333,34 @@ pub enum ErrorKind {
     #[error("`credentials=` is \"omit\", \"same-origin\" or \"include\"")]
     RequestCredentials,
 
+    #[error("`retries=` is how many more times to try, a whole number from 0 to 10, e.g. `retries=3`")]
+    RequestRetries,
+
+    #[error(
+        "`optimistic=` takes a function that shows the result before the server answers: \
+         a setter, a callback prop, or a lambda with at most one parameter, which receives \
+         the body sent, e.g. `optimistic=lambda todo: set_todos(todos + [todo])`"
+    )]
+    OptimisticExpected,
+
+    #[error(
+        "`fetch()` does not take `optimistic=`: it changes nothing on the server. \
+         `post`, `put`, `patch` and `delete` take it"
+    )]
+    FetchOptimistic,
+
+    #[error(
+        "`read_text()` gives three values: write \
+         `text, reading, error = read_text(file)`, in a component's body"
+    )]
+    ReadTextBinding,
+
+    #[error(
+        "`read_text()` takes one picked file, and `encoding=` as a string: \
+         `read_text(files[0])`, `read_text(file, encoding=\"utf-8-sig\")`"
+    )]
+    ReadTextArguments,
+
     #[error(
         "`then=` takes a function to run after it succeeds: `reload`, a callback prop, \
          or a lambda with at most one parameter, which receives the answer"
@@ -436,8 +464,11 @@ pub enum ErrorKind {
     #[error("`{name}` {problem}")]
     LibraryValue { name: String, problem: String },
 
-    #[error("`{module}` defines no `{name}` (it defines: {found})")]
+    #[error("`{module}` defines no `{name}` ({found})")]
     NoSuchComponent { module: String, name: String, found: String },
+
+    #[error("{problem}")]
+    ModuleImport { problem: String },
 
     #[error("there are two components named `{name}`")]
     DuplicateComponent { name: String },

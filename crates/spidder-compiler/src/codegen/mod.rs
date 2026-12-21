@@ -95,6 +95,17 @@ fn emit_module(module: &ModuleIR, runtime: &str, path_of: &dyn Fn(&str) -> Strin
     out
 }
 
+/// A sending function's options: those `fetch` takes, and `optimistic=`
+/// with the function that records what it sets, which only an app that
+/// asks ships.
+fn send_options_js(send: &crate::ir::Send) -> Option<String> {
+    let mut fields = option_fields(&send.options);
+    if let Some(optimistic) = &send.optimistic {
+        fields.push(format!("optimistic: {}, recording: __rt.recordSets", callback_js(optimistic)));
+    }
+    (!fields.is_empty()).then(|| format!("{{ {} }}", fields.join(", ")))
+}
+
 /// Emit a constant as a `const`, or a helper as a plain function.
 /// With `keep`, shared state keeps its value when `spidder dev` reloads.
 fn emit_definition(definition: &Definition, export: &str, keep: bool, out: &mut String) {
@@ -412,14 +423,25 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, out: &mut String) 
         out.push_str(&crate::sourcemap::marker(fetch.at));
         // The URL is a getter: read inside an effect, so a change in what it
         // reads fetches again.
-        let call = format!(
-            "__rt.fetchJson(() => {url}, {data}, {loading}, {error}{options})",
-            url = js(&fetch.url),
-            data = js_ident(&fetch.data),
-            loading = js_ident(&fetch.loading),
-            error = js_ident(&fetch.error),
-            options = options_js(&fetch.options).map(|o| format!(", {o}")).unwrap_or_default(),
-        );
+        let call = match &fetch.text {
+            // `read_text(file)`: the file is read again when it changes.
+            Some(encoding) => format!(
+                "__rt.readText(() => {file}, {data}, {loading}, {error}, {encoding})",
+                file = js(&fetch.url),
+                data = js_ident(&fetch.data),
+                loading = js_ident(&fetch.loading),
+                error = js_ident(&fetch.error),
+                encoding = js_string(encoding),
+            ),
+            None => format!(
+                "__rt.fetchJson(() => {url}, {data}, {loading}, {error}{options})",
+                url = js(&fetch.url),
+                data = js_ident(&fetch.data),
+                loading = js_ident(&fetch.loading),
+                error = js_ident(&fetch.error),
+                options = options_js(&fetch.options).map(|o| format!(", {o}")).unwrap_or_default(),
+            ),
+        };
         match &fetch.reload {
             Some(reload) => out.push_str(&format!("  const {} = {call};\n", js_ident(reload))),
             None => out.push_str(&format!("  {call};\n")),
@@ -443,7 +465,7 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, out: &mut String) 
             error = js_ident(&send.error),
             result = send.result.as_deref().map_or("null".to_string(), js_ident),
             then = send.then.as_ref().map_or("null".to_string(), callback_js),
-            options = options_js(&send.options).unwrap_or_else(|| "null".to_string()),
+            options = send_options_js(send).unwrap_or_else(|| "null".to_string()),
         ));
     }
     // `def save(): ...`, `inc = lambda: ...` and the body's blocks: declared,

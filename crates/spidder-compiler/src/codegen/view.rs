@@ -430,6 +430,12 @@ pub(super) fn action_js(action: &Action) -> String {
 /// `{ headers: () => ..., credentials: "include" }`, or `None` when no
 /// option was given. Headers are a getter, read when the request is made.
 pub(super) fn options_js(options: &crate::ir::RequestOptions) -> Option<String> {
+    let fields = option_fields(options);
+    (!fields.is_empty()).then(|| format!("{{ {} }}", fields.join(", ")))
+}
+
+/// The fields of `options_js`'s object.
+pub(super) fn option_fields(options: &crate::ir::RequestOptions) -> Vec<String> {
     let mut fields = Vec::new();
     if let Some(headers) = &options.headers {
         fields.push(format!("headers: () => {}", js(headers)));
@@ -437,7 +443,12 @@ pub(super) fn options_js(options: &crate::ir::RequestOptions) -> Option<String> 
     if let Some(credentials) = &options.credentials {
         fields.push(format!("credentials: {}", js_string(credentials)));
     }
-    (!fields.is_empty()).then(|| format!("{{ {} }}", fields.join(", ")))
+    // The function that retries comes with the count, so only an app that
+    // retries ships it.
+    if let Some(retries) = &options.retries {
+        fields.push(format!("retries: () => {}, retrying: __rt.retrying", js(retries)));
+    }
+    fields
 }
 
 /// `code`, run later than the line around it (a handler's body, say), marked

@@ -111,6 +111,7 @@ def fetch(
     url: Optional[str],
     headers: Optional[dict] = None,
     credentials: Optional[str] = None,
+    retries: int = 0,
 ) -> tuple[Any, bool, Optional[str]]:
     """Fetch ``url`` and unpack what comes back::
 
@@ -130,6 +131,10 @@ def fetch(
     sign-in token would, a change fetches again. ``credentials`` is
     ``"omit"``, ``"same-origin"`` or ``"include"`` (send cookies to another
     origin).
+
+    ``retries`` tries again, up to that many more times, when the network
+    fails or the server answers 408, 429, 500, 502, 503 or 504: after 0.5
+    seconds, then 1, 2..., or as long as a ``Retry-After`` header asks.
     """
     raise _declaration_only("fetch")
 
@@ -166,8 +171,16 @@ _SEND_DOC = """Declare a request that sends data, and unpack what follows it::
     ``then`` runs after it succeeds: ``reload`` to refresh a list, a callback
     prop, or a lambda that receives the answer. The URL is read when the
     function is called, so a list row can declare
-    ``{name}(f"/api/todos/{{todo['id']}}")``. ``headers`` and ``credentials``
-    work as for ``fetch``. Leaving the page cancels a request still out.
+    ``{name}(f"/api/todos/{{todo['id']}}")``. ``headers``, ``credentials``
+    and ``retries`` work as for ``fetch``. Leaving the page cancels a request
+    still out.
+
+    ``optimistic`` runs as the request goes, with the body, to show its
+    result at once. If the request fails, is cancelled or its component
+    leaves the page, each value it set goes back, unless something has
+    changed it since::
+
+        like, liking, error = put("/api/like", optimistic=lambda on: set_liked(on))
     """
 
 
@@ -191,6 +204,8 @@ def _sender(name: str):
         then: Optional[Callable[..., Any]] = None,
         headers: Optional[dict] = None,
         credentials: Optional[str] = None,
+        retries: int = 0,
+        optimistic: Optional[Callable[..., Any]] = None,
     ) -> tuple[Sending, bool, Optional[str]]:
         raise _declaration_only(name)
 
@@ -223,6 +238,23 @@ def preview(file: Optional[dict]) -> Optional[str]:
     when the component leaves the page. ``preview(None)`` is ``None``.
     """
     raise _declaration_only("preview")
+
+
+def read_text(file: Optional[dict], encoding: str = "utf-8") -> tuple[Optional[str], bool, Optional[str]]:
+    """Read a picked file's contents, in a component's body::
+
+        files, set_files = state([])
+        text, reading, error = read_text(files[0] if files else None)
+        input(type="file", accept=".csv", on_change=lambda picked: set_files(picked))
+
+    It works as ``fetch`` does: picking another file reads that one.
+    ``text`` is ``None`` while the file is read, for ``None``, and when the
+    file cannot be read; ``error`` then says why. The bytes are decoded as
+    Python decodes them, with ``encoding``: ``"utf-8-sig"`` drops the
+    byte-order mark spreadsheet programs write, which ``"utf-8"`` keeps.
+    The file is read in the browser and sent nowhere.
+    """
+    raise _declaration_only("read_text")
 
 
 def merge_classes(ours: str, yours: str = "") -> str:

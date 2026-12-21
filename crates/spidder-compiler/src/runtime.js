@@ -1287,7 +1287,9 @@ export function fetchJson(url, data, loading, error, options) {
     controller = new AbortController();
     loading.set(true);
     error.set(null);
-    fetch(target, requestInit(null, options, controller.signal))
+    const init = requestInit(null, options, controller.signal);
+    const attempt = () => fetch(target, init);
+    (options && options.retrying ? options.retrying(attempt, options, init.signal) : attempt())
       .then(readResponse)
       .then((value) => {
         if (request !== latest) return;
@@ -1338,22 +1340,31 @@ export function send(method, url, pending, error, result, then, options, progres
   // Which request is the current one: an answer that arrives after its
   // request was cancelled is ignored.
   let latest = 0;
+  // Puts back what `optimistic=` set for the request still out, if it
+  // does not succeed: it fails, is cancelled, or the component leaves.
+  let undo = null;
   const alive = lifetime(() => {
     if (controller) controller.abort();
+    if (undo) undo();
   });
   const fn = (body) => {
     if (!alive() || untrack(() => pending.get())) return;
+    // Shown before the request goes; an error in it sends nothing.
+    undo = options && options.recording ? options.recording(() => options.optimistic(body)) : null;
     const request = ++latest;
     controller = new AbortController();
     pending.set(true);
     error.set(null);
     if (progress) progress.set(0);
     const init = requestInit({ method, body }, options, controller.signal);
-    (transport ? transport(untrack(url), init, progress) : fetch(untrack(url), init))
+    const address = untrack(url);
+    const attempt = () => (transport ? transport(address, init, progress) : fetch(address, init));
+    (options && options.retrying ? options.retrying(attempt, options, init.signal) : attempt())
       .then(readResponse)
       .then((value) => {
         if (!alive() || request !== latest) return;
         controller = null;
+        undo = null;
         if (result) result.set(value);
         if (progress) progress.set(100);
         pending.set(false);
@@ -1362,6 +1373,7 @@ export function send(method, url, pending, error, result, then, options, progres
       .catch((failure) => {
         if (!alive() || request !== latest || failure.name === "AbortError") return;
         controller = null;
+        if (undo) undo();
         error.set(String(failure.message || failure));
         pending.set(false);
       });
@@ -1371,10 +1383,49 @@ export function send(method, url, pending, error, result, then, options, progres
     latest++;
     controller.abort();
     controller = null;
+    if (undo) undo();
     if (progress) progress.set(0);
     pending.set(false);
   };
   return fn;
+}
+
+/**
+ * Run `fn`, a sending function's `optimistic=`, and return a function that
+ * puts back each value it set. Each goes back only while it still holds
+ * what `fn` gave it, so a newer change, such as a reload's answer, stays.
+ * `fn` sets values with setters, which call `Signal.set`: it is watched for
+ * as long as `fn` runs, and effects run later, so only what `fn` itself
+ * sets is recorded. If `fn` raises, what it set goes back at once.
+ */
+export function recordSets(fn) {
+  const before = new Map();
+  const set = Signal.prototype.set;
+  Signal.prototype.set = function (next) {
+    if (!before.has(this)) before.set(this, this.value);
+    set.call(this, next);
+  };
+  const putBack = (after) => {
+    for (const [signal, value] of before) {
+      if (!after || Object.is(signal.value, after.get(signal))) signal.set(value);
+    }
+  };
+  try {
+    untrack(fn);
+  } catch (failure) {
+    Signal.prototype.set = set;
+    putBack(null);
+    throw failure;
+  } finally {
+    Signal.prototype.set = set;
+  }
+  const after = new Map([...before.keys()].map((signal) => [signal, signal.value]));
+  // Once: a request that fails as its component leaves puts back once.
+  let done = false;
+  return () => {
+    if (!done) putBack(after);
+    done = true;
+  };
 }
 
 /**
@@ -1399,6 +1450,46 @@ function requestInit(sending, options, signal) {
   }
   return init;
 }
+
+/**
+ * `retries=`: make the request with `attempt()`, and again, up to
+ * `options.retries()` more times, when the network fails or the server
+ * answers 408, 429, 500, 502, 503 or 504, which say to try later. It waits
+ * 0.5 seconds, then 1, 2, 4..., or what a `Retry-After` header in seconds
+ * asks, up to 30. Any other answer, an error status included, is the
+ * answer. `signal` aborting stops it, waiting or not.
+ */
+export function retrying(attempt, options, signal) {
+  const times = Math.max(0, Math.floor(Number(untrack(options.retries)) || 0));
+  const again = (tried, response) => {
+    const asked = response && response.headers.get("retry-after");
+    const seconds = asked && /^\d+$/.test(asked.trim()) ? Math.min(Number(asked), 30) : 0.5 * 2 ** tried;
+    return new Promise((resolve, reject) => {
+      const stop = () => {
+        clearTimeout(id);
+        reject(new DOMException("Aborted", "AbortError"));
+      };
+      const id = setTimeout(() => {
+        signal.removeEventListener("abort", stop);
+        resolve();
+      }, seconds * 1000);
+      if (signal.aborted) stop();
+      else signal.addEventListener("abort", stop, { once: true });
+    }).then(() => go(tried + 1));
+  };
+  const go = (tried) =>
+    attempt().then(
+      (response) => (tried < times && RETRY_STATUSES.includes(response.status) ? again(tried, response) : response),
+      (failure) => {
+        if (tried >= times || failure.name === "AbortError") throw failure;
+        return again(tried, null);
+      },
+    );
+  return go(0);
+}
+
+/** The statuses that say to try again later. */
+const RETRY_STATUSES = [408, 429, 500, 502, 503, 504];
 
 /**
  * How a body holding picked files is sent, once one has been picked: set by
@@ -1612,6 +1703,66 @@ export function preview(file) {
   }
   return slot.url;
 }
+
+/**
+ * `text, reading, error = read_text(file)`: read the picked file `file()`
+ * as text, into `data`, with `loading` True while it reads and `error` a
+ * message if it cannot be read. `file()` is read in an effect, so picking
+ * another file reads that one, and an answer for a file no longer picked
+ * is dropped. The text is None while a file is read, when it cannot be,
+ * and for a file of None. The bytes are decoded as Python
+ * does, with `encoding`: text that is not valid in it is an error, and
+ * `utf-8` keeps a byte-order mark, which `utf-8-sig` drops.
+ */
+export function readText(file, data, loading, error, encoding) {
+  let latest = 0;
+  const label = encoding.toLowerCase().replace(/_/g, "-");
+  const sig = label === "utf-8-sig" || label === "utf8-sig";
+  effect(() => {
+    const picked = file();
+    const request = ++latest;
+    untrack(() => {
+      const blob = picked ? picked[FILE] : null;
+      if (picked && !blob) throw new TypeError("read_text() takes a picked file, from a file input's on_change or an on_drop");
+      error.set(null);
+      if (!blob) {
+        data.set(null);
+        loading.set(false);
+        return;
+      }
+      // The text is the picked file's, or None: never an earlier file's.
+      data.set(null);
+      loading.set(true);
+      blob.arrayBuffer().then(
+        (bytes) => {
+          if (request !== latest) return;
+          let text;
+          try {
+            const name = sig ? "utf-8" : TEXT_ENCODINGS[label] || label;
+            // Python's utf-8 keeps a byte-order mark; utf-16 drops it.
+            const decoder = new TextDecoder(name, { fatal: true, ignoreBOM: !sig && name === "utf-8" });
+            text = decoder.decode(bytes);
+          } catch (failure) {
+            error.set(failure instanceof RangeError ? `unknown encoding: ${encoding}` : `${picked.name} is not ${encoding} text`);
+            loading.set(false);
+            return;
+          }
+          data.set(text);
+          loading.set(false);
+        },
+        (failure) => {
+          if (request !== latest) return;
+          error.set(String(failure.message || failure));
+          loading.set(false);
+        },
+      );
+    });
+  });
+  lifetime(() => latest++);
+}
+
+/** Python's names for encodings the browser names otherwise. */
+const TEXT_ENCODINGS = { "latin-1": "latin1", "latin": "latin1", "utf8": "utf-8", "utf-16-le": "utf-16le", "utf-16-be": "utf-16be" };
 
 /**
  * Mark the positions forming a longest strictly increasing subsequence of

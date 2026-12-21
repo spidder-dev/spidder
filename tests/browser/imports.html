@@ -83,6 +83,20 @@
 
     unmount();
     check(app.childNodes.length === 0, "unmounting removes components from every file");
+
+    // tests/fixtures/packaged.py imports from the package kit/, whose
+    // __init__.py names what its module badges.py defines and imports.
+    const packaged = await import(dir + "packaged.js");
+    const { mount: mountPackaged } = release ? packaged : await import("../../dist/runtime.js");
+    const off = mountPackaged(packaged.Packaged, app);
+    const badges = [...app.querySelectorAll(".badge")].map((badge) => badge.textContent);
+    check(badges.join() === "a (low),b (high)",
+      `a component comes through a package's __init__.py, and straight from its module (${badges.join()})`);
+    check(app.querySelector(".tag.tone-red")?.textContent === "t",
+      "a component the package's module imports comes through the package too");
+    check(app.querySelector(".shout")?.textContent === "HI!" && app.querySelector(".levels")?.textContent === "2",
+      "so do a helper and a constant, renamed");
+    off();
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error.stack ?? error}`);

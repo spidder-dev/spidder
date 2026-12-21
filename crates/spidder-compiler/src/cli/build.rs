@@ -10,7 +10,7 @@
 //! └── ...            everything in public/, copied as it is
 //! ```
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::project::Project;
 
@@ -94,6 +94,10 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
     let component = super::mounted_component(&entry.analysis.ir, options.component, options.entry)?;
     let out = options.out_dir;
     std::fs::create_dir_all(out).map_err(|err| format!("cannot create {}: {err}", out.display()))?;
+    // The app compiled, so the last build's files go: a page or file it no
+    // longer has must not stay on the site. Only what a build wrote goes.
+    let last = remove_last_build(out)?;
+    let before = files_under(out);
     let write = |name: &str, contents: &str| {
         let path = out.join(name);
         std::fs::write(&path, contents).map_err(|err| format!("cannot write {}: {err}", path.display()))
@@ -234,7 +238,77 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
     if options.prerender {
         written.extend(super::prerender::prerender(out, base, &project.static_routes(), &page, router)?);
     }
+
+    let made: Vec<PathBuf> = files_under(out).difference(&before).cloned().collect();
+    let gone = last.iter().filter(|file| !made.contains(file)).count();
+    if gone > 0 {
+        written.push(format!("removed {gone} file(s) the last build wrote that this one does not"));
+    }
+    let list: String = made.iter().map(|file| format!("{}\n", file.to_string_lossy().replace('\\', "/"))).collect();
+    std::fs::write(out.join(MANIFEST), format!("{MANIFEST_HEADER}\n{list}"))
+        .map_err(|err| format!("cannot write {}: {err}", out.join(MANIFEST).display()))?;
     Ok(written)
+}
+
+/// The files the last `spidder build` wrote, one per line, so the next one
+/// removes them and leaves alone anything else in the folder.
+pub const MANIFEST: &str = ".spidder-files";
+const MANIFEST_HEADER: &str = "# The files `spidder build` wrote here. The next build removes them first.";
+
+/// Remove the files the last build wrote, as `MANIFEST` lists them, and
+/// the folders that leaves empty. Returns them, relative to `out`.
+fn remove_last_build(out: &Path) -> Result<Vec<PathBuf>, String> {
+    let Ok(text) = std::fs::read_to_string(out.join(MANIFEST)) else { return Ok(Vec::new()) };
+    let mut removed = Vec::new();
+    for line in text.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
+        let file = PathBuf::from(line);
+        // Only a plain path inside the folder: a list edited by hand cannot
+        // reach outside it.
+        if !file.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
+            continue;
+        }
+        let path = out.join(&file);
+        if path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            std::fs::remove_file(&path).map_err(|err| format!("cannot remove {}: {err}", path.display()))?;
+        }
+        removed.push(file);
+    }
+    // Deepest first, so a folder emptied of folders goes too. A folder
+    // holding anything else stays.
+    let mut folders: Vec<PathBuf> =
+        removed.iter().flat_map(|file| file.ancestors().skip(1).filter(|f| !f.as_os_str().is_empty()).map(Path::to_path_buf)).collect();
+    folders.sort_by_key(|folder| std::cmp::Reverse(folder.components().count()));
+    folders.dedup();
+    for folder in folders {
+        let _ = std::fs::remove_dir(out.join(folder));
+    }
+    Ok(removed)
+}
+
+/// Every file under `out` but hidden ones, relative to it.
+fn files_under(out: &Path) -> std::collections::BTreeSet<PathBuf> {
+    fn walk(folder: &Path, out: &Path, found: &mut std::collections::BTreeSet<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(folder) else { return };
+        for entry in entries.flatten() {
+            // A build writes no hidden file, and `.git` can be large.
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => walk(&path, out, found),
+                Ok(kind) if kind.is_file() => {
+                    if let Ok(file) = path.strip_prefix(out) {
+                        found.insert(file.to_path_buf());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut found = std::collections::BTreeSet::new();
+    walk(out, out, &mut found);
+    found
 }
 
 /// Print every warning in the project's own files (not the library's).

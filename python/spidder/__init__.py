@@ -133,6 +133,7 @@ from .reactive import (
     post,
     preview,
     put,
+    read_text,
     state,
     unique_id,
 )
@@ -154,6 +155,7 @@ __all__ = [
     "patch",
     "delete",
     "preview",
+    "read_text",
     "Router",
     "navigate",
     "location",

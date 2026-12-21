@@ -46,7 +46,7 @@ mod targets;
 mod testing;
 mod view;
 
-pub use imports::{import_lines, ImportLine, ImportedName, Imported};
+pub use imports::{import_lines, whole_module_imports, ImportLine, ImportedName, Imported};
 pub use names::{is_library_module, is_url_attr, ENUMERATED_ATTRS};
 pub use signature::Signature;
 pub use testing::is_test_file;
@@ -162,9 +162,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
             });
         }
     }
-    if functions.is_empty() && tops.is_empty() {
-        return Err(CompileError::new(ErrorKind::NoComponent, TextSize::new(0)));
-    }
+    // A file may hold nothing but imports, as a package's `__init__.py`
+    // often does: the file that is compiled is checked for a component.
 
     // Imported components come first, under the names this file uses.
     let mut signatures: Vec<Signature> = Vec::new();
