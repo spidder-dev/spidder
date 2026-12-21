@@ -14,7 +14,7 @@ impl<'a> Analyser<'a> {
         {
             return None;
         }
-        self.definition(id).filter(|signature| signature.defines == Defines::Function)
+        self.definition(id).filter(|signature| matches!(signature.defines, Defines::Function(_)))
     }
 
     /// The JavaScript function (`@js`) a call calls, unless a local name

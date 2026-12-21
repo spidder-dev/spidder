@@ -1273,6 +1273,338 @@
    ]
   },
   {
+   "call": "pyKey",
+   "args": [
+    {
+     "a": 1
+    },
+    "a"
+   ],
+   "python": "{'a':1}['a']",
+   "ok": 1
+  },
+  {
+   "call": "pyKey",
+   "args": [
+    {
+     "a": null
+    },
+    "a"
+   ],
+   "python": "{'a':None}['a']",
+   "ok": null
+  },
+  {
+   "call": "pyKey",
+   "args": [
+    {
+     "a": 1
+    },
+    "b"
+   ],
+   "python": "{'a':1}['b']",
+   "error": "KeyError"
+  },
+  {
+   "call": "pyKey",
+   "args": [
+    {},
+    "constructor"
+   ],
+   "python": "{}['constructor']",
+   "error": "KeyError"
+  },
+  {
+   "call": "pyKey",
+   "args": [
+    {},
+    "toString"
+   ],
+   "python": "{}['toString']",
+   "error": "KeyError"
+  },
+  {
+   "call": "pyKey",
+   "args": [
+    {
+     "f": [
+      1
+     ]
+    },
+    "f"
+   ],
+   "python": "{'f':[1]}['f']",
+   "ok": [
+    1
+   ]
+  },
+  {
+   "call": "pyKey",
+   "args": [
+    [
+     1
+    ],
+    "a"
+   ],
+   "python": "[1]['a']",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyKey",
+   "args": [
+    "abc",
+    "length"
+   ],
+   "python": "'abc'['length']",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyKey",
+   "args": [
+    5,
+    "a"
+   ],
+   "python": "(5)['a']",
+   "error": "TypeError"
+  },
+  {
+   "call": "pyPosition",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ],
+    0
+   ],
+   "python": "[1,2,3][0]",
+   "ok": 1
+  },
+  {
+   "call": "pyPosition",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ],
+    -1
+   ],
+   "python": "[1,2,3][-1]",
+   "ok": 3
+  },
+  {
+   "call": "pyPosition",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ],
+    3
+   ],
+   "python": "[1,2,3][3]",
+   "error": "IndexError"
+  },
+  {
+   "call": "pyPosition",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ],
+    -4
+   ],
+   "python": "[1,2,3][-4]",
+   "error": "IndexError"
+  },
+  {
+   "call": "pyPosition",
+   "args": [
+    "abc",
+    5
+   ],
+   "python": "'abc'[5]",
+   "error": "IndexError"
+  },
+  {
+   "call": "pyPosition",
+   "args": [
+    "abc",
+    -1
+   ],
+   "python": "'abc'[-1]",
+   "ok": "c"
+  },
+  {
+   "call": "pyPosition",
+   "args": [
+    [
+     null
+    ],
+    0
+   ],
+   "python": "[None][0]",
+   "ok": null
+  },
+  {
+   "call": "pyPosition",
+   "args": [
+    [],
+    0
+   ],
+   "python": "[][0]",
+   "error": "IndexError"
+  },
+  {
+   "call": "pyItem",
+   "args": [
+    [
+     1
+    ],
+    5
+   ],
+   "python": "[1][5]",
+   "error": "IndexError"
+  },
+  {
+   "call": "pyItem",
+   "args": [
+    [
+     1
+    ],
+    -1
+   ],
+   "python": "[1][-1]",
+   "ok": 1
+  },
+  {
+   "call": "pyItem",
+   "args": [
+    {
+     "a": 1
+    },
+    0
+   ],
+   "python": "{'a':1}[0]",
+   "error": "KeyError"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    2.0
+   ],
+   "python": "str(2.0)",
+   "ok": "2.0"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    -0.0
+   ],
+   "python": "str(-0.0)",
+   "ok": "-0.0"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    1.5
+   ],
+   "python": "str(1.5)",
+   "ok": "1.5"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    100.0
+   ],
+   "python": "str(100.0)",
+   "ok": "100.0"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    1e+16
+   ],
+   "python": "str(1e16)",
+   "ok": "1e+16"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    -1e+16
+   ],
+   "python": "str(-1e16)",
+   "ok": "-1e+16"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    1.2345678901234568e+17
+   ],
+   "python": "str(1.2345678901234568e17)",
+   "ok": "1.2345678901234568e+17"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    9999999999999998.0
+   ],
+   "python": "str(9999999999999998.0)",
+   "ok": "9999999999999998.0"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    1e-05
+   ],
+   "python": "str(1e-05)",
+   "ok": "1e-05"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    1e+300
+   ],
+   "python": "str(1e300)",
+   "ok": "1e+300"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    "a"
+   ],
+   "python": "str('a')",
+   "ok": "a"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    null
+   ],
+   "python": "str(None)",
+   "ok": "None"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    true
+   ],
+   "python": "str(True)",
+   "ok": "True"
+  },
+  {
+   "call": "floatStr",
+   "args": [
+    [
+     1.5
+    ]
+   ],
+   "python": "str([1.5])",
+   "ok": "[1.5]"
+  },
+  {
    "call": "pyAt",
    "args": [
     [
@@ -4216,6 +4548,118 @@
    "spec": "",
    "repr": true,
    "ok": "255"
+  }
+ ],
+ "float_formats": [
+  {
+   "value": 2.0,
+   "spec": "",
+   "repr": false,
+   "ok": "2.0"
+  },
+  {
+   "value": 2.0,
+   "spec": ">6",
+   "repr": false,
+   "ok": "   2.0"
+  },
+  {
+   "value": 1234.0,
+   "spec": ",",
+   "repr": false,
+   "ok": "1,234.0"
+  },
+  {
+   "value": -0.0,
+   "spec": ">5",
+   "repr": false,
+   "ok": " -0.0"
+  },
+  {
+   "value": 3.0,
+   "spec": "^9",
+   "repr": false,
+   "ok": "   3.0   "
+  },
+  {
+   "value": 2.0,
+   "spec": "+",
+   "repr": false,
+   "ok": "+2.0"
+  },
+  {
+   "value": 1e+16,
+   "spec": ">8",
+   "repr": false,
+   "ok": "   1e+16"
+  },
+  {
+   "value": 2.0,
+   "spec": "d",
+   "repr": false,
+   "error": "ValueError"
+  },
+  {
+   "value": 2.0,
+   "spec": ".2f",
+   "repr": false,
+   "ok": "2.00"
+  },
+  {
+   "value": 2.5,
+   "spec": ",",
+   "repr": false,
+   "ok": "2.5"
+  },
+  {
+   "value": 2.0,
+   "spec": "*<6",
+   "repr": false,
+   "ok": "2.0***"
+  },
+  {
+   "value": 2.0,
+   "spec": "",
+   "repr": true,
+   "ok": "2.0"
+  },
+  {
+   "value": 2.0,
+   "spec": ">6",
+   "repr": true,
+   "ok": "   2.0"
+  },
+  {
+   "value": "a",
+   "spec": "",
+   "repr": true,
+   "ok": "'a'"
+  },
+  {
+   "value": "a",
+   "spec": "",
+   "repr": false,
+   "ok": "a"
+  },
+  {
+   "value": null,
+   "spec": "",
+   "repr": true,
+   "ok": "None"
+  },
+  {
+   "value": [
+    1.5
+   ],
+   "spec": "",
+   "repr": true,
+   "ok": "[1.5]"
+  },
+  {
+   "value": "it's",
+   "spec": ">8",
+   "repr": true,
+   "ok": "  \"it's\""
   }
  ]
 }

@@ -7,7 +7,12 @@ use super::*;
 pub(super) fn number(value: &ast::Number, negate: bool, offset: TextSize) -> Result<Expr, CompileError> {
     let text = match value {
         ast::Number::Int(int) => int.to_string(),
-        ast::Number::Float(float) => float.to_string(),
+        // Spelled with its `.0`, which JavaScript reads as the same number,
+        // so the analyser knows a float when it shows one: `2.0`, not `2`.
+        // `{:?}` keeps the `.0` (`2.0`) and an exponent short (`1e300`); a
+        // literal too big for a float is `inf` in Python.
+        ast::Number::Float(float) if float.is_infinite() => "Infinity".to_string(),
+        ast::Number::Float(float) => format!("{float:?}"),
         ast::Number::Complex { .. } => {
             return Err(CompileError::new(
                 ErrorKind::UnsupportedExpr { found: "complex number" },
@@ -175,7 +180,7 @@ impl<'a> Analyser<'a> {
                     Some(LocalKind::Value | LocalKind::Recorder | LocalKind::Function) => Ok(Expr::VarRead(id)),
                     Some(LocalKind::RowPart(item, position)) => Ok(Expr::Index {
                         base: Box::new(Expr::SignalRead(item)),
-                        index: Index::Position(position as i64),
+                        index: Index::Part(position as i64),
                     }),
                     None if self.current.and_then(|current| current.param(&id)).is_some() => {
                         let prop = self.prop(&id).expect("not shadowed");
@@ -234,7 +239,7 @@ impl<'a> Analyser<'a> {
                             };
                         }
                         match definition.defines {
-                            Defines::Constant(_) => Ok(Expr::VarRead(id)),
+                            Defines::Constant(..) => Ok(Expr::VarRead(id)),
                             // Seen here only outside a component.
                             Defines::SharedValue(_) | Defines::SharedSetter => {
                                 Err(CompileError::new(ErrorKind::SharedOutsideComponent { name: id }, offset))
@@ -312,7 +317,7 @@ impl<'a> Analyser<'a> {
                                 }
                             };
                             if spec.is_empty() && !repr {
-                                parts.push(value);
+                                parts.push(self.shown(value));
                             } else {
                                 // `{day:%d %b}`: a date's own format, which the date reads at run time.
                                 if !spec.is_empty() && !valid_format_spec(&spec) && !spec.contains('%') {
@@ -321,7 +326,8 @@ impl<'a> Analyser<'a> {
                                         interpolation.range().start(),
                                     ));
                                 }
-                                parts.push(Expr::Format { value: Box::new(value), spec, repr });
+                                let float = self.floaty(&value);
+                                parts.push(Expr::Format { value: Box::new(value), spec, repr, float });
                             }
                         }
                     }
@@ -675,10 +681,19 @@ impl<'a> Analyser<'a> {
                         _ => Expr::Bool(false),
                     });
                 }
-                let args = positions
+                let args: Vec<Expr> = positions
                     .into_iter()
                     .map(|arg| arg.map_or(Ok(Expr::None), |arg| self.expr(arg)))
                     .collect::<Result<_, _>>()?;
+                // `str(2.0)` and `repr(2.0)` are `"2.0"`. A float's repr is its
+                // str; what turns out not to be a number has its own repr.
+                if matches!(python, "str" | "repr") && args.len() == 1 && self.floaty(&args[0]) {
+                    let value = args.into_iter().next().expect("one");
+                    if python == "str" {
+                        return Ok(self.shown(value));
+                    }
+                    return Ok(Expr::Format { value: Box::new(value), spec: String::new(), repr: true, float: true });
+                }
                 Ok(Expr::Call { function: function.to_string(), args })
             }
 
@@ -956,7 +971,7 @@ impl<'a> Analyser<'a> {
             // A helper of this app, or a `@js` function.
             PyExpr::Name(name) => {
                 self.local(name.id.as_str()).is_none()
-                    && self.definition(name.id.as_str()).is_some_and(|found| matches!(found.defines, Defines::Function | Defines::Js(_)))
+                    && self.definition(name.id.as_str()).is_some_and(|found| matches!(found.defines, Defines::Function(_) | Defines::Js(_)))
             }
             _ => false,
         };
@@ -1292,7 +1307,7 @@ impl<'a> Analyser<'a> {
     /// `print(a, b, sep=", ", end="")`: what Python would print, as one
     /// line in the browser's console. It gives `None`.
     fn print_call(&self, call: &ast::ExprCall) -> Result<Expr, CompileError> {
-        let args = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<_, _>>()?;
+        let args: Vec<Expr> = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<_, _>>()?;
         let mut sep = None;
         let mut end = None;
         for keyword in &call.arguments.keywords {
@@ -1311,7 +1326,8 @@ impl<'a> Analyser<'a> {
                 }
             }
         }
-        let mut all = vec![Expr::List(args)];
+        // `print(2.0)` writes `2.0`, as Python does.
+        let mut all = vec![Expr::List(args.into_iter().map(|arg| self.shown(arg)).collect())];
         if sep.is_some() || end.is_some() {
             all.push(sep.unwrap_or(Expr::Str(" ".into())));
         }

@@ -135,6 +135,11 @@ CASES = [
     ("keys_counting", [[3, 1, 3, 4, 6]]), ("keys_equality", []), ("keys_unpack", []), ("keys_build", [[[1, "a"], [2, "b"]]]),
     ("keys_build", [[[1, "a"], [1, "b"]]]), ("keys_bad_key", []), ("keys_missing_int", []), ("keys_as_str", []), ("keys_iterate", []),
     ("keys_match", [0]), ("keys_match", [1]), ("keys_match", [2]),
+    ("field", [{"name": "a", "price": 2}, "name"]), ("field", [{"name": "a"}, "price"]), ("field", [{}, "name"]),
+    ("field", [{"name": None}, "name"]), ("field", [{"constructor": 1}, "name"]), ("field", [[1], "name"]),
+    ("ends", [[1, 2, 3]]), ("ends", [[]]), ("ends", ["ab"]), ("ends", [""]), ("ends", [[None]]),
+    ("colour", [0]), ("colour", [1]), ("colour", [2]),
+    ("shown_floats", [8]), ("shown_floats", [3]), ("shown_floats", [0]),
 ]
 
 

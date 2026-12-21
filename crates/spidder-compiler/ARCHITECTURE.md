@@ -68,7 +68,7 @@ component's syntax tree. Each file adds the methods for one part of Python:
 | `router.rs` | `Router({...})`: the table of pages, each path and page checked |
 | `events.rs` | `on_click=lambda: ...` and the actions a handler can take |
 | `expr.rs` | Expressions: operators, f-strings, builtins, methods, comprehensions |
-| `kinds.rs` | The small type inference that decides where Python and JavaScript disagree |
+| `kinds.rs` | The small type inference that decides where Python and JavaScript disagree, and which values are surely floats, so a whole one shows `2.0` |
 | `errors.rs` | Error messages that look at what was written to suggest a fix |
 
 ### `ir/`: the data between the stages

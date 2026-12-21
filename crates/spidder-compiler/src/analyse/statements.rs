@@ -236,6 +236,9 @@ impl<'a> Analyser<'a> {
         // `return stack.pop()`.
         self.owned = made.iter().map(|(name, made)| (name.clone(), *made)).collect();
         self.kinds_here = kinds_here;
+        let settable: Vec<String> = locals.iter().filter(|name| !rebound.contains(name)).cloned().collect();
+        let scope: Vec<String> = locals.iter().chain(params).cloned().collect();
+        self.floats_here = self.float_locals(&func.body, &settable, &scope);
         self.in_helper = true;
         let mut body = Body { locals, made, deep, loops: Vec::new(), labels: 0, excepts: 0, test: self.in_test };
         let mut flow = Flow { reachable: true, assigned: BTreeSet::new() };
@@ -1347,6 +1350,197 @@ pub(super) fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
                 bound_names(&stmt_try.finalbody, out);
             }
             _ => {}
+        }
+    }
+}
+
+/// How a helper's statement sets a name, for `float_locals`.
+enum Setting<'t> {
+    /// `x = value` or `x: float = value`.
+    To(&'t PyExpr),
+    /// `x += value`: a float stays a float.
+    Changed,
+    /// A loop's, a `with`'s or an `except`'s name, an unpacking, a `def`:
+    /// anything.
+    Other,
+}
+
+/// Every place `stmts` set a name, outside the functions they define.
+fn settings<'t>(stmts: &'t [Stmt], out: &mut Vec<(String, Setting<'t>)>) {
+    for stmt in stmts {
+        let mut other = Vec::new();
+        match stmt {
+            Stmt::Assign(assign) if assign.targets.iter().all(|target| matches!(target, PyExpr::Name(_))) => {
+                for target in &assign.targets {
+                    let PyExpr::Name(name) = target else { unreachable!("checked") };
+                    out.push((name.id.to_string(), Setting::To(&assign.value)));
+                }
+            }
+            Stmt::Assign(assign) => assign.targets.iter().for_each(|target| collect_names(target, &mut other)),
+            Stmt::AnnAssign(assign) => match (assign.target.as_ref(), assign.value.as_deref()) {
+                (PyExpr::Name(name), Some(value)) => out.push((name.id.to_string(), Setting::To(value))),
+                (target, Some(_)) => collect_names(target, &mut other),
+                _ => {}
+            },
+            Stmt::AugAssign(aug) => match aug.target.as_ref() {
+                PyExpr::Name(name) => out.push((name.id.to_string(), Setting::Changed)),
+                target => collect_names(target, &mut other),
+            },
+            Stmt::For(stmt_for) => collect_names(&stmt_for.target, &mut other),
+            Stmt::With(with) => {
+                for item in &with.items {
+                    if let Some(target) = &item.optional_vars {
+                        collect_names(target, &mut other);
+                    }
+                }
+            }
+            Stmt::FunctionDef(def) => other.push(def.name.to_string()),
+            Stmt::ClassDef(class) => other.push(class.name.to_string()),
+            Stmt::Try(stmt_try) => {
+                for handler in &stmt_try.handlers {
+                    let ast::ExceptHandler::ExceptHandler(handler) = handler;
+                    if let Some(name) = &handler.name {
+                        other.push(name.to_string());
+                    }
+                }
+            }
+            Stmt::Match(stmt_match) => {
+                for case in &stmt_match.cases {
+                    pattern_names(&case.pattern, &mut other);
+                }
+            }
+            _ => {}
+        }
+        out.extend(other.into_iter().map(|name| (name, Setting::Other)));
+        for block in nested_blocks(stmt) {
+            settings(block, out);
+        }
+    }
+}
+
+impl Analyser<'_> {
+    /// A helper's locals that hold a float wherever they are read: each is
+    /// set only to floats (`total = 0.0`, `total += price`, `mean = s / n`),
+    /// counting the others of these as floats. `candidates` are the locals it
+    /// may set; `locals` every name of its own, its parameters too.
+    pub(super) fn float_locals(&self, body: &[Stmt], candidates: &[String], locals: &[String]) -> Vec<String> {
+        let mut set = Vec::new();
+        settings(body, &mut set);
+        let mut floats: Vec<String> = candidates
+            .iter()
+            .filter(|local| {
+                let mine = || set.iter().filter(|(name, _)| name == *local);
+                mine().any(|(_, setting)| matches!(setting, Setting::To(_)))
+                    && !mine().any(|(_, setting)| matches!(setting, Setting::Other))
+            })
+            .cloned()
+            .collect();
+        // Take every candidate for a float, then drop those set to anything
+        // else, until none drops: `x = y + 1` is a float when `y` is.
+        loop {
+            let kept: Vec<String> = floats
+                .iter()
+                .filter(|local| {
+                    set.iter().all(|(name, setting)| match setting {
+                        Setting::To(value) if name == *local => self.python_floaty(value, locals, &floats),
+                        _ => true,
+                    })
+                })
+                .cloned()
+                .collect();
+            if kept.len() == floats.len() {
+                return kept;
+            }
+            floats = kept;
+        }
+    }
+
+    /// Whether every value a helper returns is a float, read before any
+    /// body is: `return total / n`. Returning nothing gives `None`, which
+    /// is shown the same either way.
+    pub(super) fn float_returns(&self, func: &ast::StmtFunctionDef) -> bool {
+        fn returns<'t>(stmts: &'t [Stmt], out: &mut Vec<Option<&'t PyExpr>>) {
+            for stmt in stmts {
+                if let Stmt::Return(ret) = stmt {
+                    out.push(ret.value.as_deref());
+                }
+                for block in nested_blocks(stmt) {
+                    returns(block, out);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        returns(&func.body, &mut found);
+        let parameters = &func.parameters;
+        let params: Vec<String> = parameters
+            .posonlyargs
+            .iter()
+            .chain(&parameters.args)
+            .chain(&parameters.kwonlyargs)
+            .map(|param| param.parameter.name.to_string())
+            .chain(parameters.vararg.iter().chain(&parameters.kwarg).map(|param| param.name.to_string()))
+            .collect();
+        let mut locals = Vec::new();
+        bound_names(&func.body, &mut locals);
+        walrus_names(&func.body, &mut locals);
+        let mut rebound = Vec::new();
+        nonlocal_names(&func.body, &mut rebound);
+        walrus_names(&func.body, &mut rebound);
+        let candidates: Vec<String> =
+            locals.iter().filter(|name| !rebound.contains(name) && !params.contains(name)).cloned().collect();
+        let scope: Vec<String> = locals.iter().chain(&params).cloned().collect();
+        let floats = self.float_locals(&func.body, &candidates, &scope);
+        found.iter().any(Option::is_some)
+            && found.iter().flatten().all(|value| self.python_floaty(value, &scope, &floats))
+    }
+
+    /// `floaty` for a helper's Python expression, before it is analysed:
+    /// `locals` are the helper's, `floats` those of them taken as floats.
+    fn python_floaty(&self, expr: &PyExpr, locals: &[String], floats: &[String]) -> bool {
+        let floaty = |expr: &PyExpr| self.python_floaty(expr, locals, floats);
+        let builtin = |name: &str| !locals.iter().any(|local| local == name) && self.definition(name).is_none();
+        match expr {
+            PyExpr::NumberLiteral(number) => matches!(number.value, ast::Number::Float(_)),
+            PyExpr::BinOp(binop) => binop.op == ast::Operator::Div || floaty(&binop.left) || floaty(&binop.right),
+            PyExpr::UnaryOp(unary) => matches!(unary.op, ast::UnaryOp::USub | ast::UnaryOp::UAdd) && floaty(&unary.operand),
+            PyExpr::If(cond) => floaty(&cond.body) && floaty(&cond.orelse),
+            PyExpr::Name(name) => {
+                let id = name.id.as_str();
+                if locals.iter().any(|local| local == id) {
+                    floats.iter().any(|float| float == id)
+                } else {
+                    matches!(self.definition(id), Some(Signature { defines: Defines::Constant(_, true), .. }))
+                }
+            }
+            PyExpr::Attribute(attribute) => self.module_of(&attribute.value).is_some_and(|module| {
+                LIBRARY_CONSTANTS.iter().any(|constant| {
+                    constant.module == module
+                        && constant.name == attribute.attr.as_str()
+                        && match constant.value {
+                            ConstantValue::Float(_) => true,
+                            ConstantValue::Num(text) => text.contains('.'),
+                            _ => false,
+                        }
+                })
+            }),
+            PyExpr::Call(call) => {
+                let args = &call.arguments.args;
+                match call.func.as_ref() {
+                    PyExpr::Name(name) if name.id.as_str() == "float" && builtin("float") => true,
+                    PyExpr::Name(name) if name.id.as_str() == "abs" && builtin("abs") => {
+                        args.len() == 1 && floaty(&args[0])
+                    }
+                    PyExpr::Name(name) if name.id.as_str() == "round" && builtin("round") => {
+                        args.len() == 2 && !args[1].is_none_literal_expr() && floaty(&args[0])
+                    }
+                    // A helper of the file whose every `return` is a float.
+                    PyExpr::Name(name) if !locals.iter().any(|local| local == name.id.as_str()) => {
+                        matches!(self.definition(name.id.as_str()), Some(Signature { defines: Defines::Function(true), .. }))
+                    }
+                    _ => self.library_function(call).is_some_and(|function| kinds::FLOAT_FUNCTIONS.contains(&function.runtime)),
+                }
+            }
+            _ => false,
         }
     }
 }

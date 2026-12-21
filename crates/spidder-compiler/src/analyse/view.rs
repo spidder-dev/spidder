@@ -21,7 +21,7 @@ impl<'a> Analyser<'a> {
             }
             // `len(items)` and friends in child position are text.
             PyExpr::Call(call) if self.is_value_call(call) => {
-                Ok(Node::Text(self.expr(expr)?))
+                Ok(Node::Text(self.shown(self.expr(expr)?)))
             }
             PyExpr::Call(call) => {
                 let (node, key) = self.call_node(call)?;
@@ -39,7 +39,7 @@ impl<'a> Analyser<'a> {
             PyExpr::If(cond)
                 if self.is_text_value(&cond.body) && self.is_text_value(&cond.orelse) =>
             {
-                Ok(Node::Text(self.expr(expr)?))
+                Ok(Node::Text(self.shown(self.expr(expr)?)))
             }
             // Otherwise `a if test else b` in child position swaps subtrees.
             PyExpr::If(cond) => Ok(Node::Show {
@@ -53,7 +53,7 @@ impl<'a> Analyser<'a> {
             // `ul(li(t) for t in todos)`: the same, written without brackets.
             PyExpr::Generator(generator) => self.each(&list_comp(generator)),
             // A bare literal or name in child position is text.
-            _ => Ok(Node::Text(self.expr(expr)?)),
+            _ => Ok(Node::Text(self.shown(self.expr(expr)?))),
         }
     }
 
@@ -126,7 +126,7 @@ impl<'a> Analyser<'a> {
                     comp.elt.range().start(),
                 ));
             }
-            other => (Node::Text(row_scope.expr(other)?), None),
+            other => (Node::Text(row_scope.shown(row_scope.expr(other)?)), None),
         };
 
         // The key is computed from the plain item, before any row exists.

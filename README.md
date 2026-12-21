@@ -562,8 +562,9 @@ Helpers also take:
 Every helper in [tests/fixtures/parts/logic.py](tests/fixtures/parts/logic.py)
 is run in CPython and compiled by spidder, and the answers must match, errors
 included (`tests/helpers.mjs`). One difference from Python: JavaScript has
-one number type, so a whole-valued float shows as `4`, not `4.0`; format it
-(`f"{x:.1f}"`) when the decimal point matters.
+one number type, so a whole float shows its `.0` only where the compiler can
+tell it is a float (see the known gaps under [Status](#status)); format it
+(`f"{x:.1f}"`) when the decimal point must show.
 
 ### The component body
 
@@ -2265,12 +2266,18 @@ Known gaps worth knowing about:
   compiler itself.
 - **A prop read always costs an effect**, even when the caller passes a
   constant, because the child is compiled once for every caller.
-- **Whole-valued floats display as integers**: `8 / 2` shows as `4`, not
-  `4.0`, because JavaScript has one number type. The value is right; use
-  `f"{x:.1f}"` when the decimal point matters. Every other float displays
+- **A whole float shows its `.0` only where the compiler can tell it is a
+  float**, as JavaScript has one number type. It can tell for a float
+  literal, `/`, `float()`, `math`'s float functions, `round(x, 2)` of a
+  float, arithmetic with a float, a constant or a helper's local set only to
+  floats, a helper that returns only floats, and a state started at one
+  (`state(0.0)`): `8 / 2` shows `4.0`. It can't tell for a parameter, a
+  fetched or parsed value, a mix (`x / 2 if x else 0`), or floats in a list
+  or dict, which show as integers: `str([1.0])` is `[1]`. A state started at
+  a float and later set to an int shows `2.0` where Python shows `2`. A
+  type hint doesn't count, since Python takes an int for `x: float`. Use
+  `f"{x:.1f}"` when the decimal point must show. Every other float displays
   as Python's `repr()` writes it, `2e-05` and `1.5e-07` included.
-- **Missing dict keys** with a literal str key (`d["k"]`) give `None` rather
-  than raising `KeyError`. A computed key (`d[key]`) raises, as in Python.
 
 ## Why JavaScript first
 

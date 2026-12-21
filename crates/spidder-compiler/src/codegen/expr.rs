@@ -6,7 +6,7 @@ use super::*;
 /// Whether an expression always produces a string, so it needs no `str()`.
 pub(super) fn is_text(expr: &Expr) -> bool {
     matches!(expr, Expr::Str(_) | Expr::Format { .. })
-        || matches!(expr, Expr::Call { function, .. } if function == "str")
+        || matches!(expr, Expr::Call { function, .. } if function == "str" || function == "floatStr")
 }
 
 /// Render an expression for display in a text node, formatted like Python's
@@ -62,7 +62,9 @@ pub(super) fn js(expr: &Expr) -> String {
             match rendered.as_slice() {
                 [] => "\"\"".into(),
                 // `f"{x}"` reduces to one formatted part, already a string.
-                [single] if any_string && single.starts_with("__rt.str(") => single.clone(),
+                [single] if any_string && (single.starts_with("__rt.str(") || single.starts_with("__rt.floatStr(")) => {
+                    single.clone()
+                }
                 _ => format!("({})", rendered.join(" + ")),
             }
         }
@@ -135,9 +137,15 @@ pub(super) fn js(expr: &Expr) -> String {
         }
 
         Expr::Index { base, index } => match index {
-            Index::Key(key) => format!("{}[{}]", js(base), js_string(key)),
+            // Checked, so a missing key raises KeyError, not gives `None`.
+            // `__proto__` reads as an object on every dict, so it takes the
+            // full check.
+            Index::Key(key) if key == "__proto__" => format!("__rt.pyAt({}, {})", js(base), js_string(key)),
+            Index::Key(key) => format!("__rt.pyKey({}, {})", js(base), js_string(key)),
+            Index::Position(position) => format!("__rt.pyPosition({}, {position})", js(base)),
+            Index::Field(key) => format!("{}[{}]", js(base), js_string(key)),
             // `.at()` handles negative positions the way Python does.
-            Index::Position(position) => format!("{}.at({position})", js(base)),
+            Index::Part(position) => format!("{}.at({position})", js(base)),
             // Checked at run time: an integer position, or a dict key.
             Index::Dynamic(index) => format!("__rt.pyAt({}, {})", js(base), js(index)),
         },
@@ -162,8 +170,11 @@ pub(super) fn js(expr: &Expr) -> String {
             let args: Vec<String> = args.iter().map(js).collect();
             format!("__rt.{function}({})", args.join(", "))
         }
-        Expr::Format { value, spec, repr } => {
+        Expr::Format { value, spec, repr, float: false } => {
             format!("__rt.pyFormat({}, {}, {repr})", js(value), js_string(spec))
+        }
+        Expr::Format { value, spec, repr, float: true } => {
+            format!("__rt.pyFormat({}, {}, {repr}, true)", js(value), js_string(spec))
         }
         // A left-out argument in the middle is `undefined`, so JavaScript
         // uses the parameter's default, as Python would.

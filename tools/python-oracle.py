@@ -59,6 +59,14 @@ CASES = [
  ("pyIsdigit",["123"],"'123'.isdigit()"),("pyIsdigit",[""],"''.isdigit()"),("pyIsdigit",["1a"],"'1a'.isdigit()"),
  ("pyGet",[{"a":1},"a"],"{'a':1}.get('a')"),("pyGet",[{"a":1},"b"],"{'a':1}.get('b')"),("pyGet",[{"a":1},"b",0],"{'a':1}.get('b',0)"),("pyGet",[[1],"a"],"[1].get('a')"),
  ("pyKeys",[{"a":1,"b":2}],"list({'a':1,'b':2}.keys())"),("pyValues",[{"a":1,"b":2}],"list({'a':1,'b':2}.values())"),("pyItems",[{"a":1}],"[list(p) for p in {'a':1}.items()]"),
+ ("pyKey",[{"a":1},"a"],"{'a':1}['a']"),("pyKey",[{"a":None},"a"],"{'a':None}['a']"),("pyKey",[{"a":1},"b"],"{'a':1}['b']"),("pyKey",[{},"constructor"],"{}['constructor']"),
+ ("pyKey",[{},"toString"],"{}['toString']"),("pyKey",[{"f":[1]},"f"],"{'f':[1]}['f']"),("pyKey",[[1],"a"],"[1]['a']"),("pyKey",["abc","length"],"'abc'['length']"),("pyKey",[5,"a"],"(5)['a']"),
+ ("pyPosition",[[1,2,3],0],"[1,2,3][0]"),("pyPosition",[[1,2,3],-1],"[1,2,3][-1]"),("pyPosition",[[1,2,3],3],"[1,2,3][3]"),("pyPosition",[[1,2,3],-4],"[1,2,3][-4]"),
+ ("pyPosition",["abc",5],"'abc'[5]"),("pyPosition",["abc",-1],"'abc'[-1]"),("pyPosition",[[None],0],"[None][0]"),("pyPosition",[[],0],"[][0]"),
+ ("pyItem",[[1],5],"[1][5]"),("pyItem",[[1],-1],"[1][-1]"),("pyItem",[{"a":1},0],"{'a':1}[0]"),
+ ("floatStr",[2.0],"str(2.0)"),("floatStr",[-0.0],"str(-0.0)"),("floatStr",[1.5],"str(1.5)"),("floatStr",[100.0],"str(100.0)"),("floatStr",[1e16],"str(1e16)"),("floatStr",[-1e16],"str(-1e16)"),
+ ("floatStr",[1.2345678901234568e17],"str(1.2345678901234568e17)"),("floatStr",[9999999999999998.0],"str(9999999999999998.0)"),("floatStr",[1e-05],"str(1e-05)"),("floatStr",[1e300],"str(1e300)"),
+ ("floatStr",["a"],"str('a')"),("floatStr",[None],"str(None)"),("floatStr",[True],"str(True)"),("floatStr",[[1.5]],"str([1.5])"),
  ("pyAt",[[1,2,3],-1],"[1,2,3][-1]"),("pyAt",[[1,2,3],3],"[1,2,3][3]"),("pyAt",["abc",1],"'abc'[1]"),("pyAt",[{"a":1},"b"],"{'a':1}['b']"),("pyAt",[[1],"a"],"[1]['a']"),("pyAt",[5,0],"(5)[0]"),
  ("pySlice",[[0,1,2,3,4],1,3,None],"[0,1,2,3,4][1:3]"),("pySlice",["hello",None,None,-1],"'hello'[::-1]"),("pySlice",[[0,1,2,3,4],-2,None,None],"[0,1,2,3,4][-2:]"),
  ("pySlice",[[0,1,2,3,4],None,None,2],"[0,1,2,3,4][::2]"),("pySlice",[[0,1,2,3,4],4,0,-2],"[0,1,2,3,4][4:0:-2]"),("pySlice",["abc",5,10,None],"'abc'[5:10]"),
@@ -135,6 +143,14 @@ FORMATS = [  # (value, spec, repr)
  (3.14159,".3",False),(1234.5,".2",False),(0.0001234,".3",False),("abcdef",".3",False),("abc",".3s",False),(3.5,"d",False),("x","d",False),
  (True,"",False),(True,">5",False),(None,"",False),(None,">5",False),("it's","",True),([1,"a"],"",True),(-0.0,".1f",False),(1e22,".1f",False),(-1234.5,",.1f",False),
  (5,"=+6",False),(1.5,"x<8.2f",False),(1000000,",d",False),(2.5,"",False),(255,"",True),
+]
+# Formatted as the compiler formats a value it takes for a float: a whole one
+# keeps its `.0`, and one that turns out not to be a number (`td / 2` is a
+# timedelta) is formatted as it is. (value, spec, repr)
+FLOAT_FORMATS = [
+ (2.0,"",False),(2.0,">6",False),(1234.0,",",False),(-0.0,">5",False),(3.0,"^9",False),(2.0,"+",False),(1e16,">8",False),
+ (2.0,"d",False),(2.0,".2f",False),(2.5,",",False),(2.0,"*<6",False),
+ (2.0,"",True),(2.0,">6",True),("a","",True),("a","",False),(None,"",True),([1.5],"",True),("it's",">8",True),
 ]
 
 
@@ -226,6 +242,11 @@ def answers():
              **outcome(lambda: format(repr(value) if use_repr else value, spec))}
             for value, spec, use_repr in FORMATS
         ],
+        "float_formats": [
+            {"value": value, "spec": spec, "repr": use_repr,
+             **outcome(lambda: format(repr(value) if use_repr else value, spec))}
+            for value, spec, use_repr in FLOAT_FORMATS
+        ],
     }
 
 
@@ -240,7 +261,7 @@ def main():
         print("python oracle up to date")
         return
     OUT.write_text(text)
-    print(f"wrote {len(CASES) + len(FORMATS)} answers to {OUT}")
+    print(f"wrote {len(CASES) + len(FORMATS) + len(FLOAT_FORMATS)} answers to {OUT}")
 
 
 if __name__ == "__main__":

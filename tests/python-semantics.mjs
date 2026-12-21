@@ -48,6 +48,11 @@ for (const [label, path] of runtimes) {
   for (const f of oracle.formats) {
     run(f, () => rt.pyFormat(f.value, f.spec, f.repr), `format(${JSON.stringify(f.value)}, ${JSON.stringify(f.spec)})`);
   }
+  // A whole float arrives as a JavaScript whole number, as it does in an app.
+  for (const f of oracle.float_formats) {
+    const shown = `${f.repr ? "repr" : "float"}(${JSON.stringify(f.value)})`;
+    run(f, () => rt.pyFormat(f.value, f.spec, f.repr, true), `format(${shown}, ${JSON.stringify(f.spec)})`);
+  }
 }
 console.log(`${total - failed}/${total} answers match CPython ${oracle.python} (${runtimes.map(([l]) => l).join(" and ")} runtime)`);
 process.exit(failed ? 1 : 0);

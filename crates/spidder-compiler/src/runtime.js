@@ -2523,6 +2523,17 @@ export function str(value) {
   return String(value);
 }
 
+/**
+ * `str()` of a value the compiler knows is a float: a whole one keeps its
+ * `.0` (`2.0`, `-0.0`, `1e+16`), as Python writes it. Anything else, `str`.
+ */
+export function floatStr(value) {
+  if (typeof value !== "number" || !Number.isInteger(value)) return str(value);
+  // From 1e16 Python writes an exponent, always two digits or more here.
+  if (Math.abs(value) >= 1e16) return value.toExponential();
+  return Object.is(value, -0) ? "-0.0" : value + ".0";
+}
+
 /** Python `repr()`, used for the contents of lists and dicts. */
 function repr(value) {
   if (typeof value === "string") {
@@ -7705,8 +7716,9 @@ export function pyDictFromkeys(keys, value = null) {
 /** `xs[0]` on a value of unknown kind: a dict's key `0`; for anything else,
  * `.at()`, as a list, tuple, str, match or object of the app's gives it. */
 export function pyItem(base, index) {
-  if (Array.isArray(base) || typeof base === "string") return base.at(index);
-  return isDict(base) ? pyAt(base, index) : base.at(index);
+  if (isDict(base)) return pyAt(base, index);
+  const value = base.at(index);
+  return value !== undefined ? value : pyAt(base, index);
 }
 
 /**
@@ -7882,15 +7894,39 @@ export function pyAt(base, index) {
     throw pyError("KeyError", repr(index));
   }
   sequence(base, "subscriptable");
-  const kind = typeof base === "string" ? "string" : "list";
+  const kind = typeof base === "string" ? "string" : isTuple(base) ? "tuple" : base[NOT_DICT] === "deque" ? "deque" : "list";
   if (!isInt(index)) {
-    throw pyError("TypeError", `${kind} indices must be integers, not '${typeOf(index)}'`);
+    const type = typeOf(index);
+    throw pyError(
+      "TypeError",
+      kind === "string" ? `string indices must be integers, not '${type}'`
+        : kind === "deque" ? `sequence index must be integer, not '${type}'`
+        : `${kind} indices must be integers or slices, not ${type}`,
+    );
   }
   const position = Number(index) < 0 ? base.length + Number(index) : Number(index);
   if (position < 0 || position >= base.length) {
     throw pyError("IndexError", `${kind} index out of range`);
   }
   return base[position];
+}
+
+/**
+ * `d["key"]`: the value, or Python's KeyError when the key is missing. Every
+ * value a dict's prototype gives is a function (`constructor`), so a plain
+ * dict's value that is not one is surely its own. Anything else (a missing
+ * key, a function, a base that is not a plain dict) takes `pyAt`'s full check.
+ */
+export function pyKey(base, key) {
+  const value = base[key];
+  return value !== undefined && typeof value !== "function" && base.constructor === Object ? value : pyAt(base, key);
+}
+
+/** `xs[0]` on a list, tuple or str: the item, or Python's IndexError when the
+ * position is past either end. No item is `undefined`, so one check does. */
+export function pyPosition(base, index) {
+  const value = base.at(index);
+  return value !== undefined ? value : pyAt(base, index);
 }
 
 /** Python `base[start:stop:step]`, for strings and lists. */
@@ -7956,9 +7992,13 @@ const SPEC = /^(?:(.)?([<>^=]))?([+\- ])?(0)?(\d+)?(,)?(?:\.(\d+))?([dfes%])?$/;
  * Supports fill and alignment, sign, width, `,` grouping, precision, and
  * the types `d`, `f`, `e`, `%` and `s`. `!r` formats the `repr()` instead.
  */
-export function pyFormat(value, spec, useRepr) {
-  if (useRepr) value = repr(value);
-  if (spec === "") return str(value);
+export function pyFormat(value, spec, useRepr, float = false) {
+  // A float the compiler knows of: a whole one is still a float, `1,234.0`,
+  // and a float's repr is its str. What isn't a number after all (`td / 2`
+  // is a timedelta) is formatted as it is.
+  float &&= typeof value === "number";
+  if (useRepr && !float) value = repr(value);
+  if (spec === "") return float ? floatStr(value) : str(value);
   // A date's spec is its strftime format: `f"{day:%d %b}"`.
   if (isRecord(value) && value[RECORD].format) return dtRecordFormat(value, spec); // record hook
   const match = SPEC.exec(spec);
@@ -7988,8 +8028,8 @@ export function pyFormat(value, spec, useRepr) {
       throw pyError("ValueError", `Unknown format code 's' for object of type '${typeOf(value)}'`);
     }
     if (type === "d") {
-      if (!isInt(value)) {
-        throw pyError("ValueError", `Unknown format code 'd' for object of type '${typeOf(value)}'`);
+      if (float || !isInt(value)) {
+        throw pyError("ValueError", `Unknown format code 'd' for object of type '${float ? "float" : typeOf(value)}'`);
       }
       if (precision !== undefined) {
         throw pyError("ValueError", "Precision not allowed in integer format specifier");
@@ -8001,10 +8041,10 @@ export function pyFormat(value, spec, useRepr) {
     if (type === "f") digits = fixed(magnitude, precision ?? 6);
     else if (type === "%") digits = fixed(magnitude * 100, precision ?? 6) + "%";
     else if (type === "e") digits = exponent(magnitude, precision ?? 6);
-    else if (type === "d" || (precision === undefined && isInt(value))) {
+    else if (type === "d" || (precision === undefined && isInt(value) && !float)) {
       digits = String(magnitude);
     } else if (precision !== undefined) digits = general(magnitude, precision);
-    else digits = str(magnitude);
+    else digits = float ? floatStr(magnitude) : str(magnitude);
     if (!Number.isFinite(magnitude)) digits = Number.isNaN(magnitude) ? "nan" : "inf";
     if (comma) {
       const [whole, ...rest] = digits.split(/(?=[.e%])/);

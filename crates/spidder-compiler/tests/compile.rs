@@ -422,10 +422,10 @@ fn comprehension_in_child_position_becomes_each() {
 fn each_emits_key_function_and_row_builder() {
     let js = compile(TODOS).expect("should compile");
     assert!(
-        js.contains(r#"__rt.each(() => todos.get(), (todo) => todo["id"], (todo) => {"#),
+        js.contains(r#"__rt.each(() => todos.get(), (todo) => __rt.pyKey(todo, "id"), (todo) => {"#),
         "{js}"
     );
-    assert!(js.contains(r#"__rt.str(todo.get()["text"])"#), "{js}");
+    assert!(js.contains(r#"__rt.str(__rt.pyKey(todo.get(), "text"))"#), "{js}");
 }
 
 #[test]
@@ -463,7 +463,7 @@ def Open():
 "#;
     let js = compile(source).expect("should compile");
     assert!(
-        js.contains(r#"__rt.each(() => todos.get().filter((t) => (!__rt.truthy(t["done"]))), (t) => t["id"], (t) => {"#),
+        js.contains(r#"__rt.each(() => todos.get().filter((t) => (!__rt.truthy(__rt.pyKey(t, "done")))), (t) => __rt.pyKey(t, "id"), (t) => {"#),
         "{js}"
     );
 }
@@ -612,7 +612,7 @@ def C():
 "#;
     let js = compile(source).expect("should compile");
     // Keeping items as-is needs no `.map`.
-    assert!(js.contains(r#"todos.get().filter((t) => (!__rt.truthy(t["done"]))))"#), "{js}");
+    assert!(js.contains(r#"todos.get().filter((t) => (!__rt.truthy(__rt.pyKey(t, "done")))))"#), "{js}");
     assert!(js.contains(r#"todos.get().map((t) => ({...t, "done": true}))"#), "{js}");
 }
 
@@ -625,7 +625,7 @@ def I():
     return p(xs[-1])
 "#;
     let js = compile(source).expect("should compile");
-    assert!(js.contains("xs.get().at(-1)"), "{js}");
+    assert!(js.contains("__rt.pyPosition(xs.get(), -1)"), "{js}");
 
     let sliced = "@component\ndef S():\n    xs, set_xs = state([1])\n    return p(xs[1:])\n";
     let js = compile(sliced).expect("slices compile");
@@ -918,7 +918,7 @@ def Row(item: dict):
     return li(item["name"])
 "#;
     let js = compile(source).expect("should compile");
-    assert!(js.contains(r#"__rt.each(() => items.get(), (item) => item["id"], (item) => {"#), "{js}");
+    assert!(js.contains(r#"__rt.each(() => items.get(), (item) => __rt.pyKey(item, "id"), (item) => {"#), "{js}");
     // The row's item is reactive, so the child's prop tracks it.
     assert!(js.contains("Row({ item: () => item.get() })"), "{js}");
 }
@@ -1373,8 +1373,8 @@ def Row(todo: dict):
     return li(button("x", on_click=remove), button("e", on_click=lambda: edit({"text": "new"})))
 "#;
     let js = compile(source).expect("should compile");
-    assert!(js.contains(r#"__rt.send("DELETE", () => ("/api/todos/" + __rt.str(todo()["id"])), removing, error, null, null, null)"#), "{js}");
-    assert!(js.contains(r#"__rt.send("PUT", () => ("/api/todos/" + __rt.str(todo()["id"])), editing, edit_error, edited, (answer) => set_saved(answer["text"]), null)"#), "{js}");
+    assert!(js.contains(r#"__rt.send("DELETE", () => ("/api/todos/" + __rt.str(__rt.pyKey(todo(), "id"))), removing, error, null, null, null)"#), "{js}");
+    assert!(js.contains(r#"__rt.send("PUT", () => ("/api/todos/" + __rt.str(__rt.pyKey(todo(), "id"))), editing, edit_error, edited, (answer) => set_saved(__rt.pyKey(answer, "text")), null)"#), "{js}");
     assert!(js.contains(r#"__rt.send("PATCH", () => "/api/x""#), "{js}");
     assert!(js.contains("const edited = __rt.signal(null);"), "{js}");
 }
@@ -1466,7 +1466,7 @@ fn slices_and_computed_indexes() {
     assert!(expr_js("s[::-1]").contains("__rt.pySlice(s.get(), null, null, (-1))") || expr_js("s[::-1]").contains("__rt.pySlice(s.get(), null, null, -1)"));
     assert!(expr_js("xs[n]").contains("__rt.pyAt(xs.get(), n.get())"));
     // A literal position keeps the direct form.
-    assert!(expr_js("xs[0]").contains("xs.get().at(0)"));
+    assert!(expr_js("xs[0]").contains("__rt.pyPosition(xs.get(), 0)"));
 }
 
 #[test]
@@ -1528,7 +1528,7 @@ def Cart():
     // Keywords become positions; the call is live because `price` is read.
     assert!(js.contains("money(taxed(price.get(), 0.1))"), "{js}");
     assert!(js.contains("money(price.get(), 0)"), "{js}");
-    assert!(js.contains("SIZES.at(-1)"), "{js}");
+    assert!(js.contains("__rt.pyPosition(SIZES, -1)"), "{js}");
 }
 
 #[test]

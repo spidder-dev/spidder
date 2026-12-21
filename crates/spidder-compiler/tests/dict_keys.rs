@@ -46,14 +46,14 @@ fn a_literal_with_any_other_key_is_built_at_run_time() {
 fn a_literal_int_index_is_a_key_on_a_dict_and_a_position_on_a_list() {
     let js = compiles(&helper("d = {1: \"a\"}\nitems = [1, 2]\nreturn [d[1], items[0], (1, 2)[-1], xs[0]]"));
     // A local made a dict reads its key; one made a list, its position.
-    assert!(tight(&js).contains("return[__rt.pyAt(d,1),items.at(0),__rt.tuple([1,2]).at(-1),__rt.pyItem(xs,0)];"), "{js}");
+    assert!(tight(&js).contains("return[__rt.pyAt(d,1),__rt.pyPosition(items,0),__rt.pyPosition(__rt.tuple([1,2]),-1),__rt.pyItem(xs,0)];"), "{js}");
 }
 
 #[test]
 fn a_split_is_indexed_as_a_list_unless_the_name_is_hidden_or_reset() {
     let js = compiles(&helper("parts = xs.split(\".\")\nreturn [parts[-1], [parts[0] for parts in xs]]"));
     // The comprehension's `parts` hides the helper's, and may be anything.
-    assert!(tight(&js).contains("parts.at(-1),"), "{js}");
+    assert!(tight(&js).contains("__rt.pyPosition(parts,-1),"), "{js}");
     assert!(tight(&js).contains("__rt.pyItem(parts,0)"), "{js}");
     // Set by `:=`, or by a function inside with `nonlocal`: anything.
     let js = compiles(&helper("rows = xs.split()\nif (rows := {0: 1}):\n    pass\nreturn rows[0]"));
@@ -68,8 +68,8 @@ fn the_files_a_handler_is_given_are_a_list() {
         name, set_name = state(\"\")\n    return div(\n        input(type=\"file\", on_change=lambda files: set_name(files[0][\"name\"])),\n        \
         on_drop=lambda dropped: set_name(dropped[0][\"name\"]),\n    )\n";
     let js = compiles(source);
-    assert!(tight(&js).contains("files.at(0)[\"name\"]"), "{js}");
-    assert!(tight(&js).contains("dropped.at(0)[\"name\"]"), "{js}");
+    assert!(tight(&js).contains("__rt.pyKey(__rt.pyPosition(files,0),\"name\")"), "{js}");
+    assert!(tight(&js).contains("__rt.pyKey(__rt.pyPosition(dropped,0),\"name\")"), "{js}");
 }
 
 #[test]
