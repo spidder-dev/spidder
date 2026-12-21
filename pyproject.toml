@@ -13,7 +13,7 @@ requires-python = ">=3.10"
 # The floor is the components this compiler ships a copy of, so that
 # `pip install -U spidder` brings them too: pip keeps an older spidder-ui
 # that still meets it.
-dependencies = ["spidder-ui>=0.5.3"]
+dependencies = ["spidder-ui>=0.6.0"]
 keywords = ["ui", "frontend", "web", "wasm", "reactive", "compiler"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
