@@ -1,0 +1,166 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder read_text, retries and optimistic updates</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/resilient.py against tests/serve.py: /api/flaky
+  // fails a request a set number of times, then answers. Files are picked
+  // with DataTransfer, as a person would with the browser's picker. With
+  // `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "resilient.js");
+  const runtime = release ? module : await import("../../dist/runtime.js");
+  const { Resilient } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const applied = () => new Promise((resolve) => queueMicrotask(resolve));
+  // Headless Chrome's virtual time can run past a request still out, so
+  // while one is, this waits for it rather than for a timer.
+  const inflight = new Set();
+  const until = async (test, ms = 8000) => {
+    for (let waited = 0; waited < ms; ) {
+      if (test()) return true;
+      if (inflight.size) {
+        await Promise.race(inflight);
+      } else {
+        await wait(10);
+        waited += 10;
+      }
+    }
+    return test();
+  };
+
+  // Count the requests each address is sent.
+  const realFetch = window.fetch.bind(window);
+  const sent = {};
+  window.fetch = (url, options = {}) => {
+    const key = String(url);
+    if (key.startsWith("/api/")) sent[key] = (sent[key] || 0) + 1;
+    const answer = realFetch(url, options);
+    const done = answer.then(() => null, () => null).then(() => inflight.delete(done));
+    inflight.add(done);
+    return answer;
+  };
+  let errors = 0;
+  window.addEventListener("error", () => errors++);
+  window.addEventListener("unhandledrejection", () => errors++);
+
+  try {
+    const app = document.getElementById("app");
+    const unmount = runtime.mount(Resilient, app);
+    const $ = (selector) => app.querySelector(selector);
+    const text = (selector) => $(selector)?.textContent;
+    const pick = (...files) => {
+      const transfer = new DataTransfer();
+      for (const file of files) transfer.items.add(file);
+      const input = $(".pick");
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    // ---- read_text ----------------------------------------------------------
+    check(text(".text") === "None" && text(".read-state") === "False None 0",
+      `before a pick: None, not reading, no error (${text(".text")} | ${text(".read-state")})`);
+    pick(new File(["héllo\nwörld\n"], "note.txt", { type: "text/plain" }));
+    await applied();
+    check(text(".read-state").startsWith("True"), `reading is True while the file is read (${text(".read-state")})`);
+    await until(() => text(".read-state").startsWith("False") && text(".latin") !== "None None");
+    check(text(".text") === "'héllo\\nwörld\\n'", `the text, decoded as utf-8 (${text(".text")})`);
+    check(text(".read-state") === "False None 2", `then not reading, no error, and text methods work (${text(".read-state")})`);
+    check(text(".latin") === "None 'hÃ©llo\\nwÃ¶rld\\n'", `encoding= reads it as latin-1 instead (${text(".latin")})`);
+    check(text(".odd") === "unknown encoding: klingon", `an encoding that does not exist is an error (${text(".odd")})`);
+
+    // A byte-order mark, as Excel writes: utf-8 keeps it, as Python does; utf-8-sig drops it.
+    pick(new File([new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0x2c, 0x62])], "sheet.csv", { type: "text/csv" }));
+    await until(() => text(".lengths") === "4 3");
+    check(text(".lengths") === "4 3", `utf-8 keeps a byte-order mark, utf-8-sig drops it (${text(".lengths")})`);
+    check(text(".plain") === "'a,b'", `utf-8-sig gives the text alone (${text(".plain")})`);
+
+    // Bytes that are not utf-8: an error, as in Python, and the text is None.
+    pick(new File([new Uint8Array([0x61, 0xff, 0x62])], "bad.bin"));
+    await until(() => text(".read-state").includes("not") && text(".latin") !== "None None");
+    check(text(".read-state") === "False bad.bin is not utf-8 text 0" && text(".text") === "None",
+      `invalid bytes are an error (${text(".read-state")} | ${text(".text")})`);
+    check(text(".latin") === "None 'aÿb'", `while latin-1 reads them (${text(".latin")})`);
+
+    $(".clear").click();
+    await until(() => text(".text") === "None");
+    check(text(".text") === "None" && text(".read-state") === "False None 0",
+      `no file gives None again (${text(".text")} | ${text(".read-state")})`);
+
+    // A file picked while another is read: only the newer one's text shows.
+    const slowBlob = new File(["old"], "old.txt");
+    pick(slowBlob);
+    pick(new File(["new"], "new.txt"));
+    await until(() => text(".text") === "'new'");
+    await wait(50);
+    check(text(".text") === "'new'", `the last file picked wins (${text(".text")})`);
+
+    // ---- retries= -------------------------------------------------------------
+    const run = String(Date.now()) + (release ? "r" : "d");
+    $(".run").value = run;
+    $(".run").dispatchEvent(new Event("change", { bubbles: true }));
+    await applied();
+    check(text(".good") === "None True None", `loading while it tries (${text(".good")})`);
+    await until(() => [".good", ".bad", ".gone", ".later"].every((name) => text(name).includes("False")), 15000);
+    check(text(".good") === "{'tries': 3} False None", `two retries outlast two failures (${text(".good")})`);
+    check(text(".bad") === "None False 503 Service Unavailable", `one retry is not enough: the last failure is the error (${text(".bad")})`);
+    check(text(".gone") === "None False 404 Not Found", `a 404 is the answer, not tried again (${text(".gone")})`);
+    check(text(".later") === "{'tries': 2} False None", `a 429 is tried again (${text(".later")})`);
+    const count = (key) => Object.entries(sent).filter(([url]) => url.includes(`key=${key}`)).reduce((n, [, c]) => n + c, 0);
+    check(count(`good${run}`) === 3 && count(`bad${run}`) === 2 && count(`gone${run}`) === 1,
+      `each was sent as often as it should be (${count(`good${run}`)}, ${count(`bad${run}`)}, ${count(`gone${run}`)})`);
+
+    $(".resend").click();
+    await until(() => text(".resend-state").startsWith("2"));
+    check(text(".resend-state") === "2 False None", `a sending function retries too (${text(".resend-state")})`);
+
+    // ---- optimistic= ------------------------------------------------------------
+    $(".like").click();
+    await applied();
+    check(text(".likes") === "1" && text(".like-state").startsWith("True"),
+      `the like shows at once, before the answer (${text(".likes")} | ${text(".like-state")})`);
+    await until(() => text(".like-state") === "False None");
+    check(text(".likes") === "1", `and stays when the request succeeds (${text(".likes")})`);
+
+    $(".lose").click();
+    await applied();
+    check(text(".likes") === "2", `a request that will fail shows its change at once too (${text(".likes")})`);
+    await until(() => text(".lose-state") === "False 500 Internal Server Error");
+    check(text(".likes") === "1", `and puts it back when it fails (${text(".likes")})`);
+
+    $(".add").click();
+    await applied();
+    check(text(".items") === "a, b", `the lambda receives the body sent (${text(".items")})`);
+    $(".replace").click();
+    await until(() => text(".add-state") === "False 500 Internal Server Error");
+    check(text(".items") === "z", `a newer change is kept, not undone (${text(".items")})`);
+
+    $(".slow").click();
+    await applied();
+    check(text(".likes") === "11", `a slow request's change shows (${text(".likes")})`);
+    $(".cancel").click();
+    await applied();
+    check(text(".likes") === "1" && text(".slow-state") === "False None",
+      `cancelling puts it back, with no error (${text(".likes")} | ${text(".slow-state")})`);
+
+    $(".slow").click();
+    await applied();
+    unmount();
+    await wait(100);
+    check(errors === 0, `nothing fails after leaving mid-request (${errors} errors)`);
+  } catch (error) {
+    check(false, `threw: ${error.stack || error}`);
+  }
+
+  document.getElementById("results").textContent =
+    lines.join("\n") + `\n\nRESULT: ${failed === 0 ? "ALL PASSED" : `${failed} FAILED`}`;
+</script>

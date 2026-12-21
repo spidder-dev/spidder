@@ -55,6 +55,13 @@ impl<'a> Analyser<'a> {
                     let fetch = self.fetch(assign, signature)?;
                     fetches.push(fetch);
                 }
+                // `text, reading, error = read_text(file)`.
+                Stmt::Assign(assign)
+                    if call_to(&assign.value, "read_text").is_some() && self.spidders("read_text") =>
+                {
+                    let read = self.read_text(assign, signature)?;
+                    fetches.push(read);
+                }
                 // `create, creating, error = post(url)`.
                 Stmt::Assign(assign)
                     if SENDERS.iter().any(|(name, _)| call_to(&assign.value, name).is_some()) =>
@@ -233,7 +240,7 @@ impl<'a> Analyser<'a> {
         };
         // The URL is read again whenever what it reads changes.
         let url = self.expr(url)?;
-        let (options, _) = self.request_keywords("fetch", call, false)?;
+        let options = self.request_keywords("fetch", call, false)?.options;
 
         let at = offset.to_u32();
         let value = |name: &String, initial: Expr| Signal {
@@ -253,11 +260,71 @@ impl<'a> Analyser<'a> {
         }
         Ok(Fetch {
             url,
+            text: None,
             data: names[0].clone(),
             loading: names[1].clone(),
             error: names[2].clone(),
             reload,
             options,
+            at,
+        })
+    }
+
+    /// Analyse `text, reading, error = read_text(file)`, with an optional
+    /// `encoding=`: a picked file's contents, read again when the file
+    /// changes. It works as `fetch` does, so it is one.
+    pub(super) fn read_text(&mut self, assign: &ast::StmtAssign, signature: &Signature) -> Result<Fetch, CompileError> {
+        let offset = assign.range().start();
+        let binding = || CompileError::new(ErrorKind::ReadTextBinding, offset);
+        let [PyExpr::Tuple(target)] = assign.targets.as_slice() else { return Err(binding()) };
+        let names: Vec<String> = target
+            .elts
+            .iter()
+            .map(|elt| match elt {
+                PyExpr::Name(name) => Ok(name.id.to_string()),
+                _ => Err(binding()),
+            })
+            .collect::<Result<_, _>>()?;
+        if names.len() != 3 {
+            return Err(binding());
+        }
+        for name in &names {
+            if signature.param(name).is_some() {
+                return Err(CompileError::new(ErrorKind::PropShadowed { name: name.clone() }, offset));
+            }
+        }
+        let call = call_to(&assign.value, "read_text").expect("caller checked");
+        let wrong = || CompileError::new(ErrorKind::ReadTextArguments, call.range().start());
+        let [file] = call.arguments.args.as_ref() else { return Err(wrong()) };
+        let mut encoding = "utf-8".to_string();
+        for keyword in &call.arguments.keywords {
+            match (keyword.arg.as_ref().map(|id| id.as_str()), &keyword.value) {
+                (Some("encoding"), PyExpr::StringLiteral(text)) => encoding = text.value.to_str().to_string(),
+                _ => return Err(wrong()),
+            }
+        }
+        // Read again whenever what it reads changes.
+        let file = self.expr(file)?;
+
+        let at = offset.to_u32();
+        let value = |name: &String, initial: Expr| Signal {
+            name: name.clone(),
+            setter: String::new(),
+            origin: Origin::Fetch,
+            initial,
+            at,
+        };
+        self.signals.push(value(&names[0], Expr::None));
+        self.signals.push(value(&names[1], Expr::Bool(false)));
+        self.signals.push(value(&names[2], Expr::None));
+        Ok(Fetch {
+            url: file,
+            text: Some(encoding),
+            data: names[0].clone(),
+            loading: names[1].clone(),
+            error: names[2].clone(),
+            reload: None,
+            options: RequestOptions::default(),
             at,
         })
     }
@@ -300,7 +367,7 @@ impl<'a> Analyser<'a> {
         // Read when the function is called: a row's `delete(f"/api/todos/{todo['id']}")`
         // deletes that row's item.
         let url = self.expr(url)?;
-        let (options, then) = self.request_keywords(python, call, true)?;
+        let Requested { options, then, optimistic } = self.request_keywords(python, call, true)?;
         let then = then.map(|(then, _)| then);
 
         let at = offset.to_u32();
@@ -331,26 +398,28 @@ impl<'a> Analyser<'a> {
             result: names.get(3).cloned(),
             progress: names.get(4).cloned(),
             then,
+            optimistic,
             options,
             at,
         })
     }
 
-    /// `headers=` and `credentials=` on `fetch` or a sending function, and
-    /// `then=` where `allow_then` (sending functions only).
-    #[allow(clippy::type_complexity)]
+    /// `headers=`, `credentials=` and `retries=` on `fetch` or a sending
+    /// function, and `then=` and `optimistic=` where `allow_then` (sending
+    /// functions only).
     pub(super) fn request_keywords(
         &self,
         function: &str,
         call: &ast::ExprCall,
         allow_then: bool,
-    ) -> Result<(RequestOptions, Option<(Callback, TextSize)>), CompileError> {
+    ) -> Result<Requested, CompileError> {
         let mut options = RequestOptions::default();
         let mut then = None;
+        let mut optimistic = None;
         let takes = if allow_then {
-            "`headers=`, `credentials=` and `then=`"
+            "`headers=`, `credentials=`, `retries=`, `then=` and `optimistic=`"
         } else {
-            "`headers=` and `credentials=`"
+            "`headers=`, `credentials=` and `retries=`"
         };
         for keyword in &call.arguments.keywords {
             let at = keyword.range().start();
@@ -370,16 +439,40 @@ impl<'a> Analyser<'a> {
                     }
                     _ => return Err(CompileError::new(ErrorKind::RequestCredentials, at)),
                 },
-                "then" if allow_then => {
+                // `retries=3`: a whole number, or an expression read when
+                // the request is made.
+                "retries" => {
+                    let literal = match &keyword.value {
+                        PyExpr::NumberLiteral(number) => Some(matches!(
+                            &number.value,
+                            ast::Number::Int(int) if int.as_u64().is_some_and(|n| n <= 10)
+                        )),
+                        // `-1`, or `+1.5`: a number, and not a count.
+                        PyExpr::UnaryOp(unary) if matches!(unary.operand.as_ref(), PyExpr::NumberLiteral(_)) => Some(false),
+                        _ => None,
+                    };
+                    if literal == Some(false) {
+                        return Err(CompileError::new(ErrorKind::RequestRetries, at));
+                    }
+                    options.retries = Some(self.expr(&keyword.value)?);
+                }
+                "then" | "optimistic" if allow_then => {
+                    let wrong = || {
+                        CompileError::new(
+                            if name == "then" { ErrorKind::ThenExpected } else { ErrorKind::OptimisticExpected },
+                            at,
+                        )
+                    };
                     let callback = match &keyword.value {
                         PyExpr::Lambda(lambda) => {
                             if lambda.parameters.as_ref().is_some_and(|params| params.len() > 1) {
-                                return Err(CompileError::new(ErrorKind::ThenExpected, at));
+                                return Err(wrong());
                             }
-                            let (params, action) = self.lambda("then", lambda)?;
+                            let (params, action) = self.lambda(name, lambda)?;
                             Callback::Lambda { params, action, at: lambda.body.range().start().to_u32() }
                         }
-                        // `then=set_user`: the setter gets the server's answer.
+                        // `then=set_user`: the setter gets the server's answer;
+                        // `optimistic=add`, the body.
                         PyExpr::Name(callee)
                             if self.is_function(callee.id.as_str())
                                 || self.is_setter(callee.id.as_str())
@@ -388,10 +481,15 @@ impl<'a> Analyser<'a> {
                         {
                             Callback::Forward(callee.id.to_string())
                         }
-                        _ => return Err(CompileError::new(ErrorKind::ThenExpected, at)),
+                        _ => return Err(wrong()),
                     };
-                    then = Some((callback, at));
+                    if name == "then" {
+                        then = Some((callback, at));
+                    } else {
+                        optimistic = Some(callback);
+                    }
                 }
+                "optimistic" => return Err(CompileError::new(ErrorKind::FetchOptimistic, at)),
                 "then" => return Err(CompileError::new(ErrorKind::FetchThen, at)),
                 other => {
                     return Err(CompileError::new(
@@ -401,7 +499,7 @@ impl<'a> Analyser<'a> {
                 }
             }
         }
-        Ok((options, then))
+        Ok(Requested { options, then, optimistic })
     }
 
     /// Analyse `on_mount(lambda: ...)`, `on_cleanup(lambda: ...)`,
@@ -496,4 +594,13 @@ impl<'a> Analyser<'a> {
 
     // --- View nodes -----------------------------------------------------
 
+}
+
+/// The keywords a request is given: `headers=`, `credentials=` and
+/// `retries=`, and for a sending function `then=` (with where it is) and
+/// `optimistic=`.
+pub(super) struct Requested {
+    pub(super) options: RequestOptions,
+    pub(super) then: Option<(Callback, TextSize)>,
+    pub(super) optimistic: Option<Callback>,
 }

@@ -261,7 +261,8 @@ impl<'a> Explainer<'a> {
         }
         for fetch in &self.component.fetches {
             let at = self.place(fetch.at);
-            self.wire(&fetch.url, format!("the URL `{}` fetches", fetch.data), at, &Context::default());
+            let what = if fetch.text.is_some() { "the file `{}` is read from" } else { "the URL `{}` fetches" };
+            self.wire(&fetch.url, what.replace("{}", &fetch.data), at, &Context::default());
             if let Some(headers) = &fetch.options.headers {
                 self.wire(headers, format!("the headers `{}` fetches with", fetch.data), at, &Context::default());
             }

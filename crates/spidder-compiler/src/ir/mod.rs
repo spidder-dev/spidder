@@ -41,9 +41,14 @@ pub struct Signal {
 /// The URL is a getter: when it reads live values, the request is made again
 /// whenever they change. `data`, `loading` and `error` are signals in the
 /// component's `signals`, with no setters.
+///
+/// `text, reading, error = read_text(file)` is one too: the URL is the picked
+/// file, read again when it changes, and `text` its encoding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fetch {
     pub url: Expr,
+    /// For `read_text`, the encoding the file is read with: `utf-8`.
+    pub text: Option<String>,
     pub data: String,
     pub loading: String,
     pub error: String,
@@ -61,6 +66,9 @@ pub struct RequestOptions {
     pub headers: Option<Expr>,
     /// `"omit"`, `"same-origin"` or `"include"`.
     pub credentials: Option<String>,
+    /// `retries=`: how many more times to send when the network fails or
+    /// the server asks to be tried again later. Read when the request is made.
+    pub retries: Option<Expr>,
 }
 
 /// `create, creating, error = post(url)`, and `put`, `patch`, `delete`:
@@ -82,6 +90,9 @@ pub struct Send {
     pub progress: Option<String>,
     /// Runs after a successful request, with the answer.
     pub then: Option<Callback>,
+    /// `optimistic=`: runs as the request is sent, with the body, to show
+    /// its result at once. What it sets is put back if the request fails.
+    pub optimistic: Option<Callback>,
     pub options: RequestOptions,
     pub at: u32,
 }

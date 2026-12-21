@@ -533,3 +533,75 @@ fn two_shared_folders_with_one_name_build_apart() {
     let outs: Vec<String> = project.modules.iter().map(|m| m.out.display().to_string()).collect();
     assert_eq!(outs, ["_paths/ui/cards.js", "_paths/ui-2/buttons.js", "app.js"]);
 }
+
+#[test]
+fn a_package_is_imported_through_its_init_file() {
+    let dir = folder("package", &[
+        ("ui.py", UI),
+        // `__init__.py` names what the package offers: from its own modules,
+        // and what they import.
+        ("kit/__init__.py", "from .stat import Stat, double, Badge as Label\n\n__all__ = [\"Stat\", \"double\", \"Label\"]\n"),
+        ("kit/stat.py", "from ui import Badge\n\ndef double(n: int) -> int:\n    return n * 2\n\n@component\ndef Stat(n: int):\n    return div(Badge(f\"{n}\"))\n"),
+        ("app.py", "from kit import Stat, double, Label\n\n@component\ndef App():\n    return div(Stat(double(2)), Label(\"x\"))\n"),
+    ]);
+    let project = load(&dir, "app.py").expect("loads");
+    let app = module(&project, "app.js");
+    // Each name is imported from the file that defines it.
+    assert!(app.contains(r#"import { Stat, double } from "./kit/stat.js";"#), "{app}");
+    assert!(app.contains(r#"import { Badge as Label } from "./ui.js";"#), "{app}");
+    // Calls are still checked against the real signature.
+    std::fs::write(dir.join("app.py"), "from kit import Stat\n\n@component\ndef App():\n    return div(Stat(\"x\", m=1))\n").unwrap();
+    let err = load(&dir, "app.py").err().expect("a wrong prop is an error");
+    assert!(err.contains("`m`"), "{err}");
+    // The release bundle holds them once.
+    std::fs::write(dir.join("app.py"), "from kit import Stat\n\n@component\ndef App():\n    return div(Stat(1))\n").unwrap();
+    let bundle = load(&dir, "app.py").expect("loads").release();
+    assert_eq!(bundle.matches("function Stat(").count(), 1, "{bundle}");
+}
+
+#[test]
+fn a_package_comes_before_a_file_of_the_same_name() {
+    let dir = folder("package-first", &[
+        ("kit.py", "@component\ndef Old():\n    return p(\"old\")\n"),
+        ("kit/__init__.py", "@component\ndef New():\n    return p(\"new\")\n"),
+        ("app.py", "from kit import New\n\n@component\ndef App():\n    return div(New())\n"),
+    ]);
+    let project = load(&dir, "app.py").expect("loads, as Python would, from kit/__init__.py");
+    assert!(module(&project, "app.js").contains(r#"from "./kit/__init__.js""#));
+}
+
+#[test]
+fn a_file_may_hold_only_imports_but_the_app_needs_a_component() {
+    let dir = folder("only-imports", &[
+        ("ui.py", UI),
+        ("kit/__init__.py", ""),
+        ("names.py", "from ui import Badge\n"),
+        ("app.py", "from names import Badge\n\n@component\ndef App():\n    return div(Badge(\"a\"))\n"),
+    ]);
+    load(&dir, "app.py").expect("a file of imports can be imported from");
+    let err = load(&dir, "names.py").err().expect("but not mounted");
+    assert!(err.contains("no `@component` function"), "{err}");
+    std::fs::write(dir.join("app.py"), "from kit import X\n\n@component\ndef App():\n    return p(\"x\")\n").unwrap();
+    let err = load(&dir, "app.py").err().expect("an empty package defines nothing");
+    assert!(err.contains("`kit` defines no `X` (it defines nothing)"), "{err}");
+}
+
+#[test]
+fn whole_modules_are_imported_by_name_instead() {
+    let dir = folder("whole-modules", &[
+        ("kit/__init__.py", ""),
+        ("kit/stat.py", "@component\ndef Stat():\n    return p(\"s\")\n"),
+        ("app.py", "from kit import stat\n\n@component\ndef App():\n    return div(stat.Stat())\n"),
+    ]);
+    let err = load(&dir, "app.py").err().expect("a module is not a name");
+    assert!(err.contains("`stat` is a module of `kit`") && err.contains("`from kit.stat import Stat`"), "{err}");
+    std::fs::write(dir.join("app.py"), "import kit\n\n@component\ndef App():\n    return p(\"x\")\n").unwrap();
+    let err = load(&dir, "app.py").err().expect("nor is a whole package");
+    assert!(err.contains("`import kit` imports the whole module") && err.contains("app.py:1:8"), "{err}");
+    std::fs::write(dir.join("kit/__init__.py"), "from . import stat\n").unwrap();
+    std::fs::write(dir.join("app.py"), "from kit.stat import Stat\n\n@component\ndef App():\n    return Stat()\n").unwrap();
+    load(&dir, "app.py").expect("kit/__init__.py is not read for kit.stat");
+    std::fs::write(dir.join("app.py"), "from kit import Stat\n\n@component\ndef App():\n    return Stat()\n").unwrap();
+    let err = load(&dir, "app.py").err().expect("from . import names a module");
+    assert!(err.contains("`stat` is a module") && err.contains("`from .stat import ...`"), "{err}");
+}

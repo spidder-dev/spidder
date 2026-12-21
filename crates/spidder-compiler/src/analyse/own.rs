@@ -115,7 +115,7 @@ impl<'a> Analyser<'a> {
         }
         for stmt in body {
             if let Stmt::Assign(assign) = stmt {
-                let requests = ["fetch"].iter().chain(SENDERS.iter().map(|(name, _)| name));
+                let requests = ["fetch", "read_text"].iter().chain(SENDERS.iter().map(|(name, _)| name));
                 if is_state_call(&assign.value) || requests.into_iter().any(|name| call_to(&assign.value, name).is_some()) {
                     let mut names = Vec::new();
                     for target in &assign.targets {

@@ -361,3 +361,153 @@ fn explain_json_is_one_line_and_a_file_that_does_not_compile_prints_none() {
     assert_eq!(text(&broken.stdout), "");
     assert!(text(&broken.stderr).contains("`coutn` is not defined"), "{}", text(&broken.stderr));
 }
+
+#[test]
+fn a_build_removes_only_what_the_last_build_wrote() {
+    let dir = app_with_pages("clean");
+    std::fs::create_dir_all(dir.join("public")).unwrap();
+    std::fs::write(dir.join("public/robots.txt"), "User-agent: *\n").unwrap();
+    let built = spidder(&dir, &["build", "--no-css", "--source-map"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert!(dir.join("dist/app.js.map").is_file() && dir.join("dist/robots.txt").is_file());
+    let list = std::fs::read_to_string(dir.join("dist/.spidder-files")).unwrap();
+    assert!(list.lines().any(|line| line == "app.js.map") && list.lines().any(|line| line == "robots.txt"), "{list}");
+    // A file put there by hand is not the build's.
+    std::fs::write(dir.join("dist/CNAME"), "example.com\n").unwrap();
+    std::fs::remove_file(dir.join("public/robots.txt")).unwrap();
+
+    let built = spidder(&dir, &["build", "--no-css"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert!(text(&built.stdout).contains("removed 2 file(s) the last build wrote that this one does not"), "{}", text(&built.stdout));
+    assert!(!dir.join("dist/app.js.map").exists(), "the old map is gone");
+    assert!(!dir.join("dist/robots.txt").exists(), "so is a file public/ no longer has");
+    assert!(dir.join("dist/CNAME").is_file(), "a file the build did not write stays");
+    assert!(dir.join("dist/app.js").is_file() && dir.join("dist/index.html").is_file());
+
+    // An app that does not compile leaves the last build as it was.
+    std::fs::write(dir.join("app.py"), "@component\ndef App(:\n").unwrap();
+    let failed = spidder(&dir, &["build", "--no-css"], None);
+    assert!(!failed.status.success());
+    assert!(dir.join("dist/app.js").is_file(), "the last good build is still there");
+}
+
+#[test]
+fn a_list_edited_by_hand_cannot_reach_outside_the_folder() {
+    let dir = app_with_pages("clean-outside");
+    std::fs::write(dir.join("keep.txt"), "mine").unwrap();
+    std::fs::create_dir_all(dir.join("dist")).unwrap();
+    std::fs::write(dir.join("dist/.spidder-files"), "# list\n../keep.txt\n/etc/hostname\n").unwrap();
+    let built = spidder(&dir, &["build", "--no-css"], None);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert!(dir.join("keep.txt").is_file());
+}
+
+/// Run `spidder` with a git identity, and `bin` first on PATH.
+fn deploy(dir: &Path, args: &[&str], bin: Option<&Path>) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_spidder"));
+    command.args(args).current_dir(dir).env_remove("SPIDDER_TAILWIND");
+    for (key, value) in [("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@example.com"), ("GIT_COMMITTER_NAME", "t"), ("GIT_COMMITTER_EMAIL", "t@example.com")] {
+        command.env(key, value);
+    }
+    if let Some(bin) = bin {
+        command.env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
+    }
+    command.output().expect("run spidder")
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git").args(args).current_dir(dir).output().expect("git");
+    assert!(output.status.success(), "git {args:?}: {}", text(&output.stderr));
+    text(&output.stdout).trim().to_string()
+}
+
+#[test]
+fn deploy_pushes_the_build_to_github_pages() {
+    let dir = folder("deploy-github");
+    let remote = dir.join("remote.git");
+    git(&dir, &["init", "-q", "--bare", remote.to_str().unwrap()]);
+    let app = dir.join("notes");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join("app.py"), "@component\ndef Home():\n    return p(\"home\")\n\n@component\ndef App():\n    return div(Router({\"/\": Home}))\n").unwrap();
+    std::fs::write(app.join(".gitignore"), "dist/\n").unwrap();
+    git(&app, &["init", "-q"]);
+    git(&app, &["remote", "add", "origin", "https://github.com/ada/notes.git"]);
+    // The GitHub address, sent to the folder that stands in for it.
+    git(&app, &["config", &format!("url.{}.insteadOf", remote.display()), "https://github.com/ada/notes.git"]);
+
+    let dry = deploy(&app, &["deploy", "--no-css", "--dry-run"], None);
+    assert!(dry.status.success(), "{}", text(&dry.stderr));
+    assert!(text(&dry.stdout).contains("Serving from /notes/"), "{}", text(&dry.stdout));
+    assert!(text(&dry.stdout).contains("Would commit dist/ to gh-pages and push it to origin (https://ada.github.io/notes/)"), "{}", text(&dry.stdout));
+
+    let pushed = deploy(&app, &["deploy", "--no-css"], None);
+    assert!(pushed.status.success(), "{}", text(&pushed.stderr));
+    assert!(text(&pushed.stdout).contains("set the source to the gh-pages branch"), "the first push says what to set");
+    let files = git(&dir, &["--git-dir", remote.to_str().unwrap(), "ls-tree", "-r", "--name-only", "gh-pages"]);
+    assert_eq!(files.lines().collect::<Vec<_>>(), [".nojekyll", "404.html", "app.js", "index.html"], "{files}");
+    let index = git(&dir, &["--git-dir", remote.to_str().unwrap(), "show", "gh-pages:index.html"]);
+    assert!(index.contains("from \"/notes/app.js\""), "built for the project site's folder: {index}");
+    // The app's own branch and files are untouched.
+    assert!(git(&app, &["status", "--porcelain"]).lines().all(|line| line.starts_with("??")));
+
+    let again = deploy(&app, &["deploy", "--no-css"], None);
+    assert!(text(&again.stdout).contains("Nothing changed since the last deploy"), "{}", text(&again.stdout));
+    std::fs::write(app.join("app.py"), "@component\ndef Home():\n    return p(\"new\")\n\n@component\ndef App():\n    return div(Router({\"/\": Home}))\n").unwrap();
+    let updated = deploy(&app, &["deploy", "--no-css"], None);
+    assert!(updated.status.success(), "{}", text(&updated.stderr));
+    assert!(!text(&updated.stdout).contains("set the source"), "{}", text(&updated.stdout));
+    let log = git(&dir, &["--git-dir", remote.to_str().unwrap(), "log", "--oneline", "gh-pages"]);
+    assert_eq!(log.lines().count(), 2, "one commit per deploy, each on the last: {log}");
+}
+
+#[test]
+fn deploy_says_what_github_pages_needs() {
+    let dir = folder("deploy-nogit");
+    std::fs::write(dir.join("app.py"), "@component\ndef App():\n    return p(\"hi\")\n").unwrap();
+    let refused = deploy(&dir, &["deploy", "--no-css"], None);
+    assert!(!refused.status.success());
+    assert!(text(&refused.stderr).contains("is not in a git repository"), "{}", text(&refused.stderr));
+    git(&dir, &["init", "-q"]);
+    let refused = deploy(&dir, &["deploy", "--no-css"], None);
+    assert!(text(&refused.stderr).contains("no remote named `origin`"), "{}", text(&refused.stderr));
+    git(&dir, &["remote", "add", "origin", "https://gitlab.com/ada/notes.git"]);
+    let refused = deploy(&dir, &["deploy", "--no-css"], None);
+    assert!(text(&refused.stderr).contains("not a GitHub repository"), "{}", text(&refused.stderr));
+}
+
+#[test]
+fn deploy_runs_each_hosts_own_tool() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = folder("deploy-hosts");
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for tool in ["netlify", "vercel", "wrangler", "surge"] {
+        let path = bin.join(tool);
+        std::fs::write(&path, format!("#!/bin/sh\necho \"{tool} ran: $*\"\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let app = dir.join("My App");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join("app.py"), "@component\ndef App():\n    return p(\"hi\")\n").unwrap();
+    let cases = [
+        (vec!["--host", "netlify"], "netlify ran: deploy --dir dist --prod"),
+        (vec!["--host", "vercel"], "vercel ran: deploy dist --prod"),
+        (vec!["--host", "cloudflare"], "wrangler ran: pages deploy dist --project-name my-app"),
+        (vec!["--host", "cloudflare", "--project", "notes"], "wrangler ran: pages deploy dist --project-name notes"),
+        (vec!["--host", "surge", "--domain", "notes.surge.sh"], "surge ran: dist notes.surge.sh"),
+    ];
+    for (args, ran) in cases {
+        let mut all = vec!["deploy", "--no-css"];
+        all.extend(args);
+        let output = deploy(&app, &all, Some(&bin));
+        assert!(output.status.success(), "{all:?}: {}", text(&output.stderr));
+        assert!(text(&output.stdout).contains(ran), "{all:?}: {}", text(&output.stdout));
+    }
+    let dry = deploy(&app, &["deploy", "--no-css", "--host", "netlify", "--dry-run"], None);
+    assert!(text(&dry.stdout).contains("Would run: netlify deploy --dir dist --prod"), "{}", text(&dry.stdout));
+    // A tool that is not installed: how to get it.
+    let mut command = Command::new(env!("CARGO_BIN_EXE_spidder"));
+    let missing = command.args(["deploy", "--no-css", "--host", "netlify"]).current_dir(&app).env("PATH", "/nowhere").output().unwrap();
+    assert!(!missing.status.success());
+    assert!(text(&missing.stderr).contains("`netlify` is not installed. Install it with `npm install -g netlify-cli`"), "{}", text(&missing.stderr));
+}

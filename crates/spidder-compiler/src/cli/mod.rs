@@ -4,6 +4,7 @@
 //! spidder new myapp        a project to start from
 //! spidder dev              serve with live reload
 //! spidder build            dist/: index.html, one bundle, Tailwind CSS
+//! spidder deploy           build, then put it online
 //! spidder explain          what each value updates
 //! spidder check            every error and warning, without building
 //! spidder lsp              errors as you type, for any editor
@@ -17,6 +18,7 @@
 mod browser;
 mod build;
 mod check;
+mod deploy;
 mod dev;
 mod lsp;
 mod new;
@@ -57,6 +59,13 @@ const USAGE: &str = "usage:
                                                 the first time it shows, and
                                                 --prerender to write each page's
                                                 HTML (made in a browser)
+  spidder deploy [app.py] [--host HOST] [--dry-run] [--remote NAME]
+                 [--branch NAME] [--project NAME] [--domain NAME]
+                 [and the options of build]
+                                                build, then put dist/ online: github
+                                                pushes it to the gh-pages branch, the
+                                                others run the host's own tool
+                                                (netlify, vercel, wrangler, surge)
   spidder explain [app.py] [--json]             show what each value updates; --json
                                                 for editors
   spidder check [FILE.py ...] [--json]          every error and warning in the app (or
@@ -97,6 +106,7 @@ pub fn main() -> ExitCode {
         Some("new") => new_command(&args[1..]),
         Some("dev") => dev_command(&args[1..]),
         Some("build") => production_command(&args[1..]),
+        Some("deploy") => deploy::command(&args[1..]),
         Some("explain") => explain_command(&args[1..]),
         Some("check") => check::command(&args[1..]),
         Some("lsp") => lsp::command(&args[1..]),
@@ -292,84 +302,101 @@ fn dev_command(args: &[String]) -> ExitCode {
     }
 }
 
+/// The arguments `spidder build` takes, and `spidder deploy` too.
+struct BuildArgs {
+    input: PathBuf,
+    out_dir: PathBuf,
+    component: Option<String>,
+    css: bool,
+    source_map: bool,
+    split: bool,
+    prerender: bool,
+    /// As given, or from `pyproject.toml`: None when neither sets it.
+    base: Option<String>,
+    host: build::Host,
+}
+
+impl BuildArgs {
+    fn parse(args: &[String]) -> Result<BuildArgs, ExitCode> {
+        let mut input = None;
+        let mut out_dir = PathBuf::from("dist");
+        let mut component = None;
+        let mut css = true;
+        let mut source_map = false;
+        let mut split = setting("split").is_some_and(|value| value == "true");
+        let mut prerender = setting("prerender").is_some_and(|value| value == "true");
+        let mut base = setting("base");
+        let mut host = setting("host");
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--out-dir" => match args.next() {
+                    Some(dir) => out_dir = PathBuf::from(dir),
+                    None => return Err(usage_error("--out-dir needs a directory")),
+                },
+                "--base" => match args.next() {
+                    Some(folder) => base = Some(folder.clone()),
+                    None => return Err(usage_error("--base needs a folder, e.g. --base /myapp/")),
+                },
+                "--host" => match args.next() {
+                    Some(name) => host = Some(name.clone()),
+                    None => return Err(usage_error("--host needs a host: github, netlify, vercel, cloudflare or surge")),
+                },
+                "--component" => match args.next() {
+                    Some(name) => component = Some(name.clone()),
+                    None => return Err(usage_error("--component needs a name")),
+                },
+                "--no-css" => css = false,
+                "--source-map" => source_map = true,
+                "--split" => split = true,
+                "--prerender" => prerender = true,
+                other if other.starts_with("--") => {
+                    return Err(usage_error(&format!("unknown argument `{other}`")));
+                }
+                other if input.is_none() => input = Some(PathBuf::from(other)),
+                other => return Err(usage_error(&format!("unexpected argument `{other}`"))),
+            }
+        }
+        let input = entry_or_default(input)?;
+        let host = build::Host::named(host.as_deref().unwrap_or("github")).map_err(|err| usage_error(&err))?;
+        Ok(BuildArgs { input, out_dir, component, css, source_map, split, prerender, base, host })
+    }
+
+    /// Build, printing what was written. The folder the app is served from
+    /// is `base` when neither the arguments nor `pyproject.toml` set one.
+    fn build(&self, base: &str) -> Result<(), ExitCode> {
+        let base = build::folder(self.base.as_deref().unwrap_or(base)).map_err(|err| usage_error(&err))?;
+        let options = build::Options {
+            entry: &self.input,
+            out_dir: &self.out_dir,
+            component: self.component.as_deref(),
+            css: self.css,
+            base: &base,
+            host: self.host,
+            source_map: self.source_map,
+            split: self.split,
+            prerender: self.prerender,
+        };
+        match build::build(&options) {
+            Ok(written) => {
+                println!("Built {}/ from {}:", self.out_dir.display(), self.input.display());
+                for line in written {
+                    println!("  {line}");
+                }
+                Ok(())
+            }
+            Err(err) => {
+                eprintln!("{}", if err.starts_with("error:") { err } else { format!("error: {err}") });
+                Err(ExitCode::FAILURE)
+            }
+        }
+    }
+}
+
 /// `spidder build`: a folder ready to upload.
 fn production_command(args: &[String]) -> ExitCode {
-    let mut input = None;
-    let mut out_dir = PathBuf::from("dist");
-    let mut component = None;
-    let mut css = true;
-    let mut source_map = false;
-    let mut split = setting("split").is_some_and(|value| value == "true");
-    let mut prerender = setting("prerender").is_some_and(|value| value == "true");
-    let mut base = setting("base");
-    let mut host = setting("host");
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--out-dir" => match args.next() {
-                Some(dir) => out_dir = PathBuf::from(dir),
-                None => return usage_error("--out-dir needs a directory"),
-            },
-            "--base" => match args.next() {
-                Some(folder) => base = Some(folder.clone()),
-                None => return usage_error("--base needs a folder, e.g. --base /myapp/"),
-            },
-            "--host" => match args.next() {
-                Some(name) => host = Some(name.clone()),
-                None => return usage_error("--host needs a host: github, netlify, vercel, cloudflare or surge"),
-            },
-            "--component" => match args.next() {
-                Some(name) => component = Some(name.clone()),
-                None => return usage_error("--component needs a name"),
-            },
-            "--no-css" => css = false,
-            "--source-map" => source_map = true,
-            "--split" => split = true,
-            "--prerender" => prerender = true,
-            other if other.starts_with("--") => {
-                return usage_error(&format!("unknown argument `{other}`"));
-            }
-            other if input.is_none() => input = Some(PathBuf::from(other)),
-            other => return usage_error(&format!("unexpected argument `{other}`")),
-        }
-    }
-    let input = match entry_or_default(input) {
-        Ok(input) => input,
-        Err(code) => return code,
-    };
-
-    let base = match build::folder(base.as_deref().unwrap_or("/")) {
-        Ok(base) => base,
-        Err(err) => return usage_error(&err),
-    };
-    let host = match build::Host::named(host.as_deref().unwrap_or("github")) {
-        Ok(host) => host,
-        Err(err) => return usage_error(&err),
-    };
-    let options = build::Options {
-        entry: &input,
-        out_dir: &out_dir,
-        component: component.as_deref(),
-        css,
-        base: &base,
-        host,
-        source_map,
-        split,
-        prerender,
-    };
-    match build::build(&options) {
-        Ok(written) => {
-            println!("Built {}/ from {}:", out_dir.display(), input.display());
-            for line in written {
-                println!("  {line}");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(err) => {
-            eprintln!("{}", if err.starts_with("error:") { err } else { format!("error: {err}") });
-            ExitCode::FAILURE
-        }
-    }
+    let parsed = BuildArgs::parse(args).and_then(|args| args.build("/"));
+    parsed.err().unwrap_or(ExitCode::SUCCESS)
 }
 
 /// `spidder explain [app.py]`: print each live value and the wires it drives.

@@ -5,12 +5,19 @@ would, and a few endpoints the `fetch` tests need:
 
     /api/echo?value=X&delay=MS   {"value": "X"}, after MS milliseconds
     /api/count                   {"count": N}, N going up by one per request
-    /api/status?code=404         that status, with a short text body (any method)
+    /api/status?code=404&delay=MS
+                                 that status, with a short text body, after MS
+                                 milliseconds (any method)
     /api/text                    a plain-text body
     /api/todos                   a to-do list in memory: GET it, POST {"text"} to
                                  add, PATCH /api/todos/ID to change, DELETE
                                  /api/todos/ID (204), POST /api/todos/reset
     /api/inspect                 echoes what it received: method, body, headers
+                                 (any method)
+    /api/flaky?key=K&fail=N&code=503&after=S
+                                 answers the first N requests for K with that
+                                 status (and Retry-After: S, if given), then
+                                 {"tries": T}, T counting every request for K
                                  (any method)
     /api/upload?delay=MS         the parts of a multipart body: each field's
                                  text, each file's name, type and size; or a
@@ -33,6 +40,7 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parent.parent
 count = 0
 count_lock = threading.Lock()
+tries = {}
 FIRST_TODOS = [{"id": 1, "text": "milk", "done": False}, {"id": 2, "text": "eggs", "done": False}]
 todos = [dict(todo) for todo in FIRST_TODOS]
 next_id = 3
@@ -61,7 +69,29 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send(200, "application/json", json.dumps(todos))
         if url.path == "/api/inspect":
             return self.inspect()
+        if url.path == "/api/flaky":
+            return self.flaky(query)
         return super().do_GET()
+
+    def flaky(self, query):
+        """Fail the first `fail` requests for `key`, then answer."""
+        self.body()
+        key = query.get("key", "")
+        with count_lock:
+            tries[key] = tries.get(key, 0) + 1
+            tried = tries[key]
+        if tried <= int(query.get("fail", "0")):
+            code = int(query.get("code", "503"))
+            data = f"status {code}".encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(data)))
+            if "after" in query:
+                self.send_header("Retry-After", query["after"])
+            self.end_headers()
+            self.wfile.write(data)
+            return None
+        return self.send(200, "application/json", json.dumps({"tries": tried}))
 
     # --- Requests that send data -------------------------------------------
 
@@ -112,8 +142,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.upload(int(query.get("delay", "0")))
         if url.path == "/api/status":
             self.body()
+            time.sleep(int(query.get("delay", "0")) / 1000)
             code = int(query.get("code", "500"))
             return self.send(code, "text/plain", f"status {code}")
+        if url.path == "/api/flaky":
+            return self.flaky(query)
         if url.path == "/api/echo":
             self.body()
             time.sleep(int(query.get("delay", "0")) / 1000)
