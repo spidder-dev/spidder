@@ -1245,6 +1245,36 @@ export function after(seconds, fn) {
 }
 
 /**
+ * The titles `page_title()` has set that are still on the page, oldest
+ * first. The tab shows the newest: a page a Router shows names itself over
+ * the layout around it. When the last leaves, the title the page had before
+ * any comes back. A stack, not "put back the one before", because a Router
+ * builds the new page before the old one leaves.
+ */
+const TITLES = [];
+let TITLE_BEFORE = "";
+
+/** `page_title(text)`: the tab's title while this component is on the page, following what `text` reads. */
+export function pageTitle(text) {
+  const entry = { text: "" };
+  if (TITLES.length === 0) TITLE_BEFORE = document.title;
+  TITLES.push(entry);
+  effect(() => {
+    entry.text = str(text());
+    showTitle();
+  });
+  lifetime(() => {
+    TITLES.splice(TITLES.indexOf(entry), 1);
+    showTitle();
+  });
+}
+
+function showTitle() {
+  const title = TITLES.length > 0 ? TITLES[TITLES.length - 1].text : TITLE_BEFORE;
+  if (document.title !== title) document.title = title;
+}
+
+/**
  * Whether the component being built is still on the page, as a function;
  * `stop` runs when it leaves.
  */
@@ -1573,18 +1603,66 @@ export function xhrFetch(url, init, progress) {
 
 /**
  * A response's answer: parsed JSON, or text, or None for an empty answer
- * (such as 204 No Content). An HTTP error status becomes an Error with
- * a message like "404 Not Found".
+ * (such as 204 No Content). An HTTP error status becomes an Error whose
+ * message starts with the status, "404 Not Found", so `error.startswith("404")`
+ * tells them apart, and goes on with what the server said, when it said
+ * something short a person can read: "413 Content Too Large: Pictures can
+ * be up to 5 MB." (see `serverMessage`).
  */
 function readResponse(response) {
-  if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText}`.trim());
-  }
   const type = response.headers.get("content-type") || "";
+  if (!response.ok) {
+    const status = `${response.status} ${response.statusText}`.trim();
+    return response.text().then(
+      (text) => {
+        const said = serverMessage(text, type);
+        // Many servers only say the status again: {"detail": "Not Found"}.
+        const again = [response.statusText, status].some((words) => words && said.toLowerCase() === words.toLowerCase());
+        throw new Error(said && !again ? `${status}: ${said}` : status);
+      },
+      () => {
+        throw new Error(status);
+      },
+    );
+  }
   return response.text().then((text) => {
     if (text === "") return null;
     return type.includes("json") ? JSON.parse(text) : text;
   });
+}
+
+/** The longest message from a server that an error keeps; past it, the answer is likely a page, not a sentence. */
+const SERVER_MESSAGE_LIMIT = 300;
+
+/**
+ * What a server said in a failed answer, or "" when it said nothing an app
+ * could show: in JSON, a string `detail` (FastAPI's HTTPException), the
+ * `msg` of the first item of a `detail` list (FastAPI's validation errors),
+ * or a string `message` or `error`; in plain text, the text itself. HTML
+ * error pages, and messages longer than SERVER_MESSAGE_LIMIT, are left out.
+ */
+function serverMessage(text, type) {
+  let said = "";
+  if (type.includes("json")) {
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return "";
+    }
+    if (typeof body === "string") said = body;
+    else if (body && typeof body === "object" && !Array.isArray(body)) {
+      const detail = body.detail;
+      if (typeof detail === "string") said = detail;
+      else if (Array.isArray(detail) && detail[0] && typeof detail[0].msg === "string") said = detail[0].msg;
+      else if (typeof body.message === "string") said = body.message;
+      else if (typeof body.error === "string") said = body.error;
+    }
+  } else if (type.startsWith("text/plain")) {
+    said = text;
+  }
+  said = said.trim();
+  return said.length <= SERVER_MESSAGE_LIMIT ? said : "";
 }
 
 /**
@@ -4726,9 +4804,9 @@ function dtDeltaOperate(symbol, delta, other, reflected) {
 const DtTimedelta = dtClass("timedelta", ["days", "seconds", "microseconds"], {
   text: dtDeltaText,
   bool: (delta) => Boolean(delta.days || delta.seconds || delta.microseconds),
-  compare: (a, b) => (isDtDelta(b) ? Number(dtMicros(a) - dtMicros(b)) : undefined),
+  compare: (a, b) => (isDtDelta(b) ? Number(dtMicros(a) - dtMicros(b)) : undefined), // hook for compare
   hash: (delta) => String(dtMicros(delta)),
-  operate: dtDeltaOperate,
+  operate: dtDeltaOperate, // hook for operate
   format: (delta, spec) => (spec === "" ? dtDeltaText(delta, true) : undefined), // hook for pyFormat
   methods: {
     total_seconds: (delta) => dtQuotient(dtMicros(delta), 1000000n), // method
@@ -4772,7 +4850,7 @@ const DtTimezone = dtClass("timezone", [], {
     const delta = dtDeltaText(dtDelta(BigInt(zone.offset)), false);
     return `datetime.timezone(${delta}${zone.name === null ? "" : ", " + repr(zone.name)})`;
   },
-  eq: (a, b) => b instanceof DtTimezone && a.offset === b.offset,
+  eq: (a, b) => b instanceof DtTimezone && a.offset === b.offset, // hook for eq
   hash: (zone) => String(zone.offset),
   fixed: true,
   zoneOffset: (zone) => zone.offset,
@@ -4951,7 +5029,7 @@ DtZoneInfo.prototype[RECORD] = {
   fields: ["key"],
   short: "ZoneInfo",
   text: (zone, forStr) => (forStr ? zone.key : `zoneinfo.ZoneInfo(key=${repr(zone.key)})`),
-  eq: (a, b) => a === b,
+  eq: (a, b) => a === b, // hook for eq
   hash: (zone) => "z" + zone.key,
   zoneOffset: zoneOffsetFor,
   zoneAt: (zone, instant) => {
@@ -5156,8 +5234,10 @@ function dtIso(value) {
 /** `strftime(format)`, as glibc's in the C locale, with CPython's %f, %z, %:z and %Z. */
 function dtStrftime(value, format) {
   if (typeof format !== "string") throw pyError("TypeError", `strftime() argument 1 must be str, not ${typeOf(format)}`);
-  const date = isDtTime(value) ? { year: 1900, month: 1, day: 1 } : value;
-  const clock = isDtDate(value) ? { hour: 0, minute: 0, second: 0, microsecond: 0, tzinfo: null } : value;
+  // By the type's name, not `isDtTime`: an app that formats only datetimes ships no `time` type.
+  const type = value[RECORD].short;
+  const date = type === "time" ? { year: 1900, month: 1, day: 1 } : value;
+  const clock = type === "date" ? { hour: 0, minute: 0, second: 0, microsecond: 0, tzinfo: null } : value;
   const ordinal = dtOrdinal(date.year, date.month, date.day);
   const weekday = (ordinal + 6) % 7;
   const yday = ordinal - dtOrdinal(date.year, 1, 1);
@@ -5311,8 +5391,15 @@ function dtStrptime(text, format) {
 /** The local time the browser keeps, at `millis` since 1970, as a naive datetime. */
 function dtLocal(millis, micros = 0) {
   const at = new Date(millis);
-  const date = dtCheckDate(at.getFullYear(), at.getMonth() + 1, at.getDate());
-  return pyDtDatetime(...date, at.getHours(), at.getMinutes(), at.getSeconds(), at.getMilliseconds() * 1000 + micros, null);
+  // A Date's fields are in range, all but its year: so not `pyDtDatetime`,
+  // whose checks an app that only asks for `now()` need not ship.
+  const year = dtInt(at.getFullYear());
+  if (year < 1 || year > 9999) throw pyError("ValueError", `year must be in 1..9999, not ${year}`);
+  return dtNew(DtDatetime, {
+    year, month: at.getMonth() + 1, day: at.getDate(),
+    hour: at.getHours(), minute: at.getMinutes(), second: at.getSeconds(),
+    microsecond: at.getMilliseconds() * 1000 + micros, tzinfo: null, fold: 0,
+  });
 }
 
 /** A moment `micros` after 1970 in UTC, in `zone`, or in local time when there is none. */
@@ -5377,9 +5464,9 @@ const DT_DATETIME_FIELDS = [...DT_DATE_FIELDS, ...DT_TIME_FIELDS, "fold"];
 
 const DtDate = dtClass("date", DT_DATE_FIELDS, {
   text: (value, forStr) => (forStr ? dtDateText(value) : `datetime.date(${value.year}, ${value.month}, ${value.day})`),
-  compare: (a, b) => (isDtDate(b) ? dtDayOf(a) - dtDayOf(b) : undefined),
+  compare: (a, b) => (isDtDate(b) ? dtDayOf(a) - dtDayOf(b) : undefined), // hook for compare
   hash: (value) => "d" + dtDayOf(value),
-  operate: (symbol, value, other, reflected) => {
+  operate: (symbol, value, other, reflected) => { // hook for operate
     if (isDtDelta(other) && (symbol === "+" || (symbol === "-" && !reflected))) {
       return dtDateFrom(dtDayOf(value) + (symbol === "+" ? other.days : -other.days));
     }
@@ -5405,14 +5492,15 @@ const DtDatetime = dtClass("datetime", DT_DATETIME_FIELDS, {
     forStr
       ? `${dtDateText(value)} ${dtClockText(value)}`
       : `datetime.datetime(${dtReprTail(value, [value.year, value.month, value.day])})`,
-  compare: dtDatetimeCompare,
-  eq: (a, b) =>
-    isDtDatetime(b) && !a.tzinfo === !b.tzinfo
+  compare: dtDatetimeCompare, // hook for compare
+  eq: (a, b) => { // hook for eq
+    if (!isDtDatetime(b) || !a.tzinfo !== !b.tzinfo) return false;
     // Across zones, a time whose offset is one of two equals nothing, as PEP 495 says.
-    && (a.tzinfo === b.tzinfo || !a.tzinfo || !(dtFoldMatters(a) || dtFoldMatters(b)))
-    && dtDatetimeCompare(a, b) === 0,
+    if (a.tzinfo !== b.tzinfo && a.tzinfo && (dtFoldMatters(a) || dtFoldMatters(b))) return false;
+    return dtDatetimeCompare(a, b) === 0;
+  },
   hash: (value) => "t" + dtUtc(value, 0).join(":"),
-  operate: (symbol, value, other, reflected) => {
+  operate: (symbol, value, other, reflected) => { // hook for operate
     if (isDtDelta(other) && (symbol === "+" || (symbol === "-" && !reflected))) {
       const micros = Number(dtMicros(other)) * (symbol === "+" ? 1 : -1);
       return dtMoment(dtDayOf(value), dtClockOf(value) + micros, value.tzinfo);
@@ -5464,8 +5552,8 @@ const DtTime = dtClass("time", DT_TIME_FIELDS, {
   offsetOf: dtTimeOffset,
   nameOf: dtTimeTzname,
   text: (value, forStr) => (forStr ? dtClockText(value) : `datetime.time(${dtReprTail(value, [])})`),
-  compare: dtTimeCompare,
-  eq: (a, b) => isDtTime(b) && !a.tzinfo === !b.tzinfo && dtTimeCompare(a, b) === 0,
+  compare: dtTimeCompare, // hook for compare
+  eq: (a, b) => isDtTime(b) && !a.tzinfo === !b.tzinfo && dtTimeCompare(a, b) === 0, // hook for eq
   hash: (value) => "c" + (dtClockOf(value) - (dtTimeOffset(value) ?? 0)),
   format: (value, spec) => (spec === "" ? dtClockText(value) : dtStrftime(value, spec)), // hook for pyFormat
   methods: {
@@ -5708,10 +5796,12 @@ const COUNTER = {
     const pairs = counterOrder(counter).map(([key, count]) => `${repr(key)}: ${repr(count)}`);
     return pairs.length ? `Counter({${pairs.join(", ")}})` : "Counter()";
   },
-  eq: (a, b) =>
-    b?.[COLLECTION]?.counter ? [...Object.keys(a), ...Object.keys(b)].every((key) => eq(a[key], b[key])) : undefined,
+  eq: (a, b) => { // hook for eq
+    if (!b?.[COLLECTION]?.counter) return undefined;
+    return [...Object.keys(a), ...Object.keys(b)].every((key) => eq(a[key], b[key]));
+  },
   update: (counter, other) => counterAdd(counter, other, 1),
-  operate: counterOperate,
+  operate: counterOperate, // hook for operate
   methods: {
     most_common: (counter, args) => { // method
       const n = args[0] ?? null;
@@ -6604,9 +6694,9 @@ PyNormalDist.prototype[RECORD] = {
   fields: ["mean", "stdev", "variance", "median", "mode"],
   short: "NormalDist",
   text: (dist) => `NormalDist(mu=${floatRepr(dist.mean)}, sigma=${floatRepr(dist.stdev)})`,
-  eq: (a, b) => b instanceof PyNormalDist && a.mean === b.mean && a.stdev === b.stdev,
+  eq: (a, b) => b instanceof PyNormalDist && a.mean === b.mean && a.stdev === b.stdev, // hook for eq
   hash: (dist) => `nd${dist.mean},${dist.stdev}`,
-  operate: (symbol, dist, other, reflected) => {
+  operate: (symbol, dist, other, reflected) => { // hook for operate
     const isDist = other instanceof PyNormalDist;
     if (symbol === "pos") return ndOf(dist.mean, dist.stdev);
     if (symbol === "neg") return ndOf(-dist.mean, dist.stdev);
@@ -7236,7 +7326,7 @@ const RePattern = dtClassLike("re.Pattern", "Pattern", RE_PATTERN_FIELDS, {
     const shown = RE_NAMES.filter(([bit]) => p.flags & bit).map(([, name]) => `re.${name}`);
     return `re.compile(${repr(p.pattern)}${shown.length ? ", " + shown.join("|") : ""})`;
   },
-  eq: (a, b) => b instanceof RePattern && a.pattern === b.pattern && a.flags === b.flags,
+  eq: (a, b) => b instanceof RePattern && a.pattern === b.pattern && a.flags === b.flags, // hook for eq
   hash: (p) => `${p.flags}:${p.pattern}`,
   methods: {
     search: (p, args, named) => reSearchAt(p, ...reArgs("search", args, named, [["string"], ["pos", 0], ["endpos", RE_END]]), false), // method
@@ -7252,7 +7342,7 @@ const RePattern = dtClassLike("re.Pattern", "Pattern", RE_PATTERN_FIELDS, {
 
 const ReMatch = dtClassLike("re.Match", "Match", RE_MATCH_FIELDS, {
   text: (m) => `<re.Match object; span=(${m.spans[0][0]}, ${m.spans[0][1]}), match=${repr(m.values[0])}>`,
-  eq: (a, b) => a === b,
+  eq: (a, b) => a === b, // hook for eq
   item: (m, group) => m.values[reGroup(m, group)],
   methods: {
     group: (m, args) => { // method
@@ -7460,9 +7550,9 @@ PyUuid.prototype[RECORD] = {
   fields: ["hex", "version", "urn"],
   short: "UUID",
   text: (uuid, forStr) => (forStr ? uuidText(uuid.hex) : `UUID('${uuidText(uuid.hex)}')`),
-  eq: (a, b) => b instanceof PyUuid && a.hex === b.hex,
+  eq: (a, b) => b instanceof PyUuid && a.hex === b.hex, // hook for eq
   hash: (uuid) => "u" + uuid.hex,
-  compare: (a, b) => (b instanceof PyUuid ? (a.hex < b.hex ? -1 : a.hex > b.hex ? 1 : 0) : undefined),
+  compare: (a, b) => (b instanceof PyUuid ? (a.hex < b.hex ? -1 : a.hex > b.hex ? 1 : 0) : undefined), // hook for compare
 };
 PyUuid.prototype[NOT_DICT] = "record";
 

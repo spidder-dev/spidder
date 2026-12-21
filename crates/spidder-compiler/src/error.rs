@@ -247,6 +247,12 @@ pub enum ErrorKind {
     #[error("a top-level `{found}` is not supported: write `NAME = value`")]
     TopLevelAssign { found: &'static str },
 
+    #[error("{found} at the top of a file is never run: only `NAME = value`, `def`, `class` and imports are. {fix}")]
+    TopLevelStatement { found: String, fix: String },
+
+    #[error("`{what}` changes `{name}`, a constant of the file, in place, and a component's body only works out values: {fix}")]
+    ConstantChanged { what: String, name: String, fix: String },
+
     #[error("`{name}` is used before it is defined: move it below `{name} = ...`")]
     UsedBeforeDefined { name: String },
 
@@ -254,13 +260,20 @@ pub enum ErrorKind {
     HelperArguments { name: String, problem: String },
 
     #[error(
-        "`{name}` must be a lambda calling a state setter or a callback prop, \
-         e.g. `{name}=lambda: set_count(count + 1)`, or a setter itself where \
-         the event gives a value, `on_input=set_text`. To do more, use a tuple, \
-         `lambda: (add(), set_text(\"\"))`, or a condition, \
-         `lambda: add() if ready else None`"
+        "`{name}` takes the function to run when it happens: a `def` of the \
+         component's, `{name}=save`; a lambda that calls a state setter, a \
+         callback prop or a function of the component's, \
+         `{name}=lambda: set_count(count + 1)`; or a setter, where the event \
+         gives a value (`on_input`, `on_change`): `on_input=set_text`. To do \
+         more than one thing, write a `def` and pass it"
     )]
     UnsupportedHandler { name: String },
+
+    #[error(
+        "`{name}={callee}({args})` calls `{callee}` once, while the page is being \
+         built, not when the event happens. {fix}"
+    )]
+    HandlerCalled { name: String, callee: String, args: &'static str, fix: String },
 
     #[error("`{setter}` is not a state setter or callback prop of this component")]
     UnknownSetter { setter: String },
@@ -338,8 +351,8 @@ pub enum ErrorKind {
 
     #[error(
         "`optimistic=` takes a function that shows the result before the server answers: \
-         a setter, a callback prop, or a lambda with at most one parameter, which receives \
-         the body sent, e.g. `optimistic=lambda todo: set_todos(todos + [todo])`"
+         a setter, a callback prop, or a `def` or lambda with at most one parameter, which \
+         receives the body sent, e.g. `optimistic=lambda todo: set_todos(todos + [todo])`"
     )]
     OptimisticExpected,
 
@@ -362,8 +375,8 @@ pub enum ErrorKind {
     ReadTextArguments,
 
     #[error(
-        "`then=` takes a function to run after it succeeds: `reload`, a callback prop, \
-         or a lambda with at most one parameter, which receives the answer"
+        "`then=` takes a function to run after it succeeds: `reload`, a setter, a callback \
+         prop, or a `def` or lambda with at most one parameter, which receives the answer"
     )]
     ThenExpected,
 
@@ -373,6 +386,12 @@ pub enum ErrorKind {
         example = if matches!(name.as_str(), "every" | "after") { "1, " } else { "" }
     )]
     LifecycleArguments { name: String },
+
+    #[error("`page_title()` takes the title, a string, and nothing else: `page_title(\"Reports\")`, or `page_title(f\"({{unread}}) Inbox\")` to follow state")]
+    PageTitleArguments,
+
+    #[error("`page_title()` goes in the component's body, on a line of its own, not in a handler or helper. It follows the state it reads, so a handler changes the title by setting that state")]
+    PageTitleNotInBody,
 
     #[error("`{name}` is the name of spidder's `{name}()`, so it cannot also be a prop here; rename the prop")]
     ReservedProp { name: String },
@@ -439,6 +458,12 @@ pub enum ErrorKind {
 
     #[error("unsupported index: {found}. Use a literal, e.g. `item[\"name\"]` or `items[0]`")]
     UnsupportedIndex { found: &'static str },
+
+    #[error(
+        "`{dict}` is a dict, so `{dict}.{key}` raises AttributeError: a dict's keys are read \
+         with `{dict}[\"{key}\"]`, or `{dict}.get(\"{key}\")` for one that may be missing"
+    )]
+    DictAttribute { dict: String, key: String },
 
     #[error(
         "`{name}()` is not supported: spidder compiles the app's own functions, its own \

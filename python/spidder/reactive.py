@@ -107,6 +107,19 @@ def after(seconds: float, action: Callable[[], Any]) -> None:
     raise _declaration_only("after")
 
 
+def page_title(text: str) -> None:
+    """Name the browser tab while the component is on the page::
+
+        page_title("Reports · Orbit")
+        page_title(f"({unread}) Inbox")   # follows unread
+
+    The tab shows the newest title still on the page, so a page a Router
+    shows names itself over the layout around it. When the component
+    leaves, the title before it comes back.
+    """
+    raise _declaration_only("page_title")
+
+
 def fetch(
     url: Optional[str],
     headers: Optional[dict] = None,

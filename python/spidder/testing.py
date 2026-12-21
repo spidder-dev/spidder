@@ -105,6 +105,8 @@ class Screen(Element):
 
     url: str
     """Where the app is: its path and query, such as ``"/users/42?tab=posts"``."""
+    title: str
+    """The browser tab's title, as ``page_title()`` set it."""
 
 
 class FetchRequest:

@@ -440,7 +440,9 @@ export function read(target, name) {
     if (name === "text") return textOf(target[ELEMENT]);
     // Where the app is: its path and query, as a link in it would write.
     if (name === "url") return location.pathname + location.search;
-    throw failure("AttributeError", `the screen has no attribute '${name}'. It has text and url; find an element on it with find()`);
+    // The tab's title, as page_title() set it.
+    if (name === "title") return document.title;
+    throw failure("AttributeError", `the screen has no attribute '${name}'. It has text, url and title; find an element on it with find()`);
   }
   if (target instanceof FetchMock) {
     if (name === "requests") return [...target.requests];
@@ -781,8 +783,10 @@ async function mockedFetch(input, init = {}) {
 
 /** A response in a test's page: one with a body to read counts as on its
  * way, for `settle`, until it is read. The runtime makes one too, from an
- * upload's answer, so `Response` is this in the test's page. An app reads
- * no body from an error status, so that one has arrived as it is made. */
+ * upload's answer, so `Response` is this in the test's page. An error
+ * status's body is read for the server's message, but one that is retried
+ * is dropped unread, so it counts as arrived as it is made: reading it
+ * takes a task, which `settle`'s quiet tasks wait out. */
 const UNREAD = Symbol("unread");
 
 class CountedResponse extends Response {

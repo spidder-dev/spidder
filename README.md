@@ -437,6 +437,12 @@ def Invoice():
     )
 ```
 
+The top of a file holds `NAME = value`, `def`, `class` and imports. A line
+that would do something when the file runs, `PEOPLE.sort()`, `N += 1` or a
+`for` loop, is an error rather than left out: write the value it should end
+up with, `PEOPLE = sorted([...])`. `if __name__ == "__main__":` and
+`if TYPE_CHECKING:` blocks are for plain Python and are left out.
+
 | Kind | Supported |
 |---|---|
 | Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
@@ -489,9 +495,10 @@ post_todo(asdict(todo))                                 # back to a dict, to sen
 A call is checked against the fields when it compiles (`Todo(1)` is missing
 `text`), and `Todo(**row)` when it runs. Records print, compare and refuse
 to go in a set as Python's do, and reading a field they do not have raises
-`AttributeError`. A record is not changed in place: `todo.done = True` is an
-error that says to write `replace(todo, done=True)`, which is how a live
-value is updated anyway. A record may have methods too; see
+`AttributeError`. A dict's keys are not fields: `ACCOUNT.name` of a dict is
+an error when it compiles that says to write `ACCOUNT["name"]`. A record is
+not changed in place: `todo.done = True` is an error that says to write
+`replace(todo, done=True)`, which is how a live value is updated anyway. A record may have methods too; see
 [Classes](#classes).
 
 A helper is plain Python, run each time it is called: `if`/`elif`/`else`,
@@ -1239,12 +1246,27 @@ def Team():
 | `every(seconds, fn)` | repeatedly while it is on the page |
 | `after(seconds, fn)` | once, unless it leaves first |
 
+`page_title(text)` names the browser tab while the component is on the
+page: `page_title("Reports · Orbit")`, or `page_title(f"({unread}) Inbox")`
+to follow state. The tab shows the newest title still on the page, so a page
+a `Router` shows names itself over the layout around it, and when the last
+one leaves, the page's own `<title>` comes back. It goes on a line of its
+own in the component's body; a handler changes the title by setting the
+state it reads.
+
 `fetch(url)` unpacks into `data, loading, error`, plus an optional `reload`
 function. **There is no dependency list**: when the URL reads live values,
 `fetch(f"/api/users/{user_id}")`, changing them fetches again by itself. A
 slow old answer never overwrites a newer one, leaving the page cancels the
 request, and a URL of `None` fetches nothing yet. Timers stop with their
 component, so neither can leak. See `examples/team.py`.
+
+When a request fails, `error` starts with the status, so
+`error.startswith("409")` tells failures apart. When the server said why,
+its words follow: a JSON `detail` (FastAPI's `HTTPException`, or the first
+`msg` of its validation errors), `message` or `error`, or a short plain-text
+answer. So `"413 Content Too Large: Pictures can be up to 5 MB."`. HTML error
+pages, and answers that only say the status again, are left out.
 
 `retries=3` tries again when the network fails or the server answers 408,
 429, 500, 502, 503 or 504, which say to try later: after 0.5 seconds, then
@@ -1274,9 +1296,9 @@ form(
 |---|---|
 | `create(body)` | sends; a dict or list as JSON, a string as text |
 | `creating` | True while it is out; further calls are ignored, so a double-click sends once |
-| `create_error` | a message when it fails, e.g. `"500 Internal Server Error"` |
+| `create_error` | a message when it fails: the status, `"409 Conflict"`, and what the server said, if anything: `"409 Conflict: That email is already on the list."` |
 | fourth name (optional) | the server's answer |
-| `then=` | runs after success: `reload`, a callback, or a lambda that receives the answer |
+| `then=` | runs after success: `reload`, a setter, a callback, or a `def` or lambda that receives the answer |
 
 The URL is read when the function is called, so a list row can declare its
 own `delete(f"/api/todos/{todo['id']}", then=on_changed)`. `fetch` and all
@@ -1966,7 +1988,8 @@ AssertionError: assert '1' == '5'
   Each is a small file named so, with a type from its name, or `type=`.
 - **Pages at a path:** `render(App(), url="/users/42?tab=posts")` opens an
   app with a `Router` at that path. `screen.url` is the path it is at now,
-  after a link or `navigate()`.
+  after a link or `navigate()`, and `screen.title` the tab's title, as
+  `page_title()` set it.
 
 ### Standing in for the server
 

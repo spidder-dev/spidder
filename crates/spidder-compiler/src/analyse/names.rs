@@ -809,6 +809,13 @@ pub(super) const MUTATORS: &[&str] = &[
 /// spidder's lifetime functions, used as statements in a component body.
 pub(super) const LIFECYCLE: &[&str] = &["on_mount", "on_cleanup", "every", "after"];
 
+/// A dict's attributes, and a `Counter`'s and a `defaultdict`'s: its
+/// methods, which may be read without calling them.
+pub(super) const DICT_ATTRIBUTES: &[&str] = &[
+    "keys", "values", "items", "get", "pop", "popitem", "setdefault", "update", "clear", "copy", "fromkeys",
+    "most_common", "elements", "subtract", "total", "default_factory",
+];
+
 /// Functions that declare a request to send: (Python name, HTTP method).
 pub(super) const SENDERS: &[(&str, &str)] =
     &[("post", "POST"), ("put", "PUT"), ("patch", "PATCH"), ("delete", "DELETE")];

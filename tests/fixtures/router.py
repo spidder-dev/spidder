@@ -1,6 +1,6 @@
 # A Router in a real browser: tests/browser/router.html. The page changes
 # the URL with history.pushState and clicks, and checks which page shows.
-from spidder import component, state, location, Router, navigate, div, h1, p, a, nav, button, input
+from spidder import component, state, location, page_title, Router, navigate, div, h1, p, a, nav, button, input
 
 
 @component
@@ -10,6 +10,7 @@ def Home():
 
 @component
 def Users():
+    page_title("Users · Orbit")
     return div(
         h1("Users", className="users"),
         a("Ada", href="/users/ada", className="to-ada"),
@@ -23,6 +24,8 @@ def Users():
 def User(id: str):
     # Kept while the path stays on /users/<id>: the count survives a change of id.
     clicks, set_clicks = state(0)
+    # A page names the tab over the layout's title, and follows its param.
+    page_title(f"User {id} · Orbit")
     return div(
         h1(f"User {id}", className="user"),
         button(f"clicks {clicks}", className="bump", on_click=lambda: set_clicks(clicks + 1)),
@@ -63,6 +66,7 @@ def NotFound(title: str = "Not found"):
 
 @component
 def App():
+    page_title("Orbit")
     return div(
         nav(
             a("Home", href="/", className="nav-home"),

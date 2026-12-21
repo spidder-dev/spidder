@@ -130,6 +130,16 @@ pub struct UniqueId {
     pub at: u32,
 }
 
+/// `page_title(f"({unread}) Inbox")` in a component body: the browser tab's
+/// title while the component is on the page. It follows the state it reads,
+/// and the title before it comes back when the component leaves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageTitle {
+    pub text: Expr,
+    /// Byte offset of the call in the Python source.
+    pub at: u32,
+}
+
 /// A fully analysed component, ready for code generation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComponentIR {
@@ -143,6 +153,8 @@ pub struct ComponentIR {
     pub fetches: Vec<Fetch>,
     pub sends: Vec<Send>,
     pub lifecycle: Vec<Lifecycle>,
+    /// Its `page_title(...)` calls, in order.
+    pub titles: Vec<PageTitle>,
     /// Functions the body defines, `def save(): ...` or `inc = lambda: ...`,
     /// and its blocks (an `if`, a loop, a `try`), each a function its
     /// computed values call.

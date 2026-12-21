@@ -14,6 +14,7 @@ impl<'a> Analyser<'a> {
         let mut fetches = Vec::new();
         let mut sends = Vec::new();
         let mut lifecycle = Vec::new();
+        let mut titles = Vec::new();
         let mut ids = Vec::new();
         self.find_own(&func.body)?;
 
@@ -107,6 +108,10 @@ impl<'a> Analyser<'a> {
                 Stmt::Expr(_) | Stmt::Delete(_) if self.changes_own(stmt) => {
                     self.body_block(std::slice::from_ref(stmt), stmt.range().start())?;
                 }
+                // `page_title(f"{unread} unread")`.
+                Stmt::Expr(expr) if call_to(&expr.value, "page_title").is_some() && self.spidders("page_title") => {
+                    titles.push(self.page_title(&expr.value)?);
+                }
                 // `on_mount(lambda: ...)`, `every(1, lambda: ...)`, ...
                 Stmt::Expr(expr)
                     if LIFECYCLE.iter().any(|name| call_to(&expr.value, name).is_some()) =>
@@ -124,6 +129,10 @@ impl<'a> Analyser<'a> {
                 }
                 // A docstring or other bare literal is harmless; skip it.
                 Stmt::Expr(expr) if matches!(expr.value.as_ref(), PyExpr::StringLiteral(_)) => {}
+                // `PEOPLE.sort()`: the file's constant, changed in place.
+                Stmt::Expr(expr) if self.constant_changed(&expr.value).is_some() => {
+                    return Err(self.constant_changed(&expr.value).expect("checked"));
+                }
                 other => {
                     return Err(CompileError::new(
                         ErrorKind::UnsupportedStatement { found: stmt_label(other) },
@@ -171,9 +180,20 @@ impl<'a> Analyser<'a> {
             fetches,
             sends,
             lifecycle,
+            titles,
             functions,
             root,
         })
+    }
+
+    /// Analyse `page_title(text)`: one value, the title.
+    fn page_title(&self, value: &PyExpr) -> Result<PageTitle, CompileError> {
+        let call = call_to(value, "page_title").expect("caller checked");
+        let at = call.range().start();
+        let ([text], []) = (call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) else {
+            return Err(CompileError::new(ErrorKind::PageTitleArguments, at));
+        };
+        Ok(PageTitle { text: self.expr(text)?, at: at.to_u32() })
     }
 
     /// Analyse `field = unique_id()` or `field = unique_id("field")`: one
@@ -470,6 +490,18 @@ impl<'a> Analyser<'a> {
                             }
                             let (params, action) = self.lambda(name, lambda)?;
                             Callback::Lambda { params, action, at: lambda.body.range().start().to_u32() }
+                        }
+                        // `then=saved`: a function the component defines,
+                        // given the answer (or the body) if it takes it.
+                        PyExpr::Name(callee) if self.own_fn(callee.id.as_str()).is_some() => {
+                            let own = self.own_fn(callee.id.as_str()).expect("checked");
+                            if own.takes().0 > 1 {
+                                return Err(CompileError::new(
+                                    ErrorKind::CallbackArity { name: own.name.clone(), expected: 1, found: own.takes().0 },
+                                    keyword.value.range().start(),
+                                ));
+                            }
+                            Callback::Forward(own.name.clone())
                         }
                         // `then=set_user`: the setter gets the server's answer;
                         // `optimistic=add`, the body.

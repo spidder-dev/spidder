@@ -173,6 +173,17 @@ fn a_request_in_a_handler_says_where_it_goes() {
 }
 
 #[test]
+fn a_handler_that_is_called_says_to_pass_the_function() {
+    let body = "@component\ndef E():\n    text, set_text = state(\"\")\n    send, sending, error = post(\"/api\")\n\n    def save():\n        set_text(\"\")\n\n";
+    rejects(&format!("{body}    return form(on_submit=send({{}}))\n"), "`on_submit=send(...)` calls `send` once, while the page is being built", 9);
+    rejects(&format!("{body}    return form(on_submit=send({{}}))\n"), "`on_submit=lambda: send(...)`", 9);
+    rejects(&format!("{body}    return button(\"x\", on_click=save())\n"), "Pass the function itself: `on_click=save`", 9);
+    rejects(&format!("{body}    return input(value=text, on_input=set_text(\"x\"))\n"), "Pass the setter itself, which gets the event's value: `on_input=set_text`", 9);
+    // Anything else gets the message that lists what a handler can be, a `def` first.
+    rejects(&format!("{body}    return button(\"x\", on_click=print)\n"), "`on_click` takes the function to run when it happens: a `def` of the component's", 9);
+}
+
+#[test]
 fn a_block_that_sets_nothing_says_so() {
     let source = "@component\ndef Broken():\n    if True:\n        pass\n    return div()\n";
     let err = compile(source).expect_err("should reject");
@@ -662,6 +673,20 @@ def L():
 "#;
     let js = compile(source).expect("should compile");
     assert!(js.contains("__rt.str(__rt.len(xs.get()))"), "{js}");
+}
+
+#[test]
+fn a_dict_key_read_as_an_attribute_is_refused() {
+    let constant = "ACCOUNT = {\"name\": \"Ada\"}\n\n@component\ndef App():\n    return p(ACCOUNT.name)\n";
+    rejects(constant, "`ACCOUNT` is a dict, so `ACCOUNT.name` raises AttributeError: a dict's keys are read with `ACCOUNT[\"name\"]`", 5);
+    let prop = "@component\ndef Card(user: dict):\n    return p(user.name)\n";
+    rejects(prop, "`user` is a dict", 3);
+    // A dict's own methods, read without calling them.
+    let method = "ACCOUNT = {\"name\": \"Ada\"}\n\n@component\ndef App():\n    return p(str(ACCOUNT.items))\n";
+    compile(method).expect("a dict's method");
+    // A state's first value says nothing of the next.
+    let state = "@component\ndef App():\n    user, set_user = state({})\n    return p(user.name)\n";
+    compile(state).expect("a state that starts as a dict");
 }
 
 #[test]
@@ -1441,6 +1466,13 @@ fn sending_misuse_is_reported() {
     let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", then=\"done\")\n    return p(\"x\")\n";
     rejects(source, "`then=` takes a function to run after it succeeds", 3);
 
+    // A `def` the component defines.
+    let source = "@component\ndef App():\n    def saved(answer):\n        print(answer)\n    def shown():\n        print(1)\n    save, saving, error = post(\"/x\", then=saved, optimistic=shown)\n    return p(\"x\")\n";
+    let js = compile(source).expect("a def as then= and optimistic=");
+    assert!(js.contains(", saved, { optimistic: shown"), "{js}");
+    let source = "@component\ndef App():\n    def saved(answer, extra):\n        print(answer)\n    save, saving, error = post(\"/x\", then=saved)\n    return p(\"x\")\n";
+    rejects(source, "callback `saved` takes 1 argument(s), found 2", 5);
+
     let source = "@component\ndef App():\n    save, saving, error = post(\"/x\")\n    return button(\"x\", on_click=lambda: save(1, 2))\n";
     rejects(source, "callback `save` takes 1 argument(s), found 2", 4);
 }
@@ -1589,6 +1621,31 @@ fn helper_and_constant_errors() {
     // Inside a component, a prop or state shadows a module name, as in Python.
     let js = compile("N = 1\n\n@component\ndef E(N: int = 2):\n    return p(N)\n").expect("compiles");
     assert!(js.contains("__rt.str(N())"), "{js}");
+}
+
+#[test]
+fn top_level_statements_that_would_never_run_are_errors() {
+    let app = "\n\n@component\ndef E():\n    return p(\", \".join(PEOPLE))\n";
+    // Once these were left out of the build without a word: the page showed
+    // the list unsorted where Python sorts it.
+    rejects(&format!("PEOPLE = [\"b\", \"a\"]\nPEOPLE.sort(){app}"), "`PEOPLE.sort()` at the top of a file is never run", 2);
+    rejects(&format!("PEOPLE = [\"b\", \"a\"]\nPEOPLE.sort(){app}"), "`PEOPLE = sorted([...])`", 2);
+    rejects(&format!("PEOPLE = [\"b\"]\nPEOPLE.append(\"a\"){app}"), "`PEOPLE = [...]`", 2);
+    rejects(&format!("PEOPLE = []\nN = 1\nN += 1{app}"), "`N += ...` at the top of a file", 3);
+    rejects(&format!("PEOPLE = []\nfor x in range(3):\n    PEOPLE = PEOPLE + [x]{app}"), "A `for` loop at the top of a file", 2);
+    rejects(&format!("PEOPLE = []\nif len(PEOPLE) == 0:\n    PEOPLE = [\"a\"]{app}"), "`NAME = a if test else b`", 2);
+    rejects(&format!("PEOPLE = []\nprint(PEOPLE){app}"), "A call on a line of its own at the top of a file", 2);
+    // What plain Python runs and the browser has no use for is still left out.
+    compile(&format!("\"\"\"Docs.\"\"\"\nPEOPLE = []\n...\nif __name__ == \"__main__\":\n    print(PEOPLE){app}")).expect("compiles");
+    compile(&format!("from typing import TYPE_CHECKING\nPEOPLE = []\nif TYPE_CHECKING:\n    pass{app}")).expect("compiles");
+}
+
+#[test]
+fn changing_a_constant_in_a_body_says_to_work_out_a_new_value() {
+    let constant = "PEOPLE = [\"b\", \"a\"]\n\n@component\ndef E():\n";
+    rejects(&format!("{constant}    PEOPLE.sort()\n    return p(\"x\")\n"), "`PEOPLE.sort()` changes `PEOPLE`, a constant of the file", 5);
+    rejects(&format!("{constant}    PEOPLE.sort()\n    return p(\"x\")\n"), "`people = sorted(PEOPLE)`", 5);
+    rejects(&format!("{constant}    PEOPLE.append(\"c\")\n    return p(\"x\")\n"), "`people = PEOPLE + [item]`", 5);
 }
 
 // --- Statements in helpers -------------------------------------------------

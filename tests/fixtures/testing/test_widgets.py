@@ -163,13 +163,24 @@ def test_shows_what_the_server_could_not_do():
     assert screen.find(css=".add-error").text == "Could not add: 422 Unprocessable Content"
 
 
+def test_shows_what_the_server_said():
+    mock_fetch("/api/todos", status=503, json={"detail": "Down for upkeep until 10:00."})
+    mock_fetch("/api/todos", method="POST", status=409, text="That todo is already on the list.")
+    screen = render(RemoteTodos())
+    assert screen.find(role="alert").text == "Could not load: 503 Service Unavailable: Down for upkeep until 10:00."
+    submit(screen.find(text="Add"))
+    assert screen.find(css=".add-error").text == "Could not add: 409 Conflict: That todo is already on the list."
+
+
 def test_opens_at_a_path():
     screen = render(Pages(), url="/users/ada?tab=posts")
     assert screen.find(role="heading").text == "User ada"
+    assert screen.title == "User ada"
     assert screen.has(text="tab posts")
     click(screen.find(text="Back home"))
     assert screen.url == "/"
     assert screen.find(role="heading").text == "Home"
+    assert screen.title != "User ada"
     click(screen.find(role="link", name="Ada"))
     assert screen.url == "/users/ada"
     assert screen.find(role="heading").text == "User ada"
