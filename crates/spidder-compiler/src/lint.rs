@@ -1,12 +1,17 @@
 //! Warnings: code that compiles and runs, but probably not as meant.
 //!
-//! The one warning so far is about Tailwind. A production build asks
-//! Tailwind for the CSS of every class name it can find in the code, and it
-//! finds them by reading text: `"bg-green-100"` is found, but a name put
-//! together while the app runs, `f"bg-{tone}-100"`, never appears whole, so
-//! its CSS is missing. It works in `spidder dev` (whose Tailwind runs in the
-//! browser) and then looks wrong in production, which is the worst way to
-//! find out.
+//! - **A class name put together from pieces.** A production build asks
+//!   Tailwind for the CSS of every class name it can find in the code, and it
+//!   finds them by reading text: `"bg-green-100"` is found, but a name put
+//!   together while the app runs, `f"bg-{tone}-100"`, never appears whole, so
+//!   its CSS is missing. It works in `spidder dev` (whose Tailwind runs in the
+//!   browser) and then looks wrong in production, which is the worst way to
+//!   find out.
+//! - **An image without `alt=`.** Someone who can't see it hears nothing
+//!   useful: a screen reader reads the file's name, or nothing. A warning,
+//!   not an error, so apps built before it keep building.
+//! - **`autoplay=` with sound.** Browsers don't start a video or an audio
+//!   with sound before someone has clicked on the page, so it sits still.
 
 use crate::ir::{ComponentIR, Expr, ModuleIR, Node};
 
@@ -39,7 +44,8 @@ pub fn warnings(module: &ModuleIR) -> Vec<Warning> {
 
 fn node(component: &ComponentIR, node: &Node, found: &mut Vec<Warning>) {
     match node {
-        Node::Element { at, class_name, children, .. } => {
+        Node::Element { at, tag, class_name, attrs, children, .. } => {
+            media(component, *at, tag, attrs, found);
             if let Some(class) = class_name
                 && let Some(piece) = assembled(class)
             {
@@ -78,6 +84,55 @@ fn node(component: &ComponentIR, node: &Node, found: &mut Vec<Warning>) {
             }
         }
         Node::Text(_) | Node::Slot(_) | Node::Router { .. } => {}
+    }
+}
+
+/// Whether an element has `name=`, set to anything but `None` or `False`.
+fn has(attrs: &[(String, Expr)], name: &str) -> bool {
+    attrs.iter().any(|(attr, value)| attr == name && !matches!(value, Expr::None | Expr::Bool(false)))
+}
+
+/// An image without words for those who can't see it, and a video or an
+/// audio set to start with sound, which browsers won't do.
+fn media(component: &ComponentIR, at: u32, tag: &str, attrs: &[(String, Expr)], found: &mut Vec<Warning>) {
+    let named = |attr: &str| attrs.iter().any(|(name, _)| name == attr);
+    // `alt=""` is right for an image that is only decoration: a screen
+    // reader skips it. Only no `alt` at all is warned about.
+    if tag == "img" && !named("alt") {
+        found.push(Warning {
+            at,
+            code: "missing-alt",
+            message: format!(
+                "an `img` in `{}` has no `alt=`, so someone who can't see it doesn't know what it \
+                 shows. Say what it shows, e.g. `alt=\"A red bicycle\"`, or write `alt=\"\"` if it \
+                 is only decoration, so a screen reader skips it",
+                component.name
+            ),
+        });
+    }
+    if tag == "area" && named("href") && !named("alt") {
+        found.push(Warning {
+            at,
+            code: "missing-alt",
+            message: format!(
+                "an `area` in `{}` has no `alt=`, so someone who can't see the image doesn't know \
+                 where its link goes. Say where, e.g. `alt=\"Contact us\"`",
+                component.name
+            ),
+        });
+    }
+    if matches!(tag, "video" | "audio") && has(attrs, "autoplay") && !has(attrs, "muted") {
+        let instead = if tag == "video" { "Add `muted=True`, or start it" } else { "Start it" };
+        found.push(Warning {
+            at,
+            code: "autoplay-with-sound",
+            message: format!(
+                "a `{tag}` in `{}` has `autoplay=` and sound, and browsers don't start a {tag} with \
+                 sound before someone has clicked on the page, so it won't play. {instead} from a \
+                 button",
+                component.name
+            ),
+        });
     }
 }
 
@@ -128,6 +183,46 @@ mod tests {
         assert!(found[0].starts_with("warning: app.py:5: a class name in `App` is put together from pieces (`bg-`...)"), "{found:?}");
         assert_eq!(warn(r#""text-" + tone"#).len(), 1);
         assert_eq!(warn(r#"tone + "-500""#).len(), 1);
+    }
+
+    /// The warnings for a component whose view is `view`, by code.
+    fn codes(view: &str) -> Vec<String> {
+        let source = format!("@component\ndef App(src: str):\n    playing, set_playing = state(False)\n    return div({view})\n");
+        let module = analyse(&source).expect("analyses");
+        warnings(&module).into_iter().map(|w| format!("{}: {}", w.code, w.report(&source, "app.py"))).collect()
+    }
+
+    #[test]
+    fn an_image_without_alt_is_reported() {
+        let found = codes(r#"img(src=src)"#);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("missing-alt: warning: app.py:4: an `img` in `App` has no `alt=`"), "{found:?}");
+        assert!(found[0].contains("write `alt=\"\"` if it is only decoration"), "{found:?}");
+        // An area that links somewhere says where; one without a link is only a shape.
+        assert!(codes(r#"map_(area(shape="rect", coords="0,0,10,10", href="/a"), name="m")"#)[0].starts_with("missing-alt: warning: app.py:4: an `area` in `App`"));
+        assert!(codes(r#"map_(area(shape="rect", coords="0,0,10,10"), name="m")"#).is_empty());
+    }
+
+    #[test]
+    fn alt_of_any_kind_is_fine() {
+        assert!(codes(r#"img(src=src, alt="A red bicycle")"#).is_empty());
+        assert!(codes(r#"img(src=src, alt="")"#).is_empty(), "alt=\"\" is right for decoration");
+        assert!(codes(r#"img(src=src, alt=src)"#).is_empty());
+        assert!(codes(r#"map_(area(shape="rect", coords="0,0,10,10", href="/a", alt="Home"), name="m")"#).is_empty());
+    }
+
+    #[test]
+    fn autoplay_with_sound_is_reported() {
+        let found = codes(r#"video(src=src, autoplay=True)"#);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("autoplay-with-sound: warning: app.py:4: a `video` in `App` has `autoplay=` and sound"), "{found:?}");
+        assert!(found[0].ends_with("Add `muted=True`, or start it from a button"), "{found:?}");
+        let found = codes(r#"audio(src=src, autoplay=True, muted=False)"#);
+        assert!(found[0].ends_with("so it won't play. Start it from a button"), "{found:?}");
+        assert!(codes(r#"video(src=src, autoplay=True, muted=True, loop=True)"#).is_empty());
+        assert!(codes(r#"video(src=src, autoplay=playing, muted=playing)"#).is_empty());
+        assert!(codes(r#"video(src=src, autoplay=False)"#).is_empty());
+        assert!(codes(r#"video(src=src, controls=True)"#).is_empty());
     }
 
     #[test]

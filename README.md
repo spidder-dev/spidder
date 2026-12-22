@@ -1334,7 +1334,7 @@ upload, uploading, upload_error, answer, progress = post("/api/photos")
 
 div(
     input(type="file", accept="image/*", on_change=lambda picked: set_files(picked)),
-    img(src=preview(files[0])) if files else p("No photo yet"),
+    img(src=preview(files[0]), alt="The picked photo") if files else p("No photo yet"),
     button("Upload", disabled=not files or uploading,
            on_click=lambda: upload({"photo": files[0], "album": "trip"})),
     p(f"{progress}%"),
@@ -1868,6 +1868,19 @@ even with warnings. Name files to check only those, and what they import:
 whose `pyproject.toml` is above it, so its imports mean what they mean when
 the app is built. A file that nothing imports is not built, and is checked
 only if you name it.
+
+A warning is code that builds and runs, but probably not as you meant. A
+build prints warnings too, and still builds. There are three:
+
+- **A class name put together from pieces**, `f"bg-{tone}-100"`: Tailwind
+  never sees it whole, so a production build has no CSS for it.
+- **An `img` without `alt=`**: someone who can't see it doesn't know what it
+  shows. Say what it shows, or write `alt=""` for an image that is only
+  decoration, so a screen reader skips it. An `area` with a link gets the
+  same warning.
+- **`autoplay=True` on a video or an audio with sound**: browsers don't start
+  one before someone has clicked on the page. Add `muted=True` to a video, or
+  start it from a button.
 
 Some errors stop a file's check: a syntax error, an import or signature that
 is wrong, or a constant at the top of the file. What comes after them would

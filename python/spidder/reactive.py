@@ -239,7 +239,7 @@ def preview(file: Optional[dict]) -> Optional[str]:
 
         files, set_files = state([])
         input(type="file", accept="image/*", on_change=lambda picked: set_files(picked))
-        img(src=preview(files[0]) if files else "")
+        img(src=preview(files[0]) if files else "", alt="The picked photo")
 
     A file input's ``on_change`` receives a list of the picked files, each a
     dict of ``name``, ``size`` (bytes) and ``type``; so does any element's
