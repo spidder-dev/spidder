@@ -123,6 +123,28 @@ def App(tone: str = "red"):
 }
 
 #[test]
+fn media_warnings_are_reported_and_do_not_fail() {
+    let warned = r#"from spidder import component, div, img, video
+
+@component
+def App():
+    return div(
+        img(src="/cat.jpg"),
+        video(src="/intro.mp4", autoplay=True),
+        img(src="/line.svg", alt=""),
+    )
+"#;
+    let dir = project("media-warned", &[("app.py", warned)]);
+    let output = spidder(&dir, &["check", "--json"]);
+    let json = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{json}");
+    assert!(json.contains(r#""severity":"warning","file":"app.py","line":6,"#), "{json}");
+    assert!(json.contains(r#""code":"missing-alt""#), "{json}");
+    assert!(json.contains(r#""line":7,"#) && json.contains(r#""code":"autoplay-with-sound""#), "{json}");
+    assert_eq!(json.matches(r#""code":"missing-alt""#).count(), 1, "alt=\"\" is fine: {json}");
+}
+
+#[test]
 fn a_new_project_checks_clean() {
     let dir = project("new", &[]);
     std::fs::create_dir_all(&dir).unwrap();

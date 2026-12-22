@@ -34,8 +34,8 @@ def Uploads():
             p(str(picked) if picked else "-", className="repr"),
             p(", ".join(sorted(picked.keys())) if picked else "-", className="keys"),
             p("big" if big and big["size"] > 1_000_000 else "small", className="size"),
-            img(src=preview(picked), className="thumb") if picked else None,
-            img(src=preview(picked), className="always"),
+            img(src=preview(picked), alt="", className="thumb") if picked else None,
+            img(src=preview(picked), alt="", className="always"),
             button("send", className="send", on_click=lambda: send(
                 {"title": "Hi", "public": True, "count": 3, "nothing": None, "photo": picked, "all": files})),
             button("copy", className="copy", on_click=lambda: send({"photo": {**picked, "note": "x"}})),

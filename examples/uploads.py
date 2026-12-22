@@ -57,8 +57,9 @@ def Uploads():
                         key=f["name"],
                         className="flex flex-col gap-1 text-xs",
                         children=[
-                            # An address for the photo itself, freed when it goes.
-                            img(src=preview(f), className="aspect-square w-full rounded object-cover"),
+                            # An address for the photo itself, freed when it goes. Its name is
+                            # just below, so alt="" keeps a screen reader from saying it twice.
+                            img(src=preview(f), alt="", className="aspect-square w-full rounded object-cover"),
                             span(f"{f['name']} · {f['size'] / 1024:.0f} KB", className="truncate"),
                             button("Remove", className="underline", disabled=uploading,
                                    on_click=lambda: set_files([g for g in files if g["name"] != f["name"]])),
