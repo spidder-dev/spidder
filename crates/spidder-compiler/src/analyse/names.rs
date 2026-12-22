@@ -41,6 +41,24 @@ pub(super) const VALUE_EVENTS: &[&str] = &["input", "change", "keydown", "keyup"
 /// Elements that have a value someone types or picks.
 pub(super) const FORM_CONTROLS: &[&str] = &["input", "textarea", "select"];
 
+/// Events of a video or an audio whose handler can take a parameter: the time it is at (`timeupdate`,
+/// `seeking`, `seeked`), how long it is (`durationchange`, `loadedmetadata`), its volume
+/// (`volumechange`), its speed (`ratechange`), how far it has loaded (`progress`), or what went
+/// wrong (`error`).
+pub(super) const MEDIA_VALUE_EVENTS: &[&str] = &[
+    "timeupdate", "seeking", "seeked", "durationchange", "loadedmetadata", "volumechange", "ratechange",
+    "progress", "error",
+];
+
+/// Whether `on_<event>` on `tag` gives its handler a value: what was typed or picked, a key, the
+/// files dropped, a media element's time, length, volume, speed, what has loaded or what went
+/// wrong, or a loaded image's size.
+pub(super) fn gives_value(event: &str, tag: &str) -> bool {
+    VALUE_EVENTS.contains(&event)
+        || (matches!(tag, "video" | "audio") && MEDIA_VALUE_EVENTS.contains(&event))
+        || (tag == "img" && event == "load")
+}
+
 /// Attribute names that are not children, classes or handlers.
 pub(super) const PASSTHROUGH_ATTRS: &[&str] = &[
     "placeholder", "type", "value", "href", "src", "alt", "id", "name", "disabled", "checked",
