@@ -4,6 +4,62 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.20.1
+
+A real page title and description for built apps, and spidder-ui 0.9.2
+built in: `Image`, `AudioPlayer`, `VideoPlayer`, a placeholder for
+`Select`, a close button for `Alert` and five more icons.
+`pip install -U spidder` brings spidder-ui 0.9.2 with it.
+
+### Added
+
+- **A page title and description** (#236). Search results, link previews
+  and the browser tab before the app loads read the page's HTML, which
+  named every app `App`. Name it in `pyproject.toml`:
+
+  ```toml
+  [tool.spidder]
+  title = "Team directory"
+  description = "Find anyone on the team, by name or role."
+  ```
+
+  `spidder build` writes them as `<title>`, `<meta name="description">`
+  and the Open Graph tags link previews read (`og:title`,
+  `og:description`, `og:type`). `spidder dev` names the tab the same way.
+  A value that isn't text in quotes is an error that says so.
+- **Pre-rendered pages keep their own title.** With `--prerender`, a page
+  that calls `page_title("Reports")` has `<title>Reports</title>`, and the
+  same `og:title`, in its HTML.
+
+### Changed
+
+- **A built page is named after the project, not its component.** Without
+  `title`, the title is `name` under `[project]` in `pyproject.toml`; with
+  no `pyproject.toml`, the component's name, as before. An app that built
+  with the tab `App` now shows its project's name.
+- **`spidder new`** writes `title`, from the folder's name, and a
+  `description` line to fill in.
+- **The built-in `spidder.ui` is spidder-ui 0.9.2**, and spidder needs
+  `spidder-ui>=0.9.2` (#231, #232, #235). It brings:
+  - `Image`, `AudioPlayer` and `VideoPlayer`, and the `play`, `pause`,
+    `volume` and `volume-off` icons;
+  - `Select(placeholder=...)`, shown muted until something is picked;
+  - `Alert(on_close=...)`, a "Dismiss" button;
+  - the `external-link`, `eye`, `eye-off`, `menu` and `bell` icons, 46 in
+    all.
+
+### Fixed
+
+- **An `option` with `value=""` made in a loop lost its value** (#233). The
+  runtime set `value` as a property, and skipped it when it looked
+  unchanged: an option with no value and no text yet reads `""`. The option
+  then took its text as its value, so a select starting at `""` matched
+  nothing and showed an empty box. An option's value is now set as an
+  attribute.
+- **`Select`'s placeholder showed an empty box** in spidder-ui 0.9.1, for
+  the same reason. spidder-ui 0.9.2 fixes it in the component, so it works
+  with spidder 0.20.0 too (components#95).
+
 ## 0.20.0
 
 Images, video and audio: state now plays, pauses and seeks a video or an
