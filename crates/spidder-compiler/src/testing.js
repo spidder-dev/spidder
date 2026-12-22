@@ -1177,10 +1177,12 @@ export async function fire(target, type, options = {}) {
     } else if (type === "pause") {
       now.paused = true;
     } else if (type === "ended") {
-      // As a browser does at the end: it pauses there, so `on_pause` hears it too.
+      // As a browser does at the end: it says where it is, then pauses there,
+      // so `on_timeupdate` and `on_pause` hear it too.
       now.paused = true;
       now.ended = true;
       if (Number.isFinite(now.duration)) now.currentTime = now.duration;
+      el.dispatchEvent(new Event("timeupdate"));
       if (!was) el.dispatchEvent(new Event("pause"));
     } else if (type === "error") {
       // The file wasn't found, or its format isn't supported.
