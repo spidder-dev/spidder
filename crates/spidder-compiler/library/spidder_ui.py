@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (cef02c6)
+# Generated from https://github.com/spidder-dev/components (c601467)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -1313,7 +1313,6 @@ def Select(value: str, options: list, on_change: Callable[[str], None], label: s
     """A drop-down of `options`, a list of strings. `on_change` receives the
     option picked. `placeholder` is shown while `value` is `""`, and can't be
     picked itself."""
-    entries = ([""] + options) if placeholder else options
     return label(
         className="group/field flex flex-col gap-1.5",
         children=[
@@ -1332,15 +1331,11 @@ def Select(value: str, options: list, on_change: Callable[[str], None], label: s
                         "transition duration-150 hover:ring-zinc-950/20 focus:outline-4 focus:outline-offset-0 "
                         "focus:outline-accent/10 focus:ring-accent forced-colors:border", className
         ),
-                        children=[
-                            option(
-                                placeholder if choice == "" else choice,
-                                value=choice,
-                                disabled=choice == "",
-                                key=choice,
-                            )
-                            for choice in entries
-                        ],
+                        # The placeholder is its own option, with a fixed value="": one
+                        # made in the comprehension below lost its empty value, so the
+                        # select matched nothing and showed a blank box (#95).
+                        children=[option(placeholder, value="", disabled=True) if placeholder else None]
+                        + [option(choice, value=choice, key=choice) for choice in options],
                     ),
                     span(
                         className="pointer-events-none absolute right-2.5 text-zinc-400 transition-colors "
