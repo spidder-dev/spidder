@@ -111,3 +111,19 @@ fn other_events_compile_as_before() {
     let ended = js("@component\ndef Player():\n    done, set_done = state(False)\n    return video(src=\"/a.mp4\", on_ended=lambda: set_done(True))\n");
     assert!(ended.contains(r#"addEventListener("ended", () => set_done(true));"#), "{ended}");
 }
+
+#[test]
+fn a_key_pressed_on_a_video_or_a_file_input_is_a_key() {
+    // Only the media events give the time, and only a file input's change and input give the
+    // files: its other events give what they give anywhere else.
+    let video = js("@component\ndef Player():\n    k, set_k = state(\"\")\n    return video(src=\"/a.mp4\", tabindex=0, on_keydown=lambda key: set_k(key))\n");
+    assert!(video.contains(r#"addEventListener("keydown", (__e) => { __rt.widgetKeys(__e); const key = __rt.value(__e);"#), "{video}");
+    assert!(!video.contains("__rt.media("), "{video}");
+    let audio = js("@component\ndef Player():\n    k, set_k = state(\"\")\n    def key(k: str):\n        set_k(k.upper())\n    return audio(src=\"/a.mp3\", controls=True, on_keydown=key)\n");
+    assert!(audio.contains("key(__rt.value(__e))"), "{audio}");
+    let file = js("@component\ndef Pick():\n    k, set_k = state(\"\")\n    return input(type=\"file\", on_keydown=lambda key: set_k(key.upper()))\n");
+    assert!(file.contains("__rt.value(__e)"), "{file}");
+    assert!(!file.contains("__rt.files("), "{file}");
+    let picked = js("@component\ndef Pick():\n    n, set_n = state(0)\n    return input(type=\"file\", on_change=lambda files: set_n(len(files)))\n");
+    assert!(picked.contains("__rt.files(__e)"), "{picked}");
+}

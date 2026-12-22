@@ -7,8 +7,8 @@ impl<'a> Analyser<'a> {
     /// Analyse an element's `on_click=lambda: set_count(count + 1)`, its
     /// `on_input=lambda text: set_name(text)`, or `on_click=on_save` passing
     /// on a callback prop.
-    /// `files` says the element is a file input, whose events give the
-    /// files picked, as a drop's does.
+    /// `files` says the element is a file input, whose `on_change` and
+    /// `on_input` give the files picked, as a drop's does.
     pub(super) fn handler(&self, name: &str, tag: &str, files: bool, value: &PyExpr) -> Result<Handler, CompileError> {
         let offset = value.range().start();
         let event = name.trim_start_matches("on_").to_string();
@@ -50,7 +50,7 @@ impl<'a> Analyser<'a> {
                 }
                 // Files come as a list (see the codegen's `__rt.files`), and
                 // a loaded image's size as a dict.
-                let given = if event == "drop" || files {
+                let given = if event == "drop" || (files && matches!(event.as_str(), "change" | "input")) {
                     Some(Kind::List)
                 } else if tag == "img" && event == "load" {
                     Some(Kind::Dict)
