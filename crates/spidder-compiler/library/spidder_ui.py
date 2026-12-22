@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (b4ef96e)
+# Generated from https://github.com/spidder-dev/components (cef02c6)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -152,6 +152,11 @@ ICONS = {
     "pause": "M6.5 5h3.5v14H6.5zM14 5h3.5v14H14z",
     "volume": "M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13",
     "volume-off": "M11 5L6 9H3v6h3l5 4zM16 9.5l5 5M21 9.5l-5 5",
+    "external-link": "M20 4l-9 9M15 4h5v5M18 14v5H5V5h5",
+    "eye": "M2 12c2.5-4 6-6 10-6s7.5 2 10 6c-2.5 4-6 6-10 6S4.5 16 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "eye-off": "M4 4l16 16M10.6 6.2A9.6 9.6 0 0 1 12 6c4 0 7.5 2 10 6a16.4 16.4 0 0 1-3.4 3.8M6.9 7.9A16 16 0 0 0 2 12c2.5 4 6 6 10 6a9.7 9.7 0 0 0 4.3-1M9.9 9.9a3 3 0 0 0 4.2 4.2",
+    "menu": "M4 7h16M4 12h16M4 17h16",
+    "bell": "M12 3a6 6 0 0 0-6 6v5l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 20a2 2 0 0 0 4 0",
 }
 
 # Avatar colours, picked from the name so a person keeps theirs. White
@@ -276,8 +281,8 @@ def Icon(name: str, size: str = "md", className: str = ""):
     arrow-right, info, success, warning, error, search, mail, user, users,
     settings, home, folder, chart, help, log-out, panel-left, trending-up,
     trending-down, clock, edit, copy, trash, download, upload, file, image,
-    more, calendar, play, pause, volume, volume-off. `size` is "sm", "md" or
-    "lg"."""
+    more, calendar, play, pause, volume, volume-off, external-link, eye,
+    eye-off, menu, bell. `size` is "sm", "md" or "lg"."""
     return svg(
         view_box="0 0 24 24",
         fill="none",
@@ -1304,9 +1309,11 @@ def Slider(
 
 
 @component
-def Select(value: str, options: list, on_change: Callable[[str], None], label: str = "", className: str = ""):
+def Select(value: str, options: list, on_change: Callable[[str], None], label: str = "", placeholder: str = "", className: str = ""):
     """A drop-down of `options`, a list of strings. `on_change` receives the
-    option picked."""
+    option picked. `placeholder` is shown while `value` is `""`, and can't be
+    picked itself."""
+    entries = ([""] + options) if placeholder else options
     return label(
         className="group/field flex flex-col gap-1.5",
         children=[
@@ -1320,11 +1327,20 @@ def Select(value: str, options: list, on_change: Callable[[str], None], label: s
                         on_change=on_change,
                         className=merge_classes(
             "h-10 w-full cursor-pointer appearance-none rounded-lg bg-white pr-9 pl-3 text-sm "
-                        "text-zinc-950 shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset ring-zinc-950/12 "
+                        + ("text-zinc-500 " if placeholder and value == "" else "text-zinc-950 ") +
+                        "shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset ring-zinc-950/12 "
                         "transition duration-150 hover:ring-zinc-950/20 focus:outline-4 focus:outline-offset-0 "
                         "focus:outline-accent/10 focus:ring-accent forced-colors:border", className
         ),
-                        children=[option(choice, value=choice, key=choice) for choice in options],
+                        children=[
+                            option(
+                                placeholder if choice == "" else choice,
+                                value=choice,
+                                disabled=choice == "",
+                                key=choice,
+                            )
+                            for choice in entries
+                        ],
                     ),
                     span(
                         className="pointer-events-none absolute right-2.5 text-zinc-400 transition-colors "
@@ -1649,10 +1665,13 @@ def Tabs(
 
 
 @component
-def Alert(title: str, children=None, tone: str = "info", className: str = ""):
+def Alert(title: str, children=None, tone: str = "info", on_close: Optional[Callable[[], None]] = None, className: str = ""):
     """A message box with an icon. `tone` is "info", "success", "warning" or
     "error". Screen readers read an error or a warning out as soon as it
-    appears, interrupting; an info or success message waits its turn."""
+    appears, interrupting; an info or success message waits its turn. When
+    `on_close` is given, a close button sits in the top-right corner and runs
+    `on_close` on a click; the app decides whether to hide the alert, so the
+    alert keeps no state of its own."""
     return div(
         role="alert" if tone == "error" or tone == "warning" else "status",
         className=merge_classes(
@@ -1695,12 +1714,22 @@ def Alert(title: str, children=None, tone: str = "info", className: str = ""):
                 children=[Icon(tone if tone == "success" or tone == "warning" or tone == "error" else "info")],
             ),
             div(
-                className="flex flex-col gap-1 pt-1",
+                className="flex flex-col gap-1 pt-1" + (" pr-8" if on_close else ""),
                 children=[
                     span(title, className="font-semibold text-zinc-950"),
                     div(children, className="text-zinc-600"),
                 ],
             ),
+            button(
+                type="button",
+                aria_label="Dismiss",
+                on_click=on_close,
+                className="absolute top-3 right-3 cursor-pointer rounded-md p-1 text-zinc-500 transition hover:text-zinc-700 "
+                + ACCENT_RING,
+                children=[Icon("x", size="sm")],
+            )
+            if on_close
+            else None,
         ],
     )
 
