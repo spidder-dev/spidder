@@ -139,13 +139,26 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 // only an app with one ships what files need.
                 let file_input = tag == "input"
                     && attrs.iter().any(|(name, value)| name == "type" && matches!(value, Expr::Str(s) if s == "file"));
+                let media = matches!(tag.as_str(), "video" | "audio");
                 let value = if handler.event == "drop" {
                     "__rt.dropped(__e)"
                 } else if file_input {
                     "__rt.files(__e)"
+                } else if media && handler.event == "error" {
+                    "__rt.mediaError(__e)"
+                } else if media {
+                    "__rt.media(__e)"
+                } else if tag == "img" && handler.event == "load" {
+                    "__rt.imageSize(__e)"
                 } else {
                     "__rt.value(__e)"
                 };
+                // A video's or an audio's files may be its `source`s, and a
+                // source that fails sends its error to itself, which doesn't
+                // bubble: the media element hears it on the way down, and
+                // passes it on once the last source has failed, since the
+                // browser tries each in turn.
+                let media_error = media && handler.event == "error";
                 // A submitted form must not reload the page.
                 // Arrow keys and Space on a custom widget (a menu, say) must
                 // not scroll the page, nor Enter click the button that gets
@@ -153,7 +166,9 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 // A dropped file must not be opened in place of the app.
                 // Entering and leaving count only at the element's edge,
                 // not between its children.
-                let prevent = if handler.event == "submit" || handler.event == "drop" {
+                let prevent = if media_error {
+                    "if (!__rt.mediaFailed(__e)) return; "
+                } else if handler.event == "submit" || handler.event == "drop" {
                     "__e.preventDefault(); "
                 } else if handler.event == "dragenter" || handler.event == "dragleave" {
                     "if (!__rt.dragEdge(__e)) return; "
@@ -181,8 +196,9 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 };
                 let param = if body.contains("__e") { "__e" } else { "" };
                 out.push_str(&format!(
-                    "  {var}.addEventListener({event}, ({param}) => {body});\n",
+                    "  {var}.addEventListener({event}, ({param}) => {body}{capture});\n",
                     event = js_string(&handler.event),
+                    capture = if media_error { ", true" } else { "" },
                 ));
             }
 

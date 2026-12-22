@@ -26,6 +26,8 @@ would, and a few endpoints the `fetch` tests need:
     /api/upload?delay=MS         the parts of a multipart body: each field's
                                  text, each file's name, type and size; or a
                                  raw body's type and size (any method)
+    /api/tone.wav                one second of silence, for the media tests
+    /api/image.png               a 3 by 2 picture, for an image's size
 
 Listens on 127.0.0.1 only, on a free port, which it prints first.
 """
@@ -35,8 +37,10 @@ from http import HTTPStatus
 import sys
 from email.parser import BytesParser
 from email.policy import HTTP
+import struct
 import threading
 import time
+import zlib
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -49,6 +53,27 @@ tries = {}
 FIRST_TODOS = [{"id": 1, "text": "milk", "done": False}, {"id": 2, "text": "eggs", "done": False}]
 todos = [dict(todo) for todo in FIRST_TODOS]
 next_id = 3
+
+
+def tone():
+    """One second of silence as a WAV file: 8000 samples a second, 8 bits, one channel."""
+    samples = bytes([128]) * 8000
+    header = b"RIFF" + struct.pack("<I", 36 + len(samples)) + b"WAVEfmt "
+    header += struct.pack("<IHHIIHH", 16, 1, 1, 8000, 8000, 1, 8) + b"data" + struct.pack("<I", len(samples))
+    return header + samples
+
+
+def picture():
+    """A 3 by 2 PNG, grey."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + b"\x80" * 3 for _ in range(2))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 3, 2, 8, 0, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -75,6 +100,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.inspect()
         if url.path == "/api/flaky":
             return self.flaky(query)
+        if url.path == "/api/tone.wav":
+            return self.send_bytes("audio/wav", tone())
+        if url.path == "/api/image.png":
+            return self.send_bytes("image/png", picture())
         return super().do_GET()
 
     def flaky(self, query):
@@ -202,6 +231,25 @@ class Handler(SimpleHTTPRequestHandler):
         if kind == "html":
             return self.send(code, "text/html", f"<html><body><h1>{say}</h1></body></html>")
         return self.send(code, "text/plain", say)
+
+    def send_bytes(self, kind, data):
+        """Send a file made here, in parts if asked: a browser seeks in a video or an audio only
+        when its server can send part of it (`Range: bytes=START-END`)."""
+        asked = self.headers.get("Range", "")
+        size = len(data)
+        if asked.startswith("bytes="):
+            start, _, end = asked[len("bytes="):].partition("-")
+            start, end = int(start or 0), min(int(end) if end else size - 1, size - 1)
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            data = data[start : end + 1]
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def send(self, code, kind, body):
         data = body.encode()

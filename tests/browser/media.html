@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder media and image event values</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/media.py and checks what a video's, an audio's and an image's events give
+  // their handlers, with a real (silent) audio file and picture from tests/serve.py.
+  // With `?release` it runs against the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const mod = await import(dir + "media.js");
+  const { mount } = release ? mod : await import("../../dist/runtime.js");
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  /** Wait for `ready()` to be true, up to five seconds. */
+  const until = async (ready) => {
+    for (let i = 0; i < 100 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    return ready();
+  };
+
+  try {
+    const app = document.getElementById("app");
+    mount(mod.Media, app);
+    const $ = (selector) => app.querySelector(selector);
+    const text = (selector) => $(selector).textContent;
+
+    // ---- How long it is ----------------------------------------------------
+    check(await until(() => text(".length") !== "None"), `on_loadedmetadata gives the length (${text(".length")})`);
+    check(Math.abs(Number(text(".length")) - 1) < 0.01, `which is one second (${text(".length")})`);
+
+    // ---- Where it is, its volume and its speed --------------------------------
+    const tone = $(".tone");
+    // A seek finishes only once the audio has loaded around the new time, which a headless browser
+    // on the runner's virtual clock may never do: the event is sent here, and the handler reads
+    // where the audio is, as it would once the browser sent it.
+    tone.currentTime = 0.5;
+    tone.dispatchEvent(new Event("timeupdate"));
+    check(await until(() => text(".at") === "0.5"), `on_timeupdate gives where it is (${text(".at")})`);
+    tone.volume = 0.25;
+    check(await until(() => text(".level") === "0.25"), `on_volumechange gives the volume (${text(".level")})`);
+    tone.playbackRate = 1.5;
+    check(await until(() => text(".speed") === "1.5"), `on_ratechange gives the speed (${text(".speed")})`);
+
+    // ---- What went wrong, once the last source has failed -----------------
+    check(await until(() => text(".problem") !== "0: "), `on_error gives a sentence (${text(".problem")})`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    check(text(".problem").startsWith("1: The video can't be played"),
+      `once, for the last source, not for each (${text(".problem")})`);
+
+    // ---- A loaded image's size ----------------------------------------------
+    check(await until(() => text(".size") === "3x2"), `an image's on_load gives its own size (${text(".size")})`);
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

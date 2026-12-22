@@ -12,7 +12,7 @@ impl<'a> Analyser<'a> {
     pub(super) fn handler(&self, name: &str, tag: &str, files: bool, value: &PyExpr) -> Result<Handler, CompileError> {
         let offset = value.range().start();
         let event = name.trim_start_matches("on_").to_string();
-        let has_value = VALUE_EVENTS.contains(&event.as_str());
+        let has_value = gives_value(&event, tag);
         // What was typed or picked only exists on a form control.
         if matches!(event.as_str(), "input" | "change") && !FORM_CONTROLS.contains(&tag) {
             return Err(CompileError::new(
@@ -32,12 +32,31 @@ impl<'a> Analyser<'a> {
                 }
                 if count == 1 && !has_value {
                     return Err(CompileError::new(
-                        ErrorKind::HandlerParams { name: name.to_string() },
+                        ErrorKind::HandlerParams {
+                            name: name.to_string(),
+                            more: match tag {
+                                "video" | "audio" => {
+                                    "; on a video or an audio, `on_timeupdate`, `on_seeking` and `on_seeked` \
+                                     (where it is), `on_loadedmetadata` and `on_durationchange` (how long it \
+                                     is), `on_volumechange`, `on_ratechange`, `on_progress` (how far it has \
+                                     loaded) and `on_error` (what went wrong)"
+                                }
+                                "img" => "; on an image, `on_load` (its size)",
+                                _ => "",
+                            },
+                        },
                         offset,
                     ));
                 }
-                // Files come as a list (see the codegen's `__rt.files`).
-                let given = (event == "drop" || files).then_some(Kind::List);
+                // Files come as a list (see the codegen's `__rt.files`), and
+                // a loaded image's size as a dict.
+                let given = if event == "drop" || files {
+                    Some(Kind::List)
+                } else if tag == "img" && event == "load" {
+                    Some(Kind::Dict)
+                } else {
+                    None
+                };
                 let (params, action) = self.lambda_given(name, lambda, given)?;
                 let gives = !params.is_empty();
                 let at = lambda.body.range().start().to_u32();
