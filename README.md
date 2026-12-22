@@ -2397,10 +2397,10 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 585 Rust tests
+cargo test                                        # 591 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1857 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1857 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 1863 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1863 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 874 answers checked against CPython
 node tests/helpers.mjs                            # 335 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
