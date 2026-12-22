@@ -100,6 +100,44 @@ fn each_page_without_params_gets_its_html() {
 }
 
 #[test]
+fn a_page_keeps_the_title_it_gives_itself() {
+    if !browser() {
+        return;
+    }
+    let source = r#"from spidder import component, div, h1, page_title, Router
+
+
+@component
+def Home():
+    return h1("Welcome")
+
+
+@component
+def Reports():
+    page_title("Reports & sums")
+    return h1("Reports")
+
+
+@component
+def App():
+    return div(Router({"/": Home, "/reports": Reports}))
+"#;
+    let pyproject = "[project]\nname = \"x\"\n\n[tool.spidder]\ntitle = \"Orbit\"\n";
+    let dir = project("titles", &[("app.py", source), ("pyproject.toml", pyproject)]);
+    let output = spidder(&dir, &["build", "app.py", "--no-css", "--prerender"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
+    // A page that names itself has its name in its HTML, for search
+    // results and link previews; one that doesn't keeps the project's.
+    let reports = std::fs::read_to_string(dir.join("dist/reports/index.html")).unwrap();
+    assert!(reports.contains("<title>Reports &amp; sums</title>"), "{reports}");
+    assert!(reports.contains(r#"<meta property="og:title" content="Reports &amp; sums" />"#), "{reports}");
+    assert!(!reports.contains("Orbit"), "{reports}");
+    let home = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(home.contains("<title>Orbit</title>"), "{home}");
+}
+
+#[test]
 fn an_app_without_pages_is_one_page_wherever_it_is() {
     if !browser() {
         return;

@@ -20,6 +20,7 @@ mod build;
 mod check;
 mod deploy;
 mod dev;
+mod head;
 mod lsp;
 mod new;
 mod prerender;

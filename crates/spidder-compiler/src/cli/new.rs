@@ -9,7 +9,7 @@
 //! │   └── spidder-logo.svg
 //! ├── tests/
 //! │   └── test_counter.py the counter's tests: `spidder test` runs them
-//! ├── pyproject.toml      the project's name, and which file is the app
+//! ├── pyproject.toml      the project's name and title, and which file is the app
 //! └── .gitignore
 //! ```
 //!
@@ -32,7 +32,10 @@ pub fn create(dir: &Path) -> Result<(), String> {
         ("app.py", APP.to_string()),
         ("components/counter.py", COUNTER.to_string()),
         ("tests/test_counter.py", TEST_COUNTER.to_string()),
-        ("pyproject.toml", PYPROJECT.replace("{name}", &package_name(&name))),
+        (
+            "pyproject.toml",
+            PYPROJECT.replace("{name}", &package_name(&name)).replace("{title}", &super::head::toml_quoted(&name)),
+        ),
         (".gitignore", GITIGNORE.to_string()),
         ("public/spidder-logo.svg", LOGO.to_string()),
     ];
@@ -252,6 +255,10 @@ entry = "app.py"
 # spidder.ui's accent colour, near-black unless set: a Tailwind colour such
 # as "blue-600", or a CSS colour such as #2563eb in quotes.
 # accent = "blue-600"
+# The page's name and a sentence about it, written into the built page for
+# the browser tab, search results and link previews.
+title = {title}
+# description = "What the app is for, in a sentence."
 "#;
 
 #[cfg(test)]
