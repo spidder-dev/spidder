@@ -23,15 +23,31 @@
     for (let i = 0; i < 100 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
     return ready();
   };
+  /**
+   * Wait until `el` has heard `event` (on itself or, for an error, a child source), then a turn more
+   * for the app's handler. A file loads in real time, while the runner's virtual clock can run
+   * `until`'s five seconds out before it has: an event can't be missed that way.
+   */
+  const heard = (el, event) =>
+    new Promise((resolve) => el.addEventListener(event, () => setTimeout(resolve, 0), { once: true, capture: true }));
 
   try {
     const app = document.getElementById("app");
     mount(mod.Media, app);
     const $ = (selector) => app.querySelector(selector);
+    // Listening starts before anything can load: the files come from the server, a turn away at least.
+    const length = heard($(".tone"), "loadedmetadata");
+    const sized = heard($(".pic"), "load");
+    // Each of the video's two sources fails in turn.
+    const broken = new Promise((resolve) => {
+      let failures = 0;
+      $(".broken").addEventListener("error", () => ++failures === 2 && setTimeout(resolve, 0), true);
+    });
     const text = (selector) => $(selector).textContent;
 
     // ---- How long it is ----------------------------------------------------
-    check(await until(() => text(".length") !== "None"), `on_loadedmetadata gives the length (${text(".length")})`);
+    await length;
+    check(text(".length") !== "None", `on_loadedmetadata gives the length (${text(".length")})`);
     check(Math.abs(Number(text(".length")) - 1) < 0.01, `which is one second (${text(".length")})`);
 
     // ---- Where it is, its volume and its speed --------------------------------
@@ -48,13 +64,14 @@
     check(await until(() => text(".speed") === "1.5"), `on_ratechange gives the speed (${text(".speed")})`);
 
     // ---- What went wrong, once the last source has failed -----------------
-    check(await until(() => text(".problem") !== "0: "), `on_error gives a sentence (${text(".problem")})`);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await broken;
+    check(text(".problem") !== "0: ", `on_error gives a sentence (${text(".problem")})`);
     check(text(".problem").startsWith("1: The video can't be played"),
       `once, for the last source, not for each (${text(".problem")})`);
 
     // ---- A loaded image's size ----------------------------------------------
-    check(await until(() => text(".size") === "3x2"), `an image's on_load gives its own size (${text(".size")})`);
+    await sized;
+    check(text(".size") === "3x2", `an image's on_load gives its own size (${text(".size")})`);
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error.stack ?? error}`);
