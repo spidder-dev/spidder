@@ -201,3 +201,25 @@ def Photo(src: str):
         p("Loading" if size is None else f"{size['width']} by {size['height']}", className="size"),
         p("Couldn't load the photo", role="alert") if broken else None,
     )
+
+
+@component
+def Remote():
+    # The app plays, pauses and seeks with paused= and current_time=; in a
+    # test the video's stand-in answers with the events a browser sends.
+    playing, set_playing = state(False)
+    at, set_at = state(0.0)
+    heard, set_heard = state("")
+    return div(
+        video(
+            src="/talk.mp4",
+            paused=not playing,
+            current_time=at,
+            on_play=lambda: set_heard(heard + "play "),
+            on_pause=lambda: set_heard(heard + "pause "),
+            on_seeked=lambda: set_heard(heard + "seeked "),
+        ),
+        button("Pause" if playing else "Play", on_click=lambda: set_playing(not playing)),
+        button("Skip", on_click=lambda: set_at(at + 10)),
+        p(heard, className="heard"),
+    )

@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote
 
 
 def money(cents):
@@ -288,3 +288,16 @@ def test_an_image_loads_when_fire_says():
     assert screen.find(css=".size").text == "800 by 600"
     fire(photo, "error")
     assert screen.find(role="alert").text == "Couldn't load the photo"
+
+
+def test_the_app_plays_pauses_and_seeks():
+    screen = render(Remote())
+    talk = screen.find(css="video")
+    assert talk.paused
+    click(screen.find(text="Play"))
+    assert not talk.paused
+    click(screen.find(text="Skip"))
+    assert talk.current_time == 10
+    click(screen.find(text="Pause"))
+    assert talk.paused
+    assert screen.find(css=".heard").text == "play seeked pause"
