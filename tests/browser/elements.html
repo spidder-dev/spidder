@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8" />
-<title>spidder elements and attributes added in 0.19</title>
+<title>spidder elements and attributes added in 0.19 and 0.20</title>
 <div id="app"></div>
 <pre id="results">RUNNING</pre>
 <script type="module">
@@ -93,6 +93,31 @@
     check(chart.querySelectorAll(".bars rect").length === 4, "a new point adds one rect");
     check(chart.querySelector(".trend").getAttribute("points") === "0,30 10,10 20,20 30,5", "and the line follows");
     check($(".gauge").value === 4 && $(".helper").textContent === "4 of 10", "the meter and the helper's text follow state");
+
+    // ---- Since 0.20: text, image maps, and SVG reuse, filters and HTML inside ----
+    const marks = $(".marks");
+    const tags = [...marks.children].map((el) => el.tagName.toLowerCase()).join(" ");
+    check(tags === "i b s del q", `i, b, s, del_ and q are the elements they name (${tags})`);
+    check(marks.querySelector("del") instanceof HTMLModElement, "del_ is a real <del>, without the `_`");
+    check($(".reading").querySelector("rt").textContent === "kan", "ruby holds its reading in rt");
+    const plan = $(".plan");
+    check(plan.useMap === "#plan" && plan.crossOrigin === "anonymous", "img takes usemap and crossorigin");
+    const areas = $(".areas");
+    check(areas instanceof HTMLMapElement && areas.name === "plan", "map_ is a real <map>");
+    check(areas.querySelector("area") instanceof HTMLAreaElement && areas.querySelector("area").coords === "0,0,4,4",
+      "area keeps its coords");
+    const art = $(".art");
+    check(art.querySelector("symbol") instanceof SVGSymbolElement, "symbol is SVG's");
+    check(art.querySelector("feDropShadow") instanceof SVGFEDropShadowElement, "fe_drop_shadow is <feDropShadow>");
+    check(art.querySelector("filter") instanceof SVGFilterElement && art.querySelector("mask") instanceof SVGMaskElement,
+      "filter_ and mask are SVG's");
+    const reused = $(".reused");
+    check(reused instanceof SVGUseElement && reused.getAttribute("href") === "#tile", "use points at the symbol");
+    check(reused.getAttribute("x") === "4", `use follows state (${reused.getAttribute("x")})`);
+    check($(".curved").querySelector("textPath") instanceof SVGTextPathElement, "text_path is <textPath>");
+    const inner = $(".embed").querySelector(".inner");
+    check($(".embed") instanceof SVGForeignObjectElement && inner instanceof HTMLDivElement,
+      "foreign_object holds HTML, made as HTML");
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error.stack ?? error}`);

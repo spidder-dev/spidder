@@ -1,4 +1,4 @@
-//! The elements and attributes added in 0.19: what they compile to, how the later elements give
+//! The elements and attributes added in 0.19 and 0.20: what they compile to, how the later elements give
 //! way to an app's own names, and the errors for a misspelled attribute or a child of a void element.
 
 use spidder_compiler::compile;
@@ -172,4 +172,118 @@ fn a_misspelled_attribute_is_named_with_the_one_meant() {
 fn a_void_element_takes_no_children() {
     rejects(&app(r#"br("text")"#), "`br` holds no children");
     rejects(&app(r#"source("x", src="/a.webm")"#), "source(src=");
+}
+
+#[test]
+fn the_text_group_and_map_elements_of_0_20_are_made() {
+    let out = js(&app(
+        r##"div(children=[
+        p(i("Spidder"), " is a ", b("framework"), u("misspelt"), s("old price"), q("quoted", cite="/source")),
+        p(dfn("DOM"), var("x"), samp("Done."), bdi("إيان"), bdo("abc", dir="rtl"), data("Small", value="7")),
+        ruby("漢", rp("("), rt("kan"), rp(")")),
+        p(del_("was", cite="/why", datetime="2026-12-22"), ins("is")),
+        hgroup(h1("Title"), p("Subtitle")),
+        search(form(input(type="search", name="q"))),
+        menu(li(button("Copy"))),
+        img(src="/floor.png", alt="Floor plan", usemap="#floor", crossorigin="anonymous", fetchpriority="high"),
+        map_(area(shape="rect", coords="0,0,80,40", href="/north", alt="North"), name="floor"),
+    ])"##,
+    ));
+    for tag in [
+        "i", "b", "u", "s", "q", "dfn", "var", "samp", "bdi", "bdo", "data", "ruby", "rp", "rt", "del", "ins", "hgroup", "search",
+        "menu", "map", "area",
+    ] {
+        assert!(out.contains(&format!("document.createElement(\"{tag}\")")), "no <{tag}>:\n{out}");
+    }
+    assert!(!out.contains("\"del_\"") && !out.contains("\"map_\""), "the Python-only `_` reached the DOM:\n{out}");
+    for attr in ["\"usemap\"", "\"crossorigin\"", "\"fetchpriority\"", "\"coords\"", "\"shape\""] {
+        assert!(out.contains(attr), "no {attr}:\n{out}");
+    }
+    for url in ["/source", "/why", "/north"] {
+        assert!(out.contains(&format!("__rt.appUrl(\"{url}\")")), "{url} not under the app's folder:\n{out}");
+    }
+}
+
+#[test]
+fn the_svg_elements_of_0_20_are_made_in_the_svg_namespace_with_their_dom_names() {
+    let out = js(&app(
+        r##"svg(view_box="0 0 100 100", children=[
+        defs(children=[
+            symbol(path(d="M0 0h10v10z"), id="icon", view_box="0 0 10 10"),
+            mask(rect(width=100, height=100, fill="white"), id="hole", mask_units="userSpaceOnUse"),
+            pattern(circle(cx=2, cy=2, r=1), id="dots", width=4, height=4, pattern_units="userSpaceOnUse"),
+            marker(path(d="M0 0L10 5L0 10z"), id="arrow", marker_width=6, marker_height=6, ref_x=5, ref_y=5, orient="auto"),
+            filter_(
+                fe_gaussian_blur(in_="SourceAlpha", std_deviation=2, result="blur"),
+                fe_offset(in_="blur", dx=1, dy=1, result="moved"),
+                fe_flood(flood_color="black", flood_opacity="0.3"),
+                fe_composite(in2="moved", operator="in"),
+                fe_merge(fe_merge_node(), fe_merge_node(in_="SourceGraphic")),
+                id="shadow",
+            ),
+            filter_(fe_drop_shadow(dx=0, dy=1, std_deviation=1), fe_color_matrix(type="saturate", values="0.5"), id="soft"),
+            filter_(fe_turbulence(base_frequency="0.05", num_octaves=2, seed=3), fe_displacement_map(in_="SourceGraphic", scale=4, x_channel_selector="R", y_channel_selector="G"), fe_morphology(operator="dilate", radius=1), fe_blend(mode="multiply"), id="rough"),
+            path(d="M10 80 Q 52 10 95 80", id="curve"),
+        ]),
+        use(href="#icon", x=10, y=10, width=20, height=20),
+        image(href="/photo.png", width=50, height=50, preserve_aspect_ratio="xMidYMid slice"),
+        line(x1=0, y1=0, x2=50, y2=50, stroke="black", marker_end="url(#arrow)", filter="url(#shadow)", mask="url(#hole)"),
+        text(text_path("Along the curve", href="#curve", start_offset="10%")),
+        foreign_object(div("HTML inside"), width=100, height=20),
+    ])"##,
+    ));
+    for tag in [
+        "symbol", "mask", "pattern", "marker", "filter", "feGaussianBlur", "feOffset", "feFlood", "feComposite", "feMerge",
+        "feMergeNode", "feDropShadow", "feColorMatrix", "feTurbulence", "feDisplacementMap", "feMorphology", "feBlend", "use",
+        "image", "textPath", "foreignObject",
+    ] {
+        assert!(
+            out.contains(&format!("document.createElementNS(\"http://www.w3.org/2000/svg\", \"{tag}\")")),
+            "no SVG <{tag}>:\n{out}"
+        );
+    }
+    // HTML inside a drawing is HTML again.
+    assert!(out.contains("document.createElement(\"div\")"), "{out}");
+    for attr in [
+        "\"maskUnits\"", "\"patternUnits\"", "\"markerWidth\"", "\"refX\"", "\"stdDeviation\"", "\"in\"", "\"in2\"",
+        "\"flood-color\"", "\"baseFrequency\"", "\"numOctaves\"", "\"xChannelSelector\"", "\"marker-end\"",
+        "\"startOffset\"", "\"filter\"", "\"mask\"",
+    ] {
+        assert!(out.contains(attr), "no {attr}:\n{out}");
+    }
+    assert!(out.contains("__rt.appUrl(\"/photo.png\")"), "an SVG picture's address is under the app's folder:\n{out}");
+}
+
+#[test]
+fn the_elements_of_0_20_give_way_to_the_apps_own_names() {
+    // Single letters and words such as `data`, `search` and `image` are names apps already use.
+    let out = js(r#"
+def search(words: str) -> str:
+    return words.strip().lower()
+
+
+def image(name: str) -> str:
+    return f"/images/{name}.png"
+
+
+@component
+def App():
+    return div(p(search("  Hello ")), img(src=image("logo"), alt="Logo"))
+"#);
+    assert!(!out.contains("createElement(\"search\")") && !out.contains("\"image\")"), "{out}");
+    js("data = [1, 2, 3]\n\n@component\ndef App():\n    return p(str(len(data)))\n");
+    let looped = js(&app(r#"ul([li(str(i)) for i in range(3)])"#));
+    assert!(!looped.contains("createElement(\"i\")"), "{looped}");
+}
+
+#[test]
+fn a_javascript_address_is_refused_in_the_url_attributes_of_0_20() {
+    rejects(&app(r#"map_(area(href="javascript:alert(1)", alt="x"), name="m")"#), "javascript:");
+    rejects(&app(r#"svg(image(href="javascript:alert(1)"))"#), "javascript:");
+    rejects(&app(r#"q("x", cite="javascript:alert(1)")"#), "javascript:");
+}
+
+#[test]
+fn an_area_takes_no_children() {
+    rejects(&app(r#"map_(area("North", href="/north"), name="m")"#), "`area` holds no children");
 }

@@ -6,17 +6,26 @@ use super::*;
 /// Elements created in the SVG namespace.
 pub(super) const SVG_TAGS: &[&str] = &[
     "svg", "path", "circle", "g", "rect", "line", "polyline", "polygon", "ellipse", "text", "tspan",
-    "title", "defs", "linear_gradient", "radial_gradient", "stop", "clip_path",
+    "title", "defs", "linear_gradient", "radial_gradient", "stop", "clip_path", "use", "image",
+    "symbol", "mask", "pattern", "marker", "text_path", "foreign_object", "filter_",
+    "fe_gaussian_blur", "fe_offset", "fe_blend", "fe_color_matrix", "fe_composite", "fe_drop_shadow",
+    "fe_flood", "fe_merge", "fe_merge_node", "fe_morphology", "fe_turbulence", "fe_displacement_map",
 ];
 
-/// The DOM's name for an element: SVG's are camel case where Python's take `_`.
-fn dom_tag(tag: &str) -> &str {
-    match tag {
-        "linear_gradient" => "linearGradient",
-        "radial_gradient" => "radialGradient",
-        "clip_path" => "clipPath",
-        other => other,
+/// The DOM's name for an element. A trailing `_` is there only because the word is Python's
+/// (`del_`, `map_`, `filter_`), and SVG's names are camel case where Python's take `_`
+/// (`linear_gradient` is `linearGradient`, `fe_drop_shadow` is `feDropShadow`).
+fn dom_tag(tag: &str) -> String {
+    let mut words = tag.trim_end_matches('_').split('_');
+    let mut name = words.next().unwrap_or_default().to_string();
+    for word in words {
+        let mut letters = word.chars();
+        if let Some(first) = letters.next() {
+            name.extend(first.to_uppercase());
+            name.push_str(letters.as_str());
+        }
     }
+    name
 }
 
 /// Elements whose keys do something of their own (typing, clicking), so a
@@ -33,12 +42,12 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
             if svg {
                 out.push_str(&format!(
                     "  const {var} = document.createElementNS(\"http://www.w3.org/2000/svg\", {tag});\n",
-                    tag = js_string(dom_tag(tag)),
+                    tag = js_string(&dom_tag(tag)),
                 ));
             } else {
                 out.push_str(&format!(
                     "  const {var} = document.createElement({tag});\n",
-                    tag = js_string(tag),
+                    tag = js_string(&dom_tag(tag)),
                 ));
             }
 
@@ -133,13 +142,26 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 // only an app with one ships what files need.
                 let file_input = tag == "input"
                     && attrs.iter().any(|(name, value)| name == "type" && matches!(value, Expr::Str(s) if s == "file"));
+                let media = matches!(tag.as_str(), "video" | "audio");
                 let value = if handler.event == "drop" {
                     "__rt.dropped(__e)"
                 } else if file_input {
                     "__rt.files(__e)"
+                } else if media && handler.event == "error" {
+                    "__rt.mediaError(__e)"
+                } else if media {
+                    "__rt.media(__e)"
+                } else if tag == "img" && handler.event == "load" {
+                    "__rt.imageSize(__e)"
                 } else {
                     "__rt.value(__e)"
                 };
+                // A video's or an audio's files may be its `source`s, and a
+                // source that fails sends its error to itself, which doesn't
+                // bubble: the media element hears it on the way down, and
+                // passes it on once the last source has failed, since the
+                // browser tries each in turn.
+                let media_error = media && handler.event == "error";
                 // A submitted form must not reload the page.
                 // Arrow keys and Space on a custom widget (a menu, say) must
                 // not scroll the page, nor Enter click the button that gets
@@ -147,7 +169,9 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 // A dropped file must not be opened in place of the app.
                 // Entering and leaving count only at the element's edge,
                 // not between its children.
-                let prevent = if handler.event == "submit" || handler.event == "drop" {
+                let prevent = if media_error {
+                    "if (!__rt.mediaFailed(__e)) return; "
+                } else if handler.event == "submit" || handler.event == "drop" {
                     "__e.preventDefault(); "
                 } else if handler.event == "dragenter" || handler.event == "dragleave" {
                     "if (!__rt.dragEdge(__e)) return; "
@@ -175,8 +199,9 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 };
                 let param = if body.contains("__e") { "__e" } else { "" };
                 out.push_str(&format!(
-                    "  {var}.addEventListener({event}, ({param}) => {body});\n",
+                    "  {var}.addEventListener({event}, ({param}) => {body}{capture});\n",
                     event = js_string(&handler.event),
+                    capture = if media_error { ", true" } else { "" },
                 ));
             }
 

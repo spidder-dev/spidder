@@ -17,6 +17,16 @@ pub(super) const ELEMENTS: &[&str] = &[
     // SVG shapes, text and gradients, for charts and icons.
     "g", "rect", "line", "polyline", "polygon", "ellipse", "text", "tspan", "title", "defs",
     "linear_gradient", "radial_gradient", "stop", "clip_path",
+    // Since 0.20: text, for meaning more than looks (`i` for a term or a thought, `b` to pick
+    // out, `s` for what is no longer so, `del_` for what was taken out: `del` is Python's), then
+    // groups, and image maps (`map_`: `map` is Python's).
+    "i", "b", "u", "s", "q", "dfn", "var", "samp", "bdi", "bdo", "data", "ruby", "rt", "rp", "del_",
+    "hgroup", "search", "menu", "map_", "area",
+    // SVG: reusing a shape, pictures, masks, patterns, markers, text along a path, HTML inside a
+    // drawing, and filters (`filter_`: `filter` is Python's) with their effects.
+    "use", "image", "symbol", "mask", "pattern", "marker", "text_path", "foreign_object", "filter_",
+    "fe_gaussian_blur", "fe_offset", "fe_blend", "fe_color_matrix", "fe_composite", "fe_drop_shadow",
+    "fe_flood", "fe_merge", "fe_merge_node", "fe_morphology", "fe_turbulence", "fe_displacement_map",
 ];
 
 /// The elements added after the first ones. Several are ordinary words an app may already use for
@@ -28,18 +38,41 @@ pub(super) const YIELDING_ELEMENTS: &[&str] = &[
     "wbr", "sup", "sub", "mark", "time", "abbr", "cite", "ins", "progress", "meter", "output",
     "optgroup", "tfoot", "caption", "colgroup", "col", "picture", "source", "video", "audio",
     "track", "canvas", "iframe", "g", "rect", "line", "polyline", "polygon", "ellipse", "text",
-    "tspan", "title", "defs", "linear_gradient", "radial_gradient", "stop", "clip_path",
+    "tspan", "title", "defs", "linear_gradient", "radial_gradient", "stop", "clip_path", "i", "b", "u",
+    "s", "q", "dfn", "var", "samp", "bdi", "bdo", "data", "ruby", "rt", "rp", "del_", "hgroup",
+    "search", "menu", "map_", "area", "use", "image", "symbol", "mask", "pattern", "marker",
+    "text_path", "foreign_object", "filter_", "fe_gaussian_blur", "fe_offset", "fe_blend",
+    "fe_color_matrix", "fe_composite", "fe_drop_shadow", "fe_flood", "fe_merge", "fe_merge_node",
+    "fe_morphology", "fe_turbulence", "fe_displacement_map",
 ];
 
 /// Elements that hold no children: a child given to one is an error.
 pub(super) const VOID_ELEMENTS: &[&str] =
-    &["br", "wbr", "hr", "img", "input", "col", "source", "track"];
+    &["br", "wbr", "hr", "img", "input", "col", "source", "track", "area"];
 
 /// Events whose handler can take a parameter, and what it receives.
 pub(super) const VALUE_EVENTS: &[&str] = &["input", "change", "keydown", "keyup", "drop"];
 
 /// Elements that have a value someone types or picks.
 pub(super) const FORM_CONTROLS: &[&str] = &["input", "textarea", "select"];
+
+/// Events of a video or an audio whose handler can take a parameter: the time it is at (`timeupdate`,
+/// `seeking`, `seeked`), how long it is (`durationchange`, `loadedmetadata`), its volume
+/// (`volumechange`), its speed (`ratechange`), how far it has loaded (`progress`), or what went
+/// wrong (`error`).
+pub(super) const MEDIA_VALUE_EVENTS: &[&str] = &[
+    "timeupdate", "seeking", "seeked", "durationchange", "loadedmetadata", "volumechange", "ratechange",
+    "progress", "error",
+];
+
+/// Whether `on_<event>` on `tag` gives its handler a value: what was typed or picked, a key, the
+/// files dropped, a media element's time, length, volume, speed, what has loaded or what went
+/// wrong, or a loaded image's size.
+pub(super) fn gives_value(event: &str, tag: &str) -> bool {
+    VALUE_EVENTS.contains(&event)
+        || (matches!(tag, "video" | "audio") && MEDIA_VALUE_EVENTS.contains(&event))
+        || (tag == "img" && event == "load")
+}
 
 /// Attribute names that are not children, classes or handlers.
 pub(super) const PASSTHROUGH_ATTRS: &[&str] = &[
@@ -70,6 +103,19 @@ pub(super) const PASSTHROUGH_ATTRS: &[&str] = &[
     "stroke_dashoffset", "stroke_miterlimit", "text_anchor", "dominant_baseline", "font_size",
     "font_family", "font_weight", "offset", "stop_color", "stop_opacity", "gradient_units",
     "gradient_transform", "preserve_aspect_ratio", "path_length", "vector_effect", "clip_path",
+    // Images from another site, and which to load first.
+    "crossorigin", "fetchpriority",
+    // Image maps: the map an image uses, and each area's shape.
+    "usemap", "coords", "shape",
+    // SVG pictures, reuse, masks, patterns and markers.
+    "mask", "mask_units", "mask_content_units", "pattern_units", "pattern_content_units",
+    "pattern_transform", "marker_width", "marker_height", "marker_units", "ref_x", "ref_y", "orient",
+    "marker_start", "marker_mid", "marker_end", "start_offset", "method", "spacing", "side",
+    // SVG filters: `in_` because `in` is Python's.
+    "filter", "filter_units", "primitive_units", "in_", "in2", "result", "std_deviation", "mode",
+    "operator", "values", "flood_color", "flood_opacity", "base_frequency", "num_octaves", "seed",
+    "stitch_tiles", "scale", "x_channel_selector", "y_channel_selector", "radius", "k1", "k2", "k3",
+    "k4", "color_interpolation_filters",
 ];
 
 /// SVG attributes written in camel case, by their Python name. The rest of the `_`-names are
@@ -80,6 +126,25 @@ pub(super) const CAMEL_ATTRS: &[(&str, &str)] = &[
     ("gradient_transform", "gradientTransform"),
     ("preserve_aspect_ratio", "preserveAspectRatio"),
     ("path_length", "pathLength"),
+    ("mask_units", "maskUnits"),
+    ("mask_content_units", "maskContentUnits"),
+    ("pattern_units", "patternUnits"),
+    ("pattern_content_units", "patternContentUnits"),
+    ("pattern_transform", "patternTransform"),
+    ("marker_width", "markerWidth"),
+    ("marker_height", "markerHeight"),
+    ("marker_units", "markerUnits"),
+    ("ref_x", "refX"),
+    ("ref_y", "refY"),
+    ("start_offset", "startOffset"),
+    ("filter_units", "filterUnits"),
+    ("primitive_units", "primitiveUnits"),
+    ("std_deviation", "stdDeviation"),
+    ("base_frequency", "baseFrequency"),
+    ("num_octaves", "numOctaves"),
+    ("stitch_tiles", "stitchTiles"),
+    ("x_channel_selector", "xChannelSelector"),
+    ("y_channel_selector", "yChannelSelector"),
 ];
 
 /// Attributes whose value is the word `true` or `false`, not there or not: `draggable=False`
@@ -99,7 +164,9 @@ pub fn is_url_attr(tag: &str, attr: &str) -> bool {
         ("a", "href")
             | ("img" | "video" | "audio" | "source" | "track" | "iframe", "src")
             | ("video", "poster")
-            | ("blockquote" | "ins", "cite")
+            | ("blockquote" | "ins" | "del_" | "q", "cite")
+            | ("area", "href")
+            | ("image" | "use", "href")
     )
 }
 

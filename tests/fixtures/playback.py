@@ -9,7 +9,7 @@ def Playback(src: str):
     at, set_at = state(0.0)
     level, set_level = state(1.0)
     speed, set_speed = state(1.0)
-    blocked, set_blocked = state(False)
+    problem, set_problem = state("")
 
     return div(
         children=[
@@ -24,7 +24,7 @@ def Playback(src: str):
                 playback_rate=speed,
                 on_play=lambda: set_playing(True),
                 on_pause=lambda: set_playing(False),
-                on_error=lambda: set_blocked(True),
+                on_error=set_problem,
             ),
             button("Play", on_click=lambda: set_playing(True), className="play"),
             button("Pause", on_click=lambda: set_playing(False), className="pause"),
@@ -34,6 +34,6 @@ def Playback(src: str):
             button("Loud", on_click=lambda: set_level(3.0), className="loud"),
             button("Fast", on_click=lambda: set_speed(1.5), className="fast"),
             p("playing" if playing else "paused", className="state"),
-            p("blocked" if blocked else "", className="blocked"),
+            p(problem, className="problem"),
         ]
     )

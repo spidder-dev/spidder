@@ -19,6 +19,8 @@
     lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
   };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** Wait until `el` has heard `event`, then a turn more for the app's handler. */
+  const heard = (el, event) => new Promise((resolve) => el.addEventListener(event, () => setTimeout(resolve, 0), { once: true }));
   /** Wait for `ready()` to be true, up to five seconds. */
   const until = async (ready) => {
     for (let i = 0; i < 100 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
@@ -45,6 +47,8 @@
     mount(mod.Playback, app, { src: () => src });
     const $ = (selector) => app.querySelector(selector);
     const tone = $(".tone");
+    // The file loads in real time, which the runner's virtual clock doesn't wait for: listen for it.
+    const loaded = tone.readyState >= 1 ? Promise.resolve() : heard(tone, "loadedmetadata");
     const click = async (selector) => {
       $(selector).click();
       await settle();
@@ -82,7 +86,8 @@
     delete tone.pause;
 
     // ---- Where it is -----------------------------------------------------------
-    check(await until(() => tone.readyState >= 1), `it loads (readyState ${tone.readyState})`);
+    await loaded;
+    check(tone.readyState >= 1, `it loads (readyState ${tone.readyState})`);
     await click(".half");
     check(tone.currentTime === 0.5, `current_time seeks (${tone.currentTime})`);
     await click(".nudge");
@@ -102,7 +107,9 @@
     HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("Not allowed", "NotAllowedError"));
     try {
       await click(".play");
-      check(await until(() => $(".blocked").textContent === "blocked"), "a refused play reaches on_error");
+      check(await until(() => $(".problem").textContent !== ""), "a refused play reaches on_error");
+      check($(".problem").textContent.startsWith("The browser wouldn't start the audio before someone clicked"),
+        `with what happened (${$(".problem").textContent})`);
       check(await until(() => $(".state").textContent === "paused"), "and on_pause, so state that follows it turns back");
       check(tone.paused, "it stays paused");
     } finally {

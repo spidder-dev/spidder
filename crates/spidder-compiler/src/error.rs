@@ -292,9 +292,9 @@ pub enum ErrorKind {
         "`{name}` does not give a value, so its lambda takes no parameter: \
          `{name}=lambda: ...`. A value comes with `on_input` and `on_change` (what \
          was typed or picked), `on_keydown` and `on_keyup` (the key) and \
-         `on_drop` (the files dropped)"
+         `on_drop` (the files dropped){more}"
     )]
-    HandlerParams { name: String },
+    HandlerParams { name: String, more: &'static str },
 
     #[error("`{name}` takes at most one parameter, which receives the event's value")]
     HandlerTooManyParams { name: String },

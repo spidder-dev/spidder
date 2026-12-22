@@ -1730,6 +1730,83 @@ export function mediaSpeed(el, rate) {
 }
 
 /**
+ * What a video's or an audio's event gives, in seconds where it is a time:
+ * where it is (`timeupdate`, `seeking`, `seeked`), how long it is
+ * (`durationchange`, `loadedmetadata`: `None` while unknown, `inf` for a
+ * live stream), its volume from 0 to 1 (`volumechange`), its speed
+ * (`ratechange`), and how far it has loaded from where it is (`progress`).
+ */
+export function media(event) {
+  const el = event.currentTarget;
+  switch (event.type) {
+    case "durationchange":
+    case "loadedmetadata":
+      return Number.isNaN(el.duration) ? null : el.duration;
+    case "volumechange":
+      return el.volume;
+    case "ratechange":
+      return el.playbackRate;
+    case "progress":
+      return loadedTo(el);
+    default:
+      return el.currentTime;
+  }
+}
+
+/**
+ * The end of what has loaded around where a video or an audio is, in
+ * seconds: the stretch it would play without waiting. 0 if nothing has.
+ */
+function loadedTo(el) {
+  const ranges = el.buffered;
+  for (let i = 0; i < ranges.length; i++) {
+    if (ranges.start(i) <= el.currentTime + 0.5 && el.currentTime <= ranges.end(i)) return ranges.end(i);
+  }
+  return ranges.length ? ranges.end(ranges.length - 1) : 0;
+}
+
+/**
+ * Whether an error heard on a video or an audio means it can't play: its own
+ * (`src=`), or its last `source`'s. The browser tries each source in turn,
+ * so one that fails while another is left is no error to the app.
+ */
+export function mediaFailed(event) {
+  const el = event.target;
+  if (el === event.currentTarget) return true;
+  if (el.tagName !== "SOURCE") return false;
+  const sources = event.currentTarget.querySelectorAll(":scope > source");
+  return sources[sources.length - 1] === el;
+}
+
+/** What went wrong, in a sentence, for a video's or an audio's `on_error`. */
+export function mediaError(event) {
+  const el = event.currentTarget;
+  const what = el.tagName === "VIDEO" ? "video" : "audio";
+  // A play the browser refused (see `mediaPaused`).
+  if (event.detail && event.detail.blocked) {
+    return `The browser wouldn't start the ${what} before someone clicked on the page: start it from a button, or mute it.`;
+  }
+  // A source that failed sets no code on the element: its file or type was
+  // refused, as the fourth code says.
+  const code = event.target === el && el.error ? el.error.code : 4;
+  switch (code) {
+    case 1:
+      return `Loading the ${what} was stopped.`;
+    case 2:
+      return `The ${what} stopped loading: the network failed.`;
+    case 3:
+      return `The ${what}'s file is damaged or can't be decoded.`;
+    default:
+      return `The ${what} can't be played: its file wasn't found, or its format isn't supported.`;
+  }
+}
+
+/** What a loaded image's `on_load` gives: its own size, before any styling. */
+export function imageSize(event) {
+  return { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight };
+}
+
+/**
  * Where a picked file's contents are kept in its dict: under a symbol, so
  * Python code sees only `name`, `size` and `type`, and `str()`, `len()`,
  * `keys()` and JSON leave it out, while `{**file}` keeps it.
