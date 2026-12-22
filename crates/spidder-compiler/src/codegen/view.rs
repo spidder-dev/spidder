@@ -57,7 +57,10 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
             }
             // A select can only show a value once its options exist, so its
             // `value` is written after the children are appended.
-            let after_children = |name: &str| tag == "select" && name == "value";
+            // A video or an audio is played, sought and turned up once its
+            // sources are in, likewise (see `MEDIA_PROPS`).
+            let after_children =
+                |name: &str| (tag == "select" && name == "value") || crate::analyse::MEDIA_PROPS.contains(&name);
             let mut ordered: Vec<&(String, Expr)> = attrs.iter().filter(|(name, _)| !after_children(name)).collect();
             // A range keeps its value within its bounds as each is written:
             // `value=250` written before `min=100, max=500` is clamped to the
@@ -182,7 +185,10 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 out.push_str(&format!("  {var}.appendChild({child_var});\n"));
             }
             for (name, value) in attrs.iter().filter(|(name, _)| after_children(name)) {
-                emit_attr(&var, name, value, out);
+                match media_setter(name) {
+                    Some(setter) => emit_media_prop(&var, setter, value, out),
+                    None => emit_attr(&var, name, value, out),
+                }
             }
             // JavaScript given the element, with its children, once it is
             // on the page (see `__rt.use`).
@@ -342,6 +348,28 @@ fn within_app(value: &Expr) -> bool {
         Expr::Str(text) => text.starts_with('/') && !text.starts_with("//"),
         Expr::Num(_) | Expr::Bool(_) | Expr::None => false,
         _ => true,
+    }
+}
+
+/// The runtime function that sets one of `MEDIA_PROPS`.
+fn media_setter(name: &str) -> Option<&'static str> {
+    match name {
+        "paused" => Some("mediaPaused"),
+        "current_time" => Some("mediaSeek"),
+        "volume" => Some("mediaVolume"),
+        "playback_rate" => Some("mediaSpeed"),
+        _ => None,
+    }
+}
+
+/// Set what a video or an audio is doing: once, or each time the state it
+/// reads changes.
+fn emit_media_prop(var: &str, setter: &str, value: &Expr, out: &mut String) {
+    let call = format!("__rt.{setter}({var}, {})", js(value));
+    if value.is_dynamic() {
+        out.push_str(&format!("  __rt.effect(() => {call});\n"));
+    } else {
+        out.push_str(&format!("  {call};\n"));
     }
 }
 

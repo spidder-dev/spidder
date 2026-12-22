@@ -390,6 +390,17 @@ impl<'a> Analyser<'a> {
                     }
                     attrs.push(("modal".to_string(), Expr::Bool(true)));
                 }
+                // `video(paused=not playing, current_time=at, volume=level)`:
+                // what a video or an audio is doing, set from state.
+                prop if MEDIA_PROPS.contains(&prop) => {
+                    if !matches!(tag.as_str(), "video" | "audio") {
+                        return Err(CompileError::new(
+                            ErrorKind::MediaPropOnElement { name: prop.to_string(), tag: tag.clone() },
+                            keyword.range().start(),
+                        ));
+                    }
+                    attrs.push((prop.to_string(), self.expr(&keyword.value)?));
+                }
                 attr if PASSTHROUGH_ATTRS.contains(&attr)
                     || attr.starts_with("aria_")
                     || attr.starts_with("data_") =>
@@ -411,7 +422,11 @@ impl<'a> Analyser<'a> {
                     attrs.push((rendered, value));
                 }
                 other => {
-                    let known = PASSTHROUGH_ATTRS.iter().copied().chain(["className", "children", "key", "use"]);
+                    let known = PASSTHROUGH_ATTRS
+                        .iter()
+                        .chain(MEDIA_PROPS)
+                        .copied()
+                        .chain(["className", "children", "key", "use"]);
                     return Err(CompileError::new(
                         ErrorKind::UnknownAttribute { name: other.to_string(), tag: tag.clone() },
                         keyword.range().start(),
@@ -421,6 +436,9 @@ impl<'a> Analyser<'a> {
             }
         }
 
+        if attrs.iter().any(|(name, _)| name == "autoplay") && attrs.iter().any(|(name, _)| name == "paused") {
+            return Err(CompileError::new(ErrorKind::AutoplayAndPaused, offset));
+        }
         if VOID_ELEMENTS.contains(&tag.as_str()) && !children.is_empty() {
             let example = match tag.as_str() {
                 "img" => "src=\"/logo.png\", alt=\"spidder\"",

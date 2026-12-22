@@ -47,7 +47,7 @@ mod testing;
 mod view;
 
 pub use imports::{import_lines, whole_module_imports, ImportLine, ImportedName, Imported};
-pub use names::{is_library_module, is_url_attr, ENUMERATED_ATTRS};
+pub use names::{is_library_module, is_url_attr, ENUMERATED_ATTRS, MEDIA_PROPS};
 pub use signature::Signature;
 pub use testing::is_test_file;
 

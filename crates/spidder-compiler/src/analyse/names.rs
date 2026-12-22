@@ -86,6 +86,11 @@ pub(super) const CAMEL_ATTRS: &[(&str, &str)] = &[
 /// stops an image being dragged, which leaving the attribute off would not.
 pub const ENUMERATED_ATTRS: &[&str] = &["draggable", "contenteditable", "spellcheck"];
 
+/// What a video or an audio is doing, set from state: `paused`, where it is (`current_time`, in
+/// seconds), its `volume` from 0 to 1, and its speed (`playback_rate`). These are properties, not
+/// attributes, so each is set by the runtime, once the element's sources are in.
+pub const MEDIA_PROPS: &[&str] = &["paused", "current_time", "volume", "playback_rate"];
+
 /// Attributes that hold an address, by element: checked for `javascript:`, and put under the
 /// app's folder when they start with `/`.
 pub fn is_url_attr(tag: &str, attr: &str) -> bool {

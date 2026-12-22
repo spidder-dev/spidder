@@ -164,6 +164,16 @@ pub enum ErrorKind {
     #[error("`{tag}` holds no children: it is a void element, so give it attributes only, as in `{tag}({example})`")]
     VoidChildren { tag: String, example: &'static str },
 
+    #[error("`{name}` says what a video or an audio is doing, so it belongs on `video(...)` or `audio(...)`, not on `{tag}(...)`")]
+    MediaPropOnElement { name: String, tag: String },
+
+    #[error(
+        "`autoplay` and `paused` both say whether it plays, and `autoplay` would win once it loads. \
+         Keep `paused`, which state can change: `paused=not playing`, with `playing` starting as \
+         `True` to play at once"
+    )]
+    AutoplayAndPaused,
+
     #[error("`state()` takes exactly one initial value, found {found}")]
     StateArity { found: usize },
 

@@ -1681,6 +1681,55 @@ export function value(event) {
 }
 
 /**
+ * Pause or play a video or an audio, as `paused=` says. A browser may refuse
+ * to start one with sound before someone has clicked on the page: it stays
+ * paused, and the element hears `error`, with what happened, and `pause`, so
+ * state that follows `on_pause` turns back. Pausing while it was starting is
+ * no error.
+ */
+export function mediaPaused(el, paused) {
+  if (truthy(paused) === el.paused) return;
+  if (truthy(paused)) {
+    el.pause();
+    return;
+  }
+  const started = el.play();
+  if (!started) return;
+  started.catch((reason) => {
+    if (reason.name !== "NotAllowedError") return;
+    console.warn(`spidder: the browser wouldn't start this ${el.tagName.toLowerCase()} before someone clicks on the page: start it from a button, or mute it`);
+    el.dispatchEvent(new CustomEvent("error", { detail: { blocked: true } }));
+    el.dispatchEvent(new Event("pause"));
+  });
+}
+
+/**
+ * Seek a video or an audio to `seconds`, as `current_time=` says. A time
+ * within a quarter of a second of where it is changes nothing: state that
+ * follows `on_timeupdate` is always a little behind, and seeking to it
+ * would stutter.
+ */
+export function mediaSeek(el, seconds) {
+  if (seconds === null || seconds === undefined || Number.isNaN(Number(seconds))) return;
+  if (Math.abs(el.currentTime - seconds) > 0.25) el.currentTime = seconds;
+}
+
+/** Set a video's or an audio's volume, as `volume=` says: from 0 to 1, a value outside kept within. */
+export function mediaVolume(el, volume) {
+  el.volume = Math.min(1, Math.max(0, Number(volume)));
+}
+
+/**
+ * Set a video's or an audio's speed, as `playback_rate=` says, 1 being as
+ * recorded. Loading a new source resets the speed to the default, so both
+ * are set.
+ */
+export function mediaSpeed(el, rate) {
+  el.defaultPlaybackRate = rate;
+  el.playbackRate = rate;
+}
+
+/**
  * Where a picked file's contents are kept in its dict: under a symbol, so
  * Python code sees only `name`, `size` and `type`, and `str()`, `len()`,
  * `keys()` and JSON leave it out, while `{**file}` keeps it.
