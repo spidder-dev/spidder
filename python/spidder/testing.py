@@ -98,7 +98,9 @@ class Element:
              label: str = None, css: str = None) -> "Element":
         """The one element inside this one that matches.
 
-        Waits up to a second, then fails, listing what is there."""
+        Only what a person could see is found, and an audio with no
+        ``controls``, which is never seen but is what the app's own buttons
+        play. Waits up to a second, then fails, listing what is there."""
         raise _declaration_only("find")
 
     def find_all(self, *, text: str = None, role: str = None, name: str = None,

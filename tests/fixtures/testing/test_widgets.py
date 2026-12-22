@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox
 
 
 def money(cents):
@@ -303,3 +303,15 @@ def test_the_app_plays_pauses_and_seeks():
     click(screen.find(text="Pause"))
     assert talk.paused
     assert screen.find(css=".heard").text == "play seeked pause"
+
+
+def test_finds_an_audio_with_no_controls():
+    screen = render(Jukebox())
+    song = screen.find(css="audio")
+    # Not seen, yet found, so a test can say what it does.
+    assert not song.visible
+    click(screen.find(role="button", name="Play"))
+    assert not song.paused
+    fire(song, "timeupdate", current_time=42)
+    assert screen.find(css=".at").text == "42 s"
+    assert screen.find(text="Pause")
