@@ -260,9 +260,11 @@ def test_a_video_does_what_fire_says():
     fire(talk, "timeupdate", current_time=61.5)
     assert talk.current_time == 61.5
     assert screen.find(css=".time").text == "1:01 / 1:35"
-    # At the end it pauses, as a browser's does, so on_pause hears it too.
+    # At the end it says where it is and pauses, as a browser's does, so
+    # on_timeupdate and on_pause hear it too.
     fire(talk, "ended")
     assert talk.paused and talk.current_time == 95
+    assert screen.find(css=".time").text == "1:35 / 1:35"
     assert screen.find(role="status").text == "Paused"
     assert screen.has(text="Finished")
 

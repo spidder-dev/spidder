@@ -253,7 +253,7 @@ def fire(element: Element, event: str, *, current_time: float = None, duration: 
         fire(video, "loadedmetadata", duration=95)
         fire(video, "play")
         fire(video, "timeupdate", current_time=30)
-        fire(video, "ended")          # pauses it too, as a browser does
+        fire(video, "ended")          # at the end: sends timeupdate and pause too, as a browser does
         fire(video, "error")          # its file wasn't found
         fire(img, "load", width=800, height=600)
 
