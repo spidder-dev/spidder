@@ -76,6 +76,15 @@
     size.dispatchEvent(new Event("change", { bubbles: true }));
     await settle();
     check($(".size-out").textContent === "size s", "a select's `on_change` receives the value picked");
+    const country = $(".country");
+    check(country.options[0].getAttribute("value") === "",
+      `an option made in a loop keeps value="" (has ${JSON.stringify(country.options[0].getAttribute("value"))})`);
+    check(country.selectedIndex === 0 && country.value === "",
+      `so a select on "" starts on that option (selectedIndex ${country.selectedIndex}, value "${country.value}")`);
+    country.value = "Japan";
+    country.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    check($(".country-out").textContent === "country Japan", "and picking another option still works");
 
     // ---- Number inputs -----------------------------------------------------
     const qty = $(".qty");
