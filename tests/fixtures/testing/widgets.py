@@ -4,6 +4,7 @@ from typing import Callable
 
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
 from spidder import a, fetch, location, nav, navigate, page_title, post, Router
+from spidder import img, video
 
 # Shared state: each test must start with it fresh.
 visits, set_visits = state(0)
@@ -150,3 +151,53 @@ def Ticker():
     ticks, set_ticks = state(0)
     every(1, lambda: set_ticks(ticks + 1))
     return span(f"{ticks}", role="timer")
+
+
+def clock(seconds: float) -> str:
+    whole = int(seconds)
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+@component
+def Player(src: str):
+    # What a video does by itself, a test says with fire().
+    playing, set_playing = state(False)
+    at, set_at = state(0.0)
+    length, set_length = state(None)
+    level, set_level = state(1.0)
+    finished, set_finished = state(False)
+    problem, set_problem = state("")
+
+    def started():
+        set_playing(True)
+        set_finished(False)
+
+    return div(
+        video(
+            src=src,
+            aria_label="Talk",
+            on_play=started,
+            on_pause=lambda: set_playing(False),
+            on_ended=lambda: set_finished(True),
+            on_timeupdate=set_at,
+            on_loadedmetadata=set_length,
+            on_volumechange=set_level,
+            on_error=set_problem,
+        ),
+        p("Playing" if playing else "Paused", role="status"),
+        p(f"{clock(at)} / {'?:??' if length is None else clock(length)}", className="time"),
+        p(f"Volume {round(level * 100)}%", className="volume"),
+        p("Finished") if finished else None,
+        p(problem, role="alert") if problem else None,
+    )
+
+
+@component
+def Photo(src: str):
+    size, set_size = state(None)
+    broken, set_broken = state(False)
+    return div(
+        img(src=src, alt="A photo", on_load=set_size, on_error=lambda: set_broken(True)),
+        p("Loading" if size is None else f"{size['width']} by {size['height']}", className="size"),
+        p("Couldn't load the photo", role="alert") if broken else None,
+    )

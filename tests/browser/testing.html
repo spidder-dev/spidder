@@ -46,7 +46,7 @@
     // Every test in test_widgets.py passes, in a page of its own.
     const widgets = await import(dir + "test_widgets.js");
     const names = Object.keys(widgets).filter((name) => name.startsWith("test_"));
-    check(names.length === 22, `test_widgets.py has its 22 tests (${names.length})`);
+    check(names.length === 25, `test_widgets.py has its 25 tests (${names.length})`);
     for (const name of names) {
       const result = await runInFrame("test_widgets", name);
       check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
@@ -92,6 +92,14 @@
       test_picks_for_a_button: ["TypeError", `pick() takes a file input, not <button "+">`, `pick(screen.find`],
       test_waits_less_than_no_time: ["ValueError", "wait() takes a number of seconds, 0 or more, not -1", `wait(-1)`],
       test_reads_what_calls_does_not_have: ["AttributeError", "a calls() has no attribute 'count'. It has calls, the arguments of each call", `saved.count`],
+      test_fires_on_a_button: ["TypeError", `fire() takes a video, an audio or an img, not <button "+">`, `fire(screen.find(text="+")`],
+      test_fires_a_handler_name: ["ValueError", "fire(): a video has no event 'on_ended': the event is 'ended', without on_", `"on_ended")`],
+      test_fires_a_size_on_a_video: [
+        "TypeError",
+        "fire(): a video has no width=. It takes current_time=, duration=, volume=, muted=, playback_rate=",
+        `width=640)`,
+      ],
+      test_reads_paused_on_a_button: ["AttributeError", `only a video or an audio has 'paused', not <button "+">`, `.paused`],
       test_waits_through_too_many_timers: ["RuntimeError", "wait(20000) ran 10,000 timers and more were due: wait less, or run the every() less often", `wait(20000)`],
     };
     const failing = await import(dir + "test_failing.js");
