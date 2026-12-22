@@ -1250,7 +1250,8 @@ def Team():
 page: `page_title("Reports · Orbit")`, or `page_title(f"({unread}) Inbox")`
 to follow state. The tab shows the newest title still on the page, so a page
 a `Router` shows names itself over the layout around it, and when the last
-one leaves, the page's own `<title>` comes back. It goes on a line of its
+one leaves, the page's own `<title>` comes back (see
+[The page's title and description](#the-pages-title-and-description)). It goes on a line of its
 own in the component's body; a handler changes the title by setting the
 state it reads.
 
@@ -2189,6 +2190,33 @@ component that more than one page uses. `split = true` under
   in `tests/fixtures/split`, three small pages, the main bundle is 15.4 KB
   split against 15.8 KB whole.
 
+## The page's title and description
+
+Search results, link previews in chat apps and social sites, and the
+browser tab before the app loads all read the page's HTML, not the app.
+Name the page in `pyproject.toml`:
+
+```toml
+[tool.spidder]
+title = "Team directory"
+description = "Find anyone on the team, by name or role."
+```
+
+`spidder build` writes them into `index.html` as `<title>`,
+`<meta name="description">` and the Open Graph tags link previews read
+(`og:title`, `og:description`, `og:type`). `spidder dev` names the tab the
+same way.
+
+- **Without `title`**, the page is named after the project, `name` under
+  `[project]`; with no `pyproject.toml`, after the component it mounts.
+  `spidder new` writes a `title` from the folder's name.
+- **Without `description`**, none is written, rather than an empty one: a
+  search engine then picks text from the page.
+- **A page's own title**, from `page_title()`, shows once the app runs. With
+  `--prerender` (below), it is also written into that page's HTML.
+- They are text in quotes, as TOML writes it: `title = "Say \"hi\""`.
+  Anything else is an error that says so.
+
 ## Ready-made HTML for public pages
 
 ```sh
@@ -2216,6 +2244,10 @@ the default.
   its own, and the build says so: it would save the failed request. A page
   that differs for each visitor shows them the build's copy until the
   script loads.
+- **Each page keeps its title.** A page that calls `page_title("Reports")`
+  has `<title>Reports</title>` in its HTML, and the same in `og:title`, so
+  its search result and link preview name it. The others keep the
+  project's [title](#the-pages-title-and-description).
 
 ## Dynamic attributes
 

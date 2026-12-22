@@ -31,15 +31,25 @@ const LIMIT: Duration = Duration::from_secs(60);
 struct Made {
     path: String,
     html: String,
+    /// The page's `document.title`: the one `page_title()` gave it, if any.
+    title: String,
 }
 
 /// Write the HTML of each page at `paths` (`/`, `/about`) into `out`,
 /// where the app was just built to be served from `base`. `page` is the
-/// built `index.html`, holding an empty `<div id="app"></div>`. `has_pages`:
+/// built `index.html`, holding an empty `<div id="app"></div>`, and `title`
+/// is the one it names itself with (see `head`). `has_pages`:
 /// the app has a `Router`, so a host shows its `index.html` for paths with
 /// no file of their own. Returns a line for each page written, and one for
 /// each that could not be.
-pub fn prerender(out: &Path, base: &str, paths: &[String], page: &str, has_pages: bool) -> Result<Vec<String>, String> {
+pub fn prerender(
+    out: &Path,
+    base: &str,
+    paths: &[String],
+    page: &str,
+    title: &str,
+    has_pages: bool,
+) -> Result<Vec<String>, String> {
     let paths: Vec<&String> = paths.iter().filter(|path| file_for(out, path).is_some()).collect();
     if paths.is_empty() {
         return Ok(Vec::new());
@@ -70,14 +80,14 @@ pub fn prerender(out: &Path, base: &str, paths: &[String], page: &str, has_pages
 
     let running = browser::launch(&browser, &format!("http://{address}/__spidder/prerender"))?;
     let started = Instant::now();
-    let mut pages: HashMap<String, (String, bool)> = HashMap::new();
+    let mut pages: HashMap<String, (String, String, bool)> = HashMap::new();
     let mut seen = 0;
     while pages.len() < paths.len() {
         let left = LIMIT.saturating_sub(started.elapsed());
         match received.recv_timeout(left) {
-            Ok(Made { path, html }) => {
+            Ok(Made { path, html, title }) => {
                 let now = missing.load(Ordering::SeqCst);
-                pages.insert(path, (html, now > seen));
+                pages.insert(path, (html, title, now > seen));
                 seen = now;
             }
             Err(_) => break,
@@ -89,15 +99,16 @@ pub fn prerender(out: &Path, base: &str, paths: &[String], page: &str, has_pages
     for path in paths {
         let Some(file) = file_for(out, path) else { continue };
         match pages.get(path.as_str()) {
-            Some((_, true)) => written.push(format!(
+            Some((_, _, true)) => written.push(format!(
                 "{path} asked for something that is not in the build, such as its backend, so it has no HTML of its own"
             )),
-            Some((html, false)) if !html.trim().is_empty() => {
+            Some((html, named, false)) if !html.trim().is_empty() => {
                 if let Some(parent) = file.parent() {
                     std::fs::create_dir_all(parent).map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
                 }
                 let full = format!("{}{}", base.trim_end_matches('/'), path);
-                std::fs::write(&file, with_html(page, has_pages.then_some(full.as_str()), html))
+                let page = retitled(page, title, named);
+                std::fs::write(&file, with_html(&page, has_pages.then_some(full.as_str()), html))
                     .map_err(|err| format!("cannot write {}: {err}", file.display()))?;
                 let shown = file.strip_prefix(out).unwrap_or(&file).display().to_string().replace('\\', "/");
                 written.push(format!("{shown} (the HTML of {path}, made in {})", browser.name));
@@ -153,6 +164,20 @@ fn with_html(page: &str, full: Option<&str>, html: &str) -> String {
     )
 }
 
+/// `page`, named `title` instead of `default`, in its tab and its link
+/// previews: the title the app gave the page with `page_title()`, so the
+/// HTML says what the tab will. A page that gave none keeps `default`.
+fn retitled(page: &str, default: &str, title: &str) -> String {
+    // The browser's `document.title` runs spaces together.
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if title.is_empty() || title == default.split_whitespace().collect::<Vec<_>>().join(" ") {
+        return page.to_string();
+    }
+    let tag = |title: &str| format!("<title>{}</title>", super::head::text(title));
+    let preview = |title: &str| format!(r#"<meta property="og:title" content="{}" />"#, super::head::attribute(title));
+    page.replacen(&tag(default), &tag(&title), 1).replacen(&preview(default), &preview(&title), 1)
+}
+
 fn attribute(text: &str) -> String {
     text.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;")
 }
@@ -181,7 +206,7 @@ fn driver(base: &str, paths: &[&String]) -> String {
     const longest = setTimeout(done, LONGEST);
   }});
   for (const [path, url] of pages) {{
-    let html = "";
+    let html = "", title = "";
     try {{
       const frame = document.createElement("iframe");
       const loaded = new Promise((resolve) => (frame.onload = resolve));
@@ -190,11 +215,12 @@ fn driver(base: &str, paths: &[&String]) -> String {
       await loaded;
       await settled(frame.contentDocument);
       html = frame.contentDocument.getElementById("app")?.innerHTML ?? "";
+      title = frame.contentDocument.title;
       frame.remove();
     }} catch {{
       // Sent as nothing: the page is left without HTML of its own.
     }}
-    await fetch("/__spidder/prerendered", {{ method: "POST", body: new URLSearchParams({{ path, html }}) }});
+    await fetch("/__spidder/prerendered", {{ method: "POST", body: new URLSearchParams({{ path, html, title }}) }});
   }}
 </script>
 "#,
@@ -255,7 +281,7 @@ fn handle(
             reader.read_exact(&mut body)?;
             let form = form(&String::from_utf8_lossy(&body));
             let field = |name: &str| form.get(name).cloned().unwrap_or_default();
-            let _ = made.send(Made { path: field("path"), html: field("html") });
+            let _ = made.send(Made { path: field("path"), html: field("html"), title: field("title") });
             dev::respond(&mut stream, "204 No Content", "text/plain", "")
         }
         ("GET", _) => {

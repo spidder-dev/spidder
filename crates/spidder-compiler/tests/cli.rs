@@ -296,6 +296,65 @@ fn the_accent_is_set_in_pyproject() {
 }
 
 #[test]
+fn the_page_is_named_from_pyproject() {
+    let dir = folder("head");
+    assert!(spidder(&dir, &["new", "Team directory"], None).status.success());
+    let project = dir.join("Team directory");
+    let pyproject = std::fs::read_to_string(project.join("pyproject.toml")).unwrap();
+    assert!(pyproject.contains("title = \"Team directory\""), "{pyproject}");
+    let tailwind = fake_tailwind(&dir);
+    let index = || std::fs::read_to_string(project.join("dist/index.html")).unwrap();
+
+    // A new project is named as it was made, never after its component.
+    assert!(spidder(&project, &["build"], Some(&tailwind)).status.success());
+    let page = index();
+    assert!(page.contains("<title>Team directory</title>"), "{page}");
+    assert!(page.contains(r#"<meta property="og:title" content="Team directory" />"#), "{page}");
+    assert!(page.contains(r#"<meta property="og:type" content="website" />"#), "{page}");
+    assert!(!page.contains("description"), "no empty description: {page}");
+
+    // With a description, search results and link previews get it too.
+    let described = pyproject.replace(
+        "# description = \"What the app is for, in a sentence.\"",
+        "description = \"Find anyone on the team, by name or role.\"",
+    );
+    assert_ne!(described, pyproject);
+    std::fs::write(project.join("pyproject.toml"), &described).unwrap();
+    assert!(spidder(&project, &["build"], Some(&tailwind)).status.success());
+    let page = index();
+    for tag in [
+        r#"<meta name="description" content="Find anyone on the team, by name or role." />"#,
+        r#"<meta property="og:description" content="Find anyone on the team, by name or role." />"#,
+    ] {
+        assert!(page.contains(tag), "{tag}: {page}");
+    }
+
+    // Whatever the title holds stays text.
+    let odd = described.replace("title = \"Team directory\"", "title = \"Tom & \\\"Jerry\\\" <b>\"");
+    std::fs::write(project.join("pyproject.toml"), &odd).unwrap();
+    assert!(spidder(&project, &["build"], Some(&tailwind)).status.success());
+    let page = index();
+    assert!(page.contains("<title>Tom &amp; \"Jerry\" &lt;b&gt;</title>"), "{page}");
+    assert!(page.contains(r#"content="Tom &amp; &quot;Jerry&quot; &lt;b&gt;""#), "{page}");
+
+    // A title that isn't a string is refused, not guessed at.
+    std::fs::write(project.join("pyproject.toml"), described.replace("title = \"Team directory\"", "title = Team")).unwrap();
+    let built = spidder(&project, &["build"], Some(&tailwind));
+    assert!(!built.status.success());
+    assert!(text(&built.stderr).contains("`title` under [tool.spidder]"), "{}", text(&built.stderr));
+
+    // Without a title, the project's name; without a pyproject.toml, the component's.
+    std::fs::write(project.join("pyproject.toml"), "[project]\nname = \"team-app\"\n\n[tool.spidder]\nentry = \"app.py\"\n").unwrap();
+    assert!(spidder(&project, &["build"], Some(&tailwind)).status.success());
+    assert!(index().contains("<title>team-app</title>"), "{}", index());
+    let bare = folder("head-bare");
+    std::fs::write(bare.join("app.py"), "@component\ndef App():\n    return p(\"hi\")\n").unwrap();
+    assert!(spidder(&bare, &["build", "--no-css"], None).status.success());
+    let page = std::fs::read_to_string(bare.join("dist/index.html")).unwrap();
+    assert!(page.contains("<title>App</title>"), "{page}");
+}
+
+#[test]
 fn help_is_help_never_a_folder_or_a_file() {
     let dir = folder("help");
     for args in [

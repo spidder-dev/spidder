@@ -557,7 +557,7 @@ fn page(build: &Build) -> String {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>spidder dev</title>
+    <title>{title}</title>
     <script src="/__spidder/tailwind.js"></script>
     <style type="text/tailwindcss">
 {theme}    </style>
@@ -578,6 +578,12 @@ fn page(build: &Build) -> String {
         // A bad `accent` setting is reported by `spidder build`; here the
         // page keeps the default rather than failing to load.
         theme = super::tailwind::theme().unwrap_or_else(|_| super::tailwind::THEME.to_string()),
+        // The tab is named as the built page will be (see `head`). A bad
+        // `title` is reported by `spidder build`, as `accent` is.
+        title = match &build.outcome {
+            Ok(compiled) => escape(&super::head::read(&compiled.component).map_or_else(|_| compiled.component.clone(), |head| head.title)),
+            Err(_) => "spidder dev".to_string(),
+        },
     )
 }
 
