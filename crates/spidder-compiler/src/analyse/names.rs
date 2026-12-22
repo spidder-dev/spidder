@@ -60,7 +60,7 @@ pub(super) const FORM_CONTROLS: &[&str] = &["input", "textarea", "select"];
 /// `seeking`, `seeked`), how long it is (`durationchange`, `loadedmetadata`), its volume
 /// (`volumechange`), its speed (`ratechange`), how far it has loaded (`progress`), or what went
 /// wrong (`error`).
-pub(super) const MEDIA_VALUE_EVENTS: &[&str] = &[
+pub const MEDIA_VALUE_EVENTS: &[&str] = &[
     "timeupdate", "seeking", "seeked", "durationchange", "loadedmetadata", "volumechange", "ratechange",
     "progress", "error",
 ];

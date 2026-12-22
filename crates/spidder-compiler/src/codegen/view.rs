@@ -142,7 +142,11 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 // only an app with one ships what files need.
                 let file_input = tag == "input"
                     && attrs.iter().any(|(name, value)| name == "type" && matches!(value, Expr::Str(s) if s == "file"));
-                let media = matches!(tag.as_str(), "video" | "audio");
+                // Only the events that carry them give the files, or a
+                // media element's time: a key pressed on either is a key.
+                let file_input = file_input && matches!(handler.event.as_str(), "change" | "input");
+                let media = matches!(tag.as_str(), "video" | "audio")
+                    && crate::analyse::MEDIA_VALUE_EVENTS.contains(&handler.event.as_str());
                 let value = if handler.event == "drop" {
                     "__rt.dropped(__e)"
                 } else if file_input {
