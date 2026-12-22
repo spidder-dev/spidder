@@ -1,8 +1,8 @@
 """Tests that must fail, each with its own message and line:
 tests/browser/testing.html checks each one."""
 
-from spidder.testing import render, click, fill, pick, mock_fetch, calls, wait
-from widgets import Counter, Todos, Broken, RemoteTodos, Pages, Search, NameForm, Ticker
+from spidder.testing import render, click, fill, pick, fire, mock_fetch, calls, wait
+from widgets import Counter, Todos, Broken, RemoteTodos, Pages, Search, NameForm, Ticker, Player
 
 
 def expect_left(screen, n):
@@ -109,3 +109,23 @@ def test_reads_what_calls_does_not_have():
 def test_waits_through_too_many_timers():
     render(Ticker())
     wait(20000)
+
+
+def test_fires_on_a_button():
+    screen = render(Counter())
+    fire(screen.find(text="+"), "ended")
+
+
+def test_fires_a_handler_name():
+    screen = render(Player(src="/talk.mp4"))
+    fire(screen.find(css="video"), "on_ended")
+
+
+def test_fires_a_size_on_a_video():
+    screen = render(Player(src="/talk.mp4"))
+    fire(screen.find(css="video"), "loadedmetadata", width=640)
+
+
+def test_reads_paused_on_a_button():
+    screen = render(Counter())
+    assert screen.find(text="+").paused

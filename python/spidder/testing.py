@@ -34,6 +34,9 @@ request it does not answer fails the test::
         screen = render(TodoList())
         assert screen.has(text="Milk")
 
+A video, an audio or an image does nothing by itself in a test: ``fire``
+says what it did, such as ``fire(video, "ended")``.
+
 ``calls()`` is a callback that keeps what it is called with, to check what a
 component tells its parent, and ``wait(seconds)`` moves the page's clock on at
 once, to test ``after`` and ``every``::
@@ -77,6 +80,19 @@ class Element:
     """Whether it has the keyboard focus."""
     visible: bool
     """Whether a person could see it."""
+    paused: bool
+    """Whether a video or an audio is paused. Only a video or an audio has it."""
+    current_time: float
+    """Where a video or an audio is, in seconds."""
+    duration: Optional[float]
+    """How long a video or an audio is, in seconds: ``None`` until
+    ``fire(video, "loadedmetadata", duration=...)`` says."""
+    volume: float
+    """A video's or an audio's volume, from 0 to 1."""
+    muted: bool
+    """Whether a video or an audio is muted."""
+    playback_rate: float
+    """A video's or an audio's speed, 1 being as recorded."""
 
     def find(self, *, text: str = None, role: str = None, name: str = None,
              label: str = None, css: str = None) -> "Element":
@@ -225,6 +241,28 @@ def submit(element: Element) -> None:
     raise _declaration_only("submit")
 
 
+def fire(element: Element, event: str, *, current_time: float = None, duration: Optional[float] = None,
+         volume: float = None, muted: bool = None, playback_rate: float = None,
+         width: int = None, height: int = None) -> None:
+    """Say that a video, an audio or an image did something by itself.
+
+    In a test no file plays or loads, and nothing a browser's own loading
+    would report is heard, so a test gives the same result each time.
+    ``fire`` says what happened, having first set what the element reports::
+
+        fire(video, "loadedmetadata", duration=95)
+        fire(video, "play")
+        fire(video, "timeupdate", current_time=30)
+        fire(video, "ended")          # pauses it too, as a browser does
+        fire(video, "error")          # its file wasn't found
+        fire(img, "load", width=800, height=600)
+
+    The app's ``paused=``, ``current_time=``, ``volume=`` and
+    ``playback_rate=`` set what a video reports, and send the events a
+    browser would: ``play``, ``pause``, a seek's ``timeupdate``."""
+    raise _declaration_only("fire")
+
+
 __all__ = [
     "render",
     "click",
@@ -234,6 +272,7 @@ __all__ = [
     "press",
     "pick",
     "submit",
+    "fire",
     "mock_fetch",
     "calls",
     "wait",

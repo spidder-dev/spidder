@@ -283,6 +283,41 @@ fn mock_fetch_render_and_pick_say_what_they_take() {
     }
 }
 
+#[test]
+fn fire_says_what_media_did_and_waits_for_the_page() {
+    let code = js(r#"
+from spidder import component, video
+from spidder.testing import render, fire
+
+@component
+def Player():
+    return video(src="/talk.mp4")
+
+def test_plays():
+    screen = render(Player())
+    talk = screen.find(css="video")
+    fire(talk, "loadedmetadata", duration=95)
+    fire(talk, "ended")
+    assert talk.paused and talk.current_time == 95
+"#);
+    assert!(code.contains("await __t.fire(talk, \"loadedmetadata\", {\"duration\": 95})"), "{code}");
+    assert!(code.contains("await __t.fire(talk, \"ended\")"), "{code}");
+    assert!(code.contains("__t.read(talk, \"paused\")"), "{code}");
+    assert!(code.contains("__t.read(talk, \"current_time\")"), "{code}");
+
+    let cases = [
+        ("from spidder.testing import fire\n\ndef test_x():\n    fire(1)\n", "`fire()` takes 2 arguments, found 1"),
+        (
+            "from spidder.testing import fire\n\ndef test_x():\n    fire(1, \"load\", size=3)\n",
+            "`fire()` has no `size=`. It takes `current_time=`, `duration=`, `volume=`, `muted=`, `playback_rate=`, `width=`, `height=`",
+        ),
+    ];
+    for (source, expected) in cases {
+        let message = error(source);
+        assert!(message.contains(expected), "{source}\n  gave: {message}\n  expected: {expected}");
+    }
+}
+
 const NAME_FORM: &str = r#"
 from typing import Callable
 from spidder import component, state, form, input, button

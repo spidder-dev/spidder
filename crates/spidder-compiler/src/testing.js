@@ -475,10 +475,23 @@ export function read(target, name) {
       return el.ownerDocument.activeElement === el;
     case "visible":
       return visible(el);
+    case "paused":
+    case "current_time":
+    case "duration":
+    case "volume":
+    case "muted":
+    case "playback_rate": {
+      if (!(el instanceof HTMLMediaElement)) {
+        throw failure("AttributeError", `only a video or an audio has '${name}', not ${repr(found(el))}`);
+      }
+      const value = el[MEDIA_VALUES[name] ?? name];
+      // A length not known yet is None, as `on_loadedmetadata` gives it.
+      return Number.isNaN(value) ? null : value;
+    }
     default:
       throw failure(
         "AttributeError",
-        `an element has no attribute '${name}'. It has text, value, checked, disabled, tag, classes, focused and visible, and attr("name") for any other`,
+        `an element has no attribute '${name}'. It has text, value, checked, disabled, tag, classes, focused and visible; a video or an audio also has paused, current_time, duration, volume, muted and playback_rate; and attr("name") gives any other`,
       );
   }
 }
@@ -903,10 +916,10 @@ function schedule(fn, ms, args, repeats) {
 /** The real timer that runs it when its time comes, if no `wait` does. */
 function arm(id, timer) {
   REAL.clearTimeout(timer.real);
-  timer.real = REAL.setTimeout(() => fire(id), Math.max(0, timer.due - now()));
+  timer.real = REAL.setTimeout(() => fireTimer(id), Math.max(0, timer.due - now()));
 }
 
-function fire(id) {
+function fireTimer(id) {
   const timer = TIMERS.get(id);
   if (!timer) return;
   if (timer.every === null) {
@@ -947,7 +960,7 @@ export async function wait(seconds) {
       throw failure("RuntimeError", `wait(${rt.pyFormat(seconds, "", true)}) ran ${MOST_FIRED.toLocaleString("en")} timers and more were due: wait less, or run the every() less often`);
     }
     SKIPPED += Math.max(0, TIMERS.get(next).due - now());
-    fire(next);
+    fireTimer(next);
     await settle();
   }
   SKIPPED += Math.max(0, until - now());
@@ -955,8 +968,236 @@ export async function wait(seconds) {
   for (const [id, timer] of TIMERS) arm(id, timer);
 }
 
-/** In the test's page only: no request leaves it, and the clock is the
- * test's, for `wait`. */
+// --- Media ------------------------------------------------------------------
+
+// A video, an audio and an image do things by themselves: they load, play
+// on, end, fail. In a test nothing happens by itself, so a test gives the
+// same result each time: no file plays, and what the browser's own loading
+// would report is not heard. The test says what happens, with `fire()`.
+//
+// Each video and audio has a stand-in for what it reports (`.paused`,
+// `.current_time`, ...). The app's `paused=`, `current_time=`, `volume=` and
+// `playback_rate=` set it as they would set a browser's, and it answers with
+// the events a browser would send: `play()` sends `play`, a seek sends
+// `seeking`, `timeupdate` and `seeked`.
+
+/** What a video or an audio can say happened, for `fire()`. */
+const MEDIA_EVENTS = [
+  "loadstart", "progress", "suspend", "abort", "error", "emptied", "stalled", "loadedmetadata", "loadeddata",
+  "canplay", "canplaythrough", "playing", "waiting", "seeking", "seeked", "ended", "durationchange",
+  "timeupdate", "play", "pause", "ratechange", "resize", "volumechange",
+];
+const IMAGE_EVENTS = ["load", "error"];
+
+/** What `fire()` can set on a video or an audio first: Python name, property. */
+const MEDIA_VALUES = {
+  current_time: "currentTime",
+  duration: "duration",
+  volume: "volume",
+  muted: "muted",
+  playback_rate: "playbackRate",
+};
+const IMAGE_VALUES = ["width", "height"];
+
+/** Each video's and audio's stand-in. */
+const PLAYING = new WeakMap();
+function playing(el) {
+  let now = PLAYING.get(el);
+  if (!now) {
+    now = { paused: true, ended: false, currentTime: 0, duration: NaN, volume: 1, muted: false, playbackRate: 1, defaultPlaybackRate: 1, error: null };
+    PLAYING.set(el, now);
+  }
+  return now;
+}
+
+/** Each image's size, once `fire(img, "load", width=, height=)` gave it. */
+const SIZES = new WeakMap();
+
+/** Send events a browser would send, as it would: after the call. */
+function later(el, ...types) {
+  queueMicrotask(() => {
+    for (const type of types) el.dispatchEvent(new Event(type));
+  });
+}
+
+/** Set a property of the stand-in, and say so if it changed. */
+function change(el, property, value, type) {
+  const now = playing(el);
+  if (Object.is(now[property], value)) return;
+  now[property] = value;
+  later(el, type);
+}
+
+function standInMedia() {
+  const media = HTMLMediaElement.prototype;
+  const own = (proto, name, get, set) => Object.defineProperty(proto, name, { configurable: true, get, set });
+  for (const name of ["paused", "ended", "duration", "error"]) {
+    own(media, name, function () {
+      return playing(this)[name];
+    });
+  }
+  own(
+    media,
+    "currentTime",
+    function () {
+      return playing(this).currentTime;
+    },
+    function (seconds) {
+      const now = playing(this);
+      const end = Number.isNaN(now.duration) ? Infinity : now.duration;
+      now.currentTime = Math.min(end, Math.max(0, Number(seconds) || 0));
+      now.ended = false;
+      later(this, "seeking", "timeupdate", "seeked");
+    },
+  );
+  own(
+    media,
+    "volume",
+    function () {
+      return playing(this).volume;
+    },
+    function (volume) {
+      const value = Number(volume);
+      // As a browser does: a volume outside 0 to 1 is an error.
+      if (!(value >= 0 && value <= 1)) throw new DOMException(`The volume provided (${volume}) is outside the range [0, 1].`, "IndexSizeError");
+      change(this, "volume", value, "volumechange");
+    },
+  );
+  own(
+    media,
+    "muted",
+    function () {
+      return playing(this).muted;
+    },
+    function (muted) {
+      change(this, "muted", Boolean(muted), "volumechange");
+    },
+  );
+  for (const name of ["playbackRate", "defaultPlaybackRate"]) {
+    own(
+      media,
+      name,
+      function () {
+        return playing(this)[name];
+      },
+      function (rate) {
+        change(this, name, Number(rate), "ratechange");
+      },
+    );
+  }
+  media.play = function () {
+    const now = playing(this);
+    if (now.paused) {
+      now.paused = false;
+      now.ended = false;
+      later(this, "play", "playing");
+    }
+    return Promise.resolve();
+  };
+  media.pause = function () {
+    const now = playing(this);
+    if (!now.paused) {
+      now.paused = true;
+      later(this, "pause");
+    }
+  };
+  media.load = function () {
+    PLAYING.delete(this);
+  };
+  const image = HTMLImageElement.prototype;
+  own(image, "naturalWidth", function () {
+    return SIZES.get(this)?.width ?? 0;
+  });
+  own(image, "naturalHeight", function () {
+    return SIZES.get(this)?.height ?? 0;
+  });
+  // What the browser's own loading says is not heard: only `fire()` says
+  // what happened. A listener on the window, capturing, hears it first.
+  for (const type of new Set([...MEDIA_EVENTS, ...IMAGE_EVENTS])) {
+    addEventListener(
+      type,
+      (event) => {
+        const target = event.target;
+        if (event.isTrusted && (target instanceof HTMLMediaElement || target instanceof HTMLImageElement || target instanceof HTMLSourceElement)) {
+          event.stopImmediatePropagation();
+        }
+      },
+      true,
+    );
+  }
+}
+
+/** `fire(video, "ended")`, `fire(video, "timeupdate", current_time=30)`,
+ * `fire(img, "load", width=800, height=600)`: say that a video, an audio
+ * or an image did something by itself, having first set what it reports. */
+export async function fire(target, type, options = {}) {
+  const el = elementOf(target, "fire");
+  await settle();
+  const tag = el.tagName.toLowerCase();
+  const isMedia = tag === "video" || tag === "audio";
+  if (!isMedia && tag !== "img") {
+    throw failure("TypeError", `fire() takes a video, an audio or an img, not ${repr(found(el))}. click(), fill() and the others act on the rest, as a person would`);
+  }
+  if (typeof type !== "string") throw failure("TypeError", `fire() takes the event's name, such as "ended", not ${rt.pyFormat(type, "", true)}`);
+  const what = isMedia ? `a ${tag}` : "an img";
+  const events = isMedia ? MEDIA_EVENTS : IMAGE_EVENTS;
+  if (!events.includes(type)) {
+    const bare = type.startsWith("on_") ? type.slice(3) : null;
+    const hint =
+      bare !== null && events.includes(bare)
+        ? `: the event is ${rt.pyFormat(bare, "", true)}, without on_`
+        : isMedia
+          ? `. It has events such as 'play', 'pause', 'ended', 'timeupdate', 'loadedmetadata' and 'error'`
+          : `. It has 'load' and 'error'`;
+    throw failure("ValueError", `fire(): ${what} has no event ${rt.pyFormat(type, "", true)}${hint}`);
+  }
+  const takes = isMedia ? Object.keys(MEDIA_VALUES) : IMAGE_VALUES;
+  for (const [name, value] of Object.entries(options)) {
+    if (!takes.includes(name)) {
+      throw failure("TypeError", `fire(): ${what} has no ${name}=. It takes ${takes.map((each) => `${each}=`).join(", ")}`);
+    }
+    if (name === "muted") {
+      if (typeof value !== "boolean") throw failure("TypeError", `fire(muted=) takes True or False, not ${rt.pyFormat(value, "", true)}`);
+      continue;
+    }
+    // A video's length may be unknown (None) or a live stream's (inf).
+    const unknown = name === "duration" && (value === null || value === Infinity);
+    if (!unknown && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
+      throw failure("ValueError", `fire(${name}=) takes a number, 0 or more, not ${rt.pyFormat(value, "", true)}`);
+    }
+    if (name === "volume" && value > 1) throw failure("ValueError", `fire(volume=) takes a number from 0 to 1, not ${rt.pyFormat(value, "", true)}`);
+  }
+  if (isMedia) {
+    const now = playing(el);
+    for (const [name, value] of Object.entries(options)) now[MEDIA_VALUES[name]] = value === null ? NaN : value;
+    const was = now.paused;
+    if (type === "play" || type === "playing") {
+      now.paused = false;
+      now.ended = false;
+    } else if (type === "pause") {
+      now.paused = true;
+    } else if (type === "ended") {
+      // As a browser does at the end: it pauses there, so `on_pause` hears it too.
+      now.paused = true;
+      now.ended = true;
+      if (Number.isFinite(now.duration)) now.currentTime = now.duration;
+      if (!was) el.dispatchEvent(new Event("pause"));
+    } else if (type === "error") {
+      // The file wasn't found, or its format isn't supported.
+      now.error = { code: 4, message: "" };
+    }
+  } else if (type === "load") {
+    const size = SIZES.get(el) ?? { width: 0, height: 0 };
+    SIZES.set(el, { width: options.width ?? size.width, height: options.height ?? size.height });
+  } else {
+    SIZES.delete(el);
+  }
+  el.dispatchEvent(new Event(type));
+  await settle();
+}
+
+/** In the test's page only: no request leaves it, the clock is the
+ * test's, for `wait`, and media does only what `fire()` says. */
 function standIn() {
   window.fetch = mockedFetch;
   window.XMLHttpRequest = MockedRequest;
@@ -965,6 +1206,7 @@ function standIn() {
   window.setInterval = (fn, ms, ...args) => schedule(fn, ms, args, true);
   window.clearTimeout = clear;
   window.clearInterval = clear;
+  standInMedia();
 }
 
 /** `[item.text for item in items if ...]` where the item or the test

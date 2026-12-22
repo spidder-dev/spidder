@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
-from spidder.testing import render, click, fill, choose, check, press, submit, pick, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker
+from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, mock_fetch, calls, wait, Screen, Element
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo
 
 
 def money(cents):
@@ -246,3 +246,45 @@ def test_waits_for_a_slow_server():
     assert screen.has(text="Loading...")
     wait(5)
     assert screen.has(text="No todos")
+
+
+def test_a_video_does_what_fire_says():
+    screen = render(Player(src="/talk.mp4"))
+    talk = screen.find(css="video")
+    assert talk.paused and talk.current_time == 0 and talk.duration is None
+    assert screen.find(css=".time").text == "0:00 / ?:??"
+    fire(talk, "loadedmetadata", duration=95)
+    fire(talk, "play")
+    assert not talk.paused
+    assert screen.find(role="status").text == "Playing"
+    fire(talk, "timeupdate", current_time=61.5)
+    assert talk.current_time == 61.5
+    assert screen.find(css=".time").text == "1:01 / 1:35"
+    # At the end it pauses, as a browser's does, so on_pause hears it too.
+    fire(talk, "ended")
+    assert talk.paused and talk.current_time == 95
+    assert screen.find(role="status").text == "Paused"
+    assert screen.has(text="Finished")
+
+
+def test_a_video_reports_its_volume_speed_and_errors():
+    screen = render(Player(src="/talk.mp4"))
+    talk = screen.find(css="video")
+    assert talk.volume == 1 and not talk.muted and talk.playback_rate == 1
+    fire(talk, "volumechange", volume=0.25, muted=True)
+    assert talk.volume == 0.25 and talk.muted
+    assert screen.find(css=".volume").text == "Volume 25%"
+    fire(talk, "ratechange", playback_rate=1.5)
+    assert talk.playback_rate == 1.5
+    fire(talk, "error")
+    assert screen.find(role="alert").text == "The video can't be played: its file wasn't found, or its format isn't supported."
+
+
+def test_an_image_loads_when_fire_says():
+    screen = render(Photo(src="/photo.jpg"))
+    photo = screen.find(role="img", name="A photo")
+    assert screen.find(css=".size").text == "Loading"
+    fire(photo, "load", width=800, height=600)
+    assert screen.find(css=".size").text == "800 by 600"
+    fire(photo, "error")
+    assert screen.find(role="alert").text == "Couldn't load the photo"

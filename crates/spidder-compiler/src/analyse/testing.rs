@@ -53,6 +53,9 @@ pub(super) const TESTING: &[Testing] = &[
     testing("submit", "submit", 1, 1, &[], true),
     // `pick(field, "a.png", "b.png")`: any number of files.
     testing("pick", "pick", 2, usize::MAX, &["type"], true),
+    // `fire(video, "timeupdate", current_time=30)`: what a video, an audio or
+    // an image does by itself, which a test says happens.
+    testing("fire", "fire", 2, 2, &["current_time", "duration", "volume", "muted", "playback_rate", "width", "height"], true),
     // Sets up an answer: nothing on the page to wait for.
     testing("mock_fetch", "mockFetch", 1, 1, &["json", "text", "status", "method", "delay"], false),
     // A callback that keeps what it is called with: `saved = calls()`.
