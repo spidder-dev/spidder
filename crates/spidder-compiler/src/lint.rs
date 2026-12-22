@@ -145,12 +145,13 @@ fn assembled(class: &Expr) -> Option<String> {
             for pair in parts.windows(2) {
                 match pair {
                     [Expr::Str(text), next] if !matches!(next, Expr::Str(_)) => {
-                        if text.chars().last().is_some_and(|c| !c.is_whitespace()) {
+                        if text.chars().last().is_some_and(|c| !c.is_whitespace()) && !spaced(next, Edge::Start) {
                             return Some(text.split_whitespace().last().unwrap_or("").to_string());
                         }
                     }
                     [before, Expr::Str(text)] if !matches!(before, Expr::Str(_))
-                        && text.chars().next().is_some_and(|c| !c.is_whitespace()) => {
+                        && text.chars().next().is_some_and(|c| !c.is_whitespace())
+                        && !spaced(before, Edge::End) => {
                             return Some(text.split_whitespace().next().unwrap_or("").to_string());
                         }
                     _ => {}
@@ -160,6 +161,29 @@ fn assembled(class: &Expr) -> Option<String> {
         }
         Expr::Cond { then, otherwise, .. } => assembled(then).or_else(|| assembled(otherwise)),
         _ => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Edge {
+    Start,
+    End,
+}
+
+/// Whether every text `part` can give is empty or has a space at `edge`, so
+/// nothing joins onto a name beside it: `("" if field else " border-b")`.
+fn spaced(part: &Expr, edge: Edge) -> bool {
+    match part {
+        Expr::Str(text) => match edge {
+            Edge::Start => text.chars().next().is_none_or(char::is_whitespace),
+            Edge::End => text.chars().last().is_none_or(char::is_whitespace),
+        },
+        Expr::Cond { then, otherwise, .. } => spaced(then, edge) && spaced(otherwise, edge),
+        Expr::Concat(parts) => match edge {
+            Edge::Start => parts.first().is_some_and(|first| spaced(first, edge)),
+            Edge::End => parts.last().is_some_and(|last| spaced(last, edge)),
+        },
+        _ => false,
     }
 }
 
@@ -183,6 +207,17 @@ mod tests {
         assert!(found[0].starts_with("warning: app.py:5: a class name in `App` is put together from pieces (`bg-`...)"), "{found:?}");
         assert_eq!(warn(r#""text-" + tone"#).len(), 1);
         assert_eq!(warn(r#"tone + "-500""#).len(), 1);
+    }
+
+    #[test]
+    fn a_space_inside_a_conditional_keeps_names_whole() {
+        assert_eq!(warn(r#""flex items-center" + ("" if ok else " border-b")"#), Vec::<String>::new());
+        assert_eq!(warn(r#"("ml-1 " if ok else "ml-auto ") + "shrink-0""#), Vec::<String>::new());
+        // One branch that joins is still reported.
+        let found = warn(r#""flex items-center" + ("" if ok else "-b")"#);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("(`items-center`...)"), "{found:?}");
+        assert_eq!(warn(r#"("ml-1" if ok else "ml-auto ") + "shrink-0""#).len(), 1);
     }
 
     /// The warnings for a component whose view is `view`, by code.
