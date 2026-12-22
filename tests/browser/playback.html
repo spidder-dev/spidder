@@ -1,0 +1,125 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder playback from state</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/playback.py with a second of silence made here, and checks that `paused`,
+  // `current_time`, `volume` and `playback_rate` follow state, and what a refused play does.
+  // With `?release` it runs against the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const mod = await import(dir + "playback.js");
+  const { mount } = release ? mod : await import("../../dist/runtime.js");
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** Wait until `el` has heard `event`, then a turn more for the app's handler. */
+  const heard = (el, event) => new Promise((resolve) => el.addEventListener(event, () => setTimeout(resolve, 0), { once: true }));
+  /** Wait for `ready()` to be true, up to five seconds. */
+  const until = async (ready) => {
+    for (let i = 0; i < 100 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    return ready();
+  };
+
+  /** One second of silence as a WAV file: 8000 samples a second, 8 bits, one channel. */
+  function silence() {
+    const samples = 8000;
+    const bytes = new Uint8Array(44 + samples).fill(128);
+    const view = new DataView(bytes.buffer);
+    const text = (at, word) => [...word].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+    text(0, "RIFF"); view.setUint32(4, 36 + samples, true); text(8, "WAVEfmt ");
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, 8000, true); view.setUint32(28, 8000, true); view.setUint16(32, 1, true); view.setUint16(34, 8, true);
+    text(36, "data"); view.setUint32(40, samples, true);
+    return URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+  }
+
+  try {
+    const app = document.getElementById("app");
+    // A prop is read as a function, so state given from JavaScript can change.
+    const src = silence();
+    mount(mod.Playback, app, { src: () => src });
+    const $ = (selector) => app.querySelector(selector);
+    const tone = $(".tone");
+    // The file loads in real time, which the runner's virtual clock doesn't wait for: listen for it.
+    const loaded = tone.readyState >= 1 ? Promise.resolve() : heard(tone, "loadedmetadata");
+    const click = async (selector) => {
+      $(selector).click();
+      await settle();
+    };
+
+    check(tone.paused, "paused=not playing starts paused");
+
+    // ---- Play and pause ------------------------------------------------------
+    // A headless browser refuses to play before a real click, so here the element plays as one
+    // that allows it would: `play()` and `pause()` change `paused` and send their events.
+    const calls = [];
+    let paused = true;
+    Object.defineProperty(tone, "paused", { configurable: true, get: () => paused });
+    tone.play = () => {
+      calls.push("play");
+      paused = false;
+      tone.dispatchEvent(new Event("play"));
+      return Promise.resolve();
+    };
+    tone.pause = () => {
+      calls.push("pause");
+      paused = true;
+      tone.dispatchEvent(new Event("pause"));
+    };
+    await click(".play");
+    check(calls.join() === "play" && !tone.paused, `playing turned on plays it (${calls})`);
+    check($(".state").textContent === "playing", "and on_play keeps state with it");
+    await click(".play");
+    check(calls.join() === "play", `playing again while it plays does nothing (${calls})`);
+    await click(".pause");
+    check(calls.join() === "play,pause" && tone.paused, `playing turned off pauses it (${calls})`);
+    check($(".state").textContent === "paused", "and on_pause keeps state with it");
+    delete tone.paused;
+    delete tone.play;
+    delete tone.pause;
+
+    // ---- Where it is -----------------------------------------------------------
+    await loaded;
+    check(tone.readyState >= 1, `it loads (readyState ${tone.readyState})`);
+    await click(".half");
+    check(tone.currentTime === 0.5, `current_time seeks (${tone.currentTime})`);
+    await click(".nudge");
+    check(tone.currentTime === 0.5, `but not for a quarter of a second or less, which on_timeupdate is always behind by (${tone.currentTime})`);
+
+    // ---- Volume and speed --------------------------------------------------------
+    await click(".quiet");
+    check(tone.volume === 0.25, `volume sets the volume (${tone.volume})`);
+    await click(".loud");
+    check(tone.volume === 1, `kept at 1 at most (${tone.volume})`);
+    await click(".fast");
+    check(tone.playbackRate === 1.5 && tone.defaultPlaybackRate === 1.5, `playback_rate sets the speed, and keeps it for the next source (${tone.playbackRate})`);
+
+    // ---- A play the browser refuses -----------------------------------------------
+    // As a browser does for a video with sound before anyone has clicked on the page.
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("Not allowed", "NotAllowedError"));
+    try {
+      await click(".play");
+      check(await until(() => $(".problem").textContent !== ""), "a refused play reaches on_error");
+      check($(".problem").textContent.startsWith("The browser wouldn't start the audio before someone clicked"),
+        `with what happened (${$(".problem").textContent})`);
+      check(await until(() => $(".state").textContent === "paused"), "and on_pause, so state that follows it turns back");
+      check(tone.paused, "it stays paused");
+    } finally {
+      HTMLMediaElement.prototype.play = play;
+    }
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>
