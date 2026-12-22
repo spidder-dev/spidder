@@ -23,8 +23,8 @@ Problems in `spidder.ui`'s components can be reported the same way, or to [spidd
 ## What spidder does for you
 
 - **Text is text.** Everything an app shows is written as text or as an attribute's value, never as HTML: the runtime has no `innerHTML`, `eval` or `new Function`. A user's input can't become markup.
-- **Only known attributes.** An element takes a fixed list of attributes, plus `aria_` and `data_` ones. There is no way to write `onclick="..."`, `srcdoc` or a `<script>`, `<iframe>` or `<object>` element from Python.
-- **No `javascript:` addresses.** A literal one in `href=` or `src=` is a compile error. One worked out while the app runs (text a user typed, an answer from a server) is left off the link, and `navigate()` refuses one. Browsers read `" Java\tScript:"` as one too, and so does spidder.
+- **Only known attributes.** An element takes a fixed list of attributes, plus `aria_` and `data_` ones. There is no way to write `onclick="..."`, `srcdoc` or a `<script>`, `<object>` or `<embed>` element from Python. An `<iframe>` takes `sandbox`, and its address is checked like any other.
+- **No `javascript:` addresses.** A literal one in an address (`href=`, `src=`, `poster=`, `cite=`, an SVG `image` or `use`) is a compile error. One worked out while the app runs (text a user typed, an answer from a server) is left off the link, and `navigate()` refuses one. Browsers read `" Java\tScript:"` as one too, and so does spidder.
 - **`spidder dev` stays on your machine.** It listens on 127.0.0.1 only, serves `public/` without following `..` or links out of it, and answers only requests for localhost's names, so another website can't read your app by pointing its own name at your machine (DNS rebinding). For a forwarded address, `spidder dev --allow-host NAME`.
 - **Downloads are checked.** The Tailwind program `spidder build` downloads is kept only if its SHA-256 matches Tailwind's published checksum; otherwise it is deleted, never run.
 - **Releases are built in CI and published without a stored token**, through PyPI's trusted publishing, by actions pinned to exact commits.

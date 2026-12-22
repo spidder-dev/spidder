@@ -428,6 +428,7 @@ impl<'a> Analyser<'a> {
                 "source" => "src=\"/clip.webm\", type=\"video/webm\"",
                 "track" => "src=\"/clip.vtt\", kind=\"captions\", srclang=\"en\"",
                 "col" => "span=2",
+                "area" => "shape=\"rect\", coords=\"0,0,80,40\", href=\"/north\", alt=\"North\"",
                 _ => "",
             };
             return Err(CompileError::new(ErrorKind::VoidChildren { tag, example }, offset));
