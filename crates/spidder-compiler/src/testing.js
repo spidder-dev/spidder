@@ -196,6 +196,14 @@ function visible(el) {
   return typeof el.checkVisibility === "function" ? el.checkVisibility({ visibilityProperty: true }) : true;
 }
 
+/** Whether a test can find it: what can be seen, and an audio with no
+ * controls where it is seen. That audio is never drawn, yet it is what an
+ * app's own buttons play, so a test fires its events. */
+function findable(el) {
+  if (el.tagName === "AUDIO" && !el.controls) return el.parentElement !== null && visible(el.parentElement);
+  return visible(el);
+}
+
 /** The ARIA role an element has, given or implied by its tag. */
 function roleOf(el) {
   const given = el.getAttribute("role");
@@ -324,7 +332,7 @@ function described(options) {
     .join(", ");
 }
 
-/** Every visible element in `scope` that matches every option given. */
+/** Every findable element in `scope` that matches every option given. */
 function matching(scope, options, method) {
   for (const [key, value] of Object.entries(options)) {
     if (typeof value !== "string") {
@@ -341,7 +349,7 @@ function matching(scope, options, method) {
   } else {
     elements = [...scope.querySelectorAll("*")];
   }
-  let found = elements.filter((el) => visible(el));
+  let found = elements.filter((el) => findable(el));
   if (options.role !== undefined) found = found.filter((el) => roleOf(el) === options.role);
   if (options.name !== undefined) found = found.filter((el) => nameOf(el) === normal(options.name));
   if (options.label !== undefined) {

@@ -4,7 +4,7 @@ from typing import Callable
 
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
 from spidder import a, fetch, location, nav, navigate, page_title, post, Router
-from spidder import img, video
+from spidder import audio, img, video
 
 # Shared state: each test must start with it fresh.
 visits, set_visits = state(0)
@@ -222,4 +222,22 @@ def Remote():
         button("Pause" if playing else "Play", on_click=lambda: set_playing(not playing)),
         button("Skip", on_click=lambda: set_at(at + 10)),
         p(heard, className="heard"),
+    )
+
+
+@component
+def Jukebox():
+    # An audio with no controls is never seen: the app's own button plays it.
+    playing, set_playing = state(False)
+    at, set_at = state(0.0)
+    return div(
+        audio(
+            src="/song.mp3",
+            paused=not playing,
+            on_play=lambda: set_playing(True),
+            on_pause=lambda: set_playing(False),
+            on_timeupdate=set_at,
+        ),
+        button("Pause" if playing else "Play", on_click=lambda: set_playing(not playing)),
+        p(f"{at:.0f} s", className="at"),
     )
