@@ -4,6 +4,104 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.20.0
+
+Images, video and audio: state now plays, pauses and seeks a video or an
+audio, their events give the time, length and errors, `spidder test` can
+say what a video did, and two new warnings catch an image without `alt=`
+and a video that won't autoplay. Forty-one more HTML and SVG elements.
+`pip install -U spidder`.
+
+An app that doesn't use the new features builds to the same JavaScript as
+with 0.19.1, apart from the fixes below. **Changed** lists what a test or a
+build may now report differently.
+
+### Added
+
+- **Playback from state** (#211). `paused=`, `current_time=`, `volume=` and
+  `playback_rate=` on a `video` or an `audio` say what it is doing, as
+  `muted=` already did:
+
+  ```python
+  video(src="/talk.mp4", paused=not playing, current_time=at,
+        on_play=lambda: set_playing(True), on_pause=lambda: set_playing(False))
+  ```
+
+  - `current_time` seeks only when it is more than a quarter of a second
+    from where the media is, so `current_time=at` with
+    `on_timeupdate=set_at` doesn't stutter.
+  - When a browser refuses to start a video with sound before anyone has
+    clicked, `on_error` hears why and `on_pause` follows, so a Play button
+    goes back to Play.
+  - `paused=` on a `div`, `autoplay=` together with `paused=`, and
+    misspellings such as `current_tme=` are errors that say what to write.
+- **Media and image events give values** (#209), as `on_input` gives the
+  text:
+
+  | Event | Gives |
+  |---|---|
+  | `on_timeupdate`, `on_seeking`, `on_seeked` | where it is, in seconds |
+  | `on_loadedmetadata`, `on_durationchange` | its length: `None` while unknown, `inf` for a live stream |
+  | `on_volumechange` | the volume, 0 to 1 |
+  | `on_ratechange` | the speed |
+  | `on_progress` | how far it has loaded |
+  | `on_error` | what went wrong, in a sentence |
+  | `img(on_load=...)` | the image's own size: `{"width": ..., "height": ...}` |
+
+  A video with several `source`s reports an error only when the last one
+  fails. A handler that takes no parameter, `on_timeupdate=lambda: ...`,
+  still works.
+- **Testing media** (#215, #219, #222, #226):
+  - `fire(element, event, **values)` says what a video, an audio or an
+    image did: `fire(talk, "timeupdate", current_time=61.5)`,
+    `fire(photo, "load", width=800, height=600)`. `fire(video, "ended")`
+    sends `timeupdate`, `pause` and `ended`, in a browser's order.
+  - A found video or audio has `.paused`, `.current_time`, `.duration`,
+    `.volume`, `.muted` and `.playback_rate`.
+  - An app's own `paused=` and `current_time=` work in a test, so
+    `click()` on a Play button can be checked with `.paused`.
+- **Two warnings** (#217), printed by `spidder build`, `spidder dev` and
+  `spidder check` without stopping the build:
+  - `missing-alt`: an `img` without `alt=`, or an `area` link without one.
+    Write what it shows, or `alt=""` for decoration.
+  - `autoplay-with-sound`: a `video` or an `audio` with `autoplay=` and
+    no `muted=`, which browsers won't start.
+- **HTML and SVG elements** (#207):
+  - Text: `i`, `b`, `u`, `s`, `q`, `dfn`, `var`, `samp`, `bdi`, `bdo`,
+    `data`, `ruby`/`rt`/`rp`, `del_`, `hgroup`, `search`, `menu`.
+  - Image maps: `map_`, `area`, with `usemap`, `coords` and `shape`.
+  - SVG: `use`, `image`, `symbol`, `mask`, `pattern`, `marker`,
+    `text_path`, `foreign_object`, `filter_` and twelve filter effects
+    (`fe_gaussian_blur`, `fe_drop_shadow` and others).
+  - `crossorigin` and `fetchpriority` on images and media.
+  - `del`, `map` and `filter` belong to Python, so they take a trailing
+    `_`, as `for_` does. A new name gives way to one the app already uses.
+  - `embed` and `object` are left out on purpose; SECURITY.md says why.
+
+### Changed
+
+- **New warnings** (#217). An app with an `img` that has no `alt=` now
+  prints a `missing-alt` warning. The build still succeeds, and
+  `spidder check` still exits 0.
+- **A test's page ignores the browser's own media and image events**
+  (#215). In `spidder test`, a video, an audio or an image only does what
+  the test says with `fire()`, so a file that loads in some runs can't make
+  a test pass one run and fail the next. A test that waited for a real
+  image to load should `fire()` its `load`.
+- **`find()` matches an `audio` with no `controls`** (#226) while its
+  parent is visible. A person never sees it, but an app's own buttons play
+  it, so a test needs it. Its `visible` is still `False`.
+
+### Fixed
+
+- A key pressed on a `video`, an `audio` or a file input reached
+  `on_keydown` as the media's time or the picked files. It now gets the
+  key, as on any other element (#224).
+- The class-name warning reported whole names spaced inside a conditional,
+  such as `"flex" + ("" if ok else " border-b")` (#229).
+- `spidder dev` missed a file saved while it was starting or rebuilding,
+  until the next save (#180).
+
 ## 0.19.1
 
 Name the browser tab with `page_title()`, see what the server said when a
