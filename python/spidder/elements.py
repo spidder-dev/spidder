@@ -106,6 +106,47 @@ __all__ = [
     "radial_gradient",
     "stop",
     "clip_path",
+    "i",
+    "b",
+    "u",
+    "s",
+    "q",
+    "dfn",
+    "var",
+    "samp",
+    "bdi",
+    "bdo",
+    "data",
+    "ruby",
+    "rt",
+    "rp",
+    "del_",
+    "hgroup",
+    "search",
+    "menu",
+    "map_",
+    "area",
+    "use",
+    "image",
+    "symbol",
+    "mask",
+    "pattern",
+    "marker",
+    "text_path",
+    "foreign_object",
+    "filter_",
+    "fe_gaussian_blur",
+    "fe_offset",
+    "fe_blend",
+    "fe_color_matrix",
+    "fe_composite",
+    "fe_drop_shadow",
+    "fe_flood",
+    "fe_merge",
+    "fe_merge_node",
+    "fe_morphology",
+    "fe_turbulence",
+    "fe_displacement_map",
 ]
 
 
@@ -234,3 +275,48 @@ linear_gradient = _declaration("linearGradient")
 radial_gradient = _declaration("radialGradient")
 stop = _declaration("stop")
 clip_path = _declaration("clipPath")
+# Since 0.20: text that carries meaning, groups, and image maps. `del_` is <del> and `map_` is
+# <map>: `del` and `map` are Python's.
+i = _declaration("i")
+b = _declaration("b")
+u = _declaration("u")
+s = _declaration("s")
+q = _declaration("q")
+dfn = _declaration("dfn")
+var = _declaration("var")
+samp = _declaration("samp")
+bdi = _declaration("bdi")
+bdo = _declaration("bdo")
+data = _declaration("data")
+ruby = _declaration("ruby")
+rt = _declaration("rt")
+rp = _declaration("rp")
+del_ = _declaration("del")
+hgroup = _declaration("hgroup")
+search = _declaration("search")
+menu = _declaration("menu")
+map_ = _declaration("map")
+area = _declaration("area")
+# SVG: reuse, pictures, masks, patterns, markers, text on a path, HTML in a drawing, and filters.
+# `filter_` is <filter> (`filter` is Python's), and `fe_drop_shadow` is <feDropShadow>.
+use = _declaration("use")
+image = _declaration("image")
+symbol = _declaration("symbol")
+mask = _declaration("mask")
+pattern = _declaration("pattern")
+marker = _declaration("marker")
+text_path = _declaration("textPath")
+foreign_object = _declaration("foreignObject")
+filter_ = _declaration("filter")
+fe_gaussian_blur = _declaration("feGaussianBlur")
+fe_offset = _declaration("feOffset")
+fe_blend = _declaration("feBlend")
+fe_color_matrix = _declaration("feColorMatrix")
+fe_composite = _declaration("feComposite")
+fe_drop_shadow = _declaration("feDropShadow")
+fe_flood = _declaration("feFlood")
+fe_merge = _declaration("feMerge")
+fe_merge_node = _declaration("feMergeNode")
+fe_morphology = _declaration("feMorphology")
+fe_turbulence = _declaration("feTurbulence")
+fe_displacement_map = _declaration("feDisplacementMap")

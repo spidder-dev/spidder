@@ -1,9 +1,10 @@
-"""The elements and attributes added in 0.19, for tests/browser/elements.html."""
+"""The elements and attributes added in 0.19 and 0.20, for tests/browser/elements.html."""
 
 from spidder import (
-    br, button, canvas, circle, component, defs, details, div, dl, dd, dt, figcaption, figure, g, iframe, img,
-    input, line, linear_gradient, li, meter, p, polyline, rect, span, state, stop, summary, svg, text, time, title,
-    ul, video,
+    area, b, br, button, canvas, circle, component, defs, del_, details, div, dl, dd, dt, fe_drop_shadow, figcaption,
+    figure, filter_, foreign_object, g, i, iframe, img, input, line, linear_gradient, li, map_, mask, meter, p,
+    path, polyline, q, rect, ruby, rp, rt, s, span, state, stop, summary, svg, symbol, text, text_path, time, title,
+    ul, use, video,
 )
 
 
@@ -49,5 +50,27 @@ def Elements():
             button("Drag", on_click=lambda: set_movable(not movable), className="drag"),
             button("More", on_click=lambda: (set_amount(amount + 1), set_points(points + [35])), className="grow"),
             ul([li(span(str(v))) for v in points], className="values"),
+            # Since 0.20.
+            p(i("Spidder"), " ", b("bold"), " ", s("old"), " ", del_("gone"), " ", q("said"), className="marks"),
+            ruby("漢", rp("("), rt("kan"), rp(")"), className="reading"),
+            img(src="/pixel.png", alt="Plan", usemap="#plan", crossorigin="anonymous", className="plan"),
+            map_(area(shape="rect", coords="0,0,4,4", href="/north", alt="North"), name="plan", className="areas"),
+            svg(
+                view_box="0 0 40 40",
+                className="art",
+                children=[
+                    defs(
+                        children=[
+                            symbol(path(d="M0 0h4v4z"), id="tile", view_box="0 0 4 4"),
+                            filter_(fe_drop_shadow(dx=0, dy=1, std_deviation=1), id="lift"),
+                            mask(rect(width=40, height=40, fill="white"), id="cut"),
+                            path(d="M0 20 Q 20 0 40 20", id="arc"),
+                        ]
+                    ),
+                    use(href="#tile", x=amount, y=0, width=8, height=8, filter="url(#lift)", className="reused"),
+                    text(text_path("along", href="#arc"), className="curved"),
+                    foreign_object(div("html", className="inner"), width=40, height=10, className="embed"),
+                ],
+            ),
         ]
     )
