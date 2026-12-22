@@ -11,6 +11,7 @@ def Forms():
     qty, set_qty = state(1)
     last_key, set_last_key = state("")
     level, set_level = state(250)
+    country, set_country = state("")
 
     return div(
         className="forms",
@@ -35,6 +36,15 @@ def Forms():
                 children=[option("S", value="s"), option("M", value="m"), option("L", value="l")],
             ),
             p(f"size {size}", className="size-out"),
+            # Options from a comprehension, one with value="": it must keep
+            # that value, so the select starts on it (#233).
+            select(
+                className="country",
+                value=country,
+                on_change=set_country,
+                children=[option("Pick one" if c == "" else c, value=c, key=c) for c in ["", "India", "Japan"]],
+            ),
+            p(f"country {country}", className="country-out"),
             input(type="number", className="qty", value=qty, on_input=lambda n: set_qty(n)),
             p(f"qty {qty}", className="qty-out"),
             # The else branch runs too: Escape is recorded as "esc".

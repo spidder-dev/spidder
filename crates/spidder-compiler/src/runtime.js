@@ -955,7 +955,10 @@ export function attr(el, name, value) {
     if (el.checked !== next) el.checked = next;
     return;
   }
-  if (name === "value") {
+  // An option's value is not live state: it is set as an attribute, below.
+  // As a property it would be skipped when it looks unchanged, and an option
+  // with no value and no text yet reads "": value="" was lost (#233).
+  if (name === "value" && el.tagName !== "OPTION") {
     const next = value === null || value === undefined ? "" : str(value);
     if (el.value !== next) el.value = next;
     return;
