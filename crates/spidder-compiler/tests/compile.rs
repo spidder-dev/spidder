@@ -1186,8 +1186,33 @@ fn component_definitions_are_checked() {
     rejects("@component\ndef A(label, /):\n    return p(label)\n", "unsupported component parameter: positional-only parameters", 2);
     rejects("@component\ndef A(key):\n    return p(key)\n", "reserved for list rows", 2);
     rejects("@component\ndef A(*key):\n    return p(\"a\")\n", "reserved for list rows", 2);
+    // A parameter named twice, which Python rejects as "duplicate argument".
+    rejects("@component\ndef A(label: str, label: str = \"\"):\n    return p(label)\n", "two parameters named `label`, which Python rejects", 2);
+    rejects(
+        "@component\ndef A(*children, children=None):\n    return p(\"a\")\n",
+        "two parameters named `children`, which Python rejects. To take content by position and by `children=`, give the `*` parameter another name: `*items, children=None`",
+        2,
+    );
+    rejects("def shout(text, text):\n    return text\n\n@component\ndef A():\n    return p(shout(\"a\", \"b\"))\n", "two parameters named `text`", 1);
     rejects("@component\ndef A(on_click=print):\n    return p(\"a\")\n", "callback prop `on_click` can only default to `None`", 2);
     rejects("@component\ndef A(children=\"x\"):\n    return p(\"a\")\n", "`children` can only default to `None` or `[]`", 2);
+}
+
+#[test]
+fn a_spread_list_of_children_goes_in_as_it_is() {
+    // `Card("T", *rows)`: pass the list itself, which places each element.
+    let card = "@component\ndef Card(title: str, *children):\n    return div(title, children)\n\n";
+    let source = format!("{card}@component\ndef App():\n    return Card(\"T\", *[p(\"a\"), p(\"b\")])\n");
+    rejects(&source, "`*` here: pass the list itself, without `*`. `Card(..., rows)` places each element of `rows`, in order", 7);
+    compile(&source.replace("*[p", "[p")).expect("the list itself compiles");
+
+    let source = "@component\ndef App():\n    names = [\"a\", \"b\"]\n    return ul(*[li(n) for n in names])\n";
+    rejects(source, "`ul(..., rows)` places each element of `rows`", 4);
+
+    // A component without a `*` parameter: its arguments are values, so the
+    // spread is explained as before.
+    let source = format!("{BADGE}\n@component\ndef App():\n    args = [\"a\", \"b\"]\n    return Badge(*args)\n");
+    rejects(&source, "spread a list inside a list", 8);
 }
 
 // --- Found by review of Phase 2 ----------------------------------------------

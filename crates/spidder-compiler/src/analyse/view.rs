@@ -342,6 +342,10 @@ impl<'a> Analyser<'a> {
         // literal is several children, as with `children=[...]`:
         // `ul([li("a"), li("b")])`.
         for arg in &call.arguments.args {
+            // `div(*rows)`: the list goes in as it is, `div(rows)`.
+            if let PyExpr::Starred(_) = arg {
+                return Err(CompileError::new(ErrorKind::SpreadChildren { call: tag }, arg.range().start()));
+            }
             if !self.child_list(arg, &mut children)? {
                 children.push(self.node(arg)?);
             }

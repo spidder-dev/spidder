@@ -652,6 +652,15 @@ pub enum ErrorKind {
     )]
     RestByName { component: String, name: String },
 
+    #[error("there are two parameters named `{name}`, which Python rejects{hint}")]
+    DuplicateParam { name: String, hint: &'static str },
+
+    #[error(
+        "`*` here: pass the list itself, without `*`. `{call}(..., rows)` \
+         places each element of `rows`, in order"
+    )]
+    SpreadChildren { call: String },
+
     #[error(
         "`{name}` is not a callback prop, so it cannot take a lambda. \
          Name it `on_{name}` or annotate it `Callable`"

@@ -23,6 +23,13 @@ impl<'a> Analyser<'a> {
         let positional: Vec<&Param> =
             signature.params.iter().filter(|param| !param.keyword_only).collect();
         let rest = signature.params.iter().find(|param| param.collects == Collects::Positional);
+        // `Card("T", *rows)` for a component with `*children`: the list goes
+        // in as it is, `Card("T", rows)`.
+        if let Some(spread) = call.arguments.args.iter().find(|arg| matches!(arg, PyExpr::Starred(_)))
+            && rest.is_some()
+        {
+            return Err(CompileError::new(ErrorKind::SpreadChildren { call: component }, spread.range().start()));
+        }
         let (declared, extra) =
             call.arguments.args.split_at(call.arguments.args.len().min(positional.len()));
         if !extra.is_empty() && rest.is_none() {
