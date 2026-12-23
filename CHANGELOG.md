@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.20.7
+
+A small page carries its stylesheet and code inside it, so a phone has
+the app after one round trip instead of three. Long lists mount with less
+work. And `VirtualList` scrolls in a `spidder test`, with spidder-ui
+0.11.1 built in, while `scroll()` says so when a box can't scroll.
 
 ### Changed
 
