@@ -439,6 +439,12 @@ pub enum ErrorKind {
     Mutation { target: String, method: String, hint: String },
 
     #[error(
+        "`{what}` changes `{target}` in place, so the UI never hears about it. \
+         Build a new value and pass it to the setter instead: {hint}"
+    )]
+    StateChangedInPlace { what: String, target: String, hint: String },
+
+    #[error(
         "`{target}.{method}(...)` changes the value in place, which a test does only \
          as a line of its own, not in a lambda or an expression. To keep what a \
          callback is called with, make it with `calls()`: `{target} = calls()`, then \

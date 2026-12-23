@@ -597,6 +597,52 @@ impl<'a> Analyser<'a> {
     /// reading it there before it is set raises `UnboundLocalError` when the
     /// function runs. Said when the app compiles, with the setter to call.
     /// A local of its own name that is already set is left alone.
+    /// Whether `name`, read in a component's own function, is the
+    /// component's state (or shared state) with a setter to call: not a local
+    /// of the function, nor data a request sets.
+    fn state_with_setter(&self, name: &str, body: &Body) -> bool {
+        if body.locals.iter().any(|local| local == name) || body.made.contains_key(name) {
+            return false;
+        }
+        let Some(signal) = self.signals.iter().rev().find(|signal| signal.name == name) else {
+            return false;
+        };
+        let usual = format!("set_{name}");
+        !signal.setter.is_empty()
+            || (matches!(signal.origin, Origin::Shared) && self.signals.iter().any(|other| other.setter == usual))
+    }
+
+    /// The error for a state changed in place by `what` (`draft[...] = ...`,
+    /// `del draft[...]`, `shuffle(draft)`): the new value to pass its setter.
+    fn state_changed_in_place(&self, name: &str, what: String) -> ErrorKind {
+        let signal = self.signals.iter().rev().find(|signal| signal.name == name);
+        let setter = signal
+            .map(|signal| signal.setter.clone())
+            .filter(|setter| !setter.is_empty())
+            .unwrap_or_else(|| format!("set_{name}"));
+        let list = signal.is_some_and(|signal| self.kind(&signal.initial) == Kind::List);
+        let new = if what.starts_with("shuffle(") {
+            format!("random.sample({name}, len({name}))")
+        } else if what.starts_with("del ") {
+            if list {
+                format!("{name}[:i] + {name}[i + 1:]")
+            } else {
+                format!("{{k: v for k, v in {name}.items() if k != key}}")
+            }
+        } else if what.contains("+=") {
+            if list {
+                format!("{name}[:i] + [{name}[i] + value] + {name}[i + 1:]")
+            } else {
+                format!("{{**{name}, key: {name}[key] + value}}")
+            }
+        } else if list {
+            format!("{name}[:i] + [value] + {name}[i + 1:]")
+        } else {
+            format!("{{**{name}, key: value}}")
+        };
+        ErrorKind::StateChangedInPlace { what, target: name.to_string(), hint: format!("`{setter}({new})`") }
+    }
+
     fn state_made_local(
         &self,
         name: &str,
@@ -722,6 +768,15 @@ impl<'a> Analyser<'a> {
         }
         if !MUTATORS.contains(&method) {
             return drops();
+        }
+        // `lines.append(3)` in a `def` handler, on the component's state:
+        // the same words as in a lambda, which say to call its setter.
+        if let PyExpr::Name(name) = attribute.value.as_ref()
+            && self.own_function.is_some()
+            && self.state_with_setter(name.id.as_str(), body)
+            && let Some(err) = self.mutation_error(call)
+        {
+            return Err(err);
         }
         let what = format!("{}.{method}()", name_of(&attribute.value));
         let hint = match method {
@@ -955,6 +1010,11 @@ impl<'a> Analyser<'a> {
         let id = name.id.as_str();
         match body.made.get(id) {
             Some(made) => Ok((self.guarded(Expr::VarRead(id.to_string()), body, flow), *made)),
+            // `draft[key] = value` in a `def` handler, on the component's
+            // state: say to build a new value and call its setter.
+            None if self.own_function.is_some() && self.state_with_setter(id, body) => {
+                Err(CompileError::new(self.state_changed_in_place(id, what), target.range().start()))
+            }
             None => {
                 let copy = match hint {
                     Some(Made::List) => format!("mine = list({id})"),

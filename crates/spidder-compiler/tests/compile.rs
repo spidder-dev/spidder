@@ -2247,3 +2247,62 @@ def App():
     // Nothing moves where there are no bounds.
     assert!(js.contains("__el3.className = \"plain\";\n  __rt.effect(() => __rt.attr(__el3, \"value\", level.get()));\n  __el1.appendChild(__el3);"), "{js}");
 }
+
+#[test]
+fn a_state_changed_in_place_in_a_def_handler_says_to_call_its_setter() {
+    let handler = |lines: &str| {
+        format!(
+            "@component\ndef C():\n    lines, set_lines = state([1, 2])\n    tags, set_tags = state(set())\n    def add():\n{lines}\n    return button(f\"{{len(lines)}}\", on_click=add)\n"
+        )
+    };
+    // The words a lambda gets, with the setter to call.
+    rejects(
+        &handler("        lines.append(3)\n        set_lines(lines)"),
+        "`lines.append(...)` changes the value in place, so the UI never hears about it. \
+         Build a new value and pass it to the setter instead: `set_lines(lines + [item])`",
+        6,
+    );
+    rejects(&handler("        tags.add(\"x\")"), "`set_tags(tags | {item})`", 6);
+    // A copy of its own may change.
+    compile(&handler("        mine = list(lines)\n        mine.append(3)\n        set_lines(mine)")).expect("a copy");
+    // Shared state, whose setter is a name of its own.
+    let shared = "cart, set_cart = state([])\n\n@component\ndef C():\n    def add():\n        cart.append(1)\n    return button(\"Add\", on_click=add)\n";
+    rejects(shared, "Build a new value and pass it to the setter instead: `set_cart(cart + [item])`", 6);
+    // A helper outside the component still says the value is the caller's.
+    let helper = "def add(lines):\n    lines.append(3)\n    return lines\n\n@component\ndef C():\n    lines, set_lines = state([1])\n    return button(\"x\", on_click=lambda: set_lines(add(lines)))\n";
+    rejects(helper, "`lines.append()` changes `lines`, which this function did not make", 2);
+}
+
+#[test]
+fn a_state_changed_by_item_in_a_def_handler_says_to_call_its_setter() {
+    let handler = |lines: &str| {
+        format!(
+            "import random\n\n\n@component\ndef C():\n    draft, set_draft = state({{\"name\": \"\"}})\n    rows, set_rows = state([1, 2])\n    def change(key: str, value):\n{lines}\n    return button(draft[\"name\"], on_click=lambda: change(\"name\", \"x\"))\n"
+        )
+    };
+    let says = |what: &str, target: &str, hint: &str| {
+        format!(
+            "`{what}` changes `{target}` in place, so the UI never hears about it. \
+             Build a new value and pass it to the setter instead: `{hint}`"
+        )
+    };
+    rejects(&handler("        draft[key] = value\n        set_draft(draft)"), &says("draft[...] = ...", "draft", "set_draft({**draft, key: value})"), 9);
+    rejects(&handler("        draft[key] += value"), &says("draft[...] += ...", "draft", "set_draft({**draft, key: draft[key] + value})"), 9);
+    rejects(&handler("        del draft[key]"), &says("del draft[...]", "draft", "set_draft({k: v for k, v in draft.items() if k != key})"), 9);
+    rejects(&handler("        rows[0] = 5"), &says("rows[...] = ...", "rows", "set_rows(rows[:i] + [value] + rows[i + 1:])"), 9);
+    rejects(&handler("        rows[0] += 5"), &says("rows[...] += ...", "rows", "set_rows(rows[:i] + [rows[i] + value] + rows[i + 1:])"), 9);
+    rejects(&handler("        del rows[0]"), &says("del rows[...]", "rows", "set_rows(rows[:i] + rows[i + 1:])"), 9);
+    rejects(&handler("        random.shuffle(rows)"), &says("shuffle(rows)", "rows", "set_rows(random.sample(rows, len(rows)))"), 9);
+    // What each says to write compiles.
+    for fix in [
+        "set_draft({**draft, key: value})",
+        "set_draft({**draft, key: draft[key] + value})",
+        "set_draft({k: v for k, v in draft.items() if k != key})",
+        "set_rows(rows[:0] + [5] + rows[0 + 1:])",
+        "set_rows(rows[:0] + [rows[0] + 5] + rows[0 + 1:])",
+        "set_rows(rows[:0] + rows[0 + 1:])",
+        "set_rows(random.sample(rows, len(rows)))",
+    ] {
+        compile(&handler(&format!("        {fix}"))).unwrap_or_else(|err| panic!("{fix}: {err:?}"));
+    }
+}
