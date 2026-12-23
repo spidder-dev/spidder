@@ -4,6 +4,15 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- **Long lists mount faster** (#272): each row and each of its effects
+  allocates less. On a 5,000-row list with the CPU slowed 4×, `mount()`
+  takes 55.8 ms instead of 60.1 ms (median of 420), and holds 15,000 fewer
+  closures. What the page shows and does is unchanged.
+
 ## 0.20.6
 
 spidder-ui 0.11.0 built in: `Page`, a whole page that looks finished
