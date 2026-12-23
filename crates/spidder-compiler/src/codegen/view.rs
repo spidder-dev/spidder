@@ -144,6 +144,7 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                     && attrs.iter().any(|(name, value)| name == "type" && matches!(value, Expr::Str(s) if s == "file"));
                 // Only the events that carry them give the files, or a
                 // media element's time: a key pressed on either is a key.
+                // A scroll gives how far the element is scrolled.
                 let file_input = file_input && matches!(handler.event.as_str(), "change" | "input");
                 let media = matches!(tag.as_str(), "video" | "audio")
                     && crate::analyse::MEDIA_VALUE_EVENTS.contains(&handler.event.as_str());
@@ -157,6 +158,8 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                     "__rt.media(__e)"
                 } else if tag == "img" && handler.event == "load" {
                     "__rt.imageSize(__e)"
+                } else if handler.event == "scroll" {
+                    "__rt.scrolled(__e)"
                 } else {
                     "__rt.value(__e)"
                 };

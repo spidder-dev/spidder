@@ -127,3 +127,23 @@ fn a_key_pressed_on_a_video_or_a_file_input_is_a_key() {
     let picked = js("@component\ndef Pick():\n    n, set_n = state(0)\n    return input(type=\"file\", on_change=lambda files: set_n(len(files)))\n");
     assert!(picked.contains("__rt.files(__e)"), "{picked}");
 }
+
+#[test]
+fn a_scroll_gives_how_far_the_element_is_scrolled() {
+    let out = js(r#"
+@component
+def Rows():
+    top, set_top = state(0.0)
+    return div(div(style="height: 9000px"), style="height: 300px; overflow-y: auto", on_scroll=set_top)
+"#);
+    assert!(out.contains("addEventListener(\"scroll\", (__e) =>"), "{out}");
+    assert!(out.contains("set_top(__rt.scrolled(__e))"), "{out}");
+    assert!(!out.contains("__rt.value(__e)"), "a scroll's value is how far down, not a field's:\n{out}");
+    // A handler that takes nothing still can.
+    js(r#"
+@component
+def Rows():
+    seen, set_seen = state(False)
+    return div(style="height: 300px; overflow-y: auto", on_scroll=lambda: set_seen(True))
+"#);
+}

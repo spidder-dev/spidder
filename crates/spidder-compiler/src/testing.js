@@ -529,6 +529,54 @@ export async function click(target) {
   await settle();
 }
 
+/** `scroll(box, 400)`: scroll an element that scrolls to `top` pixels down,
+ * as a person would with the wheel or its scroll bar, so its `on_scroll`
+ * hears it, once. Past the bottom, it stops there, as a browser does; a box
+ * already there doesn't move, and hears nothing. */
+export async function scroll(target, top) {
+  const el = elementOf(target, "scroll");
+  await settle();
+  if (typeof top !== "number" || !Number.isFinite(top) || top < 0) {
+    throw failure("ValueError", `scroll() takes how far down to scroll, in pixels, 0 or more, not ${rt.pyFormat(top, "", true)}`);
+  }
+  if (el.scrollHeight <= el.clientHeight) {
+    throw failure(
+      "ValueError",
+      `scroll(): ${repr(found(el))} has nothing to scroll, as what it holds fits in it: scroll the element with a height and overflow-y: auto`,
+    );
+  }
+  const before = el.scrollTop;
+  el.scrollTop = top;
+  // A box that didn't move hears nothing, as in a browser.
+  if (el.scrollTop === before) {
+    await settle();
+    return;
+  }
+  // The browser sends its own scroll event for the move, in its next frame:
+  // wait for that one. A page that isn't drawing frames sends none, so one is
+  // sent by hand if none has come after two frames, or 200 ms (a real clock:
+  // the page's timers are the test's).
+  const heard = await new Promise((resolve) => {
+    let done = false;
+    const finish = (came) => {
+      if (done) return;
+      done = true;
+      el.removeEventListener("scroll", onScroll);
+      resolve(came);
+    };
+    const onScroll = () => finish(true);
+    el.addEventListener("scroll", onScroll);
+    requestAnimationFrame(() => requestAnimationFrame(() => finish(false)));
+    const started = performance.now();
+    (async () => {
+      while (!done && performance.now() - started < 200) await nextTask();
+      finish(false);
+    })();
+  });
+  if (!heard) el.dispatchEvent(new Event("scroll"));
+  await settle();
+}
+
 const TYPED = ["input", "textarea"];
 const NOT_TYPED = ["checkbox", "radio", "file", "button", "submit", "reset", "image", "range", "color"];
 

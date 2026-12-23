@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8" />
-<title>spidder media and image event values</title>
+<title>spidder media, image and scroll event values</title>
 <div id="app"></div>
 <pre id="results">RUNNING</pre>
 <script type="module">
@@ -72,6 +72,13 @@
     // ---- A loaded image's size ----------------------------------------------
     await sized;
     check(text(".size") === "3x2", `an image's on_load gives its own size (${text(".size")})`);
+
+    // ---- How far a box is scrolled ------------------------------------------
+    const scrolled = heard($(".scroller"), "scroll");
+    $(".scroller").scrollTop = 240;
+    await scrolled;
+    // A float, as Python's str() shows one: the state starts at -1.0.
+    check(text(".down") === "240.0", `on_scroll gives how far down the box is scrolled (${text(".down")})`);
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error.stack ?? error}`);
