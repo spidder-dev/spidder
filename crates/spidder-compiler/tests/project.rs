@@ -365,7 +365,7 @@ fn js_files_are_copied_with_the_files_they_import() {
     assert_eq!(outs, ["lib/chart.js", "lib/scale.js"]);
     // Served beside the modules in a development build...
     let bars = module(&project, "charts/bars.js");
-    assert!(bars.contains(r#"import { drawBars as draw_bars } from "../lib/chart.js";"#), "{bars}");
+    assert!(bars.contains(r#"import { drawBars as __js_draw_bars } from "../lib/chart.js";"#), "{bars}");
     assert!(project.emit().iter().any(|(path, _)| path == Path::new("lib/scale.js")));
     // ...and imported from the bundle's folder in a release.
     let release = project.release();

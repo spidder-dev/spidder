@@ -27,6 +27,14 @@ def later(report): ...
 def note(text: str): ...
 
 
+@js("./js/widgets.js", name="Tally")
+def make_tally(count: int) -> dict: ...
+
+
+@js("./js/widgets.js")
+def describe(tally: dict) -> str: ...
+
+
 def noted(text):
     note(text)
     return text
@@ -43,6 +51,7 @@ def Scripted():
         div(className="bars", use=lambda el: draw_bars(el, values)) if shown else None,
         p(shout(name), className="shout"),
         p(noted(message), className="message"),
+        p(describe(make_tally(len(values))), className="tally"),
         button("More", className="more", on_click=lambda: set_values(values + [3])),
         button("Hide", className="hide", on_click=lambda: set_shown(False)),
         button("Rename", className="rename", on_click=lambda: set_name("grace")),
