@@ -667,6 +667,15 @@ pub enum ErrorKind {
     )]
     ClassesNotOneString { tag: String },
 
+    #[error("`{tag}[...]` gives the classes; call it with the children: `{tag}[\"flex gap-3\"](...)`")]
+    ClassesNotCalled { tag: String },
+
+    #[error(
+        "components take `className=`, not brackets: `{name}(..., className=\"p-4\")`. \
+         The brackets are for elements, `div[\"p-4\"](...)`"
+    )]
+    ComponentBrackets { name: String },
+
     #[error(
         "`*` here: pass the list itself, without `*`. `{call}(..., rows)` \
          places each element of `rows`, in order"

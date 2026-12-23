@@ -199,6 +199,14 @@ impl<'a> Analyser<'a> {
                 ErrorKind::UnsupportedCall { name: format!(".{}", attribute.attr) },
                 offset,
             ),
+            // `Card["p-4"](...)`: brackets are an element's way to give classes.
+            PyExpr::Subscript(subscript)
+                if matches!(subscript.value.as_ref(), PyExpr::Name(name)
+                    if self.signature(name.id.as_str()).is_some_and(|signature| signature.is_component())) =>
+            {
+                let PyExpr::Name(name) = subscript.value.as_ref() else { unreachable!("matched") };
+                CompileError::new(ErrorKind::ComponentBrackets { name: name.id.to_string() }, offset)
+            }
             _ => CompileError::new(ErrorKind::UnsupportedExpr { found: "a function call" }, offset),
         }
     }

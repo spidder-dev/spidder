@@ -997,6 +997,12 @@ fn classes_in_brackets_are_checked() {
     let source = "@component\ndef App():\n    return div[1:2](p(\"x\"))\n";
     rejects(source, "takes the classes as one string", 3);
 
+    // Brackets on a component, or on their own, say what to write.
+    let source = "@component\ndef Card(title: str, *children, className: str = \"\"):\n    return div(title, children, className=className)\n\n@component\ndef App():\n    return Card[\"p-4\"](\"T\", p(\"a\"))\n";
+    rejects(source, "components take `className=`, not brackets: `Card(..., className=\"p-4\")`", 7);
+    let source = "@component\ndef App():\n    shown = div[\"flex\"]\n    return p(\"a\")\n";
+    rejects(source, "`div[...]` gives the classes; call it with the children", 3);
+
     // A name the file binds is its own, even an element's: `b` here is a
     // parameter, so `b[0](...)` is indexing, not classes.
     let source = "def first(b: list, x):\n    return b[0](x)\n\n@component\ndef App():\n    return p(\"x\")\n";

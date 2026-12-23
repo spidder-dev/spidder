@@ -102,18 +102,19 @@ impl Rewriter {
     fn fail(&self, error: CompileError) {
         self.error.borrow_mut().get_or_insert(error);
     }
-}
 
-impl Transformer for Rewriter {
-    fn visit_expr(&self, expr: &mut PyExpr) {
-        walk_expr(self, expr);
-        let PyExpr::Call(call) = expr else { return };
+    /// The element `expr` names, unless the file binds the name itself.
+    fn element(&self, expr: &PyExpr) -> Option<String> {
+        let PyExpr::Name(name) = expr else { return None };
+        let tag = name.id.as_str();
+        (ELEMENTS.contains(&tag) && !self.bound.contains(tag)).then(|| tag.to_string())
+    }
+
+    /// `div["classes"](...)` as `div(..., className="classes")`.
+    fn rewrite(&self, call: &mut ast::ExprCall) {
         let PyExpr::Subscript(subscript) = call.func.as_ref() else { return };
         let PyExpr::Name(name) = subscript.value.as_ref() else { return };
         let tag = name.id.to_string();
-        if !ELEMENTS.contains(&tag.as_str()) || self.bound.contains(&tag) {
-            return;
-        }
         // One string, or an expression that gives one: not `div["a", "b"]` or `div[1:2]`.
         if matches!(subscript.slice.as_ref(), PyExpr::Tuple(_) | PyExpr::Slice(_)) {
             self.fail(CompileError::new(ErrorKind::ClassesNotOneString { tag }, subscript.slice.range().start()));
@@ -136,5 +137,36 @@ impl Transformer for Rewriter {
             arg: Some(ast::Identifier::new("className", range)),
             value: classes,
         });
+    }
+}
+
+impl Transformer for Rewriter {
+    fn visit_expr(&self, expr: &mut PyExpr) {
+        if let PyExpr::Call(call) = expr {
+            let classes_first = matches!(call.func.as_ref(), PyExpr::Subscript(subscript) if self.element(&subscript.value).is_some());
+            if classes_first {
+                // The brackets are the call's own: read what is in them, and the arguments.
+                if let PyExpr::Subscript(subscript) = call.func.as_mut() {
+                    self.visit_expr(&mut subscript.slice);
+                }
+                for arg in call.arguments.args.iter_mut() {
+                    self.visit_expr(arg);
+                }
+                for keyword in call.arguments.keywords.iter_mut() {
+                    self.visit_expr(&mut keyword.value);
+                }
+                self.rewrite(call);
+                return;
+            }
+        }
+        // `div["flex"]` on its own: the classes, without the call that places it.
+        if let PyExpr::Subscript(subscript) = expr
+            && subscript.ctx == ExprContext::Load
+            && let Some(tag) = self.element(&subscript.value)
+        {
+            self.fail(CompileError::new(ErrorKind::ClassesNotCalled { tag }, subscript.range().start()));
+            return;
+        }
+        walk_expr(self, expr);
     }
 }

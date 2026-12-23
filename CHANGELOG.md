@@ -16,8 +16,10 @@ What changed in each release of spidder on
   an expression too: `div["px-2 " + ("bg-red-50" if error else "")](...)`.
   The code is the same as with `className=`, and the class checks apply.
   Giving both, or more than one string (`div["a", "b"]`), is an error that
-  says what to write. A name the file binds itself, such as a parameter
-  `b`, keeps Python's meaning: `b[0](x)` is indexing.
+  says what to write, and so do brackets on a component
+  (`Card["p-4"](...)`: components take `className=`) and brackets left
+  uncalled (`div["flex"]`). A name the file binds itself, such as a
+  parameter `b`, keeps Python's meaning: `b[0](x)` is indexing.
 
 ### Changed
 
