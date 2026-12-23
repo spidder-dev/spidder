@@ -4,7 +4,13 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.20.4
+
+Components take their content by position, as plain elements do:
+`Card("Plan", p("a"), p("b"))`, with a `*children` parameter. The first
+step to short apps that look finished; spidder-ui's components and a
+`Page` come next. And two errors that say what Python would: a
+parameter named twice, and a list spread into children.
 
 ### Added
 
@@ -64,6 +70,12 @@ and a callback prop given a call.
   page is built, so the error says to wrap it in a lambda or call it in
   a `def`, as an element's event does. The general message lists a
   `def` of the component's too.
+- **A `def` handler that changes a state in place says to call the
+  setter** (#251). `lines.append(3)` in a `def` handler, on the
+  component's state, now gets the words a lambda gets: build a new value
+  and pass it to the setter. So do `draft[key] = value`,
+  `draft[key] += value`, `del draft[key]` and `random.shuffle(rows)`,
+  each with the new value to pass.
 
 ## 0.20.2
 
