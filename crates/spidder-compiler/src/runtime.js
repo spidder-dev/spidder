@@ -160,7 +160,8 @@ class Computed extends Signal {
 /** Run `fn` now, and again whenever a signal it read changes. */
 export function effect(fn) {
   const node = { fn, sources: new Set(), disposed: false, catcher: CATCHER, order: ++CREATED };
-  if (OWNER) OWNER.push(() => dispose(node));
+  // The node itself, not a closure: a list of 5,000 rows makes 10,000 of them.
+  if (OWNER) OWNER.push(node);
   run(node);
   return () => dispose(node);
 }
@@ -203,7 +204,7 @@ export function computed(fn) {
     catcher: CATCHER,
     order: ++CREATED,
   };
-  if (OWNER) OWNER.push(() => dispose(node));
+  if (OWNER) OWNER.push(node);
   run(node);
   return value;
 }
@@ -347,11 +348,11 @@ export function each(source, keyOf, buildRow) {
   const fragment = document.createDocumentFragment();
   fragment.appendChild(anchor);
 
-  let rows = []; // { key, item, node, dispose }, in DOM order
+  let rows = []; // { key, item, node, cleanups }, in DOM order
   let warned = false;
 
   const removeRow = (row) => {
-    row.dispose();
+    cleanUp(row.cleanups);
     row.node.remove();
   };
 
@@ -373,7 +374,7 @@ export function each(source, keyOf, buildRow) {
       // it in one write, as hand-written code does, rather than taking the
       // rows out one by one.
       if (rows.length > 1 && parent.childNodes.length === rows.length + 1) {
-        for (const row of rows) row.dispose();
+        for (const row of rows) cleanUp(row.cleanups);
         parent.textContent = "";
         parent.appendChild(anchor);
       } else {
@@ -407,16 +408,29 @@ export function each(source, keyOf, buildRow) {
         reused.item.set(item); // Equal items cost nothing (Object.is).
         return reused;
       }
-      return { key, item, node: null, dispose: null, position: -1 };
+      return { key, item, node: null, cleanups: null, position: -1 };
     });
 
     for (const queue of pool.values()) for (const row of queue) removeRow(row);
 
+    // Each new row is built in a scope of its own, as `scope()` makes one,
+    // without its closure and array: a list of thousands makes thousands.
     for (const row of next) {
       if (row.node) continue;
       const item = signal(row.item);
-      const [node, dispose] = scope(() => buildRow(item));
-      Object.assign(row, { item, node, dispose });
+      const cleanups = [];
+      const previous = OWNER;
+      OWNER = cleanups;
+      try {
+        row.node = buildRow(item);
+      } catch (error) {
+        cleanUp(cleanups);
+        throw error;
+      } finally {
+        OWNER = previous;
+      }
+      row.item = item;
+      row.cleanups = cleanups;
     }
 
     // Fast path: first render. Build off-page, then insert once.
@@ -8325,22 +8339,32 @@ function scope(fn) {
   const cleanups = [];
   const previous = OWNER;
   OWNER = cleanups;
-  const dispose = () => {
-    for (const cleanup of cleanups.splice(0)) cleanup();
-  };
+  const stop = () => cleanUp(cleanups);
   try {
-    return [fn(), dispose];
+    return [fn(), stop];
   } catch (error) {
-    dispose();
+    stop();
     throw error;
   } finally {
     OWNER = previous;
   }
 }
 
+/**
+ * Run a scope's cleanups, emptying it: each is a function, or an effect to
+ * stop, pushed as it is (see `effect`).
+ */
+function cleanUp(cleanups) {
+  for (const cleanup of cleanups.splice(0)) {
+    if (typeof cleanup === "function") cleanup();
+    else dispose(cleanup);
+  }
+}
+
 function run(node) {
   if (node.disposed) return; // Queued before disposal; must not resurrect.
-  unsubscribe(node); // Drop stale edges so branches resubscribe correctly.
+  // Drop stale edges so branches resubscribe correctly (a first run has none).
+  if (node.sources.size) unsubscribe(node);
   const previous = CURRENT;
   CURRENT = node;
   try {
