@@ -276,7 +276,7 @@ Card(
   them, so `children if is_open else None` never builds hidden children, and
   disposes them when they are hidden again.
 - **Both ways at once.** A component that takes content by position and by
-  `children=`, as `spidder.ui`'s do, declares both:
+  `children=`, as `spidder.ui`'s will, declares both:
   `def Stack(*items, children=None, gap="md")`, placed as
   `div(items, children)`. `Stack(p("a"), p("b"))` and
   `Stack(children=[...])` are then both valid Python, for editors too. As in
@@ -2487,10 +2487,10 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 620 Rust tests
+cargo test                                        # 626 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1875 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1875 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 1887 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1887 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 874 answers checked against CPython
 node tests/helpers.mjs                            # 335 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
