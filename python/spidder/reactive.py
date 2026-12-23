@@ -408,7 +408,9 @@ def js(module: str, *, name: str | None = None) -> Callable[[F], F]:
     ``"default"`` for a default export. The body stays ``...``: calls are
     checked against these parameters, and the JavaScript runs.
 
-    Call it in a view, a handler, ``on_mount`` or a helper. To draw into an
+    Call it in a view, a handler, ``on_mount`` or a helper. Its result is a
+    value only when it says what it returns (``-> str``): JavaScript may
+    return what Python can't read, such as a Promise. To draw into an
     element, give it the element with ``use=``::
 
         div(className="h-64", use=lambda el: draw_chart(el, points))

@@ -768,8 +768,14 @@ impl<'a> Analyser<'a> {
             // `format_date(ts)`: a JavaScript function declared with `@js`.
             PyExpr::Call(call) if self.js_of(call).is_some() => {
                 let function = self.js_of(call).expect("checked");
-                let args = self.js_args(call, function)?.into_iter().map(Some).collect();
-                Ok(Expr::Helper { name: function.name.clone(), args })
+                // Without `-> ...`, what JavaScript returns (a Promise, say)
+                // would show as `{}`: only a call on a line of its own, for
+                // what it does, may leave it out.
+                let value = self.js_call(call, function)?;
+                if matches!(function.defines, Defines::Js(_, false)) {
+                    return Err(CompileError::new(ErrorKind::JsResultUnknown { name: function.name.clone() }, offset));
+                }
+                Ok(value)
             }
 
             // `map(str, items)`, `filter(None, items)`, `isinstance(x, int)`:
@@ -995,7 +1001,7 @@ impl<'a> Analyser<'a> {
             // A helper of this app, or a `@js` function.
             PyExpr::Name(name) => {
                 self.local(name.id.as_str()).is_none()
-                    && self.definition(name.id.as_str()).is_some_and(|found| matches!(found.defines, Defines::Function(_) | Defines::Js(_)))
+                    && self.definition(name.id.as_str()).is_some_and(|found| matches!(found.defines, Defines::Function(_) | Defines::Js(..)))
             }
             _ => false,
         };

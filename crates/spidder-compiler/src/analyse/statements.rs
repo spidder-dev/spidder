@@ -495,6 +495,10 @@ impl<'a> Analyser<'a> {
                     return bad(KEPT_GENERATOR);
                 }
                 let value = self.value(&assign.value, body, flow)?;
+                // `step = step + 1`: reads the new local before it is set.
+                if unbound_read(&value, name.id.as_str()) {
+                    self.state_made_local(name.id.as_str(), None, body, flow, at)?;
+                }
                 flow.assigned.insert(name.id.to_string());
                 Ok(Statement::Assign { target: name.id.to_string(), value })
             }
@@ -562,6 +566,7 @@ impl<'a> Analyser<'a> {
         };
         match aug.target.as_ref() {
             PyExpr::Name(name) => {
+                self.state_made_local(name.id.as_str(), Some((aug.op, &aug.value)), body, flow, at)?;
                 let current = self.value(&aug.target, body, flow)?;
                 let value = combine(current, self.value(&aug.value, body, flow)?)?;
                 flow.assigned.insert(name.id.to_string());
@@ -585,6 +590,60 @@ impl<'a> Analyser<'a> {
             }
             _ => Err(CompileError::new(ErrorKind::HelperStatement { found: "an `op=` to this target" }, at)),
         }
+    }
+
+    /// `step += 1` in a function of a component's, where `step` is its
+    /// state: assigning `step` anywhere makes it a local of the function, so
+    /// reading it there before it is set raises `UnboundLocalError` when the
+    /// function runs. Said when the app compiles, with the setter to call.
+    /// A local of its own name that is already set is left alone.
+    fn state_made_local(
+        &self,
+        name: &str,
+        change: Option<(ast::Operator, &PyExpr)>,
+        body: &Body,
+        flow: &Flow,
+        at: TextSize,
+    ) -> Result<(), CompileError> {
+        if flow.assigned.contains(name) || !body.locals.iter().any(|local| local == name) {
+            return Ok(());
+        }
+        // The component's own names come after shared state's: the last one counts.
+        let Some(signal) = self.signals.iter().rev().find(|signal| signal.name == name) else {
+            return Ok(());
+        };
+        // Shared state's setter is a name of its own: `set_cart`, by custom.
+        let shared = matches!(signal.origin, Origin::Shared);
+        let setter = if !signal.setter.is_empty() {
+            Some(signal.setter.clone())
+        } else {
+            let usual = format!("set_{name}");
+            (shared && self.signals.iter().any(|other| other.setter == usual)).then_some(usual)
+        };
+        // The value added, shown when it is short: `1`, or a name.
+        let shown = |value: &PyExpr| match value {
+            PyExpr::NumberLiteral(number) => match &number.value {
+                ast::Number::Int(int) => int.to_string(),
+                ast::Number::Float(float) => format!("{float:?}"),
+                ast::Number::Complex { .. } => "...".to_string(),
+            },
+            PyExpr::Name(other) => other.id.to_string(),
+            _ => "...".to_string(),
+        };
+        let (written, new) = match change {
+            Some((op, value)) => {
+                let value = shown(value);
+                (format!("{name} {}= {value}", op.as_str()), format!("{name} {} {value}", op.as_str()))
+            }
+            None => (format!("{name} = ..."), "...".to_string()),
+        };
+        let kind = if shared { "shared state" } else { "state" };
+        let fix = match setter {
+            Some(setter) => format!("`{name}` is {kind}: to change it, call its setter, `{setter}({new})`"),
+            None if shared => format!("`{name}` is shared state: to change it, call its setter"),
+            None => format!("`{name}` is set by its request: give this local a name of its own"),
+        };
+        Err(CompileError::new(ErrorKind::StateMadeLocal { name: name.to_string(), written, fix }, at))
     }
 
     /// `items.append(x)` and the other changes, on a list or dict this
@@ -621,7 +680,13 @@ impl<'a> Analyser<'a> {
         }
         // A JavaScript function, called for what it does; in a test, the test
         // runtime: `click(button)`, or `screen.find(...)` to say it is there.
-        if self.js_of(call).is_some() || self.is_testing_call(line) {
+        if let Some(function) = self.js_of(call) {
+            // Its result is dropped, so it needs no return type.
+            let value = self.js_call(call, function)?;
+            testing::check_waits(&value)?;
+            return Ok(Statement::Call(self.guarded(value, body, flow)));
+        }
+        if self.is_testing_call(line) {
             return Ok(Statement::Call(self.value(line, body, flow)?));
         }
         // `check(order)` or `bump()`: a helper, or a function defined inside
@@ -1950,6 +2015,17 @@ pub(super) fn fresh(value: &PyExpr, makes_dict: &dyn Fn(&ast::ExprCall) -> Optio
             }
         }
         _ => None,
+    }
+}
+
+/// Whether `value` reads the local `name` where it might not be set yet:
+/// `guard` made that read a `pyBound`.
+fn unbound_read(value: &Expr, name: &str) -> bool {
+    match value {
+        Expr::Call { function, args } if function == "pyBound" && matches!(args.get(1), Some(Expr::Str(read)) if read == name) => {
+            true
+        }
+        other => other.children().into_iter().any(|child| unbound_read(child, name)),
     }
 }
 

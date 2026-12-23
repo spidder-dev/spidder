@@ -66,10 +66,11 @@ pub const MEDIA_VALUE_EVENTS: &[&str] = &[
 ];
 
 /// Whether `on_<event>` on `tag` gives its handler a value: what was typed or picked, a key, the
-/// files dropped, a media element's time, length, volume, speed, what has loaded or what went
-/// wrong, or a loaded image's size.
+/// files dropped, how far an element is scrolled, a media element's time, length, volume, speed,
+/// what has loaded or what went wrong, or a loaded image's size.
 pub(super) fn gives_value(event: &str, tag: &str) -> bool {
     VALUE_EVENTS.contains(&event)
+        || event == "scroll"
         || (matches!(tag, "video" | "audio") && MEDIA_VALUE_EVENTS.contains(&event))
         || (tag == "img" && event == "load")
 }

@@ -246,6 +246,13 @@ pub enum ErrorKind {
     JsFile { module: String, problem: String },
 
     #[error(
+        "`{name}` doesn't say what it returns, so its result can't be used: what JavaScript \
+         returns may be nothing Python can read (a Promise shows as `{{}}`). Add the return type \
+         it has (`-> bool`, `-> str`), or call it on a line of its own"
+    )]
+    JsResultUnknown { name: String },
+
+    #[error(
         "`use=` takes a lambda of one name, the element, that calls JavaScript: \
          `use=lambda el: draw_chart(el, points)`"
     )]
@@ -540,6 +547,12 @@ pub enum ErrorKind {
          in a handler, with `{setter}(...)`"
     )]
     StateSetInBody { name: String, setter: String },
+
+    #[error(
+        "`{written}` makes `{name}` a new local name of this function, which Python can't \
+         read before it is set, so it would fail with UnboundLocalError when it runs. {fix}"
+    )]
+    StateMadeLocal { name: String, written: String, fix: String },
 
     #[error(
         "this block sets nothing the component reads afterwards: a component's \

@@ -1684,6 +1684,15 @@ export function value(event) {
 }
 
 /**
+ * What an `on_scroll` handler gets: how far down the element is scrolled,
+ * in pixels (its `scrollTop`). A list that shows only the rows in view, say,
+ * works out which those are from it.
+ */
+export function scrolled(event) {
+  return event.currentTarget.scrollTop;
+}
+
+/**
  * Pause or play a video or an audio, as `paused=` says. A browser may refuse
  * to start one with sound before someone has clicked on the page: it stays
  * paused, and the element hears `error`, with what happened, and `pause`, so

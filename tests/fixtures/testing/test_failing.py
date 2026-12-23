@@ -1,8 +1,8 @@
 """Tests that must fail, each with its own message and line:
 tests/browser/testing.html checks each one."""
 
-from spidder.testing import render, click, fill, pick, fire, mock_fetch, calls, wait
-from widgets import Counter, Todos, Broken, RemoteTodos, Pages, Search, NameForm, Ticker, Player
+from spidder.testing import render, click, fill, pick, fire, scroll, mock_fetch, calls, wait
+from widgets import Counter, Todos, Broken, RemoteTodos, Pages, Search, NameForm, Ticker, Player, Scroller
 
 
 def expect_left(screen, n):
@@ -129,3 +129,13 @@ def test_fires_a_size_on_a_video():
 def test_reads_paused_on_a_button():
     screen = render(Counter())
     assert screen.find(text="+").paused
+
+
+def test_scrolls_what_has_nothing_to_scroll():
+    screen = render(Counter())
+    scroll(screen.find(text="+"), 100)
+
+
+def test_scrolls_up_past_the_top():
+    screen = render(Scroller())
+    scroll(screen.find(css=".box"), -5)
