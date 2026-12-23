@@ -4,6 +4,31 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- **Pages are pre-rendered by default.** `spidder build` and
+  `spidder deploy` write each page's HTML, made in a browser on your
+  machine, whenever they find one, as `--prerender` did: a visitor sees the
+  page before the JavaScript loads, and search engines and link previews
+  read it. Without a browser, the build says so in one line and goes on as
+  before. `--no-prerender`, or `prerender = false` under `[tool.spidder]`,
+  turns it off; `--prerender`, or `prerender = true`, makes a build without
+  a browser fail. A build now takes longer by the time the browser takes,
+  which its last line says.
+
+### Fixed
+
+- **What a visitor types into a pre-rendered page before its code loads is
+  kept.** The app replaced the page's inputs with its own, empty ones, so a
+  search typed early was lost. Now each value, tick and choice goes into
+  the app's matching input as if typed there, so its `on_input` or
+  `on_change` runs, and the focus and the cursor stay where they were.
+- **A pre-rendered input shows the app's value.** A value, tick or choice
+  set from state was missing from the saved HTML: a `select` showed its
+  first option until the app loaded.
+
 ## 0.20.1
 
 A real page title and description for built apps, and spidder-ui 0.9.2

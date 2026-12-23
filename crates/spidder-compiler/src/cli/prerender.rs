@@ -1,6 +1,8 @@
-//! `spidder build --prerender`: each page's HTML, made at build time, so a
-//! page shows its content before the JavaScript loads, and search engines
-//! and link previews read it without running any.
+//! Each page's HTML, made at build time by `spidder build` and
+//! `spidder deploy`, so a page shows its content before the JavaScript
+//! loads, and search engines and link previews read it without running any.
+//! On whenever a browser is found, unless `--no-prerender` or
+//! `prerender = false` turns it off.
 //!
 //! The built folder is served from 127.0.0.1, and a browser already on the
 //! machine (as `spidder test` finds one) opens a page that loads each path in
@@ -9,7 +11,9 @@
 //!
 //! This is not hydration: when the script loads, the app is built again in
 //! place of the HTML, in one step, so nothing flickers. A page that differs
-//! for each visitor shows them the build's copy until then.
+//! for each visitor shows them the build's copy until then. What a visitor
+//! typed into the page's inputs before then is put into the app's inputs,
+//! as if typed there (see `KEEP_TYPED`).
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
@@ -40,8 +44,12 @@ struct Made {
 /// built `index.html`, holding an empty `<div id="app"></div>`, and `title`
 /// is the one it names itself with (see `head`). `has_pages`:
 /// the app has a `Router`, so a host shows its `index.html` for paths with
-/// no file of their own. Returns a line for each page written, and one for
-/// each that could not be.
+/// no file of their own. `required`: asked for with `--prerender` or
+/// `prerender = true`, so a browser that cannot be found or started fails
+/// the build; otherwise the build goes on without the pages' HTML and says
+/// so in one line. Returns a line for each page written, and one for each
+/// that could not be.
+#[allow(clippy::too_many_arguments)]
 pub fn prerender(
     out: &Path,
     base: &str,
@@ -49,13 +57,31 @@ pub fn prerender(
     page: &str,
     title: &str,
     has_pages: bool,
+    required: bool,
 ) -> Result<Vec<String>, String> {
     let paths: Vec<&String> = paths.iter().filter(|path| file_for(out, path).is_some()).collect();
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let browser = browser::find(None).map_err(|message| format!("--prerender runs the app in a browser: {message}"))?;
-    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|err| format!("cannot listen on 127.0.0.1: {err}"))?;
+    // Not asked for: the build goes on without the pages' HTML, as before
+    // pages were made by default, and says why in one line.
+    let skipped = |reason: String| -> Result<Vec<String>, String> {
+        if required {
+            return Err(format!("--prerender runs the app in a browser: {reason}"));
+        }
+        Ok(vec![format!(
+            "pages have no HTML of their own: {reason}. A build makes it when it can run a browser; \
+             --no-prerender or prerender = false stops trying"
+        )])
+    };
+    let browser = match browser::find(None) {
+        Ok(browser) => browser,
+        Err(reason) => return skipped(reason),
+    };
+    let listener = match TcpListener::bind(("127.0.0.1", 0)) {
+        Ok(listener) => listener,
+        Err(err) => return skipped(format!("cannot listen on 127.0.0.1: {err}")),
+    };
     let address = listener.local_addr().map_err(|err| err.to_string())?;
 
     let (made, received) = mpsc::channel();
@@ -78,8 +104,11 @@ pub fn prerender(
         }
     });
 
-    let running = browser::launch(&browser, &format!("http://{address}/__spidder/prerender"))?;
     let started = Instant::now();
+    let running = match browser::launch(&browser, &format!("http://{address}/__spidder/prerender")) {
+        Ok(running) => running,
+        Err(reason) => return skipped(reason),
+    };
     let mut pages: HashMap<String, (String, String, bool)> = HashMap::new();
     let mut seen = 0;
     while pages.len() < paths.len() {
@@ -117,6 +146,14 @@ pub fn prerender(
             None => written.push(format!("{path} was not made within {} seconds, so it has no HTML of its own", LIMIT.as_secs())),
         }
     }
+    // Making pages opens a browser on each build: say what it cost, and,
+    // when it was not asked for, how to stop it.
+    let took = format!("making the pages' HTML in {} took {:.1} s", browser.name, started.elapsed().as_secs_f64());
+    written.push(if required {
+        took
+    } else {
+        format!("{took} (up to {} s for a slow page; --no-prerender skips it)", LIMIT.as_secs())
+    });
     Ok(written)
 }
 
@@ -135,15 +172,10 @@ fn file_for(out: &Path, path: &str) -> Option<PathBuf> {
 /// pages has it shown for any path with no file of its own, gets it emptied
 /// before it is shown. An app without pages is one page, wherever it is.
 fn with_html(page: &str, full: Option<&str>, html: &str) -> String {
-    let Some(full) = full else {
-        return page.replacen(r#"<div id="app"></div>"#, &format!(r#"<div id="app">{html}</div>"#), 1).replacen(
-            r#"document.getElementById("app"));"#,
-            r#"Object.assign(document.getElementById("app"), { textContent: "" }));"#,
-            1,
-        );
-    };
-    let guard = format!(
-        r#"<div id="app" data-prerendered="{full}">{html}</div>
+    let filled = match full {
+        None => format!(r#"<div id="app">{html}</div>"#),
+        Some(full) => format!(
+            r#"<div id="app" data-prerendered="{full}">{html}</div>
     <script>
       // Made for {full}: shown for another path, it is not that page.
       (() => {{
@@ -152,17 +184,91 @@ fn with_html(page: &str, full: Option<&str>, html: &str) -> String {
         if (here !== app.dataset.prerendered) app.replaceChildren();
       }})();
     </script>"#,
-        full = attribute(match full.trim_end_matches('/') {
-            "" => "/",
-            trimmed => trimmed,
-        }),
-    );
-    page.replacen(r#"<div id="app"></div>"#, &guard, 1).replacen(
+            full = attribute(match full.trim_end_matches('/') {
+                "" => "/",
+                trimmed => trimmed,
+            }),
+        ),
+    };
+    take_over(&page.replacen(r#"<div id="app"></div>"#, &filled, 1))
+}
+
+/// The page's script, changed to build the app in place of the HTML: what a
+/// visitor typed into the HTML's inputs is kept first, `#app` is emptied,
+/// the app is mounted, and what was typed is put into the app's inputs.
+fn take_over(page: &str) -> String {
+    // The mount line first: the line added before it names `#app` too.
+    page.replacen(
         r#"document.getElementById("app"));"#,
-        r#"Object.assign(document.getElementById("app"), { textContent: "" }));"#,
+        "Object.assign(document.getElementById(\"app\"), { textContent: \"\" }));\n      typed();",
         1,
     )
+    .replacen("      mount(", "      const typed = keepTyped(document.getElementById(\"app\"));\n      mount(", 1)
+    .replacen("    </script>\n  </body>", &format!("{KEEP_TYPED}    </script>\n  </body>"), 1)
 }
+
+/// Until the app's code has loaded, a pre-rendered input takes what a
+/// visitor types, and the app would replace it with its own, empty one.
+/// This keeps what was typed (a value, a tick, a choice: what differs from
+/// the HTML, which the driver gave each input's value), which input had
+/// the focus and where its cursor was. Once the app is built, each is put
+/// into the app's input that matches it, by `id`, else `name`, else
+/// `aria-label`, else `placeholder`, else by its place among the inputs,
+/// and an `input` event (and `change`, for ticks and choices) is sent, so
+/// the app's `on_input` runs and its state has the text, as if typed there.
+/// Inputs that show later, such as a page loaded from its own file with
+/// `--split`, are matched as they show, for 5 seconds.
+const KEEP_TYPED: &str = r#"
+      // What a visitor typed before the app's code arrived, put back in the app.
+      function keepTyped(app) {
+        const fields = () => [...app.querySelectorAll("input:not([type=file]), textarea, select")];
+        const ticked = (field) => field.type === "checkbox" || field.type === "radio";
+        const kind = (field) => field.tagName + " " + field.type;
+        const keys = (field) => ["id", "name", "aria-label", "placeholder"]
+          .map((key) => [key, field.getAttribute(key)]).filter(([, value]) => value);
+        const changed = (field) => ticked(field) ? field.checked !== field.defaultChecked
+          : field.tagName === "SELECT" ? [...field.options].some((option) => option.selected !== option.defaultSelected)
+          : field.value !== field.defaultValue;
+        const focused = document.activeElement;
+        const saved = fields().flatMap((field, index) => {
+          if (!changed(field) && field !== focused) return [];
+          let start = null, end = null;
+          try { start = field.selectionStart; end = field.selectionEnd; } catch {}
+          return [{ keys: keys(field), kind: kind(field), index, value: field.value, checked: field.checked,
+                    changed: changed(field), focus: field === focused, start, end }];
+        });
+        const used = new Set();
+        const put = (typed) => {
+          const now = fields();
+          const fits = (field) => field && !used.has(field) && kind(field) === typed.kind
+            && (!ticked(field) || field.value === typed.value);
+          const field = typed.keys.map(([key, value]) => now.find((f) => fits(f) && f.getAttribute(key) === value)).find(Boolean)
+            ?? (fits(now[typed.index]) ? now[typed.index] : null);
+          if (!field) return false;
+          used.add(field);
+          if (typed.changed) {
+            if (ticked(field)) field.checked = typed.checked; else field.value = typed.value;
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            if (ticked(field) || field.tagName === "SELECT") field.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          if (typed.focus) {
+            field.focus();
+            try { if (typed.start !== null) field.setSelectionRange(typed.start, typed.end); } catch {}
+          }
+          return true;
+        };
+        return () => {
+          let left = saved.filter((typed) => !put(typed));
+          if (!left.length) return;
+          const later = new MutationObserver(() => {
+            left = left.filter((typed) => !put(typed));
+            if (!left.length) later.disconnect();
+          });
+          later.observe(app, { childList: true, subtree: true });
+          setTimeout(() => later.disconnect(), 5000);
+        };
+      }
+"#;
 
 /// `page`, named `title` instead of `default`, in its tab and its link
 /// previews: the title the app gave the page with `page_title()`, so the
@@ -214,7 +320,16 @@ fn driver(base: &str, paths: &[&String]) -> String {
       document.body.append(frame);
       await loaded;
       await settled(frame.contentDocument);
-      html = frame.contentDocument.getElementById("app")?.innerHTML ?? "";
+      const app = frame.contentDocument.getElementById("app");
+      // What an input holds is a property, which its HTML does not show:
+      // written as attributes, the saved page shows what the app showed.
+      for (const field of app?.querySelectorAll("input, textarea, select") ?? []) {{
+        if (field.type === "checkbox" || field.type === "radio") field.toggleAttribute("checked", field.checked);
+        else if (field.tagName === "SELECT") for (const option of field.options) option.toggleAttribute("selected", option.selected);
+        else if (field.tagName === "TEXTAREA") field.textContent = field.value;
+        else if (field.type !== "file" && field.type !== "password") field.setAttribute("value", field.value);
+      }}
+      html = app?.innerHTML ?? "";
       title = frame.contentDocument.title;
       frame.remove();
     }} catch {{
@@ -321,15 +436,22 @@ mod tests {
 
     #[test]
     fn the_page_holds_the_html_and_empties_it_elsewhere() {
-        let page = "<div id=\"app\"></div>\n<script type=\"module\">\n  mount(App, document.getElementById(\"app\"));\n</script>";
+        let page = "<div id=\"app\"></div>\n    <script type=\"module\">\n      mount(App, document.getElementById(\"app\"));\n    </script>\n  </body>";
         let made = with_html(page, Some("/myapp/about/"), "<h1>About</h1>");
         assert!(made.contains(r#"<div id="app" data-prerendered="/myapp/about"><h1>About</h1></div>"#), "{made}");
         assert!(made.contains("app.replaceChildren()"), "{made}");
         assert!(made.contains(r#"mount(App, Object.assign(document.getElementById("app"), { textContent: "" }));"#), "{made}");
+        // What was typed is kept before #app is emptied, and put back after.
+        let kept = made.find(r#"const typed = keepTyped(document.getElementById("app"));"#).expect("kept");
+        let mounted = made.find("mount(App,").expect("mounted");
+        let put = made.find("      typed();").expect("put back");
+        assert!(kept < mounted && mounted < put, "{made}");
+        assert!(made.contains("function keepTyped(app)") && made.ends_with("</script>\n  </body>"), "{made}");
         assert!(with_html(page, Some("/"), "x").contains(r#"data-prerendered="/""#));
         // An app without pages: no guard, as it is one page wherever it is.
         let one = with_html(page, None, "<p>Hi</p>");
         assert!(one.contains(r#"<div id="app"><p>Hi</p></div>"#) && !one.contains("replaceChildren"), "{one}");
+        assert!(one.contains("typed();") && one.contains("function keepTyped(app)"), "{one}");
     }
 
     #[test]

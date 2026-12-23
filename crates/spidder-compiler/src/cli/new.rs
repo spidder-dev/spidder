@@ -259,6 +259,9 @@ entry = "app.py"
 # the browser tab, search results and link previews.
 title = {title}
 # description = "What the app is for, in a sentence."
+# `spidder build` writes each page's HTML, made in a browser when it finds
+# one, so pages show before the JavaScript loads. false turns that off.
+# prerender = false
 "#;
 
 #[cfg(test)]

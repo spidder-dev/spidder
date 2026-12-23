@@ -16,7 +16,7 @@ import { chromium } from "playwright";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const spidder = process.env.SPIDDER ?? `${root}target/debug/spidder`;
 const out = mkdtempSync(path.join(tmpdir(), "spidder-split-"));
-execFileSync(spidder, ["build", "app.py", "--split", "--no-css", "--out-dir", out], { cwd: `${root}tests/fixtures/split` });
+execFileSync(spidder, ["build", "app.py", "--split", "--no-css", "--no-prerender", "--out-dir", out], { cwd: `${root}tests/fixtures/split` });
 
 let failed = 0;
 const check = (ok, message) => {

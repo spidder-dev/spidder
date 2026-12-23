@@ -1,6 +1,7 @@
-//! `spidder build --prerender`: each page's HTML, made in a browser.
+//! Each page's HTML, made in a browser by `spidder build`: by default when a
+//! browser is found, always with `--prerender`, never with `--no-prerender`.
 //!
-//! The builds need a browser on this machine (CI's has Chrome). Without
+//! Most builds need a browser on this machine (CI's has Chrome). Without
 //! one, they say so and pass.
 #![cfg(unix)]
 
@@ -8,10 +9,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn spidder(dir: &Path, args: &[&str]) -> Output {
+    spidder_with(dir, args, &[])
+}
+
+fn spidder_with(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_spidder"))
         .args(args)
         .current_dir(dir)
         .env("NO_COLOR", "1")
+        .envs(env.iter().copied())
         .output()
         .expect("run spidder")
 }
@@ -152,13 +158,72 @@ fn an_app_without_pages_is_one_page_wherever_it_is() {
 }
 
 #[test]
-fn without_prerender_the_page_is_empty_as_before() {
-    let dir = project("off", &[("app.py", PAGES)]);
+fn by_default_each_page_is_made_and_the_build_says_what_it_took() {
+    if !browser() {
+        return;
+    }
+    let dir = project("default", &[("app.py", PAGES)]);
     let output = spidder(&dir, &["build", "app.py", "--no-css"]);
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{out}{}", String::from_utf8_lossy(&output.stderr));
+    assert!(std::fs::read_to_string(dir.join("dist/about/index.html")).unwrap().contains("<h1>About us</h1>"));
+    // One line says what it cost, and how to stop it.
+    let took: Vec<&str> = out.lines().filter(|line| line.contains("making the pages' HTML in ")).collect();
+    assert_eq!(took.len(), 1, "{out}");
+    assert!(took[0].contains(" s (up to 60 s for a slow page; --no-prerender skips it)"), "{out}");
+}
+
+#[test]
+fn by_default_without_a_browser_the_build_says_so_in_one_line_and_goes_on() {
+    let dir = project("nobrowser", &[("app.py", PAGES)]);
+    for command in [&["build", "app.py", "--no-css"][..], &["deploy", "app.py", "--no-css", "--host", "netlify", "--dry-run"][..]] {
+        let output = spidder_with(&dir, command, &[("SPIDDER_BROWSER", "/nonexistent/chrome")]);
+        let out = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{command:?}: {out}{}", String::from_utf8_lossy(&output.stderr));
+        let said: Vec<&str> = out.lines().filter(|line| line.contains("pages have no HTML of their own")).collect();
+        assert_eq!(said.len(), 1, "{command:?}: {out}");
+        assert!(said[0].contains("SPIDDER_BROWSER names /nonexistent/chrome, which is not a file"), "{out}");
+        assert!(said[0].contains("--no-prerender or prerender = false stops trying"), "{out}");
+        // The build is as it was before pages were made by default.
+        let page = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+        assert!(page.contains(r#"<div id="app"></div>"#) && !page.contains("keepTyped"), "{page}");
+        assert!(!dir.join("dist/about").exists());
+    }
+}
+
+#[test]
+fn asked_for_without_a_browser_the_build_fails() {
+    let dir = project("required", &[("app.py", PAGES)]);
+    let output = spidder_with(&dir, &["build", "app.py", "--no-css", "--prerender"], &[("SPIDDER_BROWSER", "/nonexistent/chrome")]);
+    assert!(!output.status.success());
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains("--prerender runs the app in a browser: SPIDDER_BROWSER names /nonexistent/chrome"), "{err}");
+    // So does `prerender = true`.
+    std::fs::write(dir.join("pyproject.toml"), "[tool.spidder]\nprerender = true\n").unwrap();
+    let output = spidder_with(&dir, &["build", "app.py", "--no-css"], &[("SPIDDER_BROWSER", "/nonexistent/chrome")]);
+    assert!(!output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+}
+
+#[test]
+fn turned_off_the_page_is_empty_as_before() {
+    let dir = project("off", &[("app.py", PAGES)]);
+    let output = spidder(&dir, &["build", "app.py", "--no-css", "--no-prerender"]);
+    let out = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(!out.contains("HTML"), "{out}");
     let page = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
     assert!(page.contains(r#"<div id="app"></div>"#), "{page}");
     assert!(!dir.join("dist/about").exists());
+    // So does `prerender = false`; `--prerender` still wins over it.
+    std::fs::write(dir.join("pyproject.toml"), "[tool.spidder]\nprerender = false\n").unwrap();
+    let output = spidder(&dir, &["build", "app.py", "--no-css"]);
+    assert!(output.status.success());
+    assert!(!dir.join("dist/about").exists());
+    if browser() {
+        let output = spidder(&dir, &["build", "app.py", "--no-css", "--prerender"]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(dir.join("dist/about/index.html").is_file());
+    }
 }
 
 #[test]

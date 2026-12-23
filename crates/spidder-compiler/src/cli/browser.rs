@@ -61,8 +61,8 @@ pub fn find(wanted: Option<&str>) -> Result<Browser, String> {
             "{} is not installed, or not where it installs itself. Set SPIDDER_BROWSER to its program",
             shown(wanted)
         ),
-        None => "spidder test runs in a browser on this machine, and found none: install Chrome, Chromium, \
-                 Edge or Firefox, or set SPIDDER_BROWSER to a browser's program"
+        None => "no browser found on this machine: install Chrome, Chromium, Edge or Firefox, or set \
+                 SPIDDER_BROWSER to a browser's program"
             .to_string(),
     })
 }
