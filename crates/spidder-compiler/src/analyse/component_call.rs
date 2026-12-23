@@ -188,6 +188,13 @@ impl<'a> Analyser<'a> {
                 PyExpr::Name(name) if matches!(self.local(name.id.as_str()), Some(LocalKind::Recorder)) => {
                     Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
                 }
+                // `Button("Back", on_click=go(step - 1))`: called while the
+                // page is built, as on an element's event.
+                PyExpr::Call(call)
+                    if self.handler_called(&param.name, call, param.arity.is_some_and(|n| n >= 1)).is_some() =>
+                {
+                    Err(self.handler_called(&param.name, call, param.arity.is_some_and(|n| n >= 1)).expect("checked"))
+                }
                 _ if self.in_test => Err(CompileError::new(
                     ErrorKind::CallbackExpectedInTest { name: param.name.clone() },
                     offset,

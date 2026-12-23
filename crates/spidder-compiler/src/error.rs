@@ -647,8 +647,9 @@ pub enum ErrorKind {
     NotACallback { name: String },
 
     #[error(
-        "callback prop `{name}` takes a lambda or another callback prop, \
-         e.g. `{name}=lambda: set_count(count + 1)`"
+        "callback prop `{name}` takes the function to run: a `def` of the \
+         component's, `{name}=save`; a lambda, `{name}=lambda: set_count(count + 1)`; \
+         a state setter, `{name}=set_count`; or a callback prop of this component's"
     )]
     CallbackExpected { name: String },
 

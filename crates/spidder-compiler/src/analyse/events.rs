@@ -145,7 +145,7 @@ impl<'a> Analyser<'a> {
     /// `on_submit=send(...)` or `on_click=save()`, where the call is to a
     /// setter, a callback prop or a function of the component's: the error
     /// that says to pass the function, not what it gives.
-    fn handler_called(&self, name: &str, call: &ast::ExprCall, has_value: bool) -> Option<CompileError> {
+    pub(super) fn handler_called(&self, name: &str, call: &ast::ExprCall, has_value: bool) -> Option<CompileError> {
         let PyExpr::Name(callee) = call.func.as_ref() else { return None };
         let callee = callee.id.as_str();
         let callable = self.is_setter(callee)
