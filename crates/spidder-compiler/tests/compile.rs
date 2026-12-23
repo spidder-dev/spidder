@@ -1025,7 +1025,38 @@ fn lambdas_need_a_callback_prop() {
 #[test]
 fn callback_props_need_a_function() {
     let source = "@component\ndef Button(on_click):\n    return button(\"x\", on_click=on_click)\n\n@component\ndef App():\n    return Button(on_click=\"go\")\n";
-    rejects(source, "callback prop `on_click` takes a lambda or another callback prop", 7);
+    rejects(
+        source,
+        "callback prop `on_click` takes the function to run: a `def` of the component's, `on_click=save`; \
+         a lambda, `on_click=lambda: set_count(count + 1)`; a state setter, `on_click=set_count`; \
+         or a callback prop of this component's",
+        7,
+    );
+}
+
+#[test]
+fn a_called_handler_on_a_callback_prop_says_what_happened() {
+    let app = |arg: &str| {
+        format!(
+            "from typing import Callable\n\n\n@component\ndef Button(label: str, on_click):\n    return button(label, on_click=on_click)\n\n\
+             @component\ndef Picker(on_pick: Callable[[int], None]):\n    return button(\"x\", on_click=lambda: on_pick(1))\n\n\
+             @component\ndef App():\n    step, set_step = state(1)\n\n    def go(to):\n        set_step(to)\n\n    \
+             def back():\n        set_step(step - 1)\n\n    return div({arg})\n"
+        )
+    };
+    // The same words as on an element's event.
+    rejects(
+        &app("Button(\"Back\", on_click=go(step - 1))"),
+        "`on_click=go(...)` calls `go` once, while the page is being built, not when the event happens. \
+         Wrap the call in a lambda, `on_click=lambda: go(...)`, or call it in a `def` and pass that",
+        22,
+    );
+    rejects(&app("Button(\"Back\", on_click=back())"), "`on_click=back()` calls `back` once, while the page is being built, not when the event happens. Pass the function itself: `on_click=back`", 22);
+    rejects(&app("Picker(on_pick=set_step(2))"), "Pass the setter itself, which gets the event's value: `on_pick=set_step`", 22);
+    // What it says to write compiles.
+    compile(&app("Button(\"Back\", on_click=lambda: go(step - 1))")).expect("a lambda");
+    compile(&app("Button(\"Back\", on_click=back)")).expect("a def");
+    compile(&app("Picker(on_pick=set_step)")).expect("a setter");
 }
 
 #[test]
