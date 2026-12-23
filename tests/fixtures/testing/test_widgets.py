@@ -322,6 +322,12 @@ def test_scrolls_a_box():
     box = screen.find(css=".box")
     scroll(box, 300)
     assert screen.find(css=".down").text == "300 down"
+    # Heard once, as in a browser, however long the test goes on.
+    wait(1)
+    assert screen.find(css=".heard").text == "heard 1"
     # Past the bottom, it stops there: 1,000 px held in 100 px.
     scroll(box, 5000)
     assert screen.find(css=".down").text == "900 down"
+    # Already there, it doesn't move, and hears nothing.
+    scroll(box, 900)
+    assert screen.find(css=".heard").text == "heard 2"
