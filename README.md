@@ -358,6 +358,7 @@ form(
 | the same on a checkbox or radio | ticked or not, a `bool` |
 | the same on a number or range input | a number, or `None` when empty |
 | `on_keydown`, `on_keyup` | the key's name, e.g. `"Enter"` |
+| `on_scroll` | how far down the element is scrolled, in pixels (its `scrollTop`) |
 
 A setter can be passed directly when the event gives a value:
 `on_input=set_text` is `lambda t: set_text(t)`. A tuple runs several calls
@@ -2039,9 +2040,10 @@ AssertionError: assert '1' == '5'
   `classes`, `focused` and `visible`, `attr("href")` for any attribute, and
   `find` to look inside it.
 - **Acting:** `click`, `fill(field, "text")`, `choose(select, "Large")`,
-  `check(box)` and `check(box, False)`, `press(field, "Enter")`, and
-  `submit(form)`, on a form or anything in one. Each waits for the page to
-  update. An error in the app, such as a ZeroDivisionError as the page
+  `check(box)` and `check(box, False)`, `press(field, "Enter")`,
+  `submit(form)`, on a form or anything in one, and `scroll(box, 400)`, for
+  an element that scrolls, so its `on_scroll` hears it. Each waits for the
+  page to update. An error in the app, such as a ZeroDivisionError as the page
   updates after a click, fails the test at the line that caused it.
 - **`assert`** shows both sides of a comparison that fails.
 - **Each test starts fresh:** it runs in a page of its own, so state, shared

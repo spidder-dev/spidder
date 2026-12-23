@@ -529,6 +529,26 @@ export async function click(target) {
   await settle();
 }
 
+/** `scroll(box, 400)`: scroll an element that scrolls to `top` pixels down,
+ * as a person would with the wheel or its scroll bar, so its `on_scroll`
+ * hears it. Past the bottom, it stops there, as a browser does. */
+export async function scroll(target, top) {
+  const el = elementOf(target, "scroll");
+  await settle();
+  if (typeof top !== "number" || !Number.isFinite(top) || top < 0) {
+    throw failure("ValueError", `scroll() takes how far down to scroll, in pixels, 0 or more, not ${rt.pyFormat(top, "", true)}`);
+  }
+  if (el.scrollHeight <= el.clientHeight) {
+    throw failure(
+      "ValueError",
+      `scroll(): ${repr(found(el))} has nothing to scroll, as what it holds fits in it: scroll the element with a height and overflow-y: auto`,
+    );
+  }
+  el.scrollTop = top;
+  el.dispatchEvent(new Event("scroll"));
+  await settle();
+}
+
 const TYPED = ["input", "textarea"];
 const NOT_TYPED = ["checkbox", "radio", "file", "button", "submit", "reset", "image", "range", "color"];
 

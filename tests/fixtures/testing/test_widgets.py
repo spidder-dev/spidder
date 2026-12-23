@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
-from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox
+from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller
 
 
 def money(cents):
@@ -315,3 +315,13 @@ def test_finds_an_audio_with_no_controls():
     fire(song, "timeupdate", current_time=42)
     assert screen.find(css=".at").text == "42 s"
     assert screen.find(text="Pause")
+
+
+def test_scrolls_a_box():
+    screen = render(Scroller())
+    box = screen.find(css=".box")
+    scroll(box, 300)
+    assert screen.find(css=".down").text == "300 down"
+    # Past the bottom, it stops there: 1,000 px held in 100 px.
+    scroll(box, 5000)
+    assert screen.find(css=".down").text == "900 down"

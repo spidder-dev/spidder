@@ -241,3 +241,13 @@ def Jukebox():
         button("Pause" if playing else "Play", on_click=lambda: set_playing(not playing)),
         p(f"{at:.0f} s", className="at"),
     )
+
+
+@component
+def Scroller():
+    # A box 100 px tall holding 1,000 px: on_scroll says how far down it is.
+    down, set_down = state(0.0)
+    return div(
+        div(div(style="height: 1000px"), className="box", style="height: 100px; overflow-y: auto", on_scroll=set_down),
+        p(f"{down:.0f} down", className="down"),
+    )
