@@ -1,0 +1,8 @@
+# The project's title: what the tab says on a page that names itself with
+# no page_title(). tests/prerender-titles.mjs.
+[project]
+name = "prerender-titles"
+
+[tool.spidder]
+entry = "app.py"
+title = "Fallback title"

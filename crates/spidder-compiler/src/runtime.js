@@ -1250,9 +1250,9 @@ export function after(seconds, fn) {
 /**
  * The titles `page_title()` has set that are still on the page, oldest
  * first. The tab shows the newest: a page a Router shows names itself over
- * the layout around it. When the last leaves, the title the page had before
- * any comes back. A stack, not "put back the one before", because a Router
- * builds the new page before the old one leaves.
+ * the layout around it. When the last leaves, the page's own title comes
+ * back (see `pageOwnTitle`). A stack, not "put back the one before",
+ * because a Router builds the new page before the old one leaves.
  */
 const TITLES = [];
 let TITLE_BEFORE = "";
@@ -1260,7 +1260,7 @@ let TITLE_BEFORE = "";
 /** `page_title(text)`: the tab's title while this component is on the page, following what `text` reads. */
 export function pageTitle(text) {
   const entry = { text: "" };
-  if (TITLES.length === 0) TITLE_BEFORE = document.title;
+  if (TITLES.length === 0) TITLE_BEFORE = pageOwnTitle();
   TITLES.push(entry);
   effect(() => {
     entry.text = str(text());
@@ -1275,6 +1275,17 @@ export function pageTitle(text) {
 function showTitle() {
   const title = TITLES.length > 0 ? TITLES[TITLES.length - 1].text : TITLE_BEFORE;
   if (document.title !== title) document.title = title;
+}
+
+/**
+ * The page's own title, which comes back when the last `page_title()` leaves:
+ * its `<title>`, unless the build pre-rendered the page under the title a
+ * `page_title()` gave it. Then `<meta name="spidder-title">` holds the
+ * project's title, the one to put back.
+ */
+function pageOwnTitle() {
+  const meta = document.querySelector('meta[name="spidder-title"]');
+  return meta ? meta.content : document.title;
 }
 
 /**

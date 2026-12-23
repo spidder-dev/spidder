@@ -302,6 +302,10 @@ const KEEP_TYPED: &str = r#"
 /// `page`, named `title` instead of `default`, in its tab and its link
 /// previews: the title the app gave the page with `page_title()`, so the
 /// HTML says what the tab will. A page that gave none keeps `default`.
+///
+/// A renamed page keeps `default` in `<meta name="spidder-title">`: when the
+/// last `page_title()` leaves, the runtime puts that back, not the
+/// `document.title` this page starts with.
 fn retitled(page: &str, default: &str, title: &str) -> String {
     // The browser's `document.title` runs spaces together.
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -310,7 +314,8 @@ fn retitled(page: &str, default: &str, title: &str) -> String {
     }
     let tag = |title: &str| format!("<title>{}</title>", super::head::text(title));
     let preview = |title: &str| format!(r#"<meta property="og:title" content="{}" />"#, super::head::attribute(title));
-    page.replacen(&tag(default), &tag(&title), 1).replacen(&preview(default), &preview(&title), 1)
+    let own = format!("{}\n    <meta name=\"spidder-title\" content=\"{}\" />", tag(&title), super::head::attribute(default));
+    page.replacen(&tag(default), &own, 1).replacen(&preview(default), &preview(&title), 1)
 }
 
 fn attribute(text: &str) -> String {
@@ -481,6 +486,21 @@ mod tests {
         let one = with_html(page, None, "<p>Hi</p>");
         assert!(one.contains(r#"<div id="app"><p>Hi</p></div>"#) && !one.contains("replaceChildren"), "{one}");
         assert!(one.contains("typed();") && one.contains("function keepTyped(app)"), "{one}");
+    }
+
+    #[test]
+    fn a_renamed_page_keeps_its_own_title_for_the_runtime() {
+        let tags = crate::cli::head::Head { title: "Tom & Jerry".into(), description: None }.tags();
+        let page = format!("  <head>{tags}\n  </head>");
+        let renamed = retitled(&page, "Tom & Jerry", "Reports  ·  sums");
+        assert!(
+            renamed.contains("\n    <title>Reports · sums</title>\n    <meta name=\"spidder-title\" content=\"Tom &amp; Jerry\" />\n"),
+            "{renamed}"
+        );
+        assert!(renamed.contains(r#"<meta property="og:title" content="Reports · sums" />"#), "{renamed}");
+        // No title of its own, or the project's: the page is as it was.
+        assert_eq!(retitled(&page, "Tom & Jerry", ""), page);
+        assert_eq!(retitled(&page, "Tom & Jerry", " Tom  &  Jerry "), page);
     }
 
     #[test]

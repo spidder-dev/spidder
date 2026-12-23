@@ -4,6 +4,17 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Fixed
+
+- **The project's title comes back on a pre-rendered page** (#262). When
+  the last `page_title()` left, the tab went back to the title the page
+  opened with, and a page pre-rendered under its own `page_title()` opens
+  with that one: opened at `/about`, then moved to a page that names
+  itself with none, the tab still said "About". Now it says the project's
+  title, which such a page's HTML keeps in `<meta name="spidder-title">`.
+
 ## 0.20.4
 
 Components take their content by position, as plain elements do:

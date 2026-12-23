@@ -138,9 +138,13 @@ def App():
     let reports = std::fs::read_to_string(dir.join("dist/reports/index.html")).unwrap();
     assert!(reports.contains("<title>Reports &amp; sums</title>"), "{reports}");
     assert!(reports.contains(r#"<meta property="og:title" content="Reports &amp; sums" />"#), "{reports}");
-    assert!(!reports.contains("Orbit"), "{reports}");
+    // The project's title is kept for the runtime to put back when the
+    // page's own leaves (tests/prerender-titles.mjs), and only there.
+    assert!(reports.contains(r#"<meta name="spidder-title" content="Orbit" />"#), "{reports}");
+    assert_eq!(reports.matches("Orbit").count(), 1, "{reports}");
     let home = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
     assert!(home.contains("<title>Orbit</title>"), "{home}");
+    assert!(!home.contains("spidder-title"), "{home}");
 }
 
 #[test]
