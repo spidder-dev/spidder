@@ -79,9 +79,11 @@ fn new_makes_a_project_that_builds() {
     }
     assert!(!dist.join(".gitkeep").exists(), "hidden files are not copied");
 
+    // The welcome page is small: its stylesheet and code are written into it.
     let index = std::fs::read_to_string(dist.join("index.html")).unwrap();
-    assert!(index.contains(r#"<link rel="stylesheet" href="./styles.css" />"#), "{index}");
-    assert!(index.contains(r#"import { mount, App } from "./app.js";"#), "{index}");
+    assert!(index.contains("<style>\n.fake{color:red}"), "{index}");
+    assert!(index.contains("const { mount, App } = await (async()=>{"), "{index}");
+    assert!(!index.contains("./styles.css") && !index.contains("./app.js"), "{index}");
     assert!(!index.contains("cdn.tailwindcss.com"), "production does not use the CDN");
 
     // Tailwind is pointed at the bundle only.
@@ -116,6 +118,44 @@ fn new_refuses_a_folder_that_has_files() {
 }
 
 #[test]
+fn a_small_page_holds_its_styles_and_code() {
+    let dir = folder("inline");
+    std::fs::write(dir.join("app.py"), "@component\ndef App():\n    return p(\"hi\", className=\"text-sm\")\n").unwrap();
+    let tailwind = fake_tailwind(&dir);
+    let built = spidder(&dir, &["build", "--no-prerender"], Some(&tailwind));
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let said = text(&built.stdout);
+    assert!(said.contains("styles.css and app.js written into 1 page, which stay under 14 KB gzipped"), "{said}");
+    let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(index.contains("<style>\n.fake{color:red}\n</style>"), "{index}");
+    assert!(index.contains("const { mount, App } = await (async()=>{") && index.contains("mount(App, document.getElementById(\"app\"));"), "{index}");
+    assert!(!index.contains("styles.css") && !index.contains("app.js"), "{index}");
+    // The files are still written, for anything that names them.
+    assert!(dir.join("dist/app.js").is_file() && dir.join("dist/styles.css").is_file());
+
+    // --no-inline, or inline = false, keeps them apart.
+    for (args, pyproject) in [(vec!["build", "--no-prerender", "--no-inline"], None), (vec!["build", "--no-prerender"], Some("[tool.spidder]\ninline = false\n"))] {
+        if let Some(settings) = pyproject {
+            std::fs::write(dir.join("pyproject.toml"), format!("[project]\nname = \"x\"\n\n{settings}")).unwrap();
+        }
+        let built = spidder(&dir, &args, Some(&tailwind));
+        assert!(built.status.success(), "{}", text(&built.stderr));
+        assert!(!text(&built.stdout).contains("written into"), "{}", text(&built.stdout));
+        let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+        assert!(index.contains(r#"<link rel="stylesheet" href="./styles.css" />"#), "{args:?}: {index}");
+        assert!(index.contains(r#"import { mount, App } from "./app.js";"#), "{args:?}: {index}");
+    }
+    std::fs::remove_file(dir.join("pyproject.toml")).unwrap();
+
+    // A source map names the bundle by its path, so the bundle stays apart; the styles go in.
+    let built = spidder(&dir, &["build", "--no-prerender", "--source-map"], Some(&tailwind));
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(index.contains(r#"import { mount, App } from "./app.js";"#) && !index.contains("./styles.css"), "{index}");
+    assert!(text(&built.stdout).contains("styles.css written into 1 page"), "{}", text(&built.stdout));
+}
+
+#[test]
 fn build_without_css() {
     let dir = folder("nocss");
     std::fs::write(dir.join("app.py"), "@component\ndef App():\n    return p(\"hi\")\n").unwrap();
@@ -135,7 +175,7 @@ fn an_app_with_pages_loads_from_the_root_and_has_a_404_page() {
          @component\ndef App():\n    return div(Router({\"/\": Home}))\n",
     )
     .unwrap();
-    let built = spidder(&dir, &["build", "--no-css"], None);
+    let built = spidder(&dir, &["build", "--no-css", "--no-inline"], None);
     assert!(built.status.success(), "{}", text(&built.stderr));
     let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
     assert!(index.contains("from \"/app.js\""), "{index}");
@@ -158,7 +198,7 @@ fn app_with_pages(name: &str) -> PathBuf {
 #[test]
 fn a_folder_is_written_into_the_page() {
     let dir = app_with_pages("base");
-    let built = spidder(&dir, &["build", "--no-css", "--base", "docs"], None);
+    let built = spidder(&dir, &["build", "--no-css", "--no-inline", "--base", "docs"], None);
     assert!(built.status.success(), "{}", text(&built.stderr));
     let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
     assert!(index.contains(r#"<meta name="spidder-base" content="/docs/" />"#), "{index}");
@@ -211,7 +251,7 @@ fn the_folder_and_host_come_from_pyproject() {
 fn an_app_without_pages_loads_beside_its_page() {
     let dir = folder("onepage");
     std::fs::write(dir.join("app.py"), "@component\ndef App():\n    return p(\"hi\")\n").unwrap();
-    let built = spidder(&dir, &["build", "--no-css"], None);
+    let built = spidder(&dir, &["build", "--no-css", "--no-inline"], None);
     assert!(built.status.success(), "{}", text(&built.stderr));
     let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
     assert!(index.contains("from \"./app.js\""), "{index}");
@@ -266,7 +306,7 @@ fn the_entry_comes_from_pyproject() {
     let dir = folder("entry");
     std::fs::write(dir.join("site.py"), "@component\ndef Site():\n    return p(\"hi\")\n").unwrap();
     std::fs::write(dir.join("pyproject.toml"), "[project]\nname = \"x\"\n\n[tool.spidder]\nentry = \"site.py\"\n").unwrap();
-    let built = spidder(&dir, &["build", "--no-css"], None);
+    let built = spidder(&dir, &["build", "--no-css", "--no-inline"], None);
     assert!(built.status.success(), "{}", text(&built.stderr));
     assert!(dir.join("dist/site.js").is_file(), "built from the configured entry");
     let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
@@ -499,12 +539,12 @@ fn deploy_pushes_the_build_to_github_pages() {
     // The GitHub address, sent to the folder that stands in for it.
     git(&app, &["config", &format!("url.{}.insteadOf", remote.display()), "https://github.com/ada/notes.git"]);
 
-    let dry = deploy(&app, &["deploy", "--no-css", "--dry-run"], None);
+    let dry = deploy(&app, &["deploy", "--no-css", "--no-inline", "--dry-run"], None);
     assert!(dry.status.success(), "{}", text(&dry.stderr));
     assert!(text(&dry.stdout).contains("Serving from /notes/"), "{}", text(&dry.stdout));
     assert!(text(&dry.stdout).contains("Would commit dist/ to gh-pages and push it to origin (https://ada.github.io/notes/)"), "{}", text(&dry.stdout));
 
-    let pushed = deploy(&app, &["deploy", "--no-css"], None);
+    let pushed = deploy(&app, &["deploy", "--no-css", "--no-inline"], None);
     assert!(pushed.status.success(), "{}", text(&pushed.stderr));
     assert!(text(&pushed.stdout).contains("set the source to the gh-pages branch"), "the first push says what to set");
     let files = git(&dir, &["--git-dir", remote.to_str().unwrap(), "ls-tree", "-r", "--name-only", "gh-pages"]);
@@ -514,10 +554,10 @@ fn deploy_pushes_the_build_to_github_pages() {
     // The app's own branch and files are untouched.
     assert!(git(&app, &["status", "--porcelain"]).lines().all(|line| line.starts_with("??")));
 
-    let again = deploy(&app, &["deploy", "--no-css"], None);
+    let again = deploy(&app, &["deploy", "--no-css", "--no-inline"], None);
     assert!(text(&again.stdout).contains("Nothing changed since the last deploy"), "{}", text(&again.stdout));
     std::fs::write(app.join("app.py"), "@component\ndef Home():\n    return p(\"new\")\n\n@component\ndef App():\n    return div(Router({\"/\": Home}))\n").unwrap();
-    let updated = deploy(&app, &["deploy", "--no-css"], None);
+    let updated = deploy(&app, &["deploy", "--no-css", "--no-inline"], None);
     assert!(updated.status.success(), "{}", text(&updated.stderr));
     assert!(!text(&updated.stdout).contains("set the source"), "{}", text(&updated.stdout));
     let log = git(&dir, &["--git-dir", remote.to_str().unwrap(), "log", "--oneline", "gh-pages"]);
