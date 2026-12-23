@@ -4,6 +4,23 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **Components take children by position** (#255). A `*` parameter such
+  as `*children` takes the call's extra positional arguments, as in
+  Python, and holds elements and text like `children`:
+  `def Card(title: str, *children)` is called as
+  `Card("Plan", p("Up to 5 people"), p("Email support"))`, the short form
+  plain elements already had. A component can declare both,
+  `def Stack(*items, children=None, gap="md")`, so `Stack(p("a"), p("b"))`
+  and `Stack(children=[...])` both work and both stay valid Python for
+  editors; the content by position comes first. As in Python,
+  `children=` can't fill a `*children` parameter: the error says to pass
+  them by position. `**kwargs` and `/` are still not supported in a
+  component's signature.
+
 ## 0.20.3
 
 `VirtualList` built in: spidder-ui 0.10.0, a long list that builds only

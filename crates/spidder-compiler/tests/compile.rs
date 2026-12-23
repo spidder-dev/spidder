@@ -901,6 +901,58 @@ def Card(title: str, children=None):
 }
 
 #[test]
+fn star_children_take_the_extra_arguments_in_order() {
+    let source = r#"
+@component
+def App():
+    count, set_count = state(0)
+    return Card("Title", p(f"{count}"), "text", [p("a"), p("b")], None)
+
+@component
+def Card(title: str, *children):
+    return div(h2(title), children)
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("const children = __props.children ?? null;"), "{js}");
+    assert!(js.contains(r#"Card({ title: () => "Title", children: () => {"#), "{js}");
+    // Every extra argument, in order: an element, text, a list's elements;
+    // `None` places nothing, as `children=None` does.
+    let order: Vec<usize> = ["count.get()", r#"createTextNode("text")"#, r#"createTextNode("a")"#, r#"createTextNode("b")"#]
+        .iter()
+        .map(|part| js.find(part).unwrap_or_else(|| panic!("{part} missing:\n{js}")))
+        .collect();
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "out of order:\n{js}");
+    assert!(!js.contains(r#""None""#), "{js}");
+
+    // Nothing passed by position: nothing placed.
+    let empty = source.replace(r#"Card("Title", p(f"{count}"), "text", [p("a"), p("b")], None)"#, r#"Card("Title")"#);
+    let js = compile(&empty).expect("should compile");
+    assert!(js.contains(r#"Card({ title: () => "Title" })"#), "{js}");
+}
+
+#[test]
+fn a_component_takes_content_by_position_and_by_children() {
+    // `*items, children=None` keeps both calls valid Python.
+    let source = r#"
+@component
+def Stack(*items, children=None, gap: str = "md"):
+    return div(items, children, className=gap)
+
+@component
+def App():
+    return div(Stack(p("a"), gap="lg"), Stack(children=[p("b")]), Stack(p("c"), children=[p("d")]))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains("const items = __props.items ?? null;"), "{js}");
+    assert!(js.contains("Stack({ items: () => {"), "{js}");
+    assert!(js.contains(r#"}, gap: () => "lg" })"#), "{js}");
+    assert!(js.contains("Stack({ children: () => {"), "{js}");
+    // Both, in the signature's order.
+    let both = js.rfind("Stack({ items: () => {").expect("third call");
+    assert!(js[both..].contains("}, children: () => {"), "{js}");
+}
+
+#[test]
 fn positional_and_keyword_only_parameters_bind_like_python() {
     let source = r#"
 @component
@@ -1014,6 +1066,26 @@ fn only_children_can_hold_elements() {
     let source = format!("{BADGE}\n@component\ndef App():\n    return Badge(b(\"x\"))\n");
     let source = source.replace("b(\"x\")", "span(\"x\")");
     rejects(&source, "`label` takes a value, not elements", 7);
+
+    // Before a `*children` parameter, the first arguments still fill the
+    // declared ones, as in Python: here `title`, which holds a value.
+    let source = "@component\ndef Card(title: str, *children):\n    return div(title, children)\n\n@component\ndef App():\n    return Card(p(\"a\"), p(\"b\"))\n";
+    rejects(
+        source,
+        "`title` takes a value, not elements. Only a parameter named `children`, or a `*` parameter such as `*children`, can hold elements",
+        7,
+    );
+}
+
+#[test]
+fn star_children_are_filled_by_position_only() {
+    // Python rejects `Card(children=[...])` for `def Card(*children)`.
+    let source = "@component\ndef Card(*children):\n    return div(children)\n\n@component\ndef App():\n    return Card(children=[p(\"a\")])\n";
+    rejects(source, "`children` takes `Card()`'s extra arguments by position, as in Python", 7);
+
+    // Without a `*` parameter, extra arguments are still too many.
+    let source = format!("{BADGE}\n@component\ndef App():\n    return Badge(\"a\", \"b\", span(\"c\"))\n");
+    rejects(&source, "takes at most 2 positional", 7);
 }
 
 #[test]
@@ -1087,6 +1159,8 @@ fn state_cannot_shadow_a_prop() {
 fn children_and_callbacks_are_not_values() {
     let source = "@component\ndef Card(children):\n    return p(f\"{len(children)}\")\n";
     rejects(source, "`children` holds elements, so it can only be placed in the view", 3);
+    let source = "@component\ndef Card(*items):\n    return p(f\"{len(items)}\")\n";
+    rejects(source, "`items` holds elements, so it can only be placed in the view", 3);
 
     let source = "@component\ndef Button(on_click):\n    return p(on_click)\n";
     rejects(source, "`on_click` is a callback", 3);
@@ -1108,8 +1182,10 @@ fn component_rows_must_render_one_element() {
 fn component_definitions_are_checked() {
     rejects("@component\ndef A():\n    return p(\"a\")\n\n@component\ndef A():\n    return p(\"b\")\n", "two components named `A`", 5);
     rejects("@component\ndef div():\n    return p(\"a\")\n", "cannot be named `div`: that name is an HTML element", 1);
-    rejects("@component\ndef A(*items):\n    return p(\"a\")\n", "unsupported component parameter: `*args`", 2);
+    rejects("@component\ndef A(**props):\n    return p(\"a\")\n", "unsupported component parameter: `**kwargs`", 2);
+    rejects("@component\ndef A(label, /):\n    return p(label)\n", "unsupported component parameter: positional-only parameters", 2);
     rejects("@component\ndef A(key):\n    return p(key)\n", "reserved for list rows", 2);
+    rejects("@component\ndef A(*key):\n    return p(\"a\")\n", "reserved for list rows", 2);
     rejects("@component\ndef A(on_click=print):\n    return p(\"a\")\n", "callback prop `on_click` can only default to `None`", 2);
     rejects("@component\ndef A(children=\"x\"):\n    return p(\"a\")\n", "`children` can only default to `None` or `[]`", 2);
 }

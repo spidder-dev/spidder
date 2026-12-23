@@ -245,7 +245,7 @@ def Badge(label: str, tone: str = "slate"):
 
 
 @component
-def Card(title: str, children=None):
+def Card(title: str, *children):
     return div(h2(title), children, className="rounded-xl border p-6")
 
 
@@ -259,18 +259,30 @@ def TaskRow(task: dict, on_delete: Callable[[int], None]):
 ```
 
 ```python
-Card("Tasks", children=[
+Card(
+    "Tasks",
     ul([TaskRow(t, key=t["id"], on_delete=lambda id: set_tasks([x for x in tasks if x["id"] != id]))
         for t in tasks]),
-])
+)
 ```
 
 - **Props stay surgical.** `Badge(f"Count {count}")` passes a getter, not a
   value. When `count` changes, the badge's one text node is rewritten; the
   badge's body does not run again.
-- **`children`** is the parameter that holds elements. The component builds
-  them where it places them, so `children if is_open else None` never builds
-  hidden children, and disposes them when they are hidden again.
+- **`children`** holds elements: a `*` parameter such as `*children` takes
+  the call's extra positional arguments, as in Python, so
+  `Card("Tasks", p("a"), p("b"))` places both; a parameter named `children`
+  takes them as `children=[...]`. The component builds them where it places
+  them, so `children if is_open else None` never builds hidden children, and
+  disposes them when they are hidden again.
+- **Both ways at once.** A component that takes content by position and by
+  `children=`, as `spidder.ui`'s do, declares both:
+  `def Stack(*items, children=None, gap="md")`, placed as
+  `div(items, children)`. `Stack(p("a"), p("b"))` and
+  `Stack(children=[...])` are then both valid Python, for editors too. As in
+  Python, `children=` can't fill a `*children` parameter, and the arguments
+  before it fill the declared parameters first: in `Card(p("a"))`, `p("a")`
+  is the `title`.
 - **Callbacks** are parameters named `on_*` or annotated `Callable`. They take
   a lambda, which can have parameters, or another component's callback
   passed on unchanged.
@@ -2362,7 +2374,7 @@ handlers and its view, constants, helper functions with
 `if`, loops, `try`/`except`, `match`, generators, `*args`/`**kwargs`,
 functions inside functions and changes to their own lists and dicts,
 conditional rendering, keyed lists, dynamic attributes, components with
-props, callbacks and `children`, components imported from other files,
+props, callbacks, `children` and `*children`, components imported from other files,
 state shared across components (`state()` at the top of a file), packages
 with an `__init__.py`, calling
 JavaScript (`@js` functions and `use=` on elements),
