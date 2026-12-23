@@ -171,7 +171,7 @@ impl Statement {
     }
 
     /// The expressions this statement evaluates itself.
-    fn own_exprs<'s>(&'s self, found: &mut Vec<&'s Expr>) {
+    pub(crate) fn own_exprs<'s>(&'s self, found: &mut Vec<&'s Expr>) {
         match self {
             Statement::Assign { value, .. } | Statement::Unpack { value, .. } => found.push(value),
             Statement::If { test, .. } | Statement::While { test, .. } => found.push(test),
