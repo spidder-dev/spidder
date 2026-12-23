@@ -192,6 +192,42 @@ fn by_default_without_a_browser_the_build_says_so_in_one_line_and_goes_on() {
 }
 
 #[test]
+fn a_browser_that_quits_at_once_is_noticed_at_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project("quits", &[("app.py", PAGES), ("browser.sh", "#!/bin/sh\nexit 1\n")]);
+    let program = dir.join("browser.sh");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let program = program.display().to_string();
+
+    // Not waited for until the 60 s limit: one line, and the build goes on.
+    let started = std::time::Instant::now();
+    let output = spidder_with(&dir, &["build", "app.py", "--no-css"], &[("SPIDDER_BROWSER", &program)]);
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{out}{}", String::from_utf8_lossy(&output.stderr));
+    assert!(started.elapsed() < std::time::Duration::from_secs(20), "took {:?}", started.elapsed());
+    let said: Vec<&str> = out.lines().filter(|line| line.contains("pages have no HTML of their own")).collect();
+    assert_eq!(said.len(), 1, "{out}");
+    // Named by the program that was set, not as Chrome.
+    assert!(said[0].contains(&format!("{program} quit before making any page")), "{out}");
+    assert!(!out.contains("Chrome") && !out.contains("took"), "{out}");
+    assert!(!dir.join("dist/about").exists());
+
+    // Asked for, it fails the build.
+    let output = spidder_with(&dir, &["build", "app.py", "--no-css", "--prerender"], &[("SPIDDER_BROWSER", &program)]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("quit before making any page"));
+}
+
+#[test]
+fn a_setting_neither_true_nor_false_is_warned_about() {
+    let dir = project("typo", &[("app.py", PAGES), ("pyproject.toml", "[tool.spidder]\nprerender = \"yes\"\n")]);
+    let output = spidder_with(&dir, &["build", "app.py", "--no-css"], &[("SPIDDER_BROWSER", "/nonexistent/chrome")]);
+    assert!(output.status.success());
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains(r#"warning: prerender = "yes" under [tool.spidder] is neither true nor false"#), "{err}");
+}
+
+#[test]
 fn asked_for_without_a_browser_the_build_fails() {
     let dir = project("required", &[("app.py", PAGES)]);
     let output = spidder_with(&dir, &["build", "app.py", "--no-css", "--prerender"], &[("SPIDDER_BROWSER", "/nonexistent/chrome")]);

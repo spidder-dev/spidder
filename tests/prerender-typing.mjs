@@ -28,10 +28,12 @@ const check = (ok, message) => {
 
 // Each build in a folder of its own, served as a host would serve it. Requests
 // for JavaScript wait until `release()`.
-function serve(entry) {
+function serve(entry, options) {
+  const name = `${entry}${options.length ? " " + options.join(" ") : ""}`;
   const out = mkdtempSync(path.join(tmpdir(), "spidder-typing-"));
-  const built = execFileSync(spidder, ["build", entry, "--no-css", "--out-dir", out], { cwd: fixtures, encoding: "utf8" });
-  check(built.includes("(the HTML of /, made in "), `${entry}: built with the HTML of / (pre-rendered by default)`);
+  const built = execFileSync(spidder, ["build", entry, "--no-css", ...options, "--out-dir", out], { cwd: fixtures, encoding: "utf8" });
+  check(built.includes("(the HTML of /, made in "), `${name}: built with the HTML of / (pre-rendered by default)`);
+  if (options.includes("--split")) check(existsSync(path.join(out, "_pages", "Search.js")), `${name}: the search page is in a file of its own`);
   let waiting = [];
   let held = true;
   const server = createServer((request, response) => {
@@ -68,8 +70,12 @@ const browser = await chromium.launch({
 });
 const text = (page, selector) => page.locator(selector).textContent();
 
-for (const entry of ["search.py", "pages.py"]) {
-  const site = serve(entry);
+// One page; an app with pages, whose HTML has a guard for other paths; and the
+// same app split by page, whose search page's inputs show only once its own
+// file has loaded, after the app is built.
+for (const [entry, options] of [["search.py", []], ["pages.py", []], ["pages.py", ["--split"]]]) {
+  const name = `${entry}${options.length ? " " + options.join(" ") : ""}`;
+  const site = serve(entry, options);
   try {
     // Typed, picked and ticked before the code arrives.
     const page = await browser.newPage();
@@ -78,30 +84,35 @@ for (const entry of ["search.py", "pages.py"]) {
     site.hold();
     await page.goto(site.url, { waitUntil: "commit" });
     await page.waitForSelector("input.query");
-    check((await text(page, ".team-out")) === "team eng", `${entry}: the HTML shows the app's choice before the code loads`);
+    check((await text(page, ".team-out")) === "team eng", `${name}: the HTML shows the app's choice before the code loads`);
     await page.click("input.query");
     await page.keyboard.type("eng");
     await page.selectOption("select.team", "design");
     await page.check("input.remote");
+    // A radio before the one the app picked: picking it unchecks that one.
+    await page.check("input[type=radio][value=small]", { force: true });
     await page.click("input.query");
     await page.keyboard.press("End");
     await page.keyboard.press("ArrowLeft");
-    check((await text(page, ".count")) === "8 people", `${entry}: nothing runs before the code loads`);
+    check((await text(page, ".count")) === "8 people", `${name}: nothing runs before the code loads`);
 
     site.release();
     await page.waitForFunction(() => document.querySelector(".count")?.textContent === "4 people", null, { timeout: 10_000 });
-    check(true, `${entry}: the search typed before the code loaded ran ("eng": 4 people)`);
-    check((await page.inputValue("input.query")) === "eng", `${entry}: the app's input holds what was typed`);
-    check((await text(page, ".team-out")) === "team design", `${entry}: the choice made before the code loaded is the app's`);
-    check((await text(page, ".remote-out")) === "remote only", `${entry}: the tick made before the code loaded is the app's`);
+    check(true, `${name}: the search typed before the code loaded ran ("eng": 4 people)`);
+    check((await page.inputValue("input.query")) === "eng", `${name}: the app's input holds what was typed`);
+    check((await text(page, ".team-out")) === "team design", `${name}: the choice made before the code loaded is the app's`);
+    check((await text(page, ".remote-out")) === "remote only", `${name}: the tick made before the code loaded is the app's`);
+    check((await text(page, ".size-out")) === "size small", `${name}: the radio picked before the code loaded is the app's (${await text(page, ".size-out")})`);
+    check(await page.isChecked("input[type=radio][value=small]") && !(await page.isChecked("input[type=radio][value=medium]")),
+      `${name}: the app's radios show the pick`);
     const focus = await page.evaluate(() => [document.activeElement?.className, document.activeElement?.selectionStart]);
-    check(focus[0] === "query" && focus[1] === 2, `${entry}: the focus and the cursor stay where they were (${focus})`);
+    check(focus[0] === "query" && focus[1] === 2, `${name}: the focus and the cursor stay where they were (${focus})`);
     // Typing goes on in the app's input, from where the cursor was.
     await page.keyboard.type("x");
     await page.waitForFunction(() => document.querySelector("input.query").value === "enxg");
     await page.waitForFunction(() => document.querySelector(".count")?.textContent === "0 people");
-    check(true, `${entry}: typing goes on in the app, at the cursor`);
-    check(errors.length === 0, `${entry}: no errors (${errors.join("; ")})`);
+    check(true, `${name}: typing goes on in the app, at the cursor`);
+    check(errors.length === 0, `${name}: no errors (${errors.join("; ")})`);
     await page.close();
 
     // Not touched: the app keeps its own values, and nothing is sent.
@@ -114,8 +125,9 @@ for (const entry of ["search.py", "pages.py"]) {
     await quiet.click("input.query");
     await quiet.keyboard.type("de");
     await quiet.waitForFunction(() => document.querySelector(".count")?.textContent === "2 people");
-    check((await text(quiet, ".team-out")) === "team eng" && (await text(quiet, ".remote-out")) === "anywhere",
-      `${entry}: inputs not touched keep the app's values`);
+    check((await text(quiet, ".team-out")) === "team eng" && (await text(quiet, ".remote-out")) === "anywhere"
+      && (await text(quiet, ".size-out")) === "size medium",
+      `${name}: inputs not touched keep the app's values`);
     await quiet.close();
   } finally {
     site.close();

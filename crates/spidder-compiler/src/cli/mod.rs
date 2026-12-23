@@ -330,7 +330,15 @@ impl BuildArgs {
         let mut prerender = match setting("prerender").as_deref() {
             Some("true") => build::Prerender::On,
             Some("false") => build::Prerender::Off,
-            _ => build::Prerender::Default,
+            None => build::Prerender::Default,
+            // A typo would otherwise pass as the default, unseen.
+            Some(other) => {
+                eprintln!(
+                    "warning: prerender = {other:?} under [tool.spidder] is neither true nor false, so pages \
+                     are made when a browser is found, as if it were not set"
+                );
+                build::Prerender::Default
+            }
         };
         let mut base = setting("base");
         let mut host = setting("host");

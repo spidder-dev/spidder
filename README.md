@@ -2233,6 +2233,14 @@ and link previews read its text without running any.
 - **To turn it off**, `--no-prerender`, or `prerender = false`.
 - **A build takes longer**: it opens the browser each time, and waits up to
   60 seconds for a slow page. The build's last line says how long it took.
+  A browser that is installed but can't run (in a container missing its
+  libraries, say) is noticed at once, and the build goes on without it.
+- **Every build runs the app.** Code that runs when a page shows, such as
+  `on_mount`, a `fetch` from another site or an analytics call, runs in that
+  browser on each build, and what such a request returned at build time is
+  in the saved HTML until the script loads. Requests to your own `/api`
+  find no backend, so those pages get no HTML of their own (below). If a
+  build must not run the app, use `--no-prerender`.
 
 - **Pages with a param** (`/people/<id>`) have no HTML of their own: there
   is no list of ids to make them for. The host shows them the app's page,

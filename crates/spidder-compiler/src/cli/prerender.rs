@@ -105,24 +105,47 @@ pub fn prerender(
     });
 
     let started = Instant::now();
-    let running = match browser::launch(&browser, &format!("http://{address}/__spidder/prerender")) {
+    let mut running = match browser::launch(&browser, &format!("http://{address}/__spidder/prerender")) {
         Ok(running) => running,
         Err(reason) => return skipped(reason),
     };
     let mut pages: HashMap<String, (String, String, bool)> = HashMap::new();
     let mut seen = 0;
+    let mut take = |made: Made, pages: &mut HashMap<_, _>| {
+        let now = missing.load(Ordering::SeqCst);
+        pages.insert(made.path, (made.html, made.title, now > seen));
+        seen = now;
+    };
+    // A browser that quits (one that cannot run here: a library missing, a
+    // container without what it needs) is noticed at once, rather than
+    // waited for until LIMIT, as `spidder test` does.
+    let mut quit = None;
     while pages.len() < paths.len() {
         let left = LIMIT.saturating_sub(started.elapsed());
-        match received.recv_timeout(left) {
-            Ok(Made { path, html, title }) => {
-                let now = missing.load(Ordering::SeqCst);
-                pages.insert(path, (html, title, now > seen));
-                seen = now;
+        if left.is_zero() {
+            break;
+        }
+        match received.recv_timeout(left.min(Duration::from_millis(100))) {
+            Ok(made) => take(made, &mut pages),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if let Some(status) = running.exited() {
+                    // What it sent before it quit still counts.
+                    while let Ok(made) = received.try_recv() {
+                        take(made, &mut pages);
+                    }
+                    quit = Some(status);
+                    break;
+                }
             }
-            Err(_) => break,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
     drop(running);
+    if let Some(status) = &quit
+        && pages.is_empty()
+    {
+        return skipped(format!("{} quit before making any page ({status})", browser.name));
+    }
 
     let mut written = Vec::new();
     for path in paths {
@@ -143,7 +166,10 @@ pub fn prerender(
                 written.push(format!("{shown} (the HTML of {path}, made in {})", browser.name));
             }
             Some(_) => written.push(format!("{path} showed nothing when built, so it has no HTML of its own")),
-            None => written.push(format!("{path} was not made within {} seconds, so it has no HTML of its own", LIMIT.as_secs())),
+            None => written.push(match &quit {
+                Some(status) => format!("{path} was not made, as {} quit ({status}), so it has no HTML of its own", browser.name),
+                None => format!("{path} was not made within {} seconds, so it has no HTML of its own", LIMIT.as_secs()),
+            }),
         }
     }
     // Making pages opens a browser on each build: say what it cost, and,
@@ -210,8 +236,8 @@ fn take_over(page: &str) -> String {
 /// Until the app's code has loaded, a pre-rendered input takes what a
 /// visitor types, and the app would replace it with its own, empty one.
 /// This keeps what was typed (a value, a tick, a choice: what differs from
-/// the HTML, which the driver gave each input's value), which input had
-/// the focus and where its cursor was. Once the app is built, each is put
+/// the HTML, which the driver gave each input's value; of radios, only the
+/// one picked), which input had the focus and where its cursor was. Once the app is built, each is put
 /// into the app's input that matches it, by `id`, else `name`, else
 /// `aria-label`, else `placeholder`, else by its place among the inputs,
 /// and an `input` event (and `change`, for ticks and choices) is sent, so
@@ -226,7 +252,10 @@ const KEEP_TYPED: &str = r#"
         const kind = (field) => field.tagName + " " + field.type;
         const keys = (field) => ["id", "name", "aria-label", "placeholder"]
           .map((key) => [key, field.getAttribute(key)]).filter(([, value]) => value);
-        const changed = (field) => ticked(field) ? field.checked !== field.defaultChecked
+        // A radio counts once checked: picking one unchecks another, which a
+        // browser sends no event, and an app may take any change as a pick.
+        const changed = (field) => field.type === "radio" ? field.checked && !field.defaultChecked
+          : ticked(field) ? field.checked !== field.defaultChecked
           : field.tagName === "SELECT" ? [...field.options].some((option) => option.selected !== option.defaultSelected)
           : field.value !== field.defaultValue;
         const focused = document.activeElement;
