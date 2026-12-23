@@ -13,6 +13,15 @@ What changed in each release of spidder on
   takes 55.8 ms instead of 60.1 ms (median of 420), and holds 15,000 fewer
   closures. What the page shows and does is unchanged.
 
+### Fixed
+
+- **`VirtualList` scrolls in a `spidder test`** (#277): the built-in
+  `spidder.ui` is spidder-ui 0.11.1, and spidder needs
+  `spidder-ui>=0.11.1`. A test's page has no Tailwind, and `VirtualList`
+  took what makes it scroll from classes, so `scroll(box, 400)` couldn't
+  reach any row below the first screenful. It now puts them in its style,
+  and looks the same.
+
 ## 0.20.6
 
 spidder-ui 0.11.0 built in: `Page`, a whole page that looks finished

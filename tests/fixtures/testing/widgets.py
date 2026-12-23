@@ -5,6 +5,7 @@ from typing import Callable
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
 from spidder import a, fetch, location, nav, navigate, page_title, post, Router
 from spidder import audio, img, video
+from spidder.ui import VirtualList
 
 # Shared state: each test must start with it fresh.
 visits, set_visits = state(0)
@@ -241,6 +242,13 @@ def Jukebox():
         button("Pause" if playing else "Play", on_click=lambda: set_playing(not playing)),
         p(f"{at:.0f} s", className="at"),
     )
+
+
+@component
+def LongList():
+    # 1,000 rows of 40 px in 200 px: spidder.ui's VirtualList builds only
+    # those in view, and scrolls in a test's page, which has no Tailwind.
+    return VirtualList([f"Row {n}" for n in range(1000)], row_height=40, height=200, label="Rows")
 
 
 @component

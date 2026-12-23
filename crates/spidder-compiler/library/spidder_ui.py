@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (af717cc)
+# Generated from https://github.com/spidder-dev/components (19d0d0d)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -3141,25 +3141,24 @@ def VirtualList(
             aria_label=label if label else None,
             tabindex="0",
             on_scroll=set_top,
-            style=f"height: {height}px",
-            className=merge_classes(
-                "relative overflow-y-auto overscroll-contain rounded-2xl " + SURFACE + " " + ACCENT_RING, className
-            ),
+            # What makes it scroll and places its rows is in its style, as its
+            # height is, not in classes: so it scrolls the same without
+            # Tailwind, in a `spidder test` page or an app built --no-css.
+            style=f"height: {height}px; overflow-y: auto; position: relative",
+            className=merge_classes("overscroll-contain rounded-2xl " + SURFACE + " " + ACCENT_RING, className),
             children=[
                 # As tall as every row together, so the scroll bar is the whole list's.
                 div(
                     role="presentation",
-                    style=f"height: {count * row_height}px",
-                    className="relative",
+                    style=f"height: {count * row_height}px; position: relative",
                     children=[
                         div(
                             role="listitem",
                             aria_setsize=count,
                             aria_posinset=entry["at"] + 1,
                             key=entry["id"],
-                            style=f"top: {entry['at'] * row_height}px; height: {row_height}px",
-                            className="absolute inset-x-0 flex items-center overflow-hidden border-b border-zinc-950/[0.06] "
-                            "px-4 text-sm text-zinc-700",
+                            style=f"position: absolute; left: 0; right: 0; top: {entry['at'] * row_height}px; height: {row_height}px",
+                            className="flex items-center overflow-hidden border-b border-zinc-950/[0.06] px-4 text-sm text-zinc-700",
                             children=[row(entry["item"]) or span(str(entry["item"])) if row else span(str(entry["item"]))],
                         )
                         for entry in built
