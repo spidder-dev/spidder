@@ -1911,6 +1911,22 @@ each text file, already compressed as hard as gzip goes, with
 `gzip_static on;`. The hosts `--host` names compress by themselves, so
 there the copies would only add files to upload: it is off by default.
 
+**Small pages hold their files.** A page that stays under 14 KB gzipped with
+`styles.css` and `app.js` written into it, about what a server sends before
+it waits to hear back, gets them inside it: a phone then has the whole app
+after one round trip instead of three. On a phone's network (150 ms away,
+1.6 Mbps, a 4× slower CPU), a 200-row app paints about 300 ms sooner and
+answers its first search about 250 ms sooner. The build says when it does.
+
+- **A bigger page keeps them apart**, as files the browser keeps for the
+  next page and visit. When only the stylesheet fits, only it goes in: it
+  is what holds back the first paint.
+- **The bundle stays apart** with `--split`, with `@js` scripts and with
+  `--source-map`, each a file it names by a path beside it.
+- **To keep them apart anyway**, `--no-inline`, or `inline = false` under
+  `[tool.spidder]`: for a Content Security Policy that refuses inline
+  styles, say. The files are written either way.
+
 ### `spidder deploy`
 
 ```sh

@@ -1,10 +1,10 @@
 // What a visitor types into a pre-rendered page before its code has loaded
 // is kept when the app takes over. `spidder build` pre-renders
 // tests/fixtures/prerender (it does by default, with a browser on the
-// machine), a server serves it holding back the app's JavaScript until the
-// test lets it go, and Chrome types, picks and ticks in the page's HTML
-// first. Once the app is built, it has what was typed: its state too, so its
-// search ran.
+// machine), with --no-inline so its code is a file of its own, a server serves
+// it holding back that JavaScript until the test lets it go, and Chrome types,
+// picks and ticks in the page's HTML first. Once the app is built, it has
+// what was typed: its state too, so its search ran.
 //
 //     node tests/prerender-typing.mjs     (after `cargo build` and `npm ci --prefix tests`)
 
@@ -31,7 +31,7 @@ const check = (ok, message) => {
 function serve(entry, options) {
   const name = `${entry}${options.length ? " " + options.join(" ") : ""}`;
   const out = mkdtempSync(path.join(tmpdir(), "spidder-typing-"));
-  const built = execFileSync(spidder, ["build", entry, "--no-css", ...options, "--out-dir", out], { cwd: fixtures, encoding: "utf8" });
+  const built = execFileSync(spidder, ["build", entry, "--no-css", "--no-inline", ...options, "--out-dir", out], { cwd: fixtures, encoding: "utf8" });
   check(built.includes("(the HTML of /, made in "), `${name}: built with the HTML of / (pre-rendered by default)`);
   if (options.includes("--split")) check(existsSync(path.join(out, "_pages", "Search.js")), `${name}: the search page is in a file of its own`);
   let waiting = [];

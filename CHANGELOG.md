@@ -12,6 +12,16 @@ What changed in each release of spidder on
   allocates less. On a 5,000-row list with the CPU slowed 4×, `mount()`
   takes 55.8 ms instead of 60.1 ms (median of 420), and holds 15,000 fewer
   closures. What the page shows and does is unchanged.
+- **A small page holds its stylesheet and code** (#274). When a page stays
+  under 14 KB gzipped with `styles.css` and the bundle written into it, the
+  build writes them in, so a phone gets the app in one round trip instead
+  of three. On a phone's network (150 ms, 1.6 Mbps, a 4× slower CPU), a
+  200-row app pre-rendered paints at 460 ms instead of 756 ms and answers
+  its first search at 829 ms instead of 1085 ms; without pre-rendering, it
+  shows at 516 ms instead of 843 ms. A bigger page keeps the files apart,
+  or takes only the stylesheet when that alone fits. `--split`, `@js`
+  scripts and `--source-map` keep the bundle apart. `--no-inline`, or
+  `inline = false` under `[tool.spidder]`, keeps both apart.
 
 ## 0.20.6
 

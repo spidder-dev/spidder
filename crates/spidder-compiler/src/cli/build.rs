@@ -43,6 +43,11 @@ pub struct Options<'a> {
     /// default: the hosts `--host` names compress by themselves, and the
     /// copies would only add files to upload.
     pub precompress: bool,
+    /// Write `styles.css` and the bundle into each page that stays small
+    /// with them (see `inline`). On by default; `--no-inline` or
+    /// `inline = false` keeps them apart, as for a strict Content Security
+    /// Policy that refuses inline styles.
+    pub inline: bool,
 }
 
 /// Whether a build writes each page's HTML.
@@ -256,6 +261,49 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
     if options.prerender != Prerender::Off {
         let required = options.prerender == Prerender::On;
         written.extend(super::prerender::prerender(out, base, &project.static_routes(), &page, &head.title, router, required)?);
+    }
+
+    // After pre-rendering, which loads the pages with their files beside
+    // them. Not with --split, whose bundle loads each page's file by a path
+    // beside it, which a page in a folder of its own would not find. For the
+    // same reason the bundle stays apart when it names @js scripts or its
+    // source map; the stylesheet can still go in.
+    if options.inline && !options.split {
+        let code = (project.scripts.is_empty() && !options.source_map).then_some(bundle.as_str());
+        let css = if options.css {
+            Some(std::fs::read_to_string(out.join("styles.css")).map_err(|err| format!("cannot read styles.css: {err}"))?)
+        } else {
+            None
+        };
+        let (mut both, mut styles) = (0, 0);
+        for file in files_under(out).difference(&before) {
+            if file.extension().and_then(|ext| ext.to_str()) != Some("html") {
+                continue;
+            }
+            let path = out.join(file);
+            let page = std::fs::read_to_string(&path).map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+            if let Some((page, what)) = super::inline::inline_page(&page, css.as_deref(), code, from, &stem, &component) {
+                std::fs::write(&path, page).map_err(|err| format!("cannot write {}: {err}", path.display()))?;
+                match what {
+                    super::inline::Inlined::Both => both += 1,
+                    super::inline::Inlined::Styles => styles += 1,
+                }
+            }
+        }
+        let pages = |n: usize| if n == 1 { "1 page".to_string() } else { format!("{n} pages") };
+        let files = if options.css { format!("styles.css and {main_file}") } else { main_file.clone() };
+        if both > 0 {
+            written.push(format!(
+                "{files} written into {}, which stay under 14 KB gzipped, so a phone gets each in one round trip (--no-inline keeps them apart)",
+                pages(both)
+            ));
+        }
+        if styles > 0 {
+            written.push(format!(
+                "styles.css written into {}, which stay under 14 KB gzipped with it but not with {main_file}",
+                pages(styles)
+            ));
+        }
     }
 
     if options.precompress {

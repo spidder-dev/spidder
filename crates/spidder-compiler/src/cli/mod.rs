@@ -23,6 +23,7 @@ mod compress;
 mod deploy;
 mod dev;
 mod head;
+mod inline;
 mod lsp;
 mod new;
 mod prerender;
@@ -53,7 +54,7 @@ const USAGE: &str = "usage:
                                                 address besides localhost
   spidder build [app.py] [--out-dir DIR] [--component NAME] [--no-css]
                 [--base /FOLDER/] [--host HOST] [--source-map] [--split]
-                [--prerender | --no-prerender] [--precompress]
+                [--prerender | --no-prerender] [--precompress] [--no-inline]
                                                 build dist/ for production; --base for
                                                 an app served from a sub-folder, --host
                                                 (github, netlify, vercel, cloudflare,
@@ -67,7 +68,10 @@ const USAGE: &str = "usage:
                                                 --no-prerender skips it;
                                                 --precompress writes a .gz copy
                                                 of each text file, for servers
-                                                that send it (nginx gzip_static)
+                                                that send it (nginx gzip_static);
+                                                a page under 14 KB gzipped holds
+                                                its CSS and code: --no-inline
+                                                keeps them in their own files
   spidder preview [--port N] [--out-dir DIR] [--base /FOLDER/]
                   [--allow-host NAME]
                                                 serve the built folder as a host
@@ -327,6 +331,7 @@ struct BuildArgs {
     split: bool,
     prerender: build::Prerender,
     precompress: bool,
+    inline: bool,
     /// As given, or from `pyproject.toml`: None when neither sets it.
     base: Option<String>,
     host: build::Host,
@@ -341,6 +346,7 @@ impl BuildArgs {
         let mut source_map = false;
         let mut split = setting("split").is_some_and(|value| value == "true");
         let mut precompress = setting("precompress").is_some_and(|value| value == "true");
+        let mut inline = setting("inline").is_none_or(|value| value != "false");
         let mut prerender = match setting("prerender").as_deref() {
             Some("true") => build::Prerender::On,
             Some("false") => build::Prerender::Off,
@@ -381,6 +387,7 @@ impl BuildArgs {
                 "--prerender" => prerender = build::Prerender::On,
                 "--no-prerender" => prerender = build::Prerender::Off,
                 "--precompress" => precompress = true,
+                "--no-inline" => inline = false,
                 other if other.starts_with("--") => {
                     return Err(usage_error(&format!("unknown argument `{other}`")));
                 }
@@ -390,7 +397,7 @@ impl BuildArgs {
         }
         let input = entry_or_default(input)?;
         let host = build::Host::named(host.as_deref().unwrap_or("github")).map_err(|err| usage_error(&err))?;
-        Ok(BuildArgs { input, out_dir, component, css, source_map, split, prerender, precompress, base, host })
+        Ok(BuildArgs { input, out_dir, component, css, source_map, split, prerender, precompress, inline, base, host })
     }
 
     /// Build, printing what was written. The folder the app is served from
@@ -408,6 +415,7 @@ impl BuildArgs {
             split: self.split,
             prerender: self.prerender,
             precompress: self.precompress,
+            inline: self.inline,
         };
         match build::build(&options) {
             Ok(written) => {
