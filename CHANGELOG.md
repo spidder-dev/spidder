@@ -4,7 +4,11 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.20.6
+
+spidder-ui 0.11.0 built in: `Page`, a whole page that looks finished
+with no classes, and components that take their content by position, as
+elements take their children. The examples are in the short form.
 
 ### Changed
 
