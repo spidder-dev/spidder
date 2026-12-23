@@ -74,9 +74,12 @@
     check(text(".size") === "3x2", `an image's on_load gives its own size (${text(".size")})`);
 
     // ---- How far a box is scrolled ------------------------------------------
-    const scrolled = heard($(".scroller"), "scroll");
+    // A browser sends its scroll event as it draws the next frame, and a
+    // headless page under a virtual clock may draw none: the event is sent
+    // here, as the browser would, so the check doesn't wait on a frame.
     $(".scroller").scrollTop = 240;
-    await scrolled;
+    $(".scroller").dispatchEvent(new Event("scroll"));
+    await until(() => text(".down") !== "-1.0");
     // A float, as Python's str() shows one: the state starts at -1.0.
     check(text(".down") === "240.0", `on_scroll gives how far down the box is scrolled (${text(".down")})`);
   } catch (error) {
