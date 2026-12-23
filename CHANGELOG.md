@@ -4,6 +4,17 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- **The README's first example and the app `spidder new` makes use the
+  short form** (#261): children straight in the brackets,
+  `div(h1(...), button(...))`, with `className=` last. The README's
+  counter is 8 lines instead of 15, then shown again with classes. The
+  new app's welcome page and counter look exactly as before; the
+  counter's code it shows is the short form too.
+
 ## 0.20.4
 
 Components take their content by position, as plain elements do:
