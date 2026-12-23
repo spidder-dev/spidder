@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList
 
 
 def money(cents):
@@ -315,6 +315,18 @@ def test_finds_an_audio_with_no_controls():
     fire(song, "timeupdate", current_time=42)
     assert screen.find(css=".at").text == "42 s"
     assert screen.find(text="Pause")
+
+
+def rows(screen: Screen) -> list:
+    return [row.text for row in screen.find_all(role="listitem")]
+
+
+def test_scrolls_a_virtual_list():
+    screen = render(LongList())
+    assert "Row 0" in rows(screen) and "Row 500" not in rows(screen)
+    scroll(screen.find(role="list", name="Rows"), 500 * 40)
+    assert "Row 500" in rows(screen) and "Row 0" not in rows(screen)
+    assert len(rows(screen)) < 20
 
 
 def test_scrolls_a_box():
