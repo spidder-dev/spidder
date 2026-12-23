@@ -953,6 +953,65 @@ def App():
 }
 
 #[test]
+fn classes_in_brackets_come_first() {
+    // `div["..."](...)` is `div(..., className="...")`: the same code, classes on top.
+    let brackets = r#"
+@component
+def App():
+    error, set_error = state(False)
+    return div["flex items-center gap-3"](
+        p("Ada", className="text-sm font-medium"),
+        div["px-2 " + ("bg-red-50" if error else "bg-white")](p("status")),
+        button["rounded px-3"]("Toggle", on_click=lambda: set_error(not error)),
+        ul["divide-y"]([li(n) for n in ["a", "b"]]),
+    )
+"#;
+    let keyword = r#"
+@component
+def App():
+    error, set_error = state(False)
+    return div(
+        p("Ada", className="text-sm font-medium"),
+        div(p("status"), className="px-2 " + ("bg-red-50" if error else "bg-white")),
+        button("Toggle", on_click=lambda: set_error(not error), className="rounded px-3"),
+        ul([li(n) for n in ["a", "b"]], className="divide-y"),
+        className="flex items-center gap-3",
+    )
+"#;
+    assert_eq!(compile(brackets).expect("brackets compile"), compile(keyword).expect("className= compiles"));
+
+    // The checks on classes see them too.
+    let pieces = "@component\ndef App():\n    n, set_n = state(2)\n    return div[f\"gap-{n}\"](p(\"x\"))\n";
+    let warnings = spidder_compiler::lint::warnings(&spidder_compiler::analyse::analyse(pieces).expect("compiles"));
+    assert!(warnings.iter().any(|w| w.message.contains("put together from pieces")), "{:?}", warnings.iter().map(|w| &w.message).collect::<Vec<_>>());
+}
+
+#[test]
+fn classes_in_brackets_are_checked() {
+    let source = "@component\ndef App():\n    return div[\"a\"](p(\"x\"), className=\"b\")\n";
+    rejects(source, "`div[...]` and `className=` both give the classes: keep one", 3);
+    let source = "@component\ndef App():\n    return div[\"a\"](p(\"x\"), class_name=\"b\")\n";
+    rejects(source, "both give the classes", 3);
+    let source = "@component\ndef App():\n    return div[\"flex\", \"gap-3\"](p(\"x\"))\n";
+    rejects(source, "`div[...]` takes the classes as one string", 3);
+    let source = "@component\ndef App():\n    return div[1:2](p(\"x\"))\n";
+    rejects(source, "takes the classes as one string", 3);
+
+    // Brackets on a component, or on their own, say what to write.
+    let source = "@component\ndef Card(title: str, *children, className: str = \"\"):\n    return div(title, children, className=className)\n\n@component\ndef App():\n    return Card[\"p-4\"](\"T\", p(\"a\"))\n";
+    rejects(source, "components take `className=`, not brackets: `Card(..., className=\"p-4\")`", 7);
+    let source = "@component\ndef App():\n    shown = div[\"flex\"]\n    return p(\"a\")\n";
+    rejects(source, "`div[...]` gives the classes; call it with the children", 3);
+
+    // A name the file binds is its own, even an element's: `b` here is a
+    // parameter, so `b[0](...)` is indexing, not classes.
+    let source = "def first(b: list, x):\n    return b[0](x)\n\n@component\ndef App():\n    return p(\"x\")\n";
+    if let Err(err) = compile(source) {
+        assert!(!err.to_string().contains("classes"), "{err}");
+    }
+}
+
+#[test]
 fn positional_and_keyword_only_parameters_bind_like_python() {
     let source = r#"
 @component

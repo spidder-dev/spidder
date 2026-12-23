@@ -163,19 +163,33 @@ component's own: `cell=lambda row, key: Button("Edit") if key == "edit" else Non
 """
 
 
-def _declaration(tag: str) -> Any:
-    """Build an element declaration that refuses to run."""
+class _Element:
+    """An element declaration: `spidderc` compiles calls to it, and Python never runs them.
+    `div("text", className="...")` takes its children first; `div["flex gap-3"](...)` puts
+    the classes first."""
 
-    def element(*children: Any, **props: Any) -> Any:
+    def __init__(self, tag: str) -> None:
+        self.__name__ = tag
+        self.__qualname__ = tag
+        self.__doc__ = (
+            f"The <{tag}> element. Children are positional; `className` styles it, "
+            f'or the classes go first: `{tag}["flex gap-3"](...)`.'
+        )
+
+    def __call__(self, *children: Any, **props: Any) -> Any:
         raise RuntimeError(
-            f"spidder.{tag}() is a compile-time declaration and cannot be called at "
+            f"spidder.{self.__name__}() is a compile-time declaration and cannot be called at "
             "run time. Compile this file with `spidderc` instead of running it."
         )
 
-    element.__name__ = tag
-    element.__qualname__ = tag
-    element.__doc__ = f"The <{tag}> element. Children are positional; `className` styles it."
-    return element
+    def __getitem__(self, classes: Any) -> "_Element":
+        # `div["flex gap-3"]` is still the declaration; calling it raises as above.
+        return self
+
+
+def _declaration(tag: str) -> Any:
+    """Build an element declaration that refuses to run."""
+    return _Element(tag)
 
 
 div = _declaration("div")

@@ -25,6 +25,7 @@ use crate::ir::{
 };
 
 mod builtins;
+mod class_brackets;
 mod classes;
 mod component;
 mod component_call;
@@ -117,6 +118,7 @@ fn analyse_file_partly(source: &str, imported: &[Imported], tests: bool) -> Resu
         CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
     })?;
     let mut suite = parsed.into_suite();
+    class_brackets::rewrite(&mut suite)?;
     partial::rewrite(&mut suite)?;
     Ok(first_pass(source, imported, &suite, tests)?.bodies())
 }

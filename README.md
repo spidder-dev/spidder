@@ -238,6 +238,30 @@ Python's rules apply where JavaScript differs: an empty list is falsy, `==`
 compares lists and dicts by value, `sorted()` orders numbers numerically, and
 values display as Python prints them (`['x']`, `True`, `None`).
 
+## Classes first
+
+For a big container, you can put its classes first: `div["..."](...)`.
+It's the same as `className=`, so the container's layout reads before
+what it holds:
+
+```python
+return div["flex items-center gap-3 rounded-xl border p-4"](
+    Avatar(person["name"], size="sm"),
+    div(
+        p(person["name"], className="text-sm font-medium"),
+        p(person["role"], className="text-xs text-zinc-500"),
+    ),
+    Button("Message", variant="secondary", size="sm"),
+)
+```
+
+- **Use the brackets on a parent that holds several lines of children**,
+  and `className=` everywhere else.
+- **One or the other:** an element with both is an error that says which
+  to keep. The brackets take one string, or an expression giving one:
+  `div["px-2 " + ("bg-red-50" if error else "")](...)`.
+- **Elements only.** Components take `className=`: `Card(..., className="p-4")`.
+
 ## Components and props
 
 A component is a function, and its props are its parameters. Several
@@ -2367,7 +2391,8 @@ boolean attributes expect.
 Pre-alpha, published on PyPI ([CHANGELOG.md](CHANGELOG.md) lists each
 version). The compiler accepts a deliberately
 small subset: components,
-`state`, nested elements, static `className` and attributes, text children,
+`state`, nested elements, `className` and attributes (or the classes first,
+`div["flex gap-3"](...)`), text children,
 f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}` and `[*xs]`), indexing and slices,

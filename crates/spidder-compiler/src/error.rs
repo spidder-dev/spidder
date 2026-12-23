@@ -656,6 +656,27 @@ pub enum ErrorKind {
     DuplicateParam { name: String, hint: &'static str },
 
     #[error(
+        "`{tag}[...]` and `className=` both give the classes: keep one, \
+         `{tag}[\"flex gap-3\"](...)` or `{tag}(..., className=\"flex gap-3\")`"
+    )]
+    ClassesTwice { tag: String },
+
+    #[error(
+        "`{tag}[...]` takes the classes as one string: `{tag}[\"flex gap-3\"](...)`, \
+         or an expression that gives one"
+    )]
+    ClassesNotOneString { tag: String },
+
+    #[error("`{tag}[...]` gives the classes; call it with the children: `{tag}[\"flex gap-3\"](...)`")]
+    ClassesNotCalled { tag: String },
+
+    #[error(
+        "components take `className=`, not brackets: `{name}(..., className=\"p-4\")`. \
+         The brackets are for elements, `div[\"p-4\"](...)`"
+    )]
+    ComponentBrackets { name: String },
+
+    #[error(
         "`*` here: pass the list itself, without `*`. `{call}(..., rows)` \
          places each element of `rows`, in order"
     )]
