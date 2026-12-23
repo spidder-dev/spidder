@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "spidder"
-version = "0.20.6"
+version = "0.20.7"
 description = "Build web UIs in pure Python. Compiled, surgical DOM, no virtual DOM."
 readme = "README.md"
 license = "MIT"
