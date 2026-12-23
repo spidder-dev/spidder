@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.20.5
+
+Classes can go first, in brackets, for a big container whose layout
+should read before what it holds: `div["flex gap-3"](...)`. The README's
+first example and the app `spidder new` makes are in the short form. And
+a pre-rendered page gets the project's title back once its own leaves.
 
 ### Added
 
