@@ -12,8 +12,12 @@
 //!   not an error, so apps built before it keep building.
 //! - **`autoplay=` with sound.** Browsers don't start a video or an audio
 //!   with sound before someone has clicked on the page, so it sits still.
+//! - **A state read after its setter, in one handler.** It gives the new
+//!   value, where a Python name would still hold the one from before: state
+//!   is live, read as it is now. Code that means the old value, such as
+//!   moving the focus by a removed row's index, silently gets the new one.
 
-use crate::ir::{ComponentIR, Expr, ModuleIR, Node};
+use crate::ir::{Action, Arg, Callback, ComponentIR, Definition, Expr, ModuleIR, Node, Statement};
 
 /// One warning, at a byte offset in the source.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,15 +41,24 @@ impl Warning {
 pub fn warnings(module: &ModuleIR) -> Vec<Warning> {
     let mut found = Vec::new();
     for component in &module.components {
-        node(component, &component.root, &mut found);
+        let setters = setters(module, component);
+        for function in &component.functions {
+            let mut late = Late::new(component, &setters, format!("`{}`", function.name), function.at);
+            late.statements(&function.body);
+            found.extend(late.found);
+        }
+        node(component, &setters, &component.root, &mut found);
     }
     found
 }
 
-fn node(component: &ComponentIR, node: &Node, found: &mut Vec<Warning>) {
+fn node(component: &ComponentIR, setters: &[(String, String)], node: &Node, found: &mut Vec<Warning>) {
     match node {
-        Node::Element { at, tag, class_name, attrs, children, .. } => {
+        Node::Element { at, tag, class_name, attrs, children, handlers, .. } => {
             media(component, *at, tag, attrs, found);
+            for handler in handlers {
+                lambda(component, setters, &handler.callback, found);
+            }
             if let Some(class) = class_name
                 && let Some(piece) = assembled(class)
             {
@@ -62,28 +75,242 @@ fn node(component: &ComponentIR, node: &Node, found: &mut Vec<Warning>) {
                 });
             }
             for child in children {
-                self::node(component, child, found);
+                self::node(component, setters, child, found);
             }
         }
         Node::Show { then, otherwise, .. } => {
             for branch in then.iter().chain(otherwise.iter()) {
-                self::node(component, branch, found);
+                self::node(component, setters, branch, found);
             }
         }
-        Node::Each { row, .. } => self::node(component, row, found),
+        Node::Each { row, .. } => self::node(component, setters, row, found),
         Node::Component { args, .. } => {
             for (_, arg) in args {
+                if let Arg::Callback(callback) = arg {
+                    lambda(component, setters, callback, found);
+                }
                 for child in arg.nodes() {
-                    self::node(component, child, found);
+                    self::node(component, setters, child, found);
                 }
             }
         }
         Node::Pick { fallback, .. } => {
             for child in fallback.iter() {
-                self::node(component, child, found);
+                self::node(component, setters, child, found);
             }
         }
         Node::Text(_) | Node::Slot(_) | Node::Router { .. } => {}
+    }
+}
+
+/// Each setter a component can call, with the state it sets: its own, and
+/// the file's shared state.
+fn setters(module: &ModuleIR, component: &ComponentIR) -> Vec<(String, String)> {
+    let own = component.signals.iter().filter(|signal| !signal.setter.is_empty()).map(|signal| (signal.setter.clone(), signal.name.clone()));
+    let shared = module.definitions.iter().filter_map(|definition| match definition {
+        Definition::SharedSetter { name, value } => Some((name.clone(), value.clone())),
+        _ => None,
+    });
+    own.chain(shared).collect()
+}
+
+/// A lambda handler in the view, `lambda: (set_count(count + 1), ...)`.
+fn lambda(component: &ComponentIR, setters: &[(String, String)], callback: &Callback, found: &mut Vec<Warning>) {
+    if let Callback::Lambda { action, at, .. } = callback {
+        let mut late = Late::new(component, setters, "a handler".into(), *at);
+        late.action(action);
+        found.extend(late.found);
+    }
+}
+
+/// A state set, by `setter`, through `via`: the setter itself, or a
+/// function of the component's that calls it.
+#[derive(Clone, PartialEq)]
+struct Set {
+    state: String,
+    setter: String,
+    via: String,
+}
+
+/// Reads of a state after its setter was called, walking one handler in
+/// the order it runs.
+struct Late<'a> {
+    component: &'a ComponentIR,
+    setters: &'a [(String, String)],
+    /// The handler, as the warning names it.
+    who: String,
+    /// Where the statement being walked is.
+    at: u32,
+    /// The states whose setter may have been called by now: each with its
+    /// setter, and what the handler called that called it.
+    set: Vec<Set>,
+    warned: Vec<String>,
+    found: Vec<Warning>,
+    /// The component's functions being followed, so recursion stops.
+    calls: Vec<String>,
+}
+
+impl<'a> Late<'a> {
+    fn new(component: &'a ComponentIR, setters: &'a [(String, String)], who: String, at: u32) -> Self {
+        Late { component, setters, who, at, set: Vec::new(), warned: Vec::new(), found: Vec::new(), calls: Vec::new() }
+    }
+
+    fn statements(&mut self, statements: &[Statement]) {
+        for statement in statements {
+            self.statement(statement);
+        }
+    }
+
+    fn statement(&mut self, statement: &Statement) {
+        match statement {
+            Statement::Mark(at) | Statement::At(at) => self.at = *at,
+            Statement::Action(action) => self.action(action),
+            // A function defined here reads when it is called.
+            Statement::Function { .. } => {}
+            Statement::If { test, then, otherwise } => {
+                self.read(test);
+                self.branches(|late| late.statements(then), |late| late.statements(otherwise));
+            }
+            // A loop's body runs again after what it set: walked twice.
+            Statement::For { source, body, otherwise, .. } => {
+                self.read(source);
+                self.statements(body);
+                self.statements(body);
+                self.statements(otherwise);
+            }
+            // An `except` mostly runs for what failed before the setters
+            // after it, so it starts from what was set before the `try`.
+            Statement::Try { body, handlers, finally, otherwise, .. } => {
+                let before = self.set.clone();
+                self.statements(body);
+                self.statements(otherwise);
+                for handler in handlers {
+                    let after = std::mem::replace(&mut self.set, before.clone());
+                    self.statements(&handler.body);
+                    for set in after {
+                        if !self.set.iter().any(|known| known.state == set.state) {
+                            self.set.push(set);
+                        }
+                    }
+                }
+                self.statements(finally);
+            }
+            Statement::While { test, body, otherwise, .. } => {
+                self.read(test);
+                self.statements(body);
+                self.read(test);
+                self.statements(body);
+                self.statements(otherwise);
+            }
+            _ => {
+                let mut exprs = Vec::new();
+                statement.own_exprs(&mut exprs);
+                for expr in exprs {
+                    self.read(expr);
+                }
+                for block in statement.blocks() {
+                    self.statements(block);
+                }
+            }
+        }
+    }
+
+    fn action(&mut self, action: &Action) {
+        match action {
+            Action::Set { setter, arg } => {
+                self.read(arg);
+                if let Some((_, state)) = self.setters.iter().find(|(name, _)| name == setter)
+                    && !self.set.iter().any(|set| &set.state == state)
+                {
+                    self.set.push(Set { state: state.clone(), setter: setter.clone(), via: setter.clone() });
+                }
+            }
+            Action::Sequence(actions) => {
+                for action in actions {
+                    self.action(action);
+                }
+            }
+            Action::If { test, then, otherwise } => {
+                self.read(test);
+                self.branches(|late| late.action(then), |late| {
+                    if let Some(otherwise) = otherwise {
+                        late.action(otherwise);
+                    }
+                });
+            }
+            Action::Call { callback, args } => {
+                for arg in args {
+                    self.read(arg);
+                }
+                self.follow(callback);
+            }
+            other => {
+                for expr in other.exprs() {
+                    self.read(expr);
+                }
+            }
+        }
+    }
+
+    /// One of two branches runs: each starts from what was set before, and
+    /// after them, what either set may have been.
+    fn branches(&mut self, then: impl FnOnce(&mut Self), otherwise: impl FnOnce(&mut Self)) {
+        let before = self.set.clone();
+        then(self);
+        let after_then = std::mem::replace(&mut self.set, before);
+        otherwise(self);
+        for set in after_then {
+            if !self.set.iter().any(|known| known.state == set.state) {
+                self.set.push(set);
+            }
+        }
+    }
+
+    fn read(&mut self, expr: &Expr) {
+        if let Expr::SignalRead(name) = expr
+            && !self.warned.contains(name)
+            && let Some(Set { state, setter, via }) = self.set.iter().find(|set| &set.state == name)
+        {
+            let called = if via == setter { format!("`{setter}`") } else { format!("`{via}`, which calls `{setter}`") };
+            self.found.push(Warning {
+                at: self.at,
+                code: "read-after-set",
+                message: format!(
+                    "{} in `{}` reads `{state}` after calling {called}, so it gets the new value: a state is \
+                     read as it is now, not as it was when the handler started. If it means the value from \
+                     before, keep that first: `was = {state}`, before calling `{via}`",
+                    self.who, self.component.name
+                ),
+            });
+            self.warned.push(name.clone());
+        }
+        for child in expr.children() {
+            self.read(child);
+        }
+        // Its arguments are worked out first, then it runs.
+        if let Expr::Own { name, .. } = expr {
+            self.follow(name);
+        }
+    }
+
+    /// A call of one of the component's functions: what it sets, it may
+    /// have set by the time it returns.
+    fn follow(&mut self, name: &str) {
+        if self.calls.iter().any(|call| call == name) {
+            return;
+        }
+        let Some(function) = self.component.functions.iter().find(|function| function.name == name) else {
+            return;
+        };
+        let mut inner = Late::new(self.component, self.setters, String::new(), function.at);
+        inner.calls = self.calls.clone();
+        inner.calls.push(name.to_string());
+        inner.statements(&function.body);
+        for set in inner.set {
+            if !self.set.iter().any(|known| known.state == set.state) {
+                self.set.push(Set { via: name.to_string(), ..set });
+            }
+        }
     }
 }
 
@@ -258,6 +485,81 @@ mod tests {
         assert!(codes(r#"video(src=src, autoplay=playing, muted=playing)"#).is_empty());
         assert!(codes(r#"video(src=src, autoplay=False)"#).is_empty());
         assert!(codes(r#"video(src=src, controls=True)"#).is_empty());
+    }
+
+    /// The read-after-set warnings for a component with `body` before its
+    /// view, each as `line: message`.
+    fn late(body: &str) -> Vec<String> {
+        let source = format!(
+            "@component\ndef App():\n    count, set_count = state(0)\n    note, set_note = state(\"\")\n    rows, set_rows = state([1, 2])\n{body}\n    return div(p(note), button(\"Go\", on_click=go))\n"
+        );
+        let module = analyse(&source).unwrap_or_else(|err| panic!("{err:?}\n{source}"));
+        warnings(&module)
+            .into_iter()
+            .filter(|w| w.code == "read-after-set")
+            .map(|w| w.report(&source, "app.py").trim_start_matches("warning: app.py:").to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_state_read_after_its_setter_is_reported() {
+        let found = late("    def go():\n        set_count(count + 1)\n        set_note(f\"count is {count}\")\n");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with("8: `go` in `App` reads `count` after calling `set_count`, so it gets the new value"),
+            "{found:?}"
+        );
+        assert!(found[0].ends_with("keep that first: `was = count`, before calling `set_count`"), "{found:?}");
+        // Once per state, however often it is read.
+        assert_eq!(late("    def go():\n        set_count(1)\n        set_note(str(count))\n        set_note(str(count))\n").len(), 1);
+    }
+
+    #[test]
+    fn a_read_before_the_setter_is_fine() {
+        assert!(late("    def go():\n        was = count\n        set_count(count + 1)\n        set_note(f\"was {was}\")\n").is_empty());
+        // The setter's own argument is worked out before it sets.
+        assert!(late("    def go():\n        set_count(count + 1)\n").is_empty());
+        // Another state's setter changes nothing about `count`.
+        assert!(late("    def go():\n        set_note(\"x\")\n        set_note(str(count))\n").is_empty());
+    }
+
+    #[test]
+    fn only_a_branch_that_set_it_counts() {
+        assert!(late("    def go():\n        if count > 1:\n            set_count(0)\n        else:\n            set_note(str(count))\n").is_empty());
+        // After the `if`, either branch may have run.
+        let found = late("    def go():\n        if count > 1:\n            set_count(0)\n        set_note(str(count))\n");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("9: "), "{found:?}");
+    }
+
+    #[test]
+    fn a_loop_reads_what_its_last_turn_set() {
+        let found = late("    def go():\n        for x in [1, 2]:\n            set_rows(rows + [x])\n");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("reads `rows` after calling `set_rows`"), "{found:?}");
+    }
+
+    #[test]
+    fn an_except_runs_for_what_failed_before_the_setter() {
+        let body = "    def go():\n        try:\n            n = int(note)\n            set_note(\"\")\n            set_count(n)\n        except ValueError:\n            set_note(f\"{note} isn't a number\")\n";
+        assert!(late(body).is_empty(), "{:?}", late(body));
+    }
+
+    #[test]
+    fn a_function_that_sets_it_counts_where_it_is_called() {
+        let found = late("    def clear():\n        set_rows([])\n\n    def go():\n        clear()\n        set_note(str(len(rows)))\n");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("`go` in `App` reads `rows` after calling `clear`, which calls `set_rows`"), "{found:?}");
+        assert!(found[0].ends_with("before calling `clear`"), "{found:?}");
+    }
+
+    #[test]
+    fn a_lambda_handler_is_walked_too() {
+        let source = "@component\ndef App():\n    count, set_count = state(0)\n    note, set_note = state(\"\")\n    return button(\"Go\", on_click=lambda: (set_count(count + 1), set_note(str(count))))\n";
+        let module = analyse(source).expect("analyses");
+        let found: Vec<String> = warnings(&module).into_iter().map(|w| w.report(source, "app.py")).collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("warning: app.py:5: a handler in `App` reads `count` after calling `set_count`"), "{found:?}");
     }
 
     #[test]

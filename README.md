@@ -379,7 +379,21 @@ form(on_submit=add, children=[input(value=text, on_input=set_text), button("Add"
 
 It is plain Python, as a [helper](#everyday-python) is, that may also call
 setters, callback props, request functions, `navigate` and `focus`, and the
-component's other functions. It reads what is current when it runs.
+component's other functions. It reads what is current when it runs, and
+that includes its own changes: after `set_count(count + 1)`, `count` is
+already the new value, where a Python name would still hold the old one.
+When it needs the value from before, it keeps it first:
+
+```python
+def remove(index):
+    was = rows                                 # before the change
+    set_rows(rows[:index] + rows[index + 1:])
+    focus(f"row-{min(index, len(was) - 2)}")   # `rows` here is already shorter
+```
+
+`spidder check`, `spidder dev` and the editor warn when a handler reads a
+state after calling its setter, or a function of the component's that
+calls it.
 
 ### Ids and keyboard focus
 
