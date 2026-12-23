@@ -60,6 +60,9 @@ jobs:
       # What a visitor types into a pre-rendered page before its code loads
       # is in the app once it does.
       - run: node tests/prerender-typing.mjs
+      # A pre-rendered page named by its page_title() puts back the
+      # project's title, not its own, when that title leaves.
+      - run: node tests/prerender-titles.mjs
       # Each state() keeps its value when spidder dev reloads after a save.
       - run: node tests/keep-state.mjs
       # Code quoted in docs/ is the real output; a change to the output
