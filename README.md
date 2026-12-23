@@ -1370,7 +1370,8 @@ div(
   upload progress; without it, requests use `fetch` as before.
 - **`preview(file)`** gives an address an `img` can show the file from
   before it is sent. It is freed when the file shown changes and when the
-  component leaves the page.
+  component leaves the page. It takes one file: `preview(files)`, with the
+  whole list `on_change` gives, is an error when the app compiles.
 - **`upload.cancel()`** stops the request still out (`on_click=upload.cancel`
   works too): `uploading` goes back to False and progress to 0, with no
   error, and `then=` doesn't run. Any of the four can be cancelled.
