@@ -598,7 +598,9 @@ when what it reads changes; the view reads the latest. The body still runs
 once, and the rules that keep it a description of the page stay:
 
 - State is changed in handlers, never in the body: `count += 1` there is an
-  error that says to call `set_count`.
+  error that says to call `set_count`. In a handler it is an error too: as
+  in Python, it makes `count` a new local name, which can't be read before
+  it is set.
 - A name the view reads must be set on every path through a block: give it
   a value before the block.
 - A function that changes state is called from a handler, not the view.
