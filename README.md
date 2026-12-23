@@ -70,6 +70,7 @@ spidder dev                    # http://127.0.0.1:8000, live reload
 spidder check                  # every error and warning, without building
 spidder test                   # the tests in tests/, in a browser on this machine
 spidder build                  # dist/: index.html, one bundle, Tailwind CSS
+spidder preview                # http://127.0.0.1:8080: dist/ as visitors get it, compressed
 spidder deploy                 # build, then put it online (GitHub Pages by default)
 ```
 
@@ -1805,6 +1806,40 @@ GitHub Pages serves `404.html` with the status 404: people see the right
 page, but a search engine sees a missing one. `spidder dev` serves an app
 with pages at every path, always from the root.
 
+### `spidder preview`
+
+```sh
+spidder build
+spidder preview                         # http://127.0.0.1:8080
+```
+
+serves the built folder the way a host serves it, so what you try on your
+machine is what a visitor gets, and the browser's network tab shows the
+sizes they download:
+
+- **Compressed.** Text files (HTML, JavaScript, CSS, JSON, SVG) go out
+  gzipped to a browser that accepts it, as GitHub Pages, Netlify, Vercel and
+  Cloudflare send them. A plain file server such as `python3 -m http.server`
+  sends them as they are, often three to ten times larger, so a build looks
+  slower there than it is.
+- **At the app's folder.** An app built with `--base /docs/` (or `base`
+  under `[tool.spidder]`) is served at `/docs/`.
+- **Every path.** A page's own HTML (`about/index.html` for `/about`) where
+  the build wrote one, and otherwise the app's page, for its `Router` to
+  show the path, as the host rules a build writes do.
+
+It serves `dist/` as the last build left it, so build again after a
+change; `spidder dev` is what serves your source with live reload.
+`--out-dir` names another folder, `--port` another port, and
+`--allow-host` a forwarded address to answer besides localhost.
+
+**Hosting it yourself?** A server you run must compress too. nginx does
+with `gzip on;`, or, with `spidder build --precompress` (or `precompress =
+true` under `[tool.spidder]`), sends the `.gz` copy the build wrote beside
+each text file, already compressed as hard as gzip goes, with
+`gzip_static on;`. The hosts `--host` names compress by themselves, so
+there the copies would only add files to upload: it is off by default.
+
 ### `spidder deploy`
 
 ```sh
@@ -2413,7 +2448,7 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 591 Rust tests
+cargo test                                        # 605 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 ./tests/run-browser.sh                            # 1863 checks in Chrome, both builds, and the lines below
 ./tests/run-browser.sh firefox                    # the same 1863 in Firefox (and `webkit`: Safari's engine)
@@ -2436,7 +2471,7 @@ cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload
 cargo run --bin spidder -- explain examples/tasks.py   # print its wires
 cargo run --bin spidder -- examples/dashboard.py --release   # three files, one bundle
 cargo run --bin spidder -- dev examples/gallery.py    # the component library
-python3 -m http.server -d dist                    # then open localhost:8000
+cargo run --bin spidder -- preview                # serve a built dist/ compressed, at localhost:8080
 tools/sync-components.sh                          # a new copy of spidder.ui from spidder-dev/components
 python3 tools/sync-doc-snippets.py docs/CONCEPTS.md --check  # docs quote the real output
 npm ci --prefix bench && node bench/build.mjs && node bench/run.mjs   # benchmarks: bench/README.md

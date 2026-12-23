@@ -7,6 +7,7 @@
 //! ├── styles.css     Tailwind's CSS for exactly the classes the app uses
 //! ├── _pages/        with --split, each page's own file: _pages/About.js
 //! ├── about/         each page's HTML, made in a browser: about/index.html
+//! ├── app.js.gz      with --precompress, a gzipped copy of each text file
 //! └── ...            everything in public/, copied as it is
 //! ```
 
@@ -37,6 +38,11 @@ pub struct Options<'a> {
     /// Whether to write each page's HTML, made in a browser, so it shows
     /// before the JavaScript loads (see `prerender`).
     pub prerender: Prerender,
+    /// Write a gzipped copy beside each text file (`app.js.gz`), for servers
+    /// that send such copies as they are (nginx's `gzip_static`). Off by
+    /// default: the hosts `--host` names compress by themselves, and the
+    /// copies would only add files to upload.
+    pub precompress: bool,
 }
 
 /// Whether a build writes each page's HTML.
@@ -119,10 +125,7 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
 
     let mut written = Vec::new();
     let main_file = format!("{stem}.js");
-    let sized = |name: &str, code: &str| match gzipped_size(code) {
-        Some(gzipped) => format!("{name} ({} KB, {} KB gzipped)", kb(code.len()), kb(gzipped)),
-        None => format!("{name} ({} KB)", kb(code.len())),
-    };
+    let sized = |name: &str, code: &str| format!("{name} ({} KB, {} KB gzipped)", kb(code.len()), kb(gzipped_size(code)));
     // With --split, the bundle and each page's file, with their maps.
     let split = if options.split {
         if options.source_map {
@@ -253,6 +256,29 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
     if options.prerender != Prerender::Off {
         let required = options.prerender == Prerender::On;
         written.extend(super::prerender::prerender(out, base, &project.static_routes(), &page, &head.title, router, required)?);
+    }
+
+    if options.precompress {
+        let mut copies = 0;
+        for file in files_under(out).difference(&before) {
+            let path = out.join(file);
+            if !super::compress::is_text(&path) {
+                continue;
+            }
+            let bytes = std::fs::read(&path).map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+            let packed = super::compress::gzip(&bytes);
+            // A copy that saves nothing is not worth a file.
+            if bytes.len() < super::compress::SMALLEST || packed.len() >= bytes.len() {
+                continue;
+            }
+            let copy = PathBuf::from(format!("{}.gz", path.display()));
+            std::fs::write(&copy, packed).map_err(|err| format!("cannot write {}: {err}", copy.display()))?;
+            copies += 1;
+        }
+        written.push(format!(
+            "{copies} .gz cop{} beside the files they compress (--precompress), for servers that send them as they are",
+            if copies == 1 { "y" } else { "ies" }
+        ));
     }
 
     let made: Vec<PathBuf> = files_under(out).difference(&before).cloned().collect();
@@ -391,14 +417,7 @@ fn kb(bytes: usize) -> String {
     format!("{:.1}", bytes as f64 / 1024.0)
 }
 
-/// The size after gzip: what a server would send. `None` when the system has
-/// no `gzip` to measure with.
-fn gzipped_size(text: &str) -> Option<usize> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let mut child =
-        Command::new("gzip").arg("-9c").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
-    child.stdin.take()?.write_all(text.as_bytes()).ok()?;
-    let output = child.wait_with_output().ok()?;
-    output.status.success().then_some(output.stdout.len())
+/// The size after gzip: what a server would send.
+fn gzipped_size(text: &str) -> usize {
+    super::compress::gzip(text.as_bytes()).len()
 }
