@@ -77,130 +77,96 @@ from components.counter import Counter
 COUNTER_CODE = """@component
 def Counter():
     count, set_count = state(0)
-    return div(children=[
+    return div(
         p(f"{count}"),
         button(
             "Click me",
             on_click=lambda: set_count(count + 1),
         ),
-    ])"""
+    )"""
 
 
 @component
 def Link(title: str, text: str, href: str):
     return a(
+        h2(
+            title,
+            span("→", className="text-lg leading-none text-[#E40C1C] transition group-hover:translate-x-1"),
+            className="flex items-center gap-2 font-semibold text-[#F4F4F5]",
+        ),
+        p(text, className="mt-1 text-sm leading-relaxed text-zinc-400"),
         href=href,
         target="_blank",
         rel="noreferrer",
         className="group rounded-xl border border-white/10 bg-white/[0.03] p-5 transition "
         "hover:border-[#E40C1C]/70 hover:bg-white/[0.06]",
-        children=[
-            h2(
-                className="flex items-center gap-2 font-semibold text-[#F4F4F5]",
-                children=[
-                    title,
-                    span("→", className="text-lg leading-none text-[#E40C1C] transition group-hover:translate-x-1"),
-                ],
-            ),
-            p(text, className="mt-1 text-sm leading-relaxed text-zinc-400"),
-        ],
     )
 
 
 @component
 def App():
     return main(
+        div(
+            img(src="/spidder-logo.svg", alt="spidder", className="h-14 w-auto"),
+            div(
+                span(
+                    "Written in Python",
+                    className="rounded-full border border-[#E40C1C]/40 bg-[#E40C1C]/10 px-3 py-1 "
+                    "text-xs font-medium text-red-300",
+                ),
+                h1("Your spidder app is live", className="text-3xl font-bold tracking-tight sm:text-5xl"),
+                p(
+                    "Edit ",
+                    code("app.py", className="rounded bg-white/10 px-1.5 py-0.5 text-[#F4F4F5]"),
+                    " and save. The page updates by itself.",
+                    className="max-w-xl text-lg text-zinc-400",
+                ),
+                className="flex flex-col items-center gap-4 text-center",
+            ),
+            div(
+                div(
+                    div(
+                        span(className="size-2.5 rounded-full bg-white/15"),
+                        span(className="size-2.5 rounded-full bg-white/15"),
+                        span(className="size-2.5 rounded-full bg-white/15"),
+                        span("components/counter.py", className="ml-2 font-mono text-xs text-zinc-400"),
+                        className="flex items-center gap-1.5 border-b border-white/10 px-4 py-3",
+                    ),
+                    pre(COUNTER_CODE, className="overflow-x-auto p-5 font-mono text-[13px] leading-relaxed text-zinc-300"),
+                    className="min-w-0 border-b border-white/10 bg-black/40 sm:border-r sm:border-b-0",
+                ),
+                div(
+                    span("Running", className="text-xs font-medium tracking-widest text-zinc-500 uppercase"),
+                    Counter(),
+                    className="flex flex-col items-center justify-center gap-2 p-8",
+                ),
+                className="grid w-full grid-cols-1 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] "
+                "shadow-2xl shadow-[#E40C1C]/10 sm:grid-cols-[3fr_2fr]",
+            ),
+            div(
+                Link("Learn", "The course, one chapter at a time.", "https://spidder.in/docs/learn"),
+                Link("Components", "Buttons, dialogs, tables and more.", "https://spidder.in/components"),
+                Link("Practice", "Small apps to build, with tasks to try.", "https://spidder.in/docs/learn/practice"),
+                Link("Discord", "Ask questions and show what you build.", "https://discord.gg/Gth6aVUfzR"),
+                className="grid w-full gap-4 sm:grid-cols-2",
+            ),
+            div(
+                p(
+                    "The counter has tests, in tests/test_counter.py: ",
+                    code("spidder test", className="text-zinc-300"),
+                    " runs them.",
+                ),
+                p(
+                    "Ready to ship? ",
+                    code("spidder build", className="text-zinc-300"),
+                    " writes a static site to dist/.",
+                ),
+                className="flex flex-col gap-2 text-center text-sm text-zinc-500",
+            ),
+            className="mx-auto flex max-w-3xl flex-col items-center gap-12",
+        ),
         className="min-h-screen bg-[#0B0B0D] "
         "bg-[radial-gradient(ellipse_at_top,rgba(228,12,28,0.22),transparent_60%)] px-6 py-16 text-[#F4F4F5]",
-        children=[
-            div(
-                className="mx-auto flex max-w-3xl flex-col items-center gap-12",
-                children=[
-                    img(src="/spidder-logo.svg", alt="spidder", className="h-14 w-auto"),
-                    div(
-                        className="flex flex-col items-center gap-4 text-center",
-                        children=[
-                            span(
-                                "Written in Python",
-                                className="rounded-full border border-[#E40C1C]/40 bg-[#E40C1C]/10 px-3 py-1 "
-                                "text-xs font-medium text-red-300",
-                            ),
-                            h1("Your spidder app is live", className="text-3xl font-bold tracking-tight sm:text-5xl"),
-                            p(
-                                className="max-w-xl text-lg text-zinc-400",
-                                children=[
-                                    "Edit ",
-                                    code("app.py", className="rounded bg-white/10 px-1.5 py-0.5 text-[#F4F4F5]"),
-                                    " and save. The page updates by itself.",
-                                ],
-                            ),
-                        ],
-                    ),
-                    div(
-                        className="grid w-full grid-cols-1 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] "
-                        "shadow-2xl shadow-[#E40C1C]/10 sm:grid-cols-[3fr_2fr]",
-                        children=[
-                            div(
-                                className="min-w-0 border-b border-white/10 bg-black/40 sm:border-r sm:border-b-0",
-                                children=[
-                                    div(
-                                        className="flex items-center gap-1.5 border-b border-white/10 px-4 py-3",
-                                        children=[
-                                            span(className="size-2.5 rounded-full bg-white/15"),
-                                            span(className="size-2.5 rounded-full bg-white/15"),
-                                            span(className="size-2.5 rounded-full bg-white/15"),
-                                            span(
-                                                "components/counter.py",
-                                                className="ml-2 font-mono text-xs text-zinc-400",
-                                            ),
-                                        ],
-                                    ),
-                                    pre(
-                                        COUNTER_CODE,
-                                        className="overflow-x-auto p-5 font-mono text-[13px] leading-relaxed text-zinc-300",
-                                    ),
-                                ],
-                            ),
-                            div(
-                                className="flex flex-col items-center justify-center gap-2 p-8",
-                                children=[
-                                    span("Running", className="text-xs font-medium tracking-widest text-zinc-500 uppercase"),
-                                    Counter(),
-                                ],
-                            ),
-                        ],
-                    ),
-                    div(
-                        className="grid w-full gap-4 sm:grid-cols-2",
-                        children=[
-                            Link("Learn", "The course, one chapter at a time.", "https://spidder.in/docs/learn"),
-                            Link("Components", "Buttons, dialogs, tables and more.", "https://spidder.in/components"),
-                            Link("Practice", "Small apps to build, with tasks to try.", "https://spidder.in/docs/learn/practice"),
-                            Link("Discord", "Ask questions and show what you build.", "https://discord.gg/Gth6aVUfzR"),
-                        ],
-                    ),
-                    div(
-                        className="flex flex-col gap-2 text-center text-sm text-zinc-500",
-                        children=[
-                            p(
-                                children=[
-                                    "The counter has tests, in tests/test_counter.py: ",
-                                    code("spidder test", className="text-zinc-300"),
-                                    " runs them.",
-                                ],
-                            ),
-                            p(
-                                children=[
-                                    "Ready to ship? ",
-                                    code("spidder build", className="text-zinc-300"),
-                                    " writes a static site to dist/.",
-                                ],
-                            ),
-                        ],
-                    ),
-                ],
-            ),
-        ],
     )
 "#;
 
@@ -211,16 +177,14 @@ const COUNTER: &str = r#"from spidder import button, component, div, p, state
 def Counter():
     count, set_count = state(0)
     return div(
+        p(f"{count}", className="text-6xl font-bold tabular-nums text-[#F4F4F5]"),
+        button(
+            "Click me",
+            on_click=lambda: set_count(count + 1),
+            className="rounded-lg bg-[#F4F4F5] px-5 py-2.5 text-sm font-semibold text-[#0B0B0D] "
+            "transition hover:bg-white active:scale-95",
+        ),
         className="flex flex-col items-center gap-5",
-        children=[
-            p(f"{count}", className="text-6xl font-bold tabular-nums text-[#F4F4F5]"),
-            button(
-                "Click me",
-                on_click=lambda: set_count(count + 1),
-                className="rounded-lg bg-[#F4F4F5] px-5 py-2.5 text-sm font-semibold text-[#0B0B0D] "
-                "transition hover:bg-white active:scale-95",
-            ),
-        ],
     )
 "#;
 

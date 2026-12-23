@@ -43,17 +43,25 @@ from spidder import component, state, div, h1, button
 @component
 def Counter():
     count, set_count = state(0)
-
     return div(
+        h1(f"Clicks: {count}"),
+        button("Increment", on_click=lambda: set_count(count + 1)),
+    )
+```
+
+An element takes its children straight in the brackets. To style it, add
+Tailwind classes last, after the children, as Python puts keywords after
+the rest:
+
+```python
+    return div(
+        h1(f"Clicks: {count}", className="text-4xl font-bold"),
+        button(
+            "Increment",
+            on_click=lambda: set_count(count + 1),
+            className="rounded bg-blue-600 px-4 py-2 text-white",
+        ),
         className="flex flex-col items-center gap-4",
-        children=[
-            h1(f"Clicks: {count}", className="text-4xl font-bold"),
-            button(
-                "Increment",
-                className="rounded bg-blue-600 px-4 py-2 text-white",
-                on_click=lambda: set_count(count + 1),
-            ),
-        ],
     )
 ```
 
