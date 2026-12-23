@@ -2212,32 +2212,48 @@ same way.
   `spidder new` writes a `title` from the folder's name.
 - **Without `description`**, none is written, rather than an empty one: a
   search engine then picks text from the page.
-- **A page's own title**, from `page_title()`, shows once the app runs. With
-  `--prerender` (below), it is also written into that page's HTML.
+- **A page's own title**, from `page_title()`, shows once the app runs. When
+  pages are pre-rendered (below), it is also written into that page's HTML.
 - They are text in quotes, as TOML writes it: `title = "Say \"hi\""`.
   Anything else is an error that says so.
 
 ## Ready-made HTML for public pages
 
-```sh
-spidder build --prerender
-```
+`spidder build` (and `spidder deploy`, which builds) writes each page's HTML
+as well: `about/index.html` for `/about`, and `index.html` for `/`. A browser
+on your machine (Chrome, Chromium, Edge or Firefox, as `spidder test` finds
+one; nothing is downloaded) opens the built app at each path, waits until
+nothing on the page has changed for a moment, and saves what it shows. A
+visitor then sees the page before the JavaScript loads, and search engines
+and link previews read its text without running any.
 
-writes each page's HTML as well: `about/index.html` for `/about`, and
-`index.html` for `/`. A browser on your machine (Chrome, Chromium, Edge or
-Firefox, as `spidder test` finds one; nothing is downloaded) opens the
-built app at each path, waits until nothing on the page has changed for a
-moment, and saves what it shows. A visitor then sees the page before the
-JavaScript loads, and search engines and link previews read its text
-without running any. `prerender = true` under `[tool.spidder]` makes it
-the default.
+- **Without a browser**, the build says so in one line and goes on without
+  the pages' HTML, as builds did before. To have a build fail instead, ask
+  for it: `--prerender`, or `prerender = true` under `[tool.spidder]`.
+- **To turn it off**, `--no-prerender`, or `prerender = false`.
+- **A build takes longer**: it opens the browser each time, and waits up to
+  60 seconds for a slow page. The build's last line says how long it took.
+  A browser that is installed but can't run (in a container missing its
+  libraries, say) is noticed at once, and the build goes on without it.
+- **Every build runs the app.** Code that runs when a page shows, such as
+  `on_mount`, a `fetch` from another site or an analytics call, runs in that
+  browser on each build, and what such a request returned at build time is
+  in the saved HTML until the script loads. Requests to your own `/api`
+  find no backend, so those pages get no HTML of their own (below). If a
+  build must not run the app, use `--no-prerender`.
 
 - **Pages with a param** (`/people/<id>`) have no HTML of their own: there
   is no list of ids to make them for. The host shows them the app's page,
   as before, and a small script stops the home page's HTML showing there.
 - **It is not hydration.** When the script loads, the app is built again in
   place of the HTML, in one step, so nothing flickers. Until then, links
-  work as plain links, but buttons and inputs do nothing.
+  work as plain links, and buttons do nothing.
+- **What a visitor types before then is kept.** Inputs in the HTML take
+  what is typed, picked or ticked; when the app is built, each goes into the
+  app's matching input (by `id`, then `name`, `aria-label` or
+  `placeholder`, then by its place), as if typed there: the input's
+  `on_input` (and `on_change`, for ticks and choices) runs, so a search
+  typed early runs. The focus and the cursor stay where they were.
 - **What the browser shows at build time is what is saved**, once nothing
   has changed for 300 ms (or after 5 seconds). There is no backend while it
   builds, so a page that asks your own `/api/...` for data gets no HTML of

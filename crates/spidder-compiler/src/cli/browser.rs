@@ -37,11 +37,23 @@ pub fn find(wanted: Option<&str>) -> Result<Browser, String> {
         let program = PathBuf::from(program);
         let file = program.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
         let engine = if file.contains("firefox") { Engine::Firefox } else { Engine::Chromium };
-        let name = if engine == Engine::Firefox { "Firefox" } else { "Chrome" };
+        // Named for what it is where that shows, else by its path: a
+        // message about it then names the program that was set.
+        let name = if engine == Engine::Firefox {
+            "Firefox".to_string()
+        } else if file.contains("chromium") {
+            "Chromium".to_string()
+        } else if file.contains("chrome") {
+            "Chrome".to_string()
+        } else if file.contains("edge") {
+            "Edge".to_string()
+        } else {
+            program.display().to_string()
+        };
         if !program.is_file() {
             return Err(format!("SPIDDER_BROWSER names {}, which is not a file", program.display()));
         }
-        return Ok(Browser { name: name.to_string(), program, engine });
+        return Ok(Browser { name, program, engine });
     }
     let names: Vec<&str> = match wanted {
         Some(wanted) if NAMES.contains(&wanted) => vec![wanted],
@@ -61,8 +73,8 @@ pub fn find(wanted: Option<&str>) -> Result<Browser, String> {
             "{} is not installed, or not where it installs itself. Set SPIDDER_BROWSER to its program",
             shown(wanted)
         ),
-        None => "spidder test runs in a browser on this machine, and found none: install Chrome, Chromium, \
-                 Edge or Firefox, or set SPIDDER_BROWSER to a browser's program"
+        None => "no browser found on this machine: install Chrome, Chromium, Edge or Firefox, or set \
+                 SPIDDER_BROWSER to a browser's program"
             .to_string(),
     })
 }

@@ -50,16 +50,18 @@ const USAGE: &str = "usage:
                                                 address besides localhost
   spidder build [app.py] [--out-dir DIR] [--component NAME] [--no-css]
                 [--base /FOLDER/] [--host HOST] [--source-map] [--split]
-                [--prerender]
+                [--prerender | --no-prerender]
                                                 build dist/ for production; --base for
                                                 an app served from a sub-folder, --host
                                                 (github, netlify, vercel, cloudflare,
                                                 surge) for an app with pages,
                                                 --source-map to map errors to Python,
                                                 --split to load each page's code
-                                                the first time it shows, and
-                                                --prerender to write each page's
-                                                HTML (made in a browser)
+                                                the first time it shows; each
+                                                page's HTML is made in a browser
+                                                when one is found: --prerender
+                                                fails the build without one,
+                                                --no-prerender skips it
   spidder deploy [app.py] [--host HOST] [--dry-run] [--remote NAME]
                  [--branch NAME] [--project NAME] [--domain NAME]
                  [and the options of build]
@@ -311,7 +313,7 @@ struct BuildArgs {
     css: bool,
     source_map: bool,
     split: bool,
-    prerender: bool,
+    prerender: build::Prerender,
     /// As given, or from `pyproject.toml`: None when neither sets it.
     base: Option<String>,
     host: build::Host,
@@ -325,7 +327,19 @@ impl BuildArgs {
         let mut css = true;
         let mut source_map = false;
         let mut split = setting("split").is_some_and(|value| value == "true");
-        let mut prerender = setting("prerender").is_some_and(|value| value == "true");
+        let mut prerender = match setting("prerender").as_deref() {
+            Some("true") => build::Prerender::On,
+            Some("false") => build::Prerender::Off,
+            None => build::Prerender::Default,
+            // A typo would otherwise pass as the default, unseen.
+            Some(other) => {
+                eprintln!(
+                    "warning: prerender = {other:?} under [tool.spidder] is neither true nor false, so pages \
+                     are made when a browser is found, as if it were not set"
+                );
+                build::Prerender::Default
+            }
+        };
         let mut base = setting("base");
         let mut host = setting("host");
         let mut args = args.iter();
@@ -350,7 +364,8 @@ impl BuildArgs {
                 "--no-css" => css = false,
                 "--source-map" => source_map = true,
                 "--split" => split = true,
-                "--prerender" => prerender = true,
+                "--prerender" => prerender = build::Prerender::On,
+                "--no-prerender" => prerender = build::Prerender::Off,
                 other if other.starts_with("--") => {
                     return Err(usage_error(&format!("unknown argument `{other}`")));
                 }

@@ -95,7 +95,7 @@ node tests/stdlib.mjs || status=1
 # Source maps: errors in a development build and a release bundle point
 # at the Python lines.
 echo "== tests/source-maps.mjs"
-./target/debug/spidder build tests/fixtures/logic.py --out-dir dist/mapped --no-css --source-map >/dev/null || status=1
+./target/debug/spidder build tests/fixtures/logic.py --out-dir dist/mapped --no-css --no-prerender --source-map >/dev/null || status=1
 node --enable-source-maps tests/source-maps.mjs || status=1
 # merge_classes, in the source and the minified release runtime.
 echo "== tests/class-merge.mjs"

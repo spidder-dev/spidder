@@ -9,9 +9,14 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+/// Builds make each page's HTML when they find a browser; these tests are
+/// about the rest of a build (tests/prerender.rs is about that), so they
+/// name one that isn't there, and every build goes on without it.
+const NO_BROWSER: &str = "/nonexistent/browser";
+
 fn spidder(dir: &Path, args: &[&str], tailwind: Option<&Path>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_spidder"));
-    command.args(args).current_dir(dir).env_remove("SPIDDER_TAILWIND");
+    command.args(args).current_dir(dir).env_remove("SPIDDER_TAILWIND").env("SPIDDER_BROWSER", NO_BROWSER);
     if let Some(tailwind) = tailwind {
         command.env("SPIDDER_TAILWIND", tailwind);
     }
@@ -464,7 +469,7 @@ fn a_list_edited_by_hand_cannot_reach_outside_the_folder() {
 /// Run `spidder` with a git identity, and `bin` first on PATH.
 fn deploy(dir: &Path, args: &[&str], bin: Option<&Path>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_spidder"));
-    command.args(args).current_dir(dir).env_remove("SPIDDER_TAILWIND");
+    command.args(args).current_dir(dir).env_remove("SPIDDER_TAILWIND").env("SPIDDER_BROWSER", NO_BROWSER);
     for (key, value) in [("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@example.com"), ("GIT_COMMITTER_NAME", "t"), ("GIT_COMMITTER_EMAIL", "t@example.com")] {
         command.env(key, value);
     }
@@ -566,7 +571,13 @@ fn deploy_runs_each_hosts_own_tool() {
     assert!(text(&dry.stdout).contains("Would run: netlify deploy --dir dist --prod"), "{}", text(&dry.stdout));
     // A tool that is not installed: how to get it.
     let mut command = Command::new(env!("CARGO_BIN_EXE_spidder"));
-    let missing = command.args(["deploy", "--no-css", "--host", "netlify"]).current_dir(&app).env("PATH", "/nowhere").output().unwrap();
+    let missing = command
+        .args(["deploy", "--no-css", "--host", "netlify"])
+        .current_dir(&app)
+        .env("PATH", "/nowhere")
+        .env("SPIDDER_BROWSER", NO_BROWSER)
+        .output()
+        .unwrap();
     assert!(!missing.status.success());
     assert!(text(&missing.stderr).contains("`netlify` is not installed. Install it with `npm install -g netlify-cli`"), "{}", text(&missing.stderr));
 }
