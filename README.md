@@ -50,17 +50,18 @@ def Counter():
 ```
 
 An element takes its children straight in the brackets. To style it, add
-Tailwind classes: first, in square brackets after its name, so a
-container's layout reads before what it holds, or last, as `className=`:
+Tailwind classes last, after the children, as Python puts keywords after
+the rest:
 
 ```python
-    return div["flex flex-col items-center gap-4"](
+    return div(
         h1(f"Clicks: {count}", className="text-4xl font-bold"),
         button(
             "Increment",
             on_click=lambda: set_count(count + 1),
             className="rounded bg-blue-600 px-4 py-2 text-white",
         ),
+        className="flex flex-col items-center gap-4",
     )
 ```
 
@@ -236,6 +237,30 @@ order stay put, so the DOM work is minimal, measured on 1,000 rows:
 Python's rules apply where JavaScript differs: an empty list is falsy, `==`
 compares lists and dicts by value, `sorted()` orders numbers numerically, and
 values display as Python prints them (`['x']`, `True`, `None`).
+
+## Classes first
+
+For a big container, you can put its classes first: `div["..."](...)`.
+It's the same as `className=`, so the container's layout reads before
+what it holds:
+
+```python
+return div["flex items-center gap-3 rounded-xl border p-4"](
+    Avatar(person["name"], size="sm"),
+    div(
+        p(person["name"], className="text-sm font-medium"),
+        p(person["role"], className="text-xs text-zinc-500"),
+    ),
+    Button("Message", variant="secondary", size="sm"),
+)
+```
+
+- **Use the brackets on a parent that holds several lines of children**,
+  and `className=` everywhere else.
+- **One or the other:** an element with both is an error that says which
+  to keep. The brackets take one string, or an expression giving one:
+  `div["px-2 " + ("bg-red-50" if error else "")](...)`.
+- **Elements only.** Components take `className=`: `Card(..., className="p-4")`.
 
 ## Components and props
 
