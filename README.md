@@ -1468,10 +1468,11 @@ protects against, and what stays your app's job, is in
 ```python
 from spidder.ui import Button, Card, TextField
 
-Card("Profile", children=[
+Card(
+    "Profile",
     TextField(name, on_input=lambda v: set_name(v), label="Name"),
     Button("Save", on_click=lambda: set_saved(True)),
-])
+)
 ```
 
 `spidder.ui` ships with the compiler:
@@ -1479,7 +1480,7 @@ Card("Profile", children=[
 | For | Components |
 |---|---|
 | Actions and labels | `Button` (with `icon=`, `loading=`), `Badge`, `Avatar`, `Icon` |
-| Layout | `Card`, `Stack`, `Tabs`, `Accordion` |
+| Layout | `Page` (a whole page that looks finished with no classes: the title, a readable column, even spacing), `Card`, `Stack`, `Tabs`, `Accordion` |
 | Form input | `TextField`, `Textarea`, `Checkbox`, `RadioGroup`, `Switch`, `Slider`, `Select`, `Combobox` (type to find an option), `DatePicker` (a calendar) |
 | Feedback | `Alert`, `Toast` (closes itself), `Spinner` (a ring, or bouncing dots), `Progress`, `Skeleton` |
 | Overlays | `Dialog` (modal), `Drawer` (a panel from the edge of the screen, with `DrawerFooter`), `Menu` (a button that opens a list of actions), `Tooltip` |
@@ -1488,11 +1489,11 @@ Card("Profile", children=[
 
 ```python
 users, loading, error, reload = fetch("/api/users")
-AsyncView(loading, error, on_retry=reload, children=ul([li(u["name"], key=u["id"]) for u in users]))
+AsyncView(loading, error, ul([li(u["name"], key=u["id"]) for u in users or []]), on_retry=reload)
 
-Table([{"key": "name", "label": "Name"}, {"key": "age", "label": "Age", "align": "right"}], users)
+Table([{"key": "name", "label": "Name"}, {"key": "age", "label": "Age", "align": "right"}], users or [])
 
-Dialog("Delete project?", on_close=lambda: set_asking(False), children=[...]) if asking else None
+Dialog("Delete project?", lambda: set_asking(False), p("It goes for everyone."), Button("Delete", on_click=delete)) if asking else None
 ```
 
 The dialog, drawer, menu, combobox and date picker do the work that is
