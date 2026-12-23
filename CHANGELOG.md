@@ -4,6 +4,15 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Fixed
+
+- **`scroll()` fails on a box that can't scroll** (#276), rather than doing
+  nothing and letting the test go on. A test's page has no Tailwind, so a box
+  whose `overflow-y-auto` is only a class shows all it holds and doesn't
+  scroll there: the error says to put `overflow-y: auto` in its `style=`.
+
 ## 0.20.6
 
 spidder-ui 0.11.0 built in: `Page`, a whole page that looks finished

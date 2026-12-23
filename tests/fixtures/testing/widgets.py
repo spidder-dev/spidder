@@ -244,6 +244,13 @@ def Jukebox():
 
 
 @component
+def ClassScroller():
+    # The same box, its overflow set by a class only: a test's page has no
+    # Tailwind, so it shows all 1,000 px and doesn't scroll.
+    return div(div(style="height: 1000px"), className="tall overflow-y-auto", style="height: 100px")
+
+
+@component
 def Scroller():
     # A box 100 px tall holding 1,000 px: on_scroll says how far down it is,
     # and how many times it was heard.

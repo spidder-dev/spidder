@@ -248,7 +248,10 @@ def scroll(element: Element, top: float) -> None:
     with the wheel or its scroll bar, so its ``on_scroll`` hears it: ``scroll(box, 400)``.
 
     Past the bottom, it stops there, as a browser does. An element whose
-    content fits in it has nothing to scroll, and fails the test."""
+    content fits in it has nothing to scroll, and fails the test, as does one
+    that shows what spills out of it: a test's page has no Tailwind, so give
+    the box ``overflow-y: auto`` in ``style=``, not ``overflow-y-auto`` in
+    ``className``."""
     raise _declaration_only("scroll")
 
 
