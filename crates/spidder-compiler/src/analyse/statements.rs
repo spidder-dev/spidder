@@ -680,7 +680,13 @@ impl<'a> Analyser<'a> {
         }
         // A JavaScript function, called for what it does; in a test, the test
         // runtime: `click(button)`, or `screen.find(...)` to say it is there.
-        if self.js_of(call).is_some() || self.is_testing_call(line) {
+        if let Some(function) = self.js_of(call) {
+            // Its result is dropped, so it needs no return type.
+            let value = self.js_call(call, function)?;
+            testing::check_waits(&value)?;
+            return Ok(Statement::Call(self.guarded(value, body, flow)));
+        }
+        if self.is_testing_call(line) {
             return Ok(Statement::Call(self.value(line, body, flow)?));
         }
         // `check(order)` or `bump()`: a helper, or a function defined inside

@@ -243,6 +243,15 @@ def submit(element: Element) -> None:
     raise _declaration_only("submit")
 
 
+def scroll(element: Element, top: float) -> None:
+    """Scroll an element that scrolls to ``top`` pixels down, as a person would
+    with the wheel or its scroll bar, so its ``on_scroll`` hears it: ``scroll(box, 400)``.
+
+    Past the bottom, it stops there, as a browser does. An element whose
+    content fits in it has nothing to scroll, and fails the test."""
+    raise _declaration_only("scroll")
+
+
 def fire(element: Element, event: str, *, current_time: float = None, duration: Optional[float] = None,
          volume: float = None, muted: bool = None, playback_rate: float = None,
          width: int = None, height: int = None) -> None:
@@ -274,6 +283,7 @@ __all__ = [
     "press",
     "pick",
     "submit",
+    "scroll",
     "fire",
     "mock_fetch",
     "calls",

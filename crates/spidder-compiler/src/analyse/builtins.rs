@@ -83,7 +83,7 @@ impl<'a> Analyser<'a> {
                 .then(|| Ok(Expr::Call { function: runtime.to_string(), args }));
         }
         let function = self.definition(id)?;
-        if !matches!(function.defines, Defines::Function(_) | Defines::Js(_)) {
+        if !matches!(function.defines, Defines::Function(_) | Defines::Js(..)) {
             return None;
         }
         let positional = function.params.iter().take_while(|param| !param.keyword_only).count();
@@ -94,7 +94,7 @@ impl<'a> Analyser<'a> {
             )));
         }
         let mut given: Vec<Option<Expr>> = args.into_iter().map(Some).collect();
-        if matches!(function.defines, Defines::Js(_)) {
+        if matches!(function.defines, Defines::Js(..)) {
             given.extend(function.params.iter().skip(2).map(|param| param.default.clone()));
         }
         Some(Ok(Expr::Helper { name: id.to_string(), args: given }))
@@ -141,7 +141,7 @@ impl<'a> Analyser<'a> {
                 }
                 let function = self.definition(id)?;
                 match function.defines {
-                    Defines::Function(_) | Defines::Js(_) => {}
+                    Defines::Function(_) | Defines::Js(..) => {}
                     _ => return None,
                 }
                 // A helper that waits for the page is called with `await`,
@@ -165,7 +165,7 @@ impl<'a> Analyser<'a> {
                     )));
                 }
                 let mut args = vec![Some(item)];
-                if matches!(function.defines, Defines::Js(_)) {
+                if matches!(function.defines, Defines::Js(..)) {
                     // JavaScript cannot see Python's defaults: pass them.
                     args.extend(function.params.iter().skip(1).map(|param| param.default.clone()));
                 }

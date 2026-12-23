@@ -484,9 +484,15 @@ impl<'a> Analyser<'a> {
         if !params.posonlyargs.is_empty() || !params.kwonlyargs.is_empty() || params.vararg.is_some() || params.kwarg.is_some() {
             return Err(wrong());
         }
-        let PyExpr::Call(_) = lambda.body.as_ref() else { return Err(wrong()) };
+        let PyExpr::Call(call) = lambda.body.as_ref() else { return Err(wrong()) };
         let param = param.parameter.name.to_string();
-        let body = self.with_local(&param, LocalKind::Value).expr(&lambda.body)?;
+        let scope = self.with_local(&param, LocalKind::Value);
+        // What a `use=` call returns is spidder's, a function it calls to
+        // clean up, so an `@js` function needs no return type here.
+        let body = match scope.js_of(call) {
+            Some(function) => scope.js_call(call, function)?,
+            None => scope.expr(&lambda.body)?,
+        };
         Ok(Use { param, body, at: offset.to_u32() })
     }
 }

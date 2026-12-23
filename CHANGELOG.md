@@ -8,6 +8,15 @@ What changed in each release of spidder on
 
 ### Added
 
+- **`on_scroll` gives how far the element is scrolled**, in pixels (its
+  `scrollTop`), as `on_timeupdate` gives a video's time: a list that shows
+  only the rows in view works out which those are from it. It gave
+  nothing before.
+- **`scroll(box, 400)` in `spidder.testing`** scrolls an element that
+  scrolls, as a person would, so a test can check what its `on_scroll`
+  does. Past the bottom it stops there, as a browser does; an element with
+  nothing to scroll fails the test, saying so.
+
 - **`spidder preview`** serves the built folder the way a host serves it:
   text files gzipped to a browser that accepts it, the app at its `--base`
   folder, a page's own HTML at its path and the app's page at any other.

@@ -159,7 +159,7 @@ impl<'a> Analyser<'a> {
             },
             // A JavaScript function's `->` annotation says what it returns.
             Expr::Helper { name, .. } if self.local(name).is_none() => match self.definition(name) {
-                Some(Signature { defines: Defines::Js(kind), .. }) => *kind,
+                Some(Signature { defines: Defines::Js(kind, _), .. }) => *kind,
                 _ => Kind::Unknown,
             },
             // `has` gives a bool, `find_all` a list; what `find` gives is not

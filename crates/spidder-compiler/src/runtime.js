@@ -1684,6 +1684,15 @@ export function value(event) {
 }
 
 /**
+ * What an `on_scroll` handler gets: how far down the element is scrolled,
+ * in pixels (its `scrollTop`). A list that shows only the rows in view, say,
+ * works out which those are from it.
+ */
+export function scrolled(event) {
+  return event.currentTarget.scrollTop;
+}
+
+/**
  * An `@js` function, callable as Python calls it: a JavaScript class is
  * made with `new`, as calling a class makes an object in Python (Chart.js's
  * `Chart`, say). Anything else is itself, so a call costs nothing more.

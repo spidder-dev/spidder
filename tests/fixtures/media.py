@@ -1,4 +1,4 @@
-"""Values from media and image events, for tests/browser/media.html."""
+"""Values from media, image and scroll events, for tests/browser/media.html."""
 
 from spidder import audio, component, div, img, p, source, state, video
 
@@ -12,6 +12,7 @@ def Media():
     problem, set_problem = state("")
     errors, set_errors = state(0)
     size, set_size = state({"width": 0, "height": 0})
+    down, set_down = state(-1.0)
 
     def failed(message: str):
         set_problem(message)
@@ -36,11 +37,19 @@ def Media():
                 on_error=failed,
             ),
             img(src="/api/image.png", alt="", className="pic", on_load=set_size),
+            # A box that scrolls: its on_scroll gives how far down it is.
+            div(
+                div(style="height: 1000px"),
+                className="scroller",
+                style="height: 100px; overflow-y: auto",
+                on_scroll=set_down,
+            ),
             p(str(length), className="length"),
             p(str(at), className="at"),
             p(str(level), className="level"),
             p(str(speed), className="speed"),
             p(f"{errors}: {problem}", className="problem"),
             p(f"{size['width']}x{size['height']}", className="size"),
+            p(str(down), className="down"),
         ]
     )

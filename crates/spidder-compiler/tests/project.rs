@@ -377,14 +377,14 @@ fn js_files_are_copied_with_the_files_they_import() {
 #[test]
 fn js_files_that_are_missing_or_outside_the_app_are_errors() {
     let missing = folder("js-missing", &[
-        ("app.py", "@js(\"./nope.js\")\ndef f(): ...\n\n@component\ndef App():\n    return p(f())\n"),
+        ("app.py", "@js(\"./nope.js\")\ndef f() -> int: ...\n\n@component\ndef App():\n    return p(f())\n"),
     ]);
     let report = load(&missing, "app.py").err().expect("rejects");
     assert!(report.contains("`./nope.js` cannot be read") && report.contains("does not exist"), "{report}");
     assert!(report.contains("app.py:1:"), "{report}");
 
     let outside = folder("js-outside", &[
-        ("app/app.py", "@js(\"../shared.js\")\ndef f(): ...\n\n@component\ndef App():\n    return p(f())\n"),
+        ("app/app.py", "@js(\"../shared.js\")\ndef f() -> int: ...\n\n@component\ndef App():\n    return p(f())\n"),
         ("shared.js", "export const f = () => 1;\n"),
     ]);
     let report = load(&outside, "app/app.py").err().expect("rejects");
@@ -392,7 +392,7 @@ fn js_files_that_are_missing_or_outside_the_app_are_errors() {
 
     let broken = folder("js-broken-import", &[
         ("a.js", "import { b } from \"./b.js\";\nexport const f = b;\n"),
-        ("app.py", "@js(\"./a.js\")\ndef f(): ...\n\n@component\ndef App():\n    return p(f())\n"),
+        ("app.py", "@js(\"./a.js\")\ndef f() -> int: ...\n\n@component\ndef App():\n    return p(f())\n"),
     ]);
     let report = load(&broken, "app.py").err().expect("rejects");
     assert!(report.contains("imports") && report.contains("b.js") && report.contains("does not exist"), "{report}");
