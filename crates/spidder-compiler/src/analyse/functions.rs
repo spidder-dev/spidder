@@ -28,7 +28,13 @@ impl<'a> Analyser<'a> {
         {
             return None;
         }
-        self.definition(id).filter(|signature| matches!(signature.defines, Defines::Js(_)))
+        self.definition(id).filter(|signature| matches!(signature.defines, Defines::Js(..)))
+    }
+
+    /// `format_date(ts)`: a call to a JavaScript function declared with `@js`.
+    pub(super) fn js_call(&self, call: &ast::ExprCall, function: &Signature) -> Result<Expr, CompileError> {
+        let args = self.js_args(call, function)?.into_iter().map(Some).collect();
+        Ok(Expr::Helper { name: function.name.clone(), args })
     }
 
     /// A JavaScript call's arguments, in parameter order, checked like a

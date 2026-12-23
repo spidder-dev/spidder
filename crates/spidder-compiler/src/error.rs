@@ -246,6 +246,13 @@ pub enum ErrorKind {
     JsFile { module: String, problem: String },
 
     #[error(
+        "`{name}` doesn't say what it returns, so its result can't be used: what JavaScript \
+         returns may be nothing Python can read (a Promise shows as `{{}}`). Add the return type \
+         it has (`-> bool`, `-> str`), or call it on a line of its own"
+    )]
+    JsResultUnknown { name: String },
+
+    #[error(
         "`use=` takes a lambda of one name, the element, that calls JavaScript: \
          `use=lambda el: draw_chart(el, points)`"
     )]

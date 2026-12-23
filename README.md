@@ -1645,6 +1645,10 @@ def Sales(points: list):
   `on_mount`, or a helper's own lines. Calls are checked against the
   parameters you wrote, and a default written in Python is passed along.
   `-> str` (or `list`, `dict`, ...) tells the compiler what comes back.
+  Without it, the result can't be used (`ok = copy_text(...)` is an error),
+  since JavaScript may return what Python can't read, such as a Promise; a
+  call on a line of its own, in a lambda of a handler or `on_mount`, or in
+  `use=` needs none.
 - **JavaScript can set state:** pass it a setter, `locate(set_place)`, and
   it can call it whenever its answer is ready.
 - **What you write in JavaScript:** nothing, for a library that exports a

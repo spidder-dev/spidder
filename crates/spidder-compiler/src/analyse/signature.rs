@@ -35,8 +35,9 @@ pub(super) enum Defines {
     /// `set_cart`, which sets it.
     SharedSetter,
     /// A JavaScript function declared with `@js`, returning this kind
-    /// (from its `->` annotation).
-    Js(Kind),
+    /// (from its `->` annotation), and whether it has one: without it, what
+    /// JavaScript returns is nothing Python can use.
+    Js(Kind, bool),
     /// A `@dataclass`: its fields are the signature's params.
     Record,
     /// Any other class: a plain class, whose `__init__`'s parameters are the

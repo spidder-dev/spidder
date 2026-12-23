@@ -363,7 +363,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 // `-> list` says what it returns, so `+` and `if` on its
                 // result follow Python without asking at run time.
                 let kind = func.returns.as_deref().map_or(Kind::Unknown, annotation_kind);
-                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Js(kind), class: None }])
+                let says = func.returns.is_some();
+                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Js(kind, says), class: None }])
             }
             Top::Shared { name, setter, call, at } => {
                 if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
