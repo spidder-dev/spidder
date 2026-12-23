@@ -151,7 +151,7 @@ A change writes along its wires and **nothing re-runs**. You can print them:
 $ spidder explain examples/counter.py
 Counter (line 5)
   count  state, line 6
-    → text in <h1>                             line 11
+    → text in <h1>                             line 9
 
 1 component · 1 live value · 1 wire
 3 elements and 1 text node are built once and never written again.
@@ -163,7 +163,7 @@ text node and its own effect, while the static `"Increment"` label gets neither.
 `spidder explain --json` prints the same as one line of JSON, for editors:
 
 ```json
-{"version":1,"file":"examples/counter.py","components":[{"name":"Counter","line":5,"column":5,"values":[{"name":"count","kind":"state","detail":null,"line":6,"column":5,"handler_reads":1,"wires":[{"target":"text in <h1>","line":11,"column":13,"context":null}]}],"static_elements":3,"static_texts":1}],"totals":{"components":1,"values":1,"wires":1,"static_elements":3,"static_texts":1}}
+{"version":1,"file":"examples/counter.py","components":[{"name":"Counter","line":5,"column":5,"values":[{"name":"count","kind":"state","detail":null,"line":6,"column":5,"handler_reads":1,"wires":[{"target":"text in <h1>","line":9,"column":9,"context":null}]}],"static_elements":3,"static_texts":1}],"totals":{"components":1,"values":1,"wires":1,"static_elements":3,"static_texts":1}}
 ```
 
 Each live value has a `kind` (`state`, `prop`, `fetched`, `sent`,
