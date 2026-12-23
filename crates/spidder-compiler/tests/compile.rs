@@ -1949,6 +1949,32 @@ def Cart(rate: float = 0.2):
 }
 
 #[test]
+fn a_state_changed_with_op_equals_in_a_handler_says_to_call_its_setter() {
+    let handler = |lines: &str| {
+        format!(
+            "@component\ndef C():\n    step, set_step = state(0)\n    users, loading, error = fetch(\"/api/users\")\n    def go():\n{lines}\n    return button(f\"{{step}}\", on_click=go)\n"
+        )
+    };
+    rejects(
+        &handler("        step += 1\n        set_step(step)"),
+        "`step += 1` makes `step` a new local name of this function, which Python can't read before it is set, \
+         so it would fail with UnboundLocalError when it runs. `step` is state: to change it, call its setter, \
+         `set_step(step + 1)`",
+        6,
+    );
+    rejects(&handler("        step = step * 2\n        set_step(step)"), "`step = ...` makes `step` a new local name", 6);
+    rejects(&handler("        users += [1]"), "`users` is set by its request: give this local a name of its own", 6);
+    // A local of its own, or one of the state's name set before it is read, is fine.
+    compile(&handler("        n = 0\n        n += 1\n        set_step(step + n)")).expect("a plain local");
+    compile(&handler("        step = 5\n        step += 1\n        set_step(step)")).expect("set before it is read");
+    compile(&handler("        total = 0\n        for step in range(3):\n            total += step\n        set_step(total)"))
+        .expect("a loop's variable");
+    // Shared state, whose setter is a name of its own.
+    let shared = "cart, set_cart = state([])\n\n@component\ndef C():\n    def add():\n        cart += [1]\n    return button(\"Add\", on_click=add)\n";
+    rejects(shared, "`cart` is shared state: to change it, call its setter, `set_cart(cart + ...)`", 6);
+}
+
+#[test]
 fn computed_values_have_kinds() {
     // A computed list is a list: its truthiness and `==` follow Python.
     let source = "@component\ndef C():\n    xs, set_xs = state([1])\n    evens = [x for x in xs if x % 2 == 0]\n    return p(\"some\" if evens else \"none\")\n";

@@ -542,6 +542,12 @@ pub enum ErrorKind {
     StateSetInBody { name: String, setter: String },
 
     #[error(
+        "`{written}` makes `{name}` a new local name of this function, which Python can't \
+         read before it is set, so it would fail with UnboundLocalError when it runs. {fix}"
+    )]
+    StateMadeLocal { name: String, written: String, fix: String },
+
+    #[error(
         "this block sets nothing the component reads afterwards: a component's \
          body works out values, so set a name the view can use"
     )]
