@@ -4,34 +4,45 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.20.2
+
+Pages pre-rendered by default, keeping what a visitor types before the
+code loads; `spidder preview`, to try a build as a host serves it;
+`on_scroll` that gives the scroll position, for lists that build only
+the rows in view (spidder-ui's coming `VirtualList`); and two new checks
+for state in handlers.
 
 ### Added
 
-- **`on_scroll` gives how far the element is scrolled**, in pixels (its
-  `scrollTop`), as `on_timeupdate` gives a video's time: a list that shows
-  only the rows in view works out which those are from it. It gave
+- **`spidder preview`** (#240) serves the built folder the way a host
+  serves it: text files gzipped to a browser that accepts it, the app at
+  its `--base` folder, a page's own HTML at its path and the app's page at
+  any other. A plain file server such as `python3 -m http.server` sends
+  files as they are, often several times larger, so a build looked slower
+  there than on a host. It answers `Range` requests as hosts do (#241), so
+  a video can be seeked. The README's tip to use one is gone.
+- **`spidder build --precompress`** (#240), or `precompress = true`,
+  writes a gzipped copy beside each text file (`app.js.gz`), for a server
+  that sends such copies as they are, such as nginx with `gzip_static on`.
+  Off by default: the hosts `--host` names compress by themselves.
+- **`on_scroll` gives how far the element is scrolled** (#245), in pixels
+  (its `scrollTop`), as `on_timeupdate` gives a video's time: a list that
+  shows only the rows in view works out which those are from it. It gave
   nothing before.
-- **`scroll(box, 400)` in `spidder.testing`** scrolls an element that
-  scrolls, as a person would, so a test can check what its `on_scroll`
-  does. Past the bottom it stops there, as a browser does; an element with
-  nothing to scroll fails the test, saying so.
-
-- **`spidder preview`** serves the built folder the way a host serves it:
-  text files gzipped to a browser that accepts it, the app at its `--base`
-  folder, a page's own HTML at its path and the app's page at any other.
-  A plain file server such as `python3 -m http.server` sends files as they
-  are, often several times larger, so a build looked slower there than on
-  a host. It answers `Range` requests as hosts do, so a video can be
-  seeked. The README's tip to use one is gone.
-- **`spidder build --precompress`** (or `precompress = true`) writes a
-  gzipped copy beside each text file (`app.js.gz`), for a server that sends
-  such copies as they are, such as nginx with `gzip_static on`. Off by
-  default: the hosts `--host` names compress by themselves.
+- **`scroll(box, 400)` in `spidder.testing`** (#245) scrolls an element
+  that scrolls, as a person would, so a test can check what its
+  `on_scroll` does. The handler hears it once, as in a browser; past the
+  bottom it stops there; a box already there hears nothing; an element
+  with nothing to scroll fails the test, saying so.
+- **A warning when a handler reads a state after calling its setter**
+  (#242). A state is live, so after `set_count(count + 1)` the next read of
+  `count` gives the new value, where a Python name would still hold the
+  old one. `spidder check`, `spidder dev` and the editor say so
+  (`read-after-set`), and how to keep the old value.
 
 ### Changed
 
-- **Pages are pre-rendered by default.** `spidder build` and
+- **Pages are pre-rendered by default** (#239). `spidder build` and
   `spidder deploy` write each page's HTML, made in a browser on your
   machine, whenever they find one, as `--prerender` did: a visitor sees the
   page before the JavaScript loads, and search engines and link previews
@@ -45,28 +56,35 @@ What changed in each release of spidder on
   shows, such as `on_mount`, a `fetch` from another site or an analytics
   call, runs on each build, and what it fetched then is in the saved HTML
   until the script loads. `--no-prerender` stops that.
-- **The gzipped sizes a build lists are measured by spidder itself**, so
-  they show on Windows too, which has no `gzip` program to measure with.
+- **`step += 1` on a state in a handler fails to compile** (#243), naming
+  the setter to call: `set_step(step + 1)`. As Python scopes it, it made
+  `step` a local of the function, so the handler failed with
+  `UnboundLocalError` when it ran.
+- **The gzipped sizes a build lists are measured by spidder itself**
+  (#240), so they show on Windows too, which has no `gzip` program to
+  measure with.
 
 ### Fixed
 
-- **A video in `public/` can be seeked under `spidder dev`.** Its files were
-  always sent whole, with `200`, and Chrome treats a video whose server
-  ignores `Range` as one that can't be seeked: setting `currentTime` left it
-  at 0. A `Range` request now gets `206` and just those bytes (`416` past
-  the end), as on a host. `spidder test` serves `public/` the same way.
-- **Captions, audio and fonts have their content types**: `.vtt`, `.ogg`,
-  `.wav`, `.m4a`, `.ttf` and `.otf` were sent as `application/octet-stream`.
 - **What a visitor types into a pre-rendered page before its code loads is
-  kept.** The app replaced the page's inputs with its own, empty ones, so a
-  search typed early was lost. Now each value, tick and choice (of radios,
-  the one picked) goes into the app's matching input as if typed there, so
-  its `on_input` or `on_change` runs, and the focus and the cursor stay
-  where they were. Inputs that show later, as with `--split`, are matched
-  as they show.
-- **A pre-rendered input shows the app's value.** A value, tick or choice
-  set from state was missing from the saved HTML: a `select` showed its
-  first option until the app loaded.
+  kept** (#239). The app replaced the page's inputs with its own, empty
+  ones, so a search typed early was lost. Now each value, tick and choice
+  (of radios, the one picked) goes into the app's matching input as if
+  typed there, so its `on_input` or `on_change` runs, and the focus and the
+  cursor stay where they were. Inputs that show later, as with `--split`,
+  are matched as they show.
+- **A pre-rendered input shows the app's value** (#239). A value, tick or
+  choice set from state was missing from the saved HTML: a `select` showed
+  its first option until the app loaded.
+- **A video in `public/` can be seeked under `spidder dev`** (#241). Its
+  files were always sent whole, with `200`, and Chrome treats a video whose
+  server ignores `Range` as one that can't be seeked: setting
+  `currentTime` left it at 0. A `Range` request now gets `206` and just
+  those bytes (`416` past the end), as on a host. `spidder test` serves
+  `public/` the same way.
+- **Captions, audio and fonts have their content types** (#241): `.vtt`,
+  `.ogg`, `.wav`, `.m4a`, `.ttf` and `.otf` were sent as
+  `application/octet-stream`.
 
 ## 0.20.1
 
