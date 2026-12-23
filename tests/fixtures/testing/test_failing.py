@@ -2,7 +2,7 @@
 tests/browser/testing.html checks each one."""
 
 from spidder.testing import render, click, fill, pick, fire, scroll, mock_fetch, calls, wait
-from widgets import Counter, Todos, Broken, RemoteTodos, Pages, Search, NameForm, Ticker, Player, Scroller
+from widgets import Counter, Todos, Broken, RemoteTodos, Pages, Search, NameForm, Ticker, Player, Scroller, ClassScroller
 
 
 def expect_left(screen, n):
@@ -134,6 +134,11 @@ def test_reads_paused_on_a_button():
 def test_scrolls_what_has_nothing_to_scroll():
     screen = render(Counter())
     scroll(screen.find(text="+"), 100)
+
+
+def test_scrolls_a_box_that_shows_its_overflow():
+    screen = render(ClassScroller())
+    scroll(screen.find(css=".tall"), 100)
 
 
 def test_scrolls_up_past_the_top():

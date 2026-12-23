@@ -106,6 +106,11 @@
         `scroll(): <button "+"> has nothing to scroll, as what it holds fits in it: scroll the element with a height and overflow-y: auto`,
         `scroll(screen.find(text="+"), 100)`,
       ],
+      test_scrolls_a_box_that_shows_its_overflow: [
+        "ValueError",
+        `scroll(): <div> doesn't scroll, as its overflow-y is visible: give it overflow-y: auto in style=. A test's page has no Tailwind, so a class such as overflow-y-auto sets nothing there`,
+        `scroll(screen.find(css=".tall"), 100)`,
+      ],
       test_scrolls_up_past_the_top: ["ValueError", "scroll() takes how far down to scroll, in pixels, 0 or more, not -5", `scroll(screen.find(css=".box"), -5)`],
     };
     const failing = await import(dir + "test_failing.js");

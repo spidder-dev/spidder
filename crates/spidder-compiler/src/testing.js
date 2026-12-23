@@ -545,6 +545,16 @@ export async function scroll(target, top) {
       `scroll(): ${repr(found(el))} has nothing to scroll, as what it holds fits in it: scroll the element with a height and overflow-y: auto`,
     );
   }
+  // A box that shows what spills out of it doesn't scroll: setting its
+  // scrollTop does nothing, and the test would go on as if it had. A test's
+  // page has no Tailwind, so `overflow-y-auto` in className sets nothing.
+  const overflow = getComputedStyle(el).overflowY;
+  if (overflow === "visible" || overflow === "clip") {
+    throw failure(
+      "ValueError",
+      `scroll(): ${repr(found(el))} doesn't scroll, as its overflow-y is ${overflow}: give it overflow-y: auto in style=. A test's page has no Tailwind, so a class such as overflow-y-auto sets nothing there`,
+    );
+  }
   const before = el.scrollTop;
   el.scrollTop = top;
   // A box that didn't move hears nothing, as in a browser.

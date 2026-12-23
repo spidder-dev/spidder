@@ -245,6 +245,13 @@ def Jukebox():
 
 
 @component
+def ClassScroller():
+    # The same box, its overflow set by a class only: a test's page has no
+    # Tailwind, so it shows all 1,000 px and doesn't scroll.
+    return div(div(style="height: 1000px"), className="tall overflow-y-auto", style="height: 100px")
+
+
+@component
 def LongList():
     # 1,000 rows of 40 px in 200 px: spidder.ui's VirtualList builds only
     # those in view, and scrolls in a test's page, which has no Tailwind.

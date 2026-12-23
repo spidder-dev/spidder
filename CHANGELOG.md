@@ -25,6 +25,10 @@ What changed in each release of spidder on
 
 ### Fixed
 
+- **`scroll()` fails on a box that can't scroll** (#276), rather than doing
+  nothing and letting the test go on. A test's page has no Tailwind, so a box
+  whose `overflow-y-auto` is only a class shows all it holds and doesn't
+  scroll there: the error says to put `overflow-y: auto` in its `style=`.
 - **`VirtualList` scrolls in a `spidder test`** (#277): the built-in
   `spidder.ui` is spidder-ui 0.11.1, and spidder needs
   `spidder-ui>=0.11.1`. A test's page has no Tailwind, and `VirtualList`
