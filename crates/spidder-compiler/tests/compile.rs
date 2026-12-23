@@ -1808,7 +1808,7 @@ def App():
 
 #[test]
 fn js_errors() {
-    let with = |decorator: &str, body: &str| format!("{decorator}\ndef f(x):\n    {body}\n\n@component\ndef E():\n    return p(f(1))\n");
+    let with = |decorator: &str, body: &str| format!("{decorator}\ndef f(x) -> str:\n    {body}\n\n@component\ndef E():\n    return p(f(1))\n");
     rejects(&with("@js(\"chart.js\")", "..."), "`chart.js` is a package name, which needs a bundler", 1);
     rejects(&with("@js(\"./chart.css\")", "..."), "is not a JavaScript file", 1);
     rejects(&with("@js(\"./chart.js\")", "return x"), "functions are written in JavaScript", 3);
@@ -1816,6 +1816,32 @@ fn js_errors() {
     compile(&with("@js(\"./chart.js\")", "\"\"\"Draws it.\"\"\"\n    ...")).expect("a docstring and `...` compile");
     rejects("@js(\"./a.js\")\ndef f(x): ...\n\n@component\ndef E():\n    return p(f())\n", "`f()` is missing its argument `x`", 6);
     rejects("@component\ndef E():\n    return div(use=lambda: 1)\n", "`use=` takes a lambda of one name", 3);
+}
+
+#[test]
+fn the_result_of_a_js_function_is_used_only_when_it_says_what_it_returns() {
+    let app = |line: &str| {
+        format!(
+            "@js(\"./lib.js\", name=\"copyText\")\ndef copy_text(text: str): ...\n\n@component\ndef App():\n    said, set_said = state(\"\")\n    def copy():\n        {line}\n    return div(button(\"Copy\", on_click=copy), div(use=lambda el: copy_text(said)), p(said))\n"
+        )
+    };
+    rejects(
+        &app("ok = copy_text(\"hello\")\n        set_said(f\"ok is {ok}\")"),
+        "`copy_text` doesn't say what it returns, so its result can't be used: what JavaScript returns may be \
+         nothing Python can read (a Promise shows as `{}`). Add the return type it has (`-> bool`, `-> str`), \
+         or call it on a line of its own",
+        8,
+    );
+    // Called for what it does: on a line of its own, in a handler's lambda,
+    // on_mount's, and `use=`, whose result is spidder's to clean up with.
+    let js = compile(&app("copy_text(\"hello\")")).expect("a line of its own");
+    assert!(js.contains("copy_text(\"hello\");"), "{js}");
+    compile(
+        "@js(\"./lib.js\")\ndef copy_text(text: str): ...\n\n@component\ndef App():\n    on_mount(lambda: copy_text(\"x\"))\n    return button(\"Copy\", on_click=lambda: copy_text(\"y\"))\n",
+    )
+    .expect("lambdas that call it");
+    // With a return type, its result is a value like any other.
+    compile("@js(\"./lib.js\")\ndef shout(text: str) -> str: ...\n\n@component\ndef App():\n    return p(shout(\"hi\"))\n").expect("-> str");
 }
 
 // --- map, filter and isinstance ----------------------------------------------
