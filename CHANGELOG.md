@@ -4,16 +4,36 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.20.3
+
+`VirtualList` built in: spidder-ui 0.10.0, a long list that builds only
+the rows in view. And three errors that now say what happened at
+compile time, or work: a class from `@js`, `preview()` given every file,
+and a callback prop given a call.
 
 ### Changed
 
 - **The built-in `spidder.ui` is spidder-ui 0.10.0**, and spidder needs
-  `spidder-ui>=0.10.0`. It brings `VirtualList`: a long list that builds
-  only the rows in view, so 5,000 rows cost what a screenful does. On a
-  phone, the benchmark's 5,000-person list is usable in 1.0 s with it,
-  against 2.2 s as a plain list. It reads `on_scroll`'s value, which came
-  in 0.20.2.
+  `spidder-ui>=0.10.0` (#250). It brings `VirtualList`: a long list that
+  builds only the rows in view, so 5,000 rows cost what a screenful
+  does. On a phone, the benchmark's 5,000-person list is usable in 1.0 s
+  with it, against 2.2 s as a plain list. It reads `on_scroll`'s value,
+  which came in 0.20.2.
+
+### Fixed
+
+- **A JavaScript class from `@js` is made with `new`** (#247). Calling
+  Chart.js's `Chart` or Leaflet's `Map` from Python failed with "Class
+  constructor cannot be invoked without 'new'"; calling a class now
+  makes an object, as in Python, and a function is called as before.
+- **`preview(files)`, given every file an input picked, fails to
+  compile** (#244), showing `preview(files[0])`, and a preview for each
+  file. It compiled, then raised `TypeError` once a file was picked.
+- **A callback prop given a call says what happened** (#249):
+  `Button("Back", on_click=go(step - 1))` calls `go` once, while the
+  page is built, so the error says to wrap it in a lambda or call it in
+  a `def`, as an element's event does. The general message lists a
+  `def` of the component's too.
 
 ## 0.20.2
 
