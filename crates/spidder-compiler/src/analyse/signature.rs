@@ -127,18 +127,20 @@ pub(super) fn signature(func: &ast::StmtFunctionDef, source: &str) -> Result<Sig
     if let Some(param) = parameters.posonlyargs.first() {
         return unsupported("positional-only parameters (`/`)", param.range().start());
     }
-    if let Some(param) = &parameters.vararg {
-        return unsupported("`*args`", param.range().start());
-    }
     if let Some(param) = &parameters.kwarg {
         return unsupported("`**kwargs`", param.range().start());
     }
 
     let mut params = Vec::new();
-    let declared = parameters.args.iter().map(|param| (param, false));
-    let keyword_only = parameters.kwonlyargs.iter().map(|param| (param, true));
-    for (param, keyword_only) in declared.chain(keyword_only) {
-        params.push(read_param(param, keyword_only, source)?);
+    for param in &parameters.args {
+        params.push(read_param(param, false, source)?);
+    }
+    // `*children`: the extra positional arguments, after the declared ones.
+    if let Some(param) = &parameters.vararg {
+        params.push(read_rest(param, source)?);
+    }
+    for param in &parameters.kwonlyargs {
+        params.push(read_param(param, true, source)?);
     }
 
     let returns = func.body.iter().find_map(|stmt| match stmt {
@@ -225,6 +227,34 @@ pub(super) fn read_param(
     let arity = annotation.and_then(callable_arity);
     let hint = annotation.map(|annotation| source[annotation.range()].to_string());
     Ok(Param { name, role, kind, arity, hint, default, keyword_only, collects: Collects::One })
+}
+
+/// Read a component's `*name` parameter: it takes the call's extra
+/// positional arguments, as in Python, and holds elements like `children`,
+/// so `Card("Title", p("a"), p("b"))` places both paragraphs. Nothing passed
+/// by position is the same as `children=None`: nothing is placed.
+fn read_rest(param: &ast::Parameter, source: &str) -> Result<Param, CompileError> {
+    let name = param.name.to_string();
+    if name == "key" {
+        return Err(CompileError::new(
+            ErrorKind::UnsupportedParam {
+                found: "a parameter named `key` (it is reserved for list rows)",
+            },
+            param.range().start(),
+        ));
+    }
+    let hint = param.annotation.as_deref().map(|annotation| source[annotation.range()].to_string());
+    Ok(Param {
+        name,
+        role: PropRole::Children,
+        kind: Kind::Unknown,
+        arity: None,
+        hint,
+        default: Some(Expr::None),
+        // No argument fills it by name; only the extra positional ones do.
+        keyword_only: true,
+        collects: Collects::Positional,
+    })
 }
 
 /// Whether a type hint names `Callable`, bare or subscripted, from `typing`

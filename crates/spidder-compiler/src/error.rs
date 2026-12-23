@@ -642,9 +642,15 @@ pub enum ErrorKind {
 
     #[error(
         "`{name}` takes a value, not elements. Only a parameter named \
-         `children` can hold elements"
+         `children`, or a `*` parameter such as `*children`, can hold elements"
     )]
     ElementsInValueProp { name: String },
+
+    #[error(
+        "`{name}` takes `{component}()`'s extra arguments by position, as in \
+         Python: write `{component}(..., p(\"a\"), p(\"b\"))`, not `{name}=`"
+    )]
+    RestByName { component: String, name: String },
 
     #[error(
         "`{name}` is not a callback prop, so it cannot take a lambda. \

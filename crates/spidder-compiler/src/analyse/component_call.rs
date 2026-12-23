@@ -1,5 +1,6 @@
 //! Calls to other components inside a view: each argument checked against
-//! the called component's signature, and `children=` passed as a slot.
+//! the called component's signature, and `children=`, or the extra
+//! positional arguments a `*children` parameter takes, passed as a slot.
 
 use super::*;
 
@@ -18,21 +19,23 @@ impl<'a> Analyser<'a> {
         let component = signature.name.clone();
 
         // Positional arguments bind to parameters in order, skipping the
-        // keyword-only ones.
+        // keyword-only ones; a `*children` parameter takes the rest.
         let positional: Vec<&Param> =
             signature.params.iter().filter(|param| !param.keyword_only).collect();
-        if call.arguments.args.len() > positional.len() {
+        let rest = signature.params.iter().find(|param| param.collects == Collects::Positional);
+        let (declared, extra) =
+            call.arguments.args.split_at(call.arguments.args.len().min(positional.len()));
+        if !extra.is_empty() && rest.is_none() {
             return Err(CompileError::new(
                 ErrorKind::TooManyArgs {
                     component,
                     max: positional.len(),
                     found: call.arguments.args.len(),
                 },
-                call.arguments.args[positional.len()].range().start(),
+                extra[0].range().start(),
             ));
         }
-        let mut bound: Vec<(&Param, &PyExpr)> =
-            positional.into_iter().zip(call.arguments.args.iter()).collect();
+        let mut bound: Vec<(&Param, &PyExpr)> = positional.into_iter().zip(declared.iter()).collect();
 
         let mut key = None;
         for keyword in &call.arguments.keywords {
@@ -64,6 +67,13 @@ impl<'a> Analyser<'a> {
                 )
                 .suggest(suggestion));
             };
+            // As in Python, `*children` is filled by position only.
+            if param.collects == Collects::Positional {
+                return Err(CompileError::new(
+                    ErrorKind::RestByName { component, name: name.to_string() },
+                    keyword.range().start(),
+                ));
+            }
             if bound.iter().any(|(existing, _)| existing.name == name) {
                 return Err(CompileError::new(
                     ErrorKind::DuplicateProp { component, name: name.to_string() },
@@ -95,10 +105,31 @@ impl<'a> Analyser<'a> {
                 && param.role != PropRole::Value
                 && param.default.is_some())
         });
-        let args = bound
+        let mut args: Vec<(String, Arg)> = bound
             .into_iter()
             .map(|(param, value)| Ok((param.name.clone(), self.argument(&component, param, value)?)))
             .collect::<Result<_, CompileError>>()?;
+
+        // The extra positional arguments, in order, as one set of children:
+        // `Card("Title", p("a"), [p("b"), p("c")])` places all three.
+        if let Some(rest) = rest.filter(|_| !extra.is_empty()) {
+            let mut children = Vec::new();
+            for value in extra {
+                match value {
+                    // Nothing to place, as `children=None` places nothing.
+                    PyExpr::NoneLiteral(_) => {}
+                    other => {
+                        if !self.child_list(other, &mut children)? {
+                            children.push(self.node(other)?);
+                        }
+                    }
+                }
+            }
+            // In the signature's order, so generated code reads like it.
+            let order = |name: &str| signature.params.iter().position(|param| param.name == name);
+            let at = args.iter().take_while(|(name, _)| order(name) < order(&rest.name)).count();
+            args.insert(at, (rest.name.clone(), Arg::Children(children)));
+        }
 
         Ok((Node::Component { at: offset.to_u32(), name: component, args }, key))
     }

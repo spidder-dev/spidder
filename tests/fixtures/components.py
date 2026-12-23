@@ -34,6 +34,18 @@ def Panel(title: str, children=None, open: bool = True):
 
 
 @component
+def Section(title: str, *children):
+    # `*children` takes the extra positional arguments, as in Python.
+    return div(p(title, className="section-title"), children, className="section")
+
+
+@component
+def Column(*items, children=None, gap: str = "md"):
+    # Content by position, by `children=`, or both: by position first.
+    return div(items, children, className=f"column gap-{gap}")
+
+
+@component
 def Picker(items: list, on_pick: Callable[[str], None]):
     return p("No items", className="empty") if not items else ul(
         className="picker",
@@ -88,6 +100,10 @@ def Components():
                 open=show,
                 children=[p(f"inside {count}", className="inside"), span("second", className="second")],
             ),
+            Section("Section", p(f"first {count}", className="first"), "loose text", span("third", className="third")),
+            Section("Empty section"),
+            Column(p("by position", className="pos"), children=[p("by name", className="kw")], gap="lg"),
+            Column(children=[p("only by name", className="only-kw")]),
             button("toggle", className="toggle", on_click=lambda: set_show(not show)),
             button("inc", className="app-inc", on_click=lambda: set_count(count + 1)),
             # A setter passed straight on, as a callback prop.

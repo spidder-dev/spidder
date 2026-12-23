@@ -98,6 +98,26 @@
     check($(".inside")?.textContent === "inside 6" && $(".inside") !== inside,
       "showing them again builds them fresh, with the current value");
 
+    // ---- *children -----------------------------------------------------
+    // Element and text nodes only: anchors are comments.
+    const shown = (el) => [...el.childNodes].filter((n) => n.nodeType !== Node.COMMENT_NODE)
+      .map((n) => n.nodeType === Node.TEXT_NODE ? n.textContent : n.className);
+    const [section, emptySection] = $$(".section");
+    check(shown(section).join("|") === "section-title|first|loose text|third",
+      `\`*children\` takes every extra positional argument, in order, text included (${shown(section).join("|")})`);
+    const first = $(".first");
+    check(first.textContent === "first 6", `\`*children\` read the caller's state (${first.textContent})`);
+    await click(".app-inc");
+    check(first.textContent === "first 7" && $(".first") === first,
+      "`*children` update in place when the caller's state changes");
+    check(shown(emptySection).join("|") === "section-title",
+      "nothing passed by position places nothing");
+    const [both, onlyByName] = $$(".column");
+    check(both.className === "column gap-lg" && shown(both).join("|") === "pos|kw",
+      `a component can take content by position and by \`children=\`, position first (${shown(both).join("|")})`);
+    check(onlyByName.className === "column gap-md" && shown(onlyByName).join("|") === "only-kw",
+      "`children=` still works on a component that has a `*` parameter");
+
     // ---- Callbacks -----------------------------------------------------
     check($(".picked").textContent === "picked none", "callback target starts empty");
     const pickB = $$(".picker button").find((b) => b.textContent === "b");
