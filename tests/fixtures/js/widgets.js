@@ -33,3 +33,19 @@ export function later(report) {
 export function note(text) {
   log.notes.push(text);
 }
+
+// A class, as many libraries export one (Chart.js's `Chart`): calling it
+// from Python makes one with `new`.
+export class Tally {
+  constructor(count) {
+    this.count = count;
+  }
+
+  describe() {
+    return `tally of ${this.count}`;
+  }
+}
+
+export function describe(tally) {
+  return tally.describe();
+}

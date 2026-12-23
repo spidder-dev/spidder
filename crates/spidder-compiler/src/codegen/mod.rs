@@ -120,14 +120,15 @@ fn emit_definition(definition: &Definition, export: &str, keep: bool, out: &mut 
             let made = state_js(name, &js(initial), keep);
             out.push_str(&format!("{export}const {} = {made};\n", js_ident(name)));
         }
-        // `@js`: the JavaScript function, imported under its Python name
-        // and exported for other files. A release bundle imports it at its
-        // top instead (see `bundle::Module::scripts`).
+        // `@js`: the JavaScript function, imported and bound to its Python
+        // name, made callable as Python calls it (a class with `new`, see
+        // `__rt.jsFunction`), and exported for other files. A release bundle
+        // imports it at its top instead (see `bundle::Module::scripts`).
         Definition::Js { name, module, export: js_export, .. } => {
             if !export.is_empty() {
                 let imported = if is_js_identifier(js_export) { js_export.clone() } else { js_string(js_export) };
                 out.push_str(&format!(
-                    "import {{ {imported} as {local} }} from {from};\nexport {{ {local} }};\n",
+                    "import {{ {imported} as __js_{local} }} from {from};\nexport const {local} = __rt.jsFunction(__js_{local});\n",
                     local = js_ident(name),
                     from = js_string(module),
                 ));

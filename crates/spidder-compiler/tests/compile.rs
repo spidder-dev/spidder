@@ -1792,8 +1792,8 @@ def App():
     )
 "#;
     let js = compile(source).expect("compiles");
-    assert!(js.contains("import { default as confetti } from \"https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/+esm\";\nexport { confetti };"), "{js}");
-    assert!(js.contains("import { drawChart as draw_chart } from \"./chart.js\";"), "{js}");
+    assert!(js.contains("import { default as __js_confetti } from \"https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/+esm\";\nexport const confetti = __rt.jsFunction(__js_confetti);"), "{js}");
+    assert!(js.contains("import { drawChart as __js_draw_chart } from \"./chart.js\";"), "{js}");
     // Given the element once it is on the page; `points` is read inside, so it runs again.
     assert!(js.contains("__rt.use(__el2, (el) => draw_chart(el, points.get()));"), "{js}");
     // `-> str` says both sides are strings, so `+` needs no run-time check.
@@ -1803,7 +1803,8 @@ def App():
 
     let release = spidder_compiler::compile_release(source).expect("bundles");
     assert!(release.starts_with("import{default as __js1}from\"https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/+esm\";"), "{release}");
-    assert!(release.contains("const draw_chart=__js2"), "{release}");
+    // Made callable as Python calls it: a class with `new`.
+    assert!(release.contains("const draw_chart=__rt.jsFunction(__js2)"), "{release}");
 }
 
 #[test]

@@ -37,10 +37,12 @@
     check(log.mounted === 1, "on_mount calls JavaScript");
     check(text(".shout") === "ADA!", "a JavaScript function's result shows in the view");
     check(JSON.stringify(log.notes) === '["waiting"]', "a helper calls JavaScript on a line of its own");
+    check(text(".tally") === "tally of 2", `a JavaScript class is made with new, and passed back (${text(".tally")})`);
 
     await click(".more");
     check(text(".bars") === "#|##|###" && log.runs === 2, "when what use= reads changes, the JavaScript runs again");
     check(log.cleanups === 1, "after the function it returned took the last run down");
+    check(text(".tally") === "tally of 3", "a new one is made when what it reads changes");
 
     await click(".rename");
     check(text(".shout") === "GRACE!", "a JavaScript value updates when its argument changes");

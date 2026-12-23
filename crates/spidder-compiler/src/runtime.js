@@ -1684,6 +1684,18 @@ export function value(event) {
 }
 
 /**
+ * An `@js` function, callable as Python calls it: a JavaScript class is
+ * made with `new`, as calling a class makes an object in Python (Chart.js's
+ * `Chart`, say). Anything else is itself, so a call costs nothing more.
+ */
+export function jsFunction(f) {
+  if (typeof f === "function" && /^class\b/.test(Function.prototype.toString.call(f))) {
+    return (...args) => new f(...args);
+  }
+  return f;
+}
+
+/**
  * Pause or play a video or an audio, as `paused=` says. A browser may refuse
  * to start one with sound before someone has clicked on the page: it stays
  * paused, and the element hears `error`, with what happened, and `pause`, so

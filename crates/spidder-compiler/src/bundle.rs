@@ -166,7 +166,7 @@ fn main_bundle(runtime: &str, modules: &[Module], elsewhere: &[&Module], share: 
             out.push_str(&format!("const {local} = {}.{name};\n", scope_name(from)));
         }
         for (from, export, local) in &module.scripts {
-            out.push_str(&format!("const {local} = {};\n", script_name(from, export)));
+            out.push_str(&format!("const {local} = __rt.jsFunction({});\n", script_name(from, export)));
         }
         out.push_str(&module.code);
         out.push_str(&format!("return {{ {} }};\n}})();\n", module.exports.join(", ")));
@@ -394,6 +394,10 @@ fn without_unused_entries(runtime: &str, modules: &[&Module], used: &[String]) -
 
 fn runtime_calls(modules: &[&Module]) -> Vec<String> {
     let mut used = Vec::new();
+    // Each `@js` function is bound through `jsFunction` (see `main_bundle`).
+    if modules.iter().any(|module| !module.scripts.is_empty()) {
+        used.push("jsFunction".to_string());
+    }
     for module in modules {
         let mut rest = module.code.as_str();
         while let Some(index) = rest.find("__rt.") {

@@ -1648,10 +1648,10 @@ def Sales(points: list):
 - **JavaScript can set state:** pass it a setter, `locate(set_place)`, and
   it can call it whenever its answer is ready.
 - **What you write in JavaScript:** nothing, for a library that exports a
-  function you can call directly (the confetti above, from a CDN URL). A
-  few lines, for one that needs setting up, such as a chart made with
-  `new Chart(el, {...})`: `@js` calls functions, not classes, so wrap it in
-  one:
+  function you can call directly (the confetti above, from a CDN URL), or a
+  class: calling one makes it with `new`, as calling a class makes an object
+  in Python. A few lines, for one that needs setting up or taking down, such
+  as a chart that should be destroyed before it redraws:
 
   ```js
   // chart.js, beside the Python file
@@ -1667,8 +1667,10 @@ def Sales(points: list):
 - **How it works:** `@js` is only a declaration. Its body stays `...`,
   since the code is in JavaScript, and the compiler uses it to check calls
   and writes an `import` in the JavaScript it produces:
-  `import { drawChart as draw_chart } from "./chart.js"`. A call is a plain
-  JavaScript call, and `use=` becomes `__rt.use(element, (el) =>
+  `import { drawChart as __js_draw_chart } from "./chart.js"`, then
+  `draw_chart = __rt.jsFunction(__js_draw_chart)`, which wraps a class (one
+  written with `class`) in `new` and leaves a function as it is. A call is
+  a plain JavaScript call, and `use=` becomes `__rt.use(element, (el) =>
   draw_chart(el, points.get()))`, which runs it in an effect: reading
   `points` there is what makes it run again when `points` changes.
 - **Where the JavaScript comes from:** a file beside the Python file
