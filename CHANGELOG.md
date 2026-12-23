@@ -4,6 +4,17 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- **The built-in `spidder.ui` is spidder-ui 0.10.0**, and spidder needs
+  `spidder-ui>=0.10.0`. It brings `VirtualList`: a long list that builds
+  only the rows in view, so 5,000 rows cost what a screenful does. On a
+  phone, the benchmark's 5,000-person list is usable in 1.0 s with it,
+  against 2.2 s as a plain list. It reads `on_scroll`'s value, which came
+  in 0.20.2.
+
 ## 0.20.2
 
 Pages pre-rendered by default, keeping what a visitor types before the

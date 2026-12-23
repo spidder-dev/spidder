@@ -1439,7 +1439,7 @@ Card("Profile", children=[
 | Form input | `TextField`, `Textarea`, `Checkbox`, `RadioGroup`, `Switch`, `Slider`, `Select`, `Combobox` (type to find an option), `DatePicker` (a calendar) |
 | Feedback | `Alert`, `Toast` (closes itself), `Spinner` (a ring, or bouncing dots), `Progress`, `Skeleton` |
 | Overlays | `Dialog` (modal), `Drawer` (a panel from the edge of the screen, with `DrawerFooter`), `Menu` (a button that opens a list of actions), `Tooltip` |
-| Data | `Table` (click a header to sort; avatar and status-badge columns; `page_size=`), `Pagination`, `AsyncView`: a Spinner while loading, an Alert on error, then your content |
+| Data | `Table` (click a header to sort; avatar and status-badge columns; `page_size=`), `VirtualList` (a long list that builds only the rows in view, so 5,000 rows cost what a screenful does), `Pagination`, `AsyncView`: a Spinner while loading, an Alert on error, then your content |
 | Files | `FilePicker` (one file, chosen or dropped, shown with its picture), `MultiFilePicker` (several, as rows or a photo grid, with limits and upload progress), `FileThumbnail` |
 
 ```python
