@@ -22,7 +22,7 @@ def Member(member_id: int):
     member, loading, error = fetch(f"/team/{member_id}.json")
     return Card(
         "Details",
-        children=AsyncView(loading, error, children=p(member["bio"] if member else "", className="text-sm text-slate-700")),
+        AsyncView(loading, error, p(member["bio"] if member else "", className="text-sm text-slate-700")),
     )
 
 
@@ -32,17 +32,13 @@ def Team():
     picked, set_picked = state(0)
 
     return div(
-        className="mx-auto mt-12 flex max-w-lg flex-col gap-6 px-4",
-        children=[
-            Stack(horizontal=True, children=[h1("Team", className="text-2xl font-bold"), Clock()]),
-            # A Spinner while loading, an Alert on error, the list once it is here.
-            AsyncView(
-                loading,
-                error,
-                label="Loading the team",
-                children=ul(
-                className="flex flex-col gap-1",
-                children=[
+        Stack(h1("Team", className="text-2xl font-bold"), Clock(), horizontal=True),
+        # A Spinner while loading, an Alert on error, the list once it is here.
+        AsyncView(
+            loading,
+            error,
+            ul(
+                [
                     li(
                         button(
                             f"{person['name']}, {person['role']}",
@@ -53,9 +49,11 @@ def Team():
                     )
                     for person in team
                 ],
-                ),
+                className="flex flex-col gap-1",
             ),
-            Member(picked) if picked else p("Pick someone to see more.", className="text-sm text-slate-500"),
-            Button("Reload", variant="secondary", on_click=reload),
-        ],
+            label="Loading the team",
+        ),
+        Member(picked) if picked else p("Pick someone to see more.", className="text-sm text-slate-500"),
+        Button("Reload", variant="secondary", on_click=reload),
+        className="mx-auto mt-12 flex max-w-lg flex-col gap-6 px-4",
     )

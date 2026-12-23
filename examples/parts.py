@@ -21,8 +21,9 @@ def Button(label: str, on_click: Callable[[], None], primary: bool = False):
 
 
 @component
-def Card(title: str, children=None):
+def Card(title: str, *children):
     return div(
+        h2(title, className="text-lg font-semibold"),
+        children,
         className="flex flex-col gap-3 rounded-xl border p-6",
-        children=[h2(title, className="text-lg font-semibold"), children],
     )

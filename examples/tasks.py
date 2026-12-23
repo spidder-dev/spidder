@@ -19,24 +19,23 @@ def Button(label: str, on_click: Callable[[], None], primary: bool = False):
 
 
 @component
-def Card(title: str, children=None):
+def Card(title: str, *children):
     return div(
+        h2(title, className="text-lg font-semibold"),
+        children,
         className="flex flex-col gap-3 rounded-xl border p-6",
-        children=[h2(title, className="text-lg font-semibold"), children],
     )
 
 
 @component
 def TaskRow(task: dict, on_toggle: Callable[[int], None], on_delete: Callable[[int], None]):
     return li(
+        # Finished tasks are struck through: one effect, one attribute.
+        span(task["text"], className="text-slate-400 line-through" if task["done"] else ""),
+        Badge("done" if task["done"] else "open", tone="green" if task["done"] else "amber"),
+        button("Toggle", className="text-sm underline", on_click=lambda: on_toggle(task["id"])),
+        button("Delete", className="text-sm text-red-600", on_click=lambda: on_delete(task["id"])),
         className="flex items-center justify-between gap-2 rounded border px-3 py-2",
-        children=[
-            # Finished tasks are struck through: one effect, one attribute.
-            span(task["text"], className="text-slate-400 line-through" if task["done"] else ""),
-            Badge("done" if task["done"] else "open", tone="green" if task["done"] else "amber"),
-            button("Toggle", className="text-sm underline", on_click=lambda: on_toggle(task["id"])),
-            button("Delete", className="text-sm text-red-600", on_click=lambda: on_delete(task["id"])),
-        ],
     )
 
 
@@ -50,39 +49,35 @@ def Tasks():
     next_id, set_next_id = state(4)
 
     return div(
-        className="mx-auto mt-16 flex max-w-md flex-col gap-4",
-        children=[
-            h1(f"Tasks ({len(tasks)})", className="text-2xl font-bold"),
-            Card(
-                "Actions",
-                children=div(
-                    className="flex gap-2",
-                    children=[
-                        Button(
-                            "Add",
-                            primary=True,
-                            on_click=lambda: set_tasks(
-                                tasks + [{"id": next_id, "text": f"Task {next_id}", "done": False}]
-                            ),
-                        ),
-                        Button("Bump id", on_click=lambda: set_next_id(next_id + 1)),
-                        Button("Clear done", on_click=lambda: set_tasks([t for t in tasks if not t["done"]])),
-                    ],
+        h1(f"Tasks ({len(tasks)})", className="text-2xl font-bold"),
+        Card(
+            "Actions",
+            div(
+                Button(
+                    "Add",
+                    primary=True,
+                    on_click=lambda: set_tasks(
+                        tasks + [{"id": next_id, "text": f"Task {next_id}", "done": False}]
+                    ),
                 ),
+                Button("Bump id", on_click=lambda: set_next_id(next_id + 1)),
+                Button("Clear done", on_click=lambda: set_tasks([t for t in tasks if not t["done"]])),
+                className="flex gap-2",
             ),
-            p("Nothing to do.", className="text-slate-500") if not tasks else ul(
-                className="flex flex-col gap-1",
-                children=[
-                    TaskRow(
-                        task,
-                        key=task["id"],
-                        on_toggle=lambda id: set_tasks([
-                            {**t, "done": not t["done"]} if t["id"] == id else t for t in tasks
-                        ]),
-                        on_delete=lambda id: set_tasks([t for t in tasks if t["id"] != id]),
-                    )
-                    for task in tasks
-                ],
-            ),
-        ],
+        ),
+        p("Nothing to do.", className="text-slate-500") if not tasks else ul(
+            [
+                TaskRow(
+                    task,
+                    key=task["id"],
+                    on_toggle=lambda id: set_tasks([
+                        {**t, "done": not t["done"]} if t["id"] == id else t for t in tasks
+                    ]),
+                    on_delete=lambda id: set_tasks([t for t in tasks if t["id"] != id]),
+                )
+                for task in tasks
+            ],
+            className="flex flex-col gap-1",
+        ),
+        className="mx-auto mt-16 flex max-w-md flex-col gap-4",
     )

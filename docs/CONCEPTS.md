@@ -98,12 +98,12 @@ toggle.py
 
 Toggle (line 5)
   is_open  state, line 6
-    → text in <button>                         line 15
-    → whether <div> or <p> shows               line 29
-    → text in <p>                              line 31  (while <div> shows)
+    → text in <button>                         line 11
+    → whether <div> or <p> shows               line 25
+    → text in <p>                              line 27  (while <div> shows)
   count  state, line 7
-    → text in <p>                              line 31  (while <div> shows)
-    → whether <span> or nothing shows          line 37
+    → text in <p>                              line 27  (while <div> shows)
+    → whether <span> or nothing shows          line 33
 
 1 component · 2 live values · 5 wires
 9 elements and 4 text nodes are built once and never written again.

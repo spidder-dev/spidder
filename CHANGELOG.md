@@ -17,6 +17,10 @@ What changed in each release of spidder on
   Button("Save"))`. Their settings after the content are keyword-only
   now, so one passed by position after the content would show as text:
   pass it by name.
+- **The examples are in the short form**: each element takes its children
+  by position, with `className=` last, and spidder-ui's components take
+  their content by position. `examples/parts.py` and `examples/tasks.py`
+  write their own `Card` with `*children`. Each compiles as before.
 
 ## 0.20.5
 
