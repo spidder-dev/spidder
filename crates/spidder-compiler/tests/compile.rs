@@ -1949,6 +1949,25 @@ def Cart(rate: float = 0.2):
 }
 
 #[test]
+fn preview_of_the_whole_list_says_to_take_one_file() {
+    let photo = |src: &str| {
+        format!(
+            "@component\ndef Photo():\n    files, set_files = state([])\n    return div(\n        input(type=\"file\", on_change=set_files),\n        img(src={src}, alt=\"Preview\") if files else None,\n    )\n"
+        )
+    };
+    rejects(
+        &photo("preview(files)"),
+        "`preview()` takes one picked file, and `files` is a list, as a file input's `on_change` gives: \
+         `preview(files[0])`, or one each, `[img(src=preview(f)) for f in files]`",
+        6,
+    );
+    // One file, from the list or from a loop over it, is what it takes.
+    compile(&photo("preview(files[0])")).expect("one file");
+    let each = "@component\ndef Photo():\n    files, set_files = state([])\n    return div(input(type=\"file\", multiple=True, on_change=set_files), div([img(src=preview(f), alt=f.name) for f in files]))\n";
+    compile(each).expect("one each");
+}
+
+#[test]
 fn computed_values_have_kinds() {
     // A computed list is a list: its truthiness and `==` follow Python.
     let source = "@component\ndef C():\n    xs, set_xs = state([1])\n    evens = [x for x in xs if x % 2 == 0]\n    return p(\"some\" if evens else \"none\")\n";

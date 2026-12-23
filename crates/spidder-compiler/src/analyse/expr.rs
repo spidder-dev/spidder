@@ -694,6 +694,24 @@ impl<'a> Analyser<'a> {
                     }
                     return Ok(Expr::Format { value: Box::new(value), spec: String::new(), repr: true, float: true });
                 }
+                // `preview(files)`: the list a file input's `on_change` gives,
+                // where one picked file goes. Said now, not once a file is picked.
+                if python == "preview" && self.kind(&args[0]) == Kind::List {
+                    let given = match call.arguments.args.first() {
+                        Some(PyExpr::Name(list)) => list.id.to_string(),
+                        _ => "files".to_string(),
+                    };
+                    return Err(CompileError::new(
+                        ErrorKind::LibraryCall {
+                            function: "preview".into(),
+                            problem: format!(
+                                "takes one picked file, and `{given}` is a list, as a file input's `on_change` \
+                                 gives: `preview({given}[0])`, or one each, `[img(src=preview(f)) for f in {given}]`"
+                            ),
+                        },
+                        offset,
+                    ));
+                }
                 Ok(Expr::Call { function: function.to_string(), args })
             }
 
