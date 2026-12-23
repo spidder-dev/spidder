@@ -6,6 +6,19 @@ What changed in each release of spidder on
 
 ## Unreleased
 
+### Added
+
+- **`spidder preview`** serves the built folder the way a host serves it:
+  text files gzipped to a browser that accepts it, the app at its `--base`
+  folder, a page's own HTML at its path and the app's page at any other.
+  A plain file server such as `python3 -m http.server` sends files as they
+  are, often several times larger, so a build looked slower there than on
+  a host. The README's tip to use one is gone.
+- **`spidder build --precompress`** (or `precompress = true`) writes a
+  gzipped copy beside each text file (`app.js.gz`), for a server that sends
+  such copies as they are, such as nginx with `gzip_static on`. Off by
+  default: the hosts `--host` names compress by themselves.
+
 ### Changed
 
 - **Pages are pre-rendered by default.** `spidder build` and
@@ -22,6 +35,8 @@ What changed in each release of spidder on
   shows, such as `on_mount`, a `fetch` from another site or an analytics
   call, runs on each build, and what it fetched then is in the saved HTML
   until the script loads. `--no-prerender` stops that.
+- **The gzipped sizes a build lists are measured by spidder itself**, so
+  they show on Windows too, which has no `gzip` program to measure with.
 
 ### Fixed
 

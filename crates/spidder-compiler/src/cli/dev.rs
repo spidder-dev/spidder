@@ -387,6 +387,13 @@ fn host_only(rest: &str) -> String {
 /// A file from `public/`, with its content type. Paths that try to leave
 /// the folder (`..`) are refused.
 pub(super) fn public_file(public: &Path, url: &str) -> Option<(Vec<u8>, &'static str)> {
+    let (file, kind) = public_path(public, url)?;
+    Some((std::fs::read(file).ok()?, kind))
+}
+
+/// Where the file at `url` is in `public`, and its content type: None for
+/// a path that is not a file there, or that tries to leave it (`..`).
+pub(super) fn public_path(public: &Path, url: &str) -> Option<(PathBuf, &'static str)> {
     let relative = url.trim_start_matches('/');
     if relative.is_empty() || relative.split('/').any(|part| part == ".." || part.is_empty()) {
         return None;
@@ -396,22 +403,33 @@ pub(super) fn public_file(public: &Path, url: &str) -> Option<(Vec<u8>, &'static
     if !file.starts_with(&root) || !file.is_file() {
         return None;
     }
-    let kind = match file.extension().and_then(|e| e.to_str()).unwrap_or("") {
+    let kind = match file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "svg" => "image/svg+xml",
         "webp" => "image/webp",
+        "avif" => "image/avif",
         "ico" => "image/x-icon",
         "css" => "text/css; charset=utf-8",
-        "js" => JS,
-        "json" => "application/json",
+        "js" | "mjs" => JS,
+        "json" | "map" => "application/json",
+        "webmanifest" => "application/manifest+json",
+        "wasm" => "application/wasm",
+        "xml" => "application/xml",
         "txt" => "text/plain; charset=utf-8",
-        "html" => "text/html; charset=utf-8",
+        "csv" => "text/csv; charset=utf-8",
+        "md" => "text/markdown; charset=utf-8",
+        "html" | "htm" => "text/html; charset=utf-8",
         "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "pdf" => "application/pdf",
         _ => "application/octet-stream",
     };
-    Some((std::fs::read(file).ok()?, kind))
+    Some((file, kind))
 }
 
 pub(super) fn respond_bytes(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> std::io::Result<()> {

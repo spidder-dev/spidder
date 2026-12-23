@@ -4,6 +4,7 @@
 //! spidder new myapp        a project to start from
 //! spidder dev              serve with live reload
 //! spidder build            dist/: index.html, one bundle, Tailwind CSS
+//! spidder preview          serve dist/ as a host does, compressed
 //! spidder deploy           build, then put it online
 //! spidder explain          what each value updates
 //! spidder check            every error and warning, without building
@@ -18,12 +19,14 @@
 mod browser;
 mod build;
 mod check;
+mod compress;
 mod deploy;
 mod dev;
 mod head;
 mod lsp;
 mod new;
 mod prerender;
+mod preview;
 mod tailwind;
 mod test;
 
@@ -50,7 +53,7 @@ const USAGE: &str = "usage:
                                                 address besides localhost
   spidder build [app.py] [--out-dir DIR] [--component NAME] [--no-css]
                 [--base /FOLDER/] [--host HOST] [--source-map] [--split]
-                [--prerender | --no-prerender]
+                [--prerender | --no-prerender] [--precompress]
                                                 build dist/ for production; --base for
                                                 an app served from a sub-folder, --host
                                                 (github, netlify, vercel, cloudflare,
@@ -61,7 +64,15 @@ const USAGE: &str = "usage:
                                                 page's HTML is made in a browser
                                                 when one is found: --prerender
                                                 fails the build without one,
-                                                --no-prerender skips it
+                                                --no-prerender skips it;
+                                                --precompress writes a .gz copy
+                                                of each text file, for servers
+                                                that send it (nginx gzip_static)
+  spidder preview [--port N] [--out-dir DIR] [--base /FOLDER/]
+                  [--allow-host NAME]
+                                                serve the built folder as a host
+                                                does: compressed, at its folder,
+                                                each page at its path
   spidder deploy [app.py] [--host HOST] [--dry-run] [--remote NAME]
                  [--branch NAME] [--project NAME] [--domain NAME]
                  [and the options of build]
@@ -109,6 +120,7 @@ pub fn main() -> ExitCode {
         Some("new") => new_command(&args[1..]),
         Some("dev") => dev_command(&args[1..]),
         Some("build") => production_command(&args[1..]),
+        Some("preview") => preview_command(&args[1..]),
         Some("deploy") => deploy::command(&args[1..]),
         Some("explain") => explain_command(&args[1..]),
         Some("check") => check::command(&args[1..]),
@@ -314,6 +326,7 @@ struct BuildArgs {
     source_map: bool,
     split: bool,
     prerender: build::Prerender,
+    precompress: bool,
     /// As given, or from `pyproject.toml`: None when neither sets it.
     base: Option<String>,
     host: build::Host,
@@ -327,6 +340,7 @@ impl BuildArgs {
         let mut css = true;
         let mut source_map = false;
         let mut split = setting("split").is_some_and(|value| value == "true");
+        let mut precompress = setting("precompress").is_some_and(|value| value == "true");
         let mut prerender = match setting("prerender").as_deref() {
             Some("true") => build::Prerender::On,
             Some("false") => build::Prerender::Off,
@@ -366,6 +380,7 @@ impl BuildArgs {
                 "--split" => split = true,
                 "--prerender" => prerender = build::Prerender::On,
                 "--no-prerender" => prerender = build::Prerender::Off,
+                "--precompress" => precompress = true,
                 other if other.starts_with("--") => {
                     return Err(usage_error(&format!("unknown argument `{other}`")));
                 }
@@ -375,7 +390,7 @@ impl BuildArgs {
         }
         let input = entry_or_default(input)?;
         let host = build::Host::named(host.as_deref().unwrap_or("github")).map_err(|err| usage_error(&err))?;
-        Ok(BuildArgs { input, out_dir, component, css, source_map, split, prerender, base, host })
+        Ok(BuildArgs { input, out_dir, component, css, source_map, split, prerender, precompress, base, host })
     }
 
     /// Build, printing what was written. The folder the app is served from
@@ -392,6 +407,7 @@ impl BuildArgs {
             source_map: self.source_map,
             split: self.split,
             prerender: self.prerender,
+            precompress: self.precompress,
         };
         match build::build(&options) {
             Ok(written) => {
@@ -413,6 +429,47 @@ impl BuildArgs {
 fn production_command(args: &[String]) -> ExitCode {
     let parsed = BuildArgs::parse(args).and_then(|args| args.build("/"));
     parsed.err().unwrap_or(ExitCode::SUCCESS)
+}
+
+/// `spidder preview`: the built folder, served as a host serves it.
+fn preview_command(args: &[String]) -> ExitCode {
+    let mut dir = PathBuf::from("dist");
+    let mut port = 8080u16;
+    let mut base = setting("base");
+    let mut allow_hosts = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--out-dir" => match args.next() {
+                Some(value) => dir = PathBuf::from(value),
+                None => return usage_error("--out-dir needs the built folder, e.g. dist"),
+            },
+            "--port" => match args.next().and_then(|value| value.parse().ok()) {
+                Some(value) => port = value,
+                None => return usage_error("--port needs a number"),
+            },
+            "--base" => match args.next() {
+                Some(folder) => base = Some(folder.clone()),
+                None => return usage_error("--base needs a folder, e.g. --base /myapp/"),
+            },
+            "--allow-host" => match args.next() {
+                Some(name) => allow_hosts.push(name.to_ascii_lowercase()),
+                None => return usage_error("--allow-host needs a host name"),
+            },
+            other => return usage_error(&format!("unknown argument `{other}`")),
+        }
+    }
+    let base = match build::folder(base.as_deref().unwrap_or("/")) {
+        Ok(base) => base,
+        Err(err) => return usage_error(&err),
+    };
+    match preview::serve(preview::Options { dir, port, base, allow_hosts }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `spidder explain [app.py]`: print each live value and the wires it drives.
