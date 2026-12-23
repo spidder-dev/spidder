@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::thread;
 
 use super::compress;
-use super::dev::{header, host_allowed, public_path};
+use super::dev::{header, host_allowed, public_path, respond_file};
 use super::test::decode;
 
 pub struct Options {
@@ -135,7 +135,9 @@ fn handle(mut stream: TcpStream, options: &Options) -> std::io::Result<()> {
     let body = std::fs::read(&file)?;
 
     if !accepts_gzip(&headers) || !compress::is_text(&file) || body.len() < compress::SMALLEST {
-        return send(&mut stream, status, kind, &body, false, head);
+        // As it is, with a `Range` answered as hosts answer it, so a video
+        // can be seeked.
+        return respond_file(&mut stream, &headers, kind, &body, head, "Vary: Accept-Encoding\r\n");
     }
     // A `.gz` copy the build wrote, as it is, unless the file is newer.
     let copy = PathBuf::from(format!("{}.gz", file.display()));
@@ -158,17 +160,28 @@ fn wants_page(headers: &[String], inside: &str) -> bool {
     }
 }
 
-/// Whether the browser takes gzip: `Accept-Encoding` names it (or `*`),
-/// without `q=0`.
+/// Whether the browser takes gzip: `Accept-Encoding` names it with a
+/// weight above 0, or names `*` and doesn't refuse gzip by name
+/// (`gzip;q=0, *` refuses it).
 fn accepts_gzip(headers: &[String]) -> bool {
-    header(headers, "accept-encoding").is_some_and(|value| {
-        value.split(',').any(|coding| {
+    let Some(value) = header(headers, "accept-encoding") else { return false };
+    let codings: Vec<(String, bool)> = value
+        .split(',')
+        .map(|coding| {
             let mut parts = coding.split(';');
             let name = parts.next().unwrap_or("").trim().to_ascii_lowercase();
-            let refused = parts.any(|param| matches!(param.replace(' ', "").as_str(), "q=0" | "q=0.0" | "q=0.00" | "q=0.000"));
-            (name == "gzip" || name == "x-gzip" || name == "*") && !refused
+            let weight = parts
+                .filter_map(|param| param.trim().strip_prefix("q=").and_then(|q| q.trim().parse::<f32>().ok()))
+                .next()
+                .unwrap_or(1.0);
+            (name, weight > 0.0)
         })
-    })
+        .collect();
+    let named = codings.iter().find(|(name, _)| name == "gzip" || name == "x-gzip");
+    match named {
+        Some((_, taken)) => *taken,
+        None => codings.iter().any(|(name, taken)| name == "*" && *taken),
+    }
 }
 
 fn send(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8], gzipped: bool, head: bool) -> std::io::Result<()> {
@@ -204,6 +217,10 @@ mod tests {
         assert!(accepts_gzip(&headers(&["accept-encoding: br;q=1.0, gzip;q=0.8"])));
         assert!(accepts_gzip(&headers(&["Accept-Encoding: *"])));
         assert!(!accepts_gzip(&headers(&["Accept-Encoding: gzip;q=0, br"])));
+        // Refused by name, it isn't taken through `*`.
+        assert!(!accepts_gzip(&headers(&["Accept-Encoding: gzip;q=0, *"])));
+        assert!(!accepts_gzip(&headers(&["Accept-Encoding: br, *;q=0"])));
+        assert!(accepts_gzip(&headers(&["Accept-Encoding: br, *;q=0.5"])));
         assert!(!accepts_gzip(&headers(&["Accept-Encoding: identity"])));
         assert!(!accepts_gzip(&headers(&[])));
     }

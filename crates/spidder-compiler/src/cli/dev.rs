@@ -272,7 +272,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             }
         }
         other => match public_file(&shared.public, other) {
-            Some((bytes, kind)) => respond_bytes(&mut stream, "200 OK", kind, &bytes),
+            Some((bytes, kind)) => respond_file(&mut stream, &headers, kind, &bytes, method == "HEAD", ""),
             // In an app with pages, a path that is not a file, `/users/42`,
             // is one of them: the app is served, and its `Router` shows the
             // page. While the app does not compile, the error is served, so
@@ -421,9 +421,16 @@ pub(super) fn public_path(public: &Path, url: &str) -> Option<(PathBuf, &'static
         "csv" => "text/csv; charset=utf-8",
         "md" => "text/markdown; charset=utf-8",
         "html" | "htm" => "text/html; charset=utf-8",
+        "vtt" => "text/vtt; charset=utf-8",
         "woff2" => "font/woff2",
         "woff" => "font/woff",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
         "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "wav" => "audio/wav",
+        "ogg" | "oga" => "audio/ogg",
+        "ogv" => "video/ogg",
         "mp4" => "video/mp4",
         "webm" => "video/webm",
         "pdf" => "application/pdf",
@@ -440,6 +447,83 @@ pub(super) fn respond_bytes(stream: &mut TcpStream, status: &str, kind: &str, bo
         body.len(),
     )?;
     stream.write_all(body)?;
+    stream.flush()
+}
+
+/// What a request's `Range` header asks of a file `total` bytes long.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Range {
+    /// No range, or one this server answers with the whole file, as HTTP
+    /// allows: several ranges, or one it can't read.
+    Whole,
+    /// The bytes from `.0` to `.1`, both included.
+    Part(usize, usize),
+    /// A range that starts past the end: `416`.
+    Unsatisfiable,
+}
+
+/// The range `Range: bytes=a-b` (or `a-`, or the last `-n`) asks for.
+pub(super) fn range(headers: &[String], total: usize) -> Range {
+    let Some(value) = header(headers, "range") else { return Range::Whole };
+    let Some(spec) = value.trim().strip_prefix("bytes=") else { return Range::Whole };
+    if spec.contains(',') {
+        return Range::Whole;
+    }
+    let Some((start, end)) = spec.split_once('-') else { return Range::Whole };
+    let (start, end) = (start.trim(), end.trim());
+    let number = |text: &str| text.parse::<usize>().ok();
+    match (start.is_empty(), end.is_empty()) {
+        // The last n bytes.
+        (true, false) => match number(end) {
+            Some(0) => Range::Unsatisfiable,
+            Some(_) if total == 0 => Range::Unsatisfiable,
+            Some(last) => Range::Part(total.saturating_sub(last), total - 1),
+            None => Range::Whole,
+        },
+        (false, _) => match (number(start), if end.is_empty() { Some(usize::MAX) } else { number(end) }) {
+            (Some(start), Some(_)) if start >= total => Range::Unsatisfiable,
+            (Some(start), Some(end)) if start <= end => Range::Part(start, end.min(total - 1)),
+            _ => Range::Whole,
+        },
+        (true, true) => Range::Whole,
+    }
+}
+
+/// A file's bytes as the answer, as hosts send files: `Accept-Ranges`, and a
+/// `Range` request answered with `206` and just those bytes. Browsers ask
+/// for media that way, and Chrome treats a video whose server answers `200`
+/// to it as one that can't be seeked. `extra` holds more header lines, each
+/// ending in `\r\n`.
+pub(super) fn respond_file(
+    stream: &mut TcpStream,
+    headers: &[String],
+    kind: &str,
+    body: &[u8],
+    head: bool,
+    extra: &str,
+) -> std::io::Result<()> {
+    let total = body.len();
+    let (status, part, span) = match range(headers, total) {
+        Range::Whole => ("200 OK", body, String::new()),
+        Range::Part(start, end) => ("206 Partial Content", &body[start..=end], format!("Content-Range: bytes {start}-{end}/{total}\r\n")),
+        Range::Unsatisfiable => {
+            write!(
+                stream,
+                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nContent-Length: 0\r\n{extra}\
+                 Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+            )?;
+            return stream.flush();
+        }
+    };
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{span}Accept-Ranges: bytes\r\n{extra}\
+         Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+        part.len(),
+    )?;
+    if !head {
+        stream.write_all(part)?;
+    }
     stream.flush()
 }
 
@@ -611,6 +695,24 @@ fn escape(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_range_is_read_as_browsers_ask_for_media() {
+        let asked = |value: &str, total: usize| range(&[format!("Range: {value}")], total);
+        assert_eq!(asked("bytes=0-99", 1000), Range::Part(0, 99));
+        assert_eq!(asked("bytes=990-", 1000), Range::Part(990, 999));
+        assert_eq!(asked("bytes=-5", 1000), Range::Part(995, 999));
+        assert_eq!(asked("bytes=-5000", 1000), Range::Part(0, 999));
+        assert_eq!(asked("bytes=0-99999", 1000), Range::Part(0, 999));
+        assert_eq!(asked("bytes=1000-", 1000), Range::Unsatisfiable);
+        assert_eq!(asked("bytes=-0", 1000), Range::Unsatisfiable);
+        assert_eq!(asked("bytes=0-", 0), Range::Unsatisfiable);
+        // Answered with the whole file: no range, several, or one not read.
+        assert_eq!(range(&[], 1000), Range::Whole);
+        assert_eq!(asked("bytes=0-1,5-9", 1000), Range::Whole);
+        assert_eq!(asked("bytes=9-5", 1000), Range::Whole);
+        assert_eq!(asked("items=0-5", 1000), Range::Whole);
+    }
     use super::*;
 
     #[test]
