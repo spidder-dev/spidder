@@ -50,18 +50,17 @@ def Counter():
 ```
 
 An element takes its children straight in the brackets. To style it, add
-Tailwind classes last, after the children, as Python puts keywords after
-the rest:
+Tailwind classes: first, in square brackets after its name, so a
+container's layout reads before what it holds, or last, as `className=`:
 
 ```python
-    return div(
+    return div["flex flex-col items-center gap-4"](
         h1(f"Clicks: {count}", className="text-4xl font-bold"),
         button(
             "Increment",
             on_click=lambda: set_count(count + 1),
             className="rounded bg-blue-600 px-4 py-2 text-white",
         ),
-        className="flex flex-col items-center gap-4",
     )
 ```
 
@@ -2367,7 +2366,8 @@ boolean attributes expect.
 Pre-alpha, published on PyPI ([CHANGELOG.md](CHANGELOG.md) lists each
 version). The compiler accepts a deliberately
 small subset: components,
-`state`, nested elements, static `className` and attributes, text children,
+`state`, nested elements, `className` and attributes (or the classes first,
+`div["flex gap-3"](...)`), text children,
 f-strings with format specs, arithmetic (`+ - * / // % **`), comparisons
 including chains and `in`, `not`/`and`/`or`, conditional expressions, list
 and dict literals (including `{**d}` and `[*xs]`), indexing and slices,
