@@ -224,6 +224,19 @@ fn public_files_are_served_and_kept_inside_their_folder() {
     }
 }
 
+#[test]
+fn a_public_file_answers_a_range_so_media_can_be_seeked() {
+    let file = temp_file("range", APP);
+    let public = file.with_file_name("public");
+    std::fs::create_dir_all(&public).unwrap();
+    std::fs::write(public.join("clip.mp4"), "0123456789".repeat(20)).unwrap();
+    let server = start(&file, &[]);
+    let (status, body) = request(&server, "GET /clip.mp4 HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n");
+    assert!(status.contains("206 Partial Content") && body == "0123456789", "{status} {body}");
+    let (status, _) = request(&server, "GET /clip.mp4 HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes=500-\r\nConnection: close\r\n\r\n");
+    assert!(status.contains("416"), "{status}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_inside_public_cannot_reach_outside_it() {

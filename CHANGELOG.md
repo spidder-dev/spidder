@@ -13,7 +13,8 @@ What changed in each release of spidder on
   folder, a page's own HTML at its path and the app's page at any other.
   A plain file server such as `python3 -m http.server` sends files as they
   are, often several times larger, so a build looked slower there than on
-  a host. The README's tip to use one is gone.
+  a host. It answers `Range` requests as hosts do, so a video can be
+  seeked. The README's tip to use one is gone.
 - **`spidder build --precompress`** (or `precompress = true`) writes a
   gzipped copy beside each text file (`app.js.gz`), for a server that sends
   such copies as they are, such as nginx with `gzip_static on`. Off by
@@ -40,6 +41,13 @@ What changed in each release of spidder on
 
 ### Fixed
 
+- **A video in `public/` can be seeked under `spidder dev`.** Its files were
+  always sent whole, with `200`, and Chrome treats a video whose server
+  ignores `Range` as one that can't be seeked: setting `currentTime` left it
+  at 0. A `Range` request now gets `206` and just those bytes (`416` past
+  the end), as on a host. `spidder test` serves `public/` the same way.
+- **Captions, audio and fonts have their content types**: `.vtt`, `.ogg`,
+  `.wav`, `.m4a`, `.ttf` and `.otf` were sent as `application/octet-stream`.
 - **What a visitor types into a pre-rendered page before its code loads is
   kept.** The app replaced the page's inputs with its own, empty ones, so a
   search typed early was lost. Now each value, tick and choice (of radios,

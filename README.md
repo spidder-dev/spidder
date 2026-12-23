@@ -1827,6 +1827,8 @@ sizes they download:
 - **Every path.** A page's own HTML (`about/index.html` for `/about`) where
   the build wrote one, and otherwise the app's page, for its `Router` to
   show the path, as the host rules a build writes do.
+- **Ranges.** A browser asks for part of a video or audio file to seek in
+  it, and gets that part, as from a host (`spidder dev` answers them too).
 
 It serves `dist/` as the last build left it, so build again after a
 change; `spidder dev` is what serves your source with live reload.
@@ -2448,7 +2450,7 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 605 Rust tests
+cargo test                                        # 608 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
 ./tests/run-browser.sh                            # 1863 checks in Chrome, both builds, and the lines below
 ./tests/run-browser.sh firefox                    # the same 1863 in Firefox (and `webkit`: Safari's engine)

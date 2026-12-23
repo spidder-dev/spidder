@@ -492,7 +492,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                 Some((kind, contents)) => dev::respond_bytes(&mut stream, "200 OK", kind, contents),
                 // Images and other files the app shows, from `public/`.
                 None => match dev::public_file(Path::new("public"), file) {
-                    Some((contents, kind)) => dev::respond_bytes(&mut stream, "200 OK", kind, &contents),
+                    Some((contents, kind)) => dev::respond_file(&mut stream, &headers, kind, &contents, false, ""),
                     None => dev::respond(&mut stream, "404 Not Found", "text/plain", "not found"),
                 },
             }

@@ -229,6 +229,33 @@ fn precompress_writes_gz_copies_that_preview_sends_as_they_are() {
 }
 
 #[test]
+fn a_range_is_answered_so_media_can_be_seeked() {
+    let clip: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+    let dir = project("range", &[("app.py", PAGES), ("public/captions.vtt", "WEBVTT\n")]);
+    std::fs::write(dir.join("public/clip.mp4"), &clip).unwrap();
+    build(&dir, &[]);
+    let preview = Preview::start(&dir, &[]);
+
+    // The whole file says ranges can be asked for.
+    let (status, headers, body) = preview.get("/clip.mp4", &[GZIP]);
+    assert_eq!(status, "HTTP/1.1 200 OK");
+    assert!(headers.contains(&"accept-ranges: bytes".to_string()) && headers.contains(&"content-type: video/mp4".to_string()), "{headers:?}");
+    assert_eq!(body, clip);
+    for (asked, start, end) in [("bytes=0-99", 0, 99), ("bytes=990-", 990, 999), ("bytes=-5", 995, 999), ("bytes=900-5000", 900, 999)] {
+        let (status, headers, body) = preview.get("/clip.mp4", &[&format!("Range: {asked}")]);
+        assert_eq!(status, "HTTP/1.1 206 Partial Content", "{asked}");
+        assert!(headers.contains(&format!("content-range: bytes {start}-{end}/1000")), "{asked}: {headers:?}");
+        assert_eq!(body, &clip[start..=end], "{asked}");
+    }
+    let (status, headers, _) = preview.get("/clip.mp4", &["Range: bytes=1000-"]);
+    assert!(status.starts_with("HTTP/1.1 416"), "{status}");
+    assert!(headers.contains(&"content-range: bytes */1000".to_string()), "{headers:?}");
+    // Captions are text, of their own type.
+    let (_, headers, _) = preview.get("/captions.vtt", &[]);
+    assert!(headers.contains(&"content-type: text/vtt; charset=utf-8".to_string()), "{headers:?}");
+}
+
+#[test]
 fn without_a_build_preview_says_to_build_first() {
     let dir = project("unbuilt", &[("app.py", PAGES)]);
     let output = spidder(&dir, &["preview", "--port", "0"]);
