@@ -144,7 +144,7 @@ def App():
     assert_eq!(reports.matches("Orbit").count(), 1, "{reports}");
     let home = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
     assert!(home.contains("<title>Orbit</title>"), "{home}");
-    assert!(!home.contains("spidder-title"), "{home}");
+    assert!(!home.contains(r#"<meta name="spidder-title""#), "{home}");
 }
 
 #[test]

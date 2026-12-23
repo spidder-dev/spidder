@@ -4,6 +4,21 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- **A small page holds its stylesheet and code** (#274). When a page stays
+  under 14 KB gzipped with `styles.css` and the bundle written into it, the
+  build writes them in, so a phone gets the app in one round trip instead
+  of three. On a phone's network (150 ms, 1.6 Mbps, a 4× slower CPU), a
+  200-row app pre-rendered paints at 460 ms instead of 756 ms and answers
+  its first search at 829 ms instead of 1085 ms; without pre-rendering, it
+  shows at 516 ms instead of 843 ms. A bigger page keeps the files apart,
+  or takes only the stylesheet when that alone fits. `--split`, `@js`
+  scripts and `--source-map` keep the bundle apart. `--no-inline`, or
+  `inline = false` under `[tool.spidder]`, keeps both apart.
+
 ## 0.20.6
 
 spidder-ui 0.11.0 built in: `Page`, a whole page that looks finished
