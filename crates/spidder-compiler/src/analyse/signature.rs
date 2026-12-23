@@ -121,6 +121,7 @@ pub(super) fn signature(func: &ast::StmtFunctionDef, source: &str) -> Result<Sig
     }
 
     let parameters = &func.parameters;
+    unique_params(parameters)?;
     let unsupported = |found, at: TextSize| {
         Err(CompileError::new(ErrorKind::UnsupportedParam { found }, at))
     };
@@ -654,9 +655,44 @@ fn js_function(func: &ast::StmtFunctionDef) -> Result<Top<'_>, CompileError> {
     Ok(Top::Js { func, module, export })
 }
 
+/// Reject a `def` that names a parameter twice, as Python does ("duplicate
+/// argument in function definition"). `*children, children=None` is the
+/// likely slip, for a component that takes content both ways.
+pub(super) fn unique_params(parameters: &ast::Parameters) -> Result<(), CompileError> {
+    let named = parameters.posonlyargs.iter().chain(&parameters.args).chain(&parameters.kwonlyargs);
+    let all = named
+        .map(|param| &param.parameter)
+        .chain(parameters.vararg.as_deref())
+        .chain(parameters.kwarg.as_deref());
+    let mut seen: Vec<&ast::Parameter> = Vec::new();
+    for param in all {
+        if let Some(first) = seen.iter().find(|earlier| earlier.name.as_str() == param.name.as_str()) {
+            let star = parameters.vararg.as_deref();
+            let both_ways = star.is_some_and(|star| star.name.as_str() == param.name.as_str());
+            // Point at whichever comes later in the source.
+            let at = first.range().start().max(param.range().start());
+            return Err(CompileError::new(
+                ErrorKind::DuplicateParam {
+                    name: param.name.to_string(),
+                    hint: if both_ways {
+                        ". To take content by position and by `children=`, give the `*` \
+                         parameter another name: `*items, children=None`"
+                    } else {
+                        ""
+                    },
+                },
+                at,
+            ));
+        }
+        seen.push(param);
+    }
+    Ok(())
+}
+
 /// A helper's parameters. Defaults are worked out where the `def` is.
 pub(super) fn helper_params(func: &ast::StmtFunctionDef, analyser: &Analyser) -> Result<Vec<Param>, CompileError> {
     let parameters = &func.parameters;
+    unique_params(parameters)?;
     let by_position = parameters.posonlyargs.iter().map(|param| (param, false, Collects::ByPosition));
     let declared = parameters.args.iter().map(|param| (param, false, Collects::One));
     let keyword_only = parameters.kwonlyargs.iter().map(|param| (param, true, Collects::One));

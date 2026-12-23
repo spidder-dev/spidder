@@ -21,6 +21,19 @@ What changed in each release of spidder on
   them by position. `**kwargs` and `/` are still not supported in a
   component's signature.
 
+### Fixed
+
+- **A parameter named twice is a compile error**, as Python's "duplicate
+  argument" is (#257). `def Stack(*children, children=None)` compiled
+  before; now the error points at the second `children` and says to name
+  the `*` parameter differently: `*items, children=None`. The same goes
+  for a helper or a method, `def shout(text, text)`.
+- **A list spread into children says to pass the list itself** (#257).
+  `ul(*[li(n) for n in names])`, or `Card("T", *rows)` for a component
+  with `*children`, got the general "spread a list inside a list"; now it
+  says to drop the `*`: the list itself places each of its elements, in
+  order.
+
 ## 0.20.3
 
 `VirtualList` built in: spidder-ui 0.10.0, a long list that builds only
