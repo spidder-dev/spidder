@@ -4,6 +4,20 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- **The built-in `spidder.ui` is spidder-ui 0.11.0**, and spidder needs
+  `spidder-ui>=0.11.0`. It brings `Page`, a whole page that looks
+  finished with no classes: `Page("Team directory", TextField(...), ...)`
+  gives the heading, the tab's title, a readable column and even spacing.
+  And the components that hold content take it by position, as an
+  element takes its children: `Card("Profile", TextField(...),
+  Button("Save"))`. Their settings after the content are keyword-only
+  now, so one passed by position after the content would show as text:
+  pass it by name.
+
 ## 0.20.5
 
 Classes can go first, in brackets, for a big container whose layout

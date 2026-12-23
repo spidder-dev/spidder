@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (de131f1)
+# Generated from https://github.com/spidder-dev/components (af717cc)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -13,7 +13,7 @@ release build includes only the ones you use.
 They are developed at https://github.com/spidder-dev/components, one file
 each, and contributions are welcome there.
 
-Components: Button, Badge, Avatar, Image, Card, Stack, Icon, TextField, Textarea, Checkbox, RadioGroup,
+Components: Button, Badge, Avatar, Image, Card, Stack, Page, Icon, TextField, Textarea, Checkbox, RadioGroup,
 Switch, Slider, Select, Combobox, Tabs, Alert, Spinner, Skeleton, Progress, Toast, Tooltip, AsyncView,
 Dialog, DatePicker, Drawer and DrawerFooter, Accordion, Menu, Table and TableCell, VirtualList, Pagination,
 FilePicker, MultiFilePicker, FileThumbnail, AudioPlayer and VideoPlayer.
@@ -64,6 +64,7 @@ from spidder import (
     figcaption,
     figure,
     focus,
+    h1,
     h2,
     h3,
     img,
@@ -72,10 +73,12 @@ from spidder import (
     label,
     legend,
     li,
+    main,
     nav,
     ol,
     option,
     p,
+    page_title,
     path,
     preview,
     section,
@@ -169,6 +172,26 @@ AVATAR_TONES = [
     "bg-linear-to-br from-rose-700 to-pink-800",
     "bg-linear-to-br from-lime-700 to-green-800",
 ]
+
+# A centred column at a readable width.
+_COLUMN = "mx-auto w-full max-w-2xl px-6 py-12 sm:py-16"
+
+_HEADING = "text-3xl font-semibold tracking-tight text-balance text-zinc-950"
+
+# The content, evenly spaced. Text, paragraphs, headings and lists placed
+# straight in it look finished with no classes. These rules add no
+# specificity (`:where`), so an element's own classes win, and they reach
+# only the Page's direct children: nothing inside a component changes.
+_CONTENT = (
+    "mt-6 flex flex-col gap-4 text-sm leading-relaxed text-zinc-600 "
+    "[:where(&>h2)]:pt-4 [:where(&>h2)]:text-lg [:where(&>h2)]:font-semibold [:where(&>h2)]:text-zinc-950 "
+    "[:where(&>ul,&>ol)]:overflow-hidden [:where(&>ul,&>ol)]:rounded-xl [:where(&>ul,&>ol)]:border "
+    "[:where(&>ul,&>ol)]:border-zinc-950/10 [:where(&>ul,&>ol)]:bg-white [:where(&>ul,&>ol)]:shadow-sm "
+    "[:where(&>ol)]:list-inside [:where(&>ol)]:list-decimal "
+    "[:where(&>ul>li,&>ol>li)]:px-4 [:where(&>ul>li,&>ol>li)]:py-2.5 [:where(&>ul>li,&>ol>li)]:text-zinc-700 "
+    "[:where(&>ul>li+li,&>ol>li+li)]:border-t [:where(&>ul>li+li,&>ol>li+li)]:border-zinc-950/5 "
+    "[:where(&>ul>li>strong,&>ol>li>strong)]:font-medium [:where(&>ul>li>strong,&>ol>li>strong)]:text-zinc-950"
+)
 
 # Every thumb rule twice: Chrome, Safari and Edge style ::-webkit-slider-thumb,
 # Firefox ::-moz-range-thumb, and a selector list naming both would be dropped.
@@ -701,9 +724,11 @@ def Image(
 
 
 @component
-def Card(title: str = "", children=None, description: str = "", icon: str = "", highlight: bool = False, className: str = ""):
+def Card(title: str = "", *content, children=None, description: str = "", icon: str = "", highlight: bool = False, className: str = ""):
     """A panel. The title, description and `icon` (an `Icon` name, shown in a
-    tinted tile beside the title) are optional; `children` go below.
+    tinted tile beside the title) are optional; the content goes below, after
+    the title by position, `Card("Plan", p("..."), p("..."))`, or as
+    `children=`. A card without a title takes `Card("", ...)`.
     `highlight=True` sends light round its border and gives it a soft glow,
     to set one card apart, such as the plan you recommend."""
     return div(
@@ -741,18 +766,21 @@ def Card(title: str = "", children=None, description: str = "", icon: str = "", 
             )
             if title
             else None,
+            content,
             children,
         ],
     )
 
 
 @component
-def Stack(children=None, gap: str = "md", horizontal: bool = False, justify: str = "start", className: str = ""):
-    """Lays its children out in a column, or a row with `horizontal=True`.
-    `gap` is "sm", "md" or "lg"; `justify` is "start", "center", "end" or
-    "between", e.g. `Stack(horizontal=True, justify="end")` for a row of
-    buttons at the bottom of a dialog."""
+def Stack(*content, children=None, gap: str = "md", horizontal: bool = False, justify: str = "start", className: str = ""):
+    """Lays its children out in a column, or a row with `horizontal=True`:
+    `Stack(p("..."), Button("Save"))`, or `children=[...]`. `gap` is "sm",
+    "md" or "lg"; `justify` is "start", "center", "end" or "between", e.g.
+    `Stack(Button("Cancel"), Button("Delete"), horizontal=True, justify="end")`
+    for a row of buttons at the bottom of a dialog."""
     return div(
+        content,
         children,
         className=merge_classes(
             "flex "
@@ -768,6 +796,72 @@ def Stack(children=None, gap: str = "md", horizontal: bool = False, justify: str
             else "justify-start"
         ), className
         ),
+    )
+
+
+@component
+def Page(
+    title: str,
+    *content,
+    children=None,
+    lang: str = "en",
+    embedded: bool = False,
+    className: str = "",
+):
+    """A whole page that looks finished with no classes: the title as its
+    heading, the content in a centred column at a readable width, evenly
+    spaced. Plain text, paragraphs, `h2` headings and lists placed straight
+    in it get a finished look too::
+
+        @component
+        def App():
+            query, set_query = state("")
+            found = [x for x in PEOPLE if query.lower() in x["name"].lower()]
+            return Page(
+                "Team directory",
+                TextField(query, set_query, label="Search"),
+                f"{len(found)} people",
+                ul([li(strong(x["name"]), " · ", x["role"], key=x["name"]) for x in found]),
+            )
+
+    It names the browser tab after `title`, through `page_title()`, so a
+    pre-rendered page carries it too. The content is the page's `main`
+    landmark, with `title` as its `h1`, so screen readers can jump to both,
+    and `lang` is its language, for them to read it in.
+
+    Inside a `Router`, each page returns its own `Page(...)`: the tab shows
+    the page on screen's title, and the layout around the `Router` stays
+    outside the column. Around the `Router`, use a `div`, not `main`: each
+    `Page` is the page's `main`, and a page has only one.
+
+    `embedded=True` is the same look shown inside another page, as in a
+    preview or a docs page: a `section` with an `h2`, and the tab's title
+    left alone. An app's own page never needs it."""
+    return (
+        _EmbeddedPage(title, content, children=children, lang=lang, className=className)
+        if embedded
+        else _FullPage(title, content, children=children, lang=lang, className=className)
+    )
+
+
+@component
+def _FullPage(title: str, *content, children=None, lang: str = "en", className: str = ""):
+    page_title(title)
+    return main(
+        h1(title, className=_HEADING),
+        div(content, children, className=_CONTENT),
+        lang=lang,
+        className=merge_classes(_COLUMN, className),
+    )
+
+
+@component
+def _EmbeddedPage(title: str, *content, children=None, lang: str = "en", className: str = ""):
+    return section(
+        h2(title, className=_HEADING),
+        div(content, children, className=_CONTENT),
+        lang=lang,
+        className=merge_classes(_COLUMN, className),
     )
 
 
@@ -1564,6 +1658,7 @@ def Tabs(
     tabs: list,
     selected: str,
     on_select: Callable[[str], None],
+    *content,
     variant: str = "pills",
     className: str = "",
     children=None,
@@ -1571,11 +1666,11 @@ def Tabs(
     """A row of tabs, a list of strings. `on_select` receives the tab picked.
     `variant` is "pills" (a segmented control) or "underline".
 
-    Pass the selected tab's content as `children` and it is shown under the
-    row, in a panel tied to its tab, so a screen reader says which tab it
-    belongs to::
+    Pass the selected tab's content after `on_select`, by position, or as
+    `children=`, and it is shown under the row, in a panel tied to its tab,
+    so a screen reader says which tab it belongs to::
 
-        Tabs(["Profile", "Team"], tab, on_select=set_tab, children=[Profile() if tab == "Profile" else Team()])
+        Tabs(["Profile", "Team"], tab, set_tab, Profile() if tab == "Profile" else Team())
 
     The row is one stop for the Tab key, on the selected tab. The arrow
     keys move to the next or previous tab and select it, and Home and End to
@@ -1646,6 +1741,7 @@ def Tabs(
                 ],
             ),
             div(
+                content,
                 children,
                 id=f"{row}-panel",
                 role="tabpanel",
@@ -1660,13 +1756,17 @@ def Tabs(
 
 
 @component
-def Alert(title: str, children=None, tone: str = "info", on_close: Optional[Callable[[], None]] = None, className: str = ""):
+def Alert(title: str, *content, children=None, tone: str = "info", on_close: Optional[Callable[[], None]] = None, className: str = ""):
     """A message box with an icon. `tone` is "info", "success", "warning" or
     "error". Screen readers read an error or a warning out as soon as it
     appears, interrupting; an info or success message waits its turn. When
     `on_close` is given, a close button sits in the top-right corner and runs
     `on_close` on a click; the app decides whether to hide the alert, so the
-    alert keeps no state of its own."""
+    alert keeps no state of its own.
+
+    The message goes after the title, by position, or as `children=`::
+
+        Alert("Saved", p("Your changes are live."), tone="success")"""
     return div(
         role="alert" if tone == "error" or tone == "warning" else "status",
         className=merge_classes(
@@ -1712,7 +1812,7 @@ def Alert(title: str, children=None, tone: str = "info", on_close: Optional[Call
                 className="flex flex-col gap-1 pt-1" + (" pr-8" if on_close else ""),
                 children=[
                     span(title, className="font-semibold text-zinc-950"),
-                    div(children, className="text-zinc-600"),
+                    div(content, children, className="text-zinc-600"),
                 ],
             ),
             button(
@@ -1804,14 +1904,17 @@ def Toast(message: str, on_close: Callable[[], None], seconds: float = 5, tone: 
 @component
 def Tooltip(
     text: str,
+    *content,
     children=None,
     side: str = "top",
     shortcut: str = "",
     variant: str = "dark",
     className: str = "",
 ):
-    """A short label that appears beside `children` while the pointer is
-    over them or the keyboard focus is on them, after a moment's pause.
+    """A short label that appears beside its content while the pointer is
+    over it or the keyboard focus is on it, after a moment's pause:
+    `Tooltip("Copy link", button(Icon("copy"), aria_label="Copy link"))`, or
+    `children=[...]`.
     `side` is "top", "bottom", "left" or "right"; `shortcut` shows a key
     after the text, such as "⌘C". `variant` is "dark" or "light".
 
@@ -1828,6 +1931,7 @@ def Tooltip(
         on_mouseenter=lambda: set_dismissed(False),
         on_focusin=lambda: set_dismissed(False),
         children=[
+            content,
             children,
             span(
                 role="tooltip",
@@ -1887,6 +1991,7 @@ def Tooltip(
 def AsyncView(
     loading: bool,
     error: Optional[str] = None,
+    *content,
     children=None,
     label: str = "Loading",
     on_retry: Optional[Callable[[], None]] = None,
@@ -1894,10 +1999,11 @@ def AsyncView(
 ):
     """What to show while data loads: a Spinner while `loading`, an Alert if
     there is an `error` (with a Retry button if you pass `on_retry`), and
-    `children` once it has arrived. Made for the values `fetch` gives::
+    its content once it has arrived: after `error`, by position, or as
+    `children=`. Made for the values `fetch` gives::
 
         users, loading, error, reload = fetch("/api/users")
-        AsyncView(loading, error, on_retry=reload, children=ul([li(u["name"], key=u["id"]) for u in users]))
+        AsyncView(loading, error, ul([li(u["name"], key=u["id"]) for u in users]), on_retry=reload)
     """
     return div(
         className=merge_classes("", className),
@@ -1918,7 +2024,7 @@ def AsyncView(
                 ),
             )
             if error
-            else div(children),
+            else div(content, children),
         ],
     )
 
@@ -1927,6 +2033,7 @@ def AsyncView(
 def Dialog(
     title: str,
     on_close: Callable[[], None],
+    *content,
     children=None,
     description: str = "",
     size: str = "md",
@@ -1938,7 +2045,11 @@ def Dialog(
     `on_close`, which runs on its close button, on Escape and on a click
     outside it::
 
-        Dialog("Delete project?", on_close=lambda: set_asking(False), children=[...]) if asking else None
+        Dialog("Delete project?", lambda: set_asking(False), p("..."), Stack(...)) if asking else None
+
+    The content goes after `on_close`, by position, so `on_close` is passed
+    by position too: Python allows no positional argument after a keyword
+    one. Or pass `on_close=` and the content as `children=`.
 
     While it is open, focus stays inside it and the page behind cannot be
     clicked or tabbed to; when it closes, focus returns to where it was.
@@ -2011,7 +2122,7 @@ def Dialog(
                                 + ACCENT_RING,
                                 children=[Icon("x")],
                             ),
-                            div(children, className="text-sm text-zinc-700"),
+                            div(content, children, className="text-sm text-zinc-700"),
                         ],
                     ),
                 ],
@@ -2302,6 +2413,7 @@ def DatePicker(
 def Drawer(
     title: str,
     on_close: Callable[[], None],
+    *content,
     children=None,
     description: str = "",
     side: str = "right",
@@ -2314,14 +2426,17 @@ def Drawer(
     conditionally, and hide it in `on_close`, which runs on its close
     button, on Escape and on a click outside it::
 
-        Drawer("Edit profile", on_close=lambda: set_editing(False), children=[...]) if editing else None
+        Drawer("Edit profile", lambda: set_editing(False), TextField(...), DrawerFooter(...)) if editing else None
+
+    As with `Dialog`, the content goes after `on_close`, by position, or as
+    `children=` with `on_close=`.
 
     `side` is "right", "left" or "bottom" (a sheet, with a handle on top).
     `size` ("sm", "md" or "lg") sets the width of a side panel, or of a
     floating sheet. `variant` is "attached" (flush with the edge) or
     "floating" (held off the edges, with round corners).
 
-    End `children` with a `DrawerFooter` for its actions: it stays at the
+    End the content with a `DrawerFooter` for its actions: it stays at the
     bottom while the rest scrolls.
 
     Like `Dialog`, it keeps focus inside while open, the page behind can't
@@ -2393,6 +2508,7 @@ def Drawer(
                     ),
                     # The footer, if any, ends the scrolling part: no padding under it.
                     div(
+                        content,
                         children,
                         className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6 text-sm text-zinc-700 "
                         "has-[>[data-drawer-footer]]:pb-0",
@@ -2404,11 +2520,13 @@ def Drawer(
 
 
 @component
-def DrawerFooter(children=None, className: str = ""):
-    """A `Drawer`'s actions, such as Cancel and Save. Put it last in the
-    drawer's `children`: it sits at the bottom, and stays there while the
+def DrawerFooter(*content, children=None, className: str = ""):
+    """A `Drawer`'s actions, such as Cancel and Save, by position:
+    `DrawerFooter(Button("Cancel", ...), Button("Save", ...))`. Put it last in
+    the drawer's content: it sits at the bottom, and stays there while the
     rest scrolls."""
     return div(
+        content,
         children,
         data_drawer_footer="",
         className=merge_classes(
