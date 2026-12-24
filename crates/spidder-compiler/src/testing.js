@@ -198,8 +198,18 @@ const textOf = (el) => normal(el.textContent);
 const ownText = (el) =>
   normal([...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.data).join(""));
 
-/** Whether someone could see it: not hidden, not in a closed dialog. */
+/** Whether someone could see it: not hidden, not in a closed dialog. An
+ * option of a select is seen as its select is, unless it is hidden itself:
+ * while the select is closed it has no box, and Chrome says it can't be
+ * seen, yet it is one of the choices the select offers. */
 function visible(el) {
+  const select = el.tagName === "OPTION" || el.tagName === "OPTGROUP" ? el.closest("select") : null;
+  if (select) {
+    for (let at = el; at !== select; at = at.parentElement) {
+      if (getComputedStyle(at).display === "none") return false;
+    }
+    return visible(select);
+  }
   return typeof el.checkVisibility === "function" ? el.checkVisibility({ visibilityProperty: true }) : true;
 }
 

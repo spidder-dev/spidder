@@ -48,7 +48,7 @@ def Settings():
     size, set_size = state("m")
     news, set_news = state(False)
     return div(
-        label("Size", select(option("Small", value="s"), option("Medium", value="m"), option("Large", value="l"), value=size, on_change=set_size)),
+        label("Size", select(option("Small", value="s"), option("Medium", value="m"), option("Large", value="l"), option("Huge", value="xl", hidden=True), value=size, on_change=set_size)),
         label(input(type="checkbox", checked=news, on_change=set_news), "Send news"),
         p(f"size={size} news={news}", class_name="summary"),
         span("Help", title="help", class_name="help small"),
