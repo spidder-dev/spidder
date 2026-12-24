@@ -330,7 +330,12 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         analyser.waiting = &waiting;
         let (value, made) = match top {
             Top::Constant { name, value, .. } => {
+                let python = value;
                 let value = analyser.expr(value).map_err(above)?;
+                // Worked out once, as the page loads: it would never follow the theme.
+                if let Some(at) = theme_read(python).filter(|_| !analyser.builtin_yields("theme")) {
+                    return Err(CompileError::new(ErrorKind::ThemeAtTop { name: name.to_string() }, at));
+                }
                 // A helper may set it to a value of another kind.
                 let changes = globals.iter().any(|(global, _)| global == name);
                 let kind = if changes { Kind::Unknown } else { analyser.kind(&value) };
@@ -958,4 +963,25 @@ impl<'a> Analyser<'a> {
         names
     }
 
+}
+
+/// Where `value` calls `theme()`, outside a lambda, which runs later.
+fn theme_read(value: &PyExpr) -> Option<TextSize> {
+    use ruff_python_ast::visitor::{self, Visitor};
+    struct Find(Option<TextSize>);
+    impl<'a> Visitor<'a> for Find {
+        fn visit_expr(&mut self, expr: &'a PyExpr) {
+            match expr {
+                _ if self.0.is_some() => {}
+                PyExpr::Lambda(_) => {}
+                PyExpr::Call(call) if matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "theme") => {
+                    self.0 = Some(call.range().start());
+                }
+                _ => visitor::walk_expr(self, expr),
+            }
+        }
+    }
+    let mut find = Find(None);
+    find.visit_expr(value);
+    find.0
 }
