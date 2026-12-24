@@ -91,6 +91,16 @@ def test_chooses_and_checks():
     check(screen.find(label="Send news"), False)
     choose(screen.find(label="Size"), "s")
     assert screen.find(css=".summary").text == "size=s news=False"
+
+
+def test_a_select_offers_its_options():
+    screen = render(Settings())
+    sizes = screen.find(label="Size")
+    # Found while the select is closed, all but the hidden one.
+    assert [size.text for size in sizes.find_all(css="option")] == ["Small", "Medium", "Large"]
+    assert screen.find(role="option", name="Large").attr("value") == "l"
+    assert screen.find(text="Medium").tag == "option"
+    assert not screen.has(text="Huge")
     assert screen.find(label="Send news").checked == False
     assert screen.find(text="Help").classes == ["help", "small"]
     assert screen.find(text="Help").attr("title") == "help"
