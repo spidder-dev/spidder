@@ -2605,7 +2605,7 @@ python3 tools/helpers-oracle.py                   # refresh CPython's answers fo
 node tests/stdlib.mjs                             # 1068 standard-library calls (math to re) checked against CPython, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
 node --enable-source-maps tests/source-maps.mjs   # errors point at the Python line
-node tests/class-merge.mjs                        # 26 className merges, source and release
+node tests/class-merge.mjs                        # 33 className merges, source and release
 python3 tools/python-oracle.py                    # refresh CPython's answers
 node tests/surgical-dom.mjs                       # 8 checks (after compiling counter)
 node tests/leaks.mjs                              # nothing stays in memory (after run-browser.sh)

@@ -4,6 +4,20 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.22.1
+
+One fix for restyling a component on a dark page, ahead of spidder-ui's
+dark styles, which need it. No app code needs to change:
+`pip install -U spidder`.
+
+### Fixed
+
+- **`className=` replaces a component's dark look too** (#288). A class of
+  yours with no `dark:` is meant for both themes, so
+  `Card(className="bg-amber-50")` now stays amber on a dark page instead
+  of turning the component's dark grey. A `dark:` class of yours,
+  `dark:bg-amber-950`, replaces only the dark one, as before.
+
 ## 0.22.0
 
 Dark mode. A page can now be shown light or dark, and its visitor can
