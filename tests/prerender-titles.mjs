@@ -1,6 +1,7 @@
 // When the last page_title() leaves, the project's title comes back, also on
 // a pre-rendered page, whose HTML names it with its own page_title(): the
-// tab must not keep the first page's title. `spidder build` pre-renders
+// tab must not keep the first page's title, nor a path with no HTML of its
+// own, which is shown the home page's. `spidder build` pre-renders
 // tests/fixtures/prerender-titles (it does by default, with a browser on the
 // machine), a server serves it as a host would, and Chrome opens each page
 // and moves to the others.
@@ -50,13 +51,16 @@ const browser = await chromium.launch({
   executablePath: process.env.BREAKPOINTS_CHROME_PATH,
 });
 
-const headings = { "/": "Team", "/about": "About", "/plain": "Plain" };
-const titles = { "/": "Team directory", "/about": "About", "/plain": "Fallback title" };
+const headings = { "/": "Team", "/about": "About", "/plain": "Plain", "/people/ada": "Person ada" };
+const titles = { "/": "Team directory", "/about": "About", "/plain": "Fallback title", "/people/ada": "Fallback title" };
 
 try {
   // Opened at each page, then through the app's links to the others: the
   // tab says what that page names itself, or the project's title.
-  for (const [start, ...steps] of [["/about", "/plain"], ["/", "/about", "/plain"], ["/plain", "/about", "/plain"]]) {
+  // /people/ada has no HTML of its own: the server shows it the home page's,
+  // named "Team directory", as Netlify, Vercel and `spidder preview` do.
+  const routes = [["/about", "/plain"], ["/", "/about", "/plain"], ["/plain", "/about", "/plain"], ["/people/ada", "/", "/people/ada"]];
+  for (const [start, ...steps] of routes) {
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
