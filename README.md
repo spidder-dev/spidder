@@ -1479,7 +1479,7 @@ Card(
 
 | For | Components |
 |---|---|
-| Actions and labels | `Button` (with `icon=`, `loading=`), `Badge`, `Avatar`, `Icon` |
+| Actions and labels | `Button` (with `icon=`, `loading=`), `Badge`, `Avatar`, `Icon`, `ThemeToggle` (a button that turns the page dark, and light again) |
 | Layout | `Page` (a whole page that looks finished with no classes: the title, a readable column, even spacing), `Card`, `Stack`, `Tabs`, `Accordion` |
 | Form input | `TextField`, `Textarea`, `Checkbox`, `RadioGroup`, `Switch`, `Slider`, `Select`, `Combobox` (type to find an option), `DatePicker` (a calendar) |
 | Feedback | `Alert`, `Toast` (closes itself), `Spinner` (a ring, or bouncing dots), `Progress`, `Skeleton` |
@@ -2392,8 +2392,12 @@ def App():
 - **Each app keeps its own choice**, under its title, so apps that share an
   address, as every `spidder dev` does at localhost:8000, don't take each
   other's.
+- **spidder.ui's components have a dark look**, and `ThemeToggle()` is
+  the switch above, ready-made: a moon on a light page, a sun on a dark
+  one. A `className=` of yours replaces a component's colour in both
+  themes; add a `dark:` class to give dark its own.
 - **What it doesn't do:** images, logos and what `@js` widgets draw stay as
-  they are, and spidder.ui's components have no dark styles yet. On a
+  they are. On a
   pre-rendered page, text that reads `theme()` is as the build saw it (the
   `theme` setting, light for `"auto"`) until the app runs; the colours are
   the visitor's from the start.
@@ -2597,8 +2601,8 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ```sh
 cargo test                                        # 642 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1899 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1899 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 1901 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1901 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 874 answers checked against CPython
 node tests/helpers.mjs                            # 335 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them

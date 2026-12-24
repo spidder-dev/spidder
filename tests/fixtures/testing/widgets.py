@@ -5,7 +5,7 @@ from typing import Callable
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
 from spidder import a, fetch, location, nav, navigate, page_title, post, Router, set_theme, theme
 from spidder import audio, img, video
-from spidder.ui import BarChart, VirtualList
+from spidder.ui import BarChart, ThemeToggle, VirtualList
 
 # Shared state: each test must start with it fresh.
 visits, set_visits = state(0)
@@ -292,3 +292,10 @@ def Themed():
         p(f"Showing {theme()}", className="shown"),
         button("Light" if dark else "Dark", on_click=lambda: set_theme("light" if dark else "dark")),
     )
+
+
+@component
+def ThemeSwitch():
+    # spidder.ui's ThemeToggle: a moon on a light page, a sun on a dark one,
+    # heard as a toggle button that says whether dark is on.
+    return div(ThemeToggle(), p(f"Showing {theme()}", className="shown"))
