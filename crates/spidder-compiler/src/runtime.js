@@ -1008,7 +1008,12 @@ export function mergeClasses(ours, yours) {
   const kept = String(ours ?? "").split(/\s+/).filter((cls) => {
     if (!cls) return false;
     const [variants, group] = classGroup(cls);
-    return !group || !taken.has(variants + group);
+    if (!group) return true;
+    if (taken.has(variants + group)) return false;
+    // A class of yours for both themes replaces ours for dark too:
+    // `bg-emerald-600` takes our `dark:bg-zinc-900` with our `bg-white`.
+    const anyTheme = variants.replace(/(^|:)dark:/g, "$1");
+    return anyTheme === variants || !taken.has(anyTheme + group);
   });
   return [...kept, ...theirs].join(" ");
 }

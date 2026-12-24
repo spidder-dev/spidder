@@ -1549,6 +1549,11 @@ TextField(email, on_input=set_email, className="h-12")         # a taller box
 Card("Plan", className="p-8 ring-2 ring-amber-400")
 ```
 
+A class of yours with no `dark:` counts for both themes: `bg-emerald-600`
+replaces the component's dark background as well as its light one, so the
+button is green on a dark page too. `dark:bg-emerald-500` replaces only
+the dark one.
+
 `className` goes on the element you would restyle: the outer element of
 most components, the text box of a `TextField` or `Select`, the panel of a
 `Dialog`, the button of a `Menu`. Your own components can do the same with

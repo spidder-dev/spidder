@@ -38,6 +38,14 @@ const cases = [
   ["gap-4", "gap-x-2", "gap-4 gap-x-2", "gap-x only adds"],
   ["focus-visible:outline-3 focus-visible:outline-accent/50", "focus-visible:outline-blue-500", "focus-visible:outline-3 focus-visible:outline-blue-500", "outline colour under a variant"],
   ["text-xs", "!text-base", "!text-base", "the important mark still matches"],
+  // Dark mode: a class for both themes replaces ours in dark too; a dark one only ours in dark.
+  ["bg-white dark:bg-zinc-900 px-3", "bg-emerald-600", "px-3 bg-emerald-600", "a colour for both themes replaces our dark one too"],
+  ["bg-white dark:bg-zinc-900", "dark:bg-black", "bg-white dark:bg-black", "a dark colour replaces only our dark one"],
+  ["bg-white dark:bg-zinc-900", "bg-sky-50 dark:bg-sky-950", "bg-sky-50 dark:bg-sky-950", "both, given both"],
+  ["hover:bg-zinc-50 dark:hover:bg-white/5", "hover:bg-red-50", "hover:bg-red-50", "under a variant, the same"],
+  ["hover:bg-zinc-50 dark:hover:bg-white/5", "bg-red-50", "hover:bg-zinc-50 dark:hover:bg-white/5 bg-red-50", "another variant still leaves ours"],
+  ["text-zinc-900 dark:text-zinc-50 text-sm", "text-lg", "text-zinc-900 dark:text-zinc-50 text-lg", "a size leaves both colours"],
+  ["px-3 py-2 dark:px-4", "p-6", "p-6", "not only colours: anything ours sets in dark"],
 ];
 
 let failed = 0;
