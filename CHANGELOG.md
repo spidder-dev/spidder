@@ -26,6 +26,10 @@ white. Pages stay light unless the app says otherwise.
   default; any other value is an error that names the three.
 - **`render(App(), theme="dark")`** in `spidder.testing`. A test starts
   light otherwise, whatever the setting or the machine says.
+- **The accent on a dark page** (#285). spidder.ui's default near-black
+  accent turns near-white there, with near-black on it, so a primary
+  button stands out; its soft and text shades are mixed against the dark.
+  An `accent` setting keeps its colour in dark.
 
 ### Changed
 
