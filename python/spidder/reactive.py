@@ -129,7 +129,9 @@ def theme() -> str:
 
     What reads it follows it: the button above changes its text when the
     theme changes, by ``set_theme``, by the device under ``"auto"``, or in
-    another tab of the app.
+    another tab of the app. Read it in a component: a constant at the top of
+    a file is worked out once, so ``DARK = theme() == "dark"`` there is an
+    error.
     """
     raise _declaration_only("theme")
 

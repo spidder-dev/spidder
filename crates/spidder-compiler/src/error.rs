@@ -213,6 +213,13 @@ pub enum ErrorKind {
     )]
     SharedOutsideComponent { name: String },
 
+    #[error(
+        "`{name}` is worked out once, as the page loads, so it would not follow \
+         `theme()` when the page turns light or dark. Read `theme()` in the \
+         component: `dark = theme() == \"dark\"` in its body updates"
+    )]
+    ThemeAtTop { name: String },
+
     #[error("`{function}()` {problem}")]
     FunctionArgument { function: &'static str, problem: &'static str },
 
