@@ -83,14 +83,34 @@ pub const THEME: &str = r#"/* `dark:` classes apply when the page shows dark: `d
     to { background-position: -200% 0; }
   }
 }
+/* On a dark page the accent's shades are mixed against the dark, not white,
+   and the default near-black accent turns near-white (Tailwind's zinc-50),
+   with near-black on it, so a primary button stands out. An `accent`
+   setting keeps its colour in dark (see `theme`). The zinc-900 here is
+   written out: Tailwind leaves out the colours no class uses. */
+[data-theme=dark] {
+  --color-accent: oklch(98.5% 0 0);
+  --color-accent-contrast: oklch(21% 0.006 285.885);
+  --color-accent-light: color-mix(in oklab, var(--color-accent) 82%, black);
+  --color-accent-soft: color-mix(in oklab, var(--color-accent) 14%, oklch(21% 0.006 285.885));
+  --color-accent-ink: color-mix(in oklab, var(--color-accent) 60%, white);
+}
 "#;
 
 /// The theme for the project in the current folder: [`THEME`], with
 /// `accent` from `[tool.spidder]` in `pyproject.toml` if it is set.
 pub fn theme() -> Result<String, String> {
+    theme_with(super::setting("accent").as_deref())
+}
+
+/// [`THEME`] with an `accent` setting, if there is one: its colour, in
+/// light and in dark, with white on it in both.
+fn theme_with(accent: Option<&str>) -> Result<String, String> {
     let mut theme = THEME.to_string();
-    if let Some(accent) = super::setting("accent") {
-        theme.push_str(&format!("@theme {{\n  --color-accent: {};\n}}\n", accent_color(&accent)?));
+    if let Some(accent) = accent {
+        let color = accent_color(accent)?;
+        theme.push_str(&format!("@theme {{\n  --color-accent: {color};\n}}\n"));
+        theme.push_str(&format!("[data-theme=dark] {{\n  --color-accent: {color};\n  --color-accent-contrast: white;\n}}\n"));
     }
     Ok(theme)
 }
@@ -281,7 +301,7 @@ fn make_executable(_: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{accent_color, install, sha256_of, BUILDS};
+    use super::{accent_color, install, sha256_of, theme_with, BUILDS};
 
     const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
@@ -300,6 +320,21 @@ mod tests {
         install(&partial, ABC, &path).expect("checksum matches");
         assert!(path.is_file() && !partial.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_dark_page_has_its_own_accent_unless_one_is_set() {
+        // The default: near-white on a dark page, after the light one.
+        let default = theme_with(None).unwrap();
+        let dark = default.find("[data-theme=dark] {\n  --color-accent: oklch(98.5% 0 0);").expect("a dark accent");
+        assert!(default.find("--color-accent: oklch(21% 0.006 285.885);").unwrap() < dark, "{default}");
+        // A set accent is the same colour in both, and comes last, so it wins.
+        let blue = theme_with(Some("blue-600")).unwrap();
+        assert!(blue.ends_with(
+            "@theme {\n  --color-accent: var(--color-blue-600);\n}\n\
+             [data-theme=dark] {\n  --color-accent: var(--color-blue-600);\n  --color-accent-contrast: white;\n}\n"
+        ), "{blue}");
+        assert!(theme_with(Some("not a colour;")).is_err());
     }
 
     #[test]
