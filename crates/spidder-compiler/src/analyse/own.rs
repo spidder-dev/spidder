@@ -110,6 +110,9 @@ impl<'a> Analyser<'a> {
         if self.spidders("focus") {
             acts.insert("focus".into());
         }
+        if !self.builtin_yields("set_theme") {
+            acts.insert("set_theme".into());
+        }
         if let Some(current) = self.current {
             acts.extend(current.params.iter().filter(|param| param.role == PropRole::Callback).map(|param| param.name.clone()));
         }
@@ -456,8 +459,8 @@ impl<'a> Analyser<'a> {
 
     /// Whether this call, a line of a component's function or block,
     /// changes something as a handler does: a setter, a callback, a
-    /// request, `navigate`, `focus`, or a function of the component's that
-    /// does.
+    /// request, `navigate`, `focus`, `set_theme`, or a function of the
+    /// component's that does.
     pub(super) fn acts(&self, call: &ast::ExprCall) -> bool {
         match call.func.as_ref() {
             PyExpr::Name(name) => {
@@ -468,6 +471,7 @@ impl<'a> Analyser<'a> {
                     || self.own_fn(name).is_some_and(|own| own.changes)
                     || (self.local(name).is_none() && name == "navigate")
                     || (self.local(name).is_none() && name == "focus" && self.spidders("focus"))
+                    || (name == "set_theme" && !self.builtin_yields("set_theme"))
             }
             PyExpr::Attribute(attribute) => attribute.attr.as_str() == "cancel" && call.arguments.is_empty(),
             _ => false,

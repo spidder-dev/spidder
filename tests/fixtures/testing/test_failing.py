@@ -144,3 +144,7 @@ def test_scrolls_a_box_that_shows_its_overflow():
 def test_scrolls_up_past_the_top():
     screen = render(Scroller())
     scroll(screen.find(css=".box"), -5)
+
+
+def test_renders_in_a_theme_that_is_not_one():
+    render(Counter(), theme="blue")

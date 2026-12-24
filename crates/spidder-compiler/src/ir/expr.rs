@@ -330,7 +330,11 @@ impl Expr {
                 right.collect_deps(found);
             }
             Expr::Neg(inner) | Expr::Format { value: inner, .. } => inner.collect_deps(found),
-            Expr::Call { args, .. } => {
+            Expr::Call { function, args } => {
+                // `theme()` changes when the page turns light or dark.
+                if function == "theme" && !found.iter().any(|existing| existing == "theme") {
+                    found.push("theme".into());
+                }
                 for arg in args {
                     arg.collect_deps(found);
                 }

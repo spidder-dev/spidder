@@ -669,8 +669,9 @@ impl<'a> Analyser<'a> {
                         offset,
                     ));
                 }
-                // `str()`, `int()`, `float()`, `bool()`, `tuple()` with nothing are constants.
-                if given == 0 {
+                // `str()`, `int()`, `float()`, `bool()`, `tuple()` with nothing are
+                // constants. `theme()` is read each time.
+                if given == 0 && python != "theme" {
                     return Ok(match python {
                         "str" => Expr::Str(String::new()),
                         "int" => Expr::Num("0".into()),
@@ -693,6 +694,22 @@ impl<'a> Analyser<'a> {
                         return Ok(self.shown(value));
                     }
                     return Ok(Expr::Format { value: Box::new(value), spec: String::new(), repr: true, float: true });
+                }
+                // `set_theme("blue")`: said now, not when the button is pressed.
+                if python == "set_theme"
+                    && let Some(PyExpr::StringLiteral(choice)) = call.arguments.args.first()
+                    && !matches!(choice.value.to_str(), "light" | "dark" | "auto")
+                {
+                    return Err(CompileError::new(
+                        ErrorKind::LibraryCall {
+                            function: "set_theme".into(),
+                            problem: format!(
+                                "takes \"light\", \"dark\" or \"auto\" (follow the device), not {:?}",
+                                choice.value.to_str()
+                            ),
+                        },
+                        offset,
+                    ));
                 }
                 // `preview(files)`: the list a file input's `on_change` gives,
                 // where one picked file goes. Said now, not once a file is picked.

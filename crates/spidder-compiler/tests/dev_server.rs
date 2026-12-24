@@ -344,6 +344,11 @@ fn the_page_loads_nothing_from_the_network() {
     let (_, page) = get(&server, "/");
     // Every script the page loads comes from the dev server itself.
     assert!(!page.contains("https://") && !page.contains("http://"), "{page}");
+    // It starts light or dark as the built page does, before it is drawn,
+    // and `dark:` classes follow that, not the device by itself.
+    let (theme, title) = (page.find("spidder-theme").unwrap_or(usize::MAX), page.find("<title>").unwrap_or(0));
+    assert!(theme < title, "the theme script comes first: {page}");
+    assert!(page.contains("@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));"), "{page}");
     let (status, tailwind) = get(&server, "/__spidder/tailwind.js");
     assert!(status.contains("200"), "{status}");
     assert!(tailwind.starts_with("\"use strict\";") && tailwind.len() > 200_000, "Tailwind's in-browser compiler");

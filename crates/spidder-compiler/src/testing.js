@@ -171,6 +171,13 @@ export async function render(build, options = {}) {
     throw failure("TypeError", `render(url=) takes a path in the app, such as "/users/42", not ${rt.pyFormat(url, "", true)}`);
   }
   history.replaceState(null, "", url);
+  // A test starts light, whatever the `theme` setting or the machine says,
+  // so it passes the same everywhere; `theme="dark"` starts it dark.
+  const theme = options.theme ?? "light";
+  if (theme !== "light" && theme !== "dark") {
+    throw failure("TypeError", `render(theme=) takes "light" or "dark", not ${rt.pyFormat(theme, "", true)}`);
+  }
+  rt.showTheme(theme);
   // An app already on the page reads the address again, as after Back.
   dispatchEvent(new PopStateEvent("popstate", { state: null }));
   const root = document.createElement("div");

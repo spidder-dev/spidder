@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed
 
 
 def money(cents):
@@ -192,6 +192,21 @@ def test_opens_at_the_root():
     assert screen.url == "/"
     assert screen.find(role="heading").text == "Home"
     assert render(Pages(), url="/nowhere").find(role="heading").text == "No such page"
+
+
+def test_starts_light_unless_told():
+    screen = render(Themed())
+    assert screen.find(css=".shown").text == "Showing light"
+    click(screen.find(text="Dark"))
+    assert screen.find(css=".shown").text == "Showing dark"
+    assert screen.has(text="Light")
+
+
+def test_starts_dark_when_told():
+    screen = render(Themed(), theme="dark")
+    assert screen.find(css=".shown").text == "Showing dark"
+    click(screen.find(text="Light"))
+    assert screen.find(css=".shown").text == "Showing light"
 
 
 def test_picks_and_uploads_files():

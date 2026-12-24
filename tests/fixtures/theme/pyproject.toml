@@ -1,0 +1,6 @@
+[project]
+name = "theme-fixture"
+
+[tool.spidder]
+title = "Theme fixture"
+theme = "auto"

@@ -164,12 +164,14 @@ class Calls:
         raise _declaration_only("calls")
 
 
-def render(view: Any, *, url: str = "/") -> Screen:
+def render(view: Any, *, url: str = "/", theme: str = "light") -> Screen:
     """Put a component on a fresh page: ``render(Counter(start=1))``.
 
     ``url=`` is the path the app is at, for an app with a ``Router``:
-    ``render(App(), url="/users/42")``. Each test starts with its own page
-    and fresh shared state."""
+    ``render(App(), url="/users/42")``. ``theme="dark"`` shows the page
+    dark, as ``set_theme("dark")`` would; a test starts light otherwise,
+    whatever the ``theme`` setting or the machine says. Each test starts
+    with its own page and fresh shared state."""
     raise _declaration_only("render")
 
 

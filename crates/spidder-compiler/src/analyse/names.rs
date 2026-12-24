@@ -192,7 +192,7 @@ pub(super) const UNSUPPORTED_BUILTINS: &[&str] = &[
 /// Builtins an app's own function, constant or local of the same name
 /// comes before: they came after apps could take their names.
 pub(super) const YIELDING_BUILTINS: &[&str] =
-    &["divmod", "chr", "ord", "hex", "oct", "bin", "pow", "repr", "format", "dict", "print", "iter", "next", "type", "hash", "getattr", "hasattr", "issubclass"];
+    &["divmod", "chr", "ord", "hex", "oct", "bin", "pow", "repr", "format", "dict", "print", "iter", "next", "type", "hash", "getattr", "hasattr", "issubclass", "theme", "set_theme"];
 
 /// More builtins: (Python name, runtime function, fewest and most
 /// arguments). Each behaves as CPython's does.
@@ -230,9 +230,12 @@ pub(super) const FUNCTIONS: &[(&str, &str, usize, usize)] = &[
     ("hasattr", "pyHasattr", 2, 2),
     ("issubclass", "pyIssubclass", 2, 2),
     // Not Python builtins: imported from spidder. `merge_classes` is for
-    // `className=` props, `preview` shows a picked file in an `img`.
+    // `className=` props, `preview` shows a picked file in an `img`,
+    // `theme` is "light" or "dark" and `set_theme` changes it.
     ("merge_classes", "mergeClasses", 1, 2),
     ("preview", "preview", 1, 1),
+    ("theme", "theme", 0, 0),
+    ("set_theme", "setTheme", 1, 1),
 ];
 
 /// Keyword arguments a builtin or method takes, by position: `round(x,

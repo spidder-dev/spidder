@@ -44,7 +44,7 @@ const fn testing(
 }
 
 pub(super) const TESTING: &[Testing] = &[
-    testing("render", "render", 1, 1, &["url"], true),
+    testing("render", "render", 1, 1, &["url", "theme"], true),
     testing("click", "click", 1, 1, &[], true),
     testing("fill", "fill", 2, 2, &[], true),
     testing("choose", "choose", 2, 2, &[], true),

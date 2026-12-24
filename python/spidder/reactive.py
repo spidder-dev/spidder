@@ -120,6 +120,34 @@ def page_title(text: str) -> None:
     raise _declaration_only("page_title")
 
 
+def theme() -> str:
+    """``"light"`` or ``"dark"``, whichever the page shows::
+
+        dark = theme() == "dark"
+        Button("☀️ Light" if dark else "🌙 Dark",
+               on_click=lambda: set_theme("light" if dark else "dark"))
+
+    What reads it follows it: the button above changes its text when the
+    theme changes, by ``set_theme``, by the device under ``"auto"``, or in
+    another tab of the app.
+    """
+    raise _declaration_only("theme")
+
+
+def set_theme(choice: str) -> None:
+    """Show the page ``"light"``, ``"dark"``, or ``"auto"`` (as the device is
+    set, following it), in an event handler::
+
+        button("Dark", on_click=lambda: set_theme("dark"))
+
+    The choice is kept in the browser for this app, so the next visit
+    starts in it, before the page is drawn. Until a visitor chooses, the
+    page shows the ``theme`` setting under ``[tool.spidder]``, light by
+    default. Tailwind's ``dark:`` classes apply while the page shows dark.
+    """
+    raise _declaration_only("set_theme")
+
+
 def fetch(
     url: Optional[str],
     headers: Optional[dict] = None,

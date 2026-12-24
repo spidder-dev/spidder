@@ -65,6 +65,9 @@ jobs:
       - run: node tests/prerender-titles.mjs
       # Each state() keeps its value when spidder dev reloads after a save.
       - run: node tests/keep-state.mjs
+      # A dark device's page is dark before it is drawn; set_theme() keeps
+      # a choice; theme() follows it.
+      - run: node tests/theme.mjs
       # Code quoted in docs/ is the real output; a change to the output
       # without a resync fails here. Fix: python3 tools/sync-doc-snippets.py <doc>
       - name: Docs quote the code as it is
@@ -95,6 +98,7 @@ jobs:
       - run: npm ci --prefix tests
       - run: npx --prefix tests playwright install --with-deps ${{ matrix.browser }}
       - run: ./tests/run-browser.sh ${{ matrix.browser }}
+      - run: node tests/theme.mjs ${{ matrix.browser }}
 
   # Python: undefined names, unused imports and syntax errors.
   python:

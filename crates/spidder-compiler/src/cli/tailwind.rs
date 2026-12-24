@@ -48,7 +48,11 @@ const BUILDS: &[(&str, &str, bool, &str, &str)] = &[
 /// The VS Code extension completes classes with a copy of the `@theme`
 /// entries here (`SPIDDER_THEME` in spidder-dev/vscode's `src/classes.ts`),
 /// and pins Tailwind to [`VERSION`]: change those with these.
-pub const THEME: &str = r#"@property --spidder-angle {
+pub const THEME: &str = r#"/* `dark:` classes apply when the page shows dark: `data-theme="dark"` on
+   `<html>`, which the script in the page's head sets (see `head.rs`), not
+   whenever the device is dark. So `theme = "light"` keeps a page light. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+@property --spidder-angle {
   syntax: "<angle>";
   initial-value: 0deg;
   inherits: false;
