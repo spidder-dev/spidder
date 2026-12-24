@@ -286,6 +286,28 @@ function roleOf(el) {
 
 const CONTROLS = ["input", "select", "textarea"];
 
+/** The roles of a control built from another element, such as spidder.ui's
+ * Switch, a `button` with role "switch": found by its label as a field is. */
+const CONTROL_ROLES = ["checkbox", "combobox", "listbox", "radio", "searchbox", "slider", "spinbutton", "switch", "textbox"];
+
+/** Whether `label=` finds it: a form field, a contenteditable, or an
+ * element with a control's role. */
+const labelled = (el) =>
+  CONTROLS.includes(el.tagName.toLowerCase()) || el.isContentEditable || CONTROL_ROLES.includes(el.getAttribute("role"));
+
+/** Whether it is ticked: a checkbox or radio button says, and a control with
+ * a role such as "switch" says by `aria-checked` ("mixed" is not ticked). */
+const ticked = (el) => (el instanceof HTMLInputElement ? el.checked : el.getAttribute("aria-checked") === "true");
+
+/** Whether `check()` takes it: a checkbox or radio button, or an element
+ * with the role of one, or of a switch. */
+function tickable(el) {
+  const type = (el.getAttribute("type") || "").toLowerCase();
+  if (el.tagName.toLowerCase() === "input") return type === "checkbox" || type === "radio" ? type : null;
+  const role = el.getAttribute("role");
+  return ["checkbox", "radio", "switch"].includes(role) ? role : null;
+}
+
 /** What a form control's label says: `<label for>`, a label around it,
  * `aria-label` or `aria-labelledby`. */
 function labelOf(el) {
@@ -361,7 +383,7 @@ function matching(scope, options, method) {
   if (options.name !== undefined) found = found.filter((el) => nameOf(el) === normal(options.name));
   if (options.label !== undefined) {
     const label = normal(options.label);
-    found = found.filter((el) => (CONTROLS.includes(el.tagName.toLowerCase()) || el.isContentEditable) && labelOf(el) === label);
+    found = found.filter((el) => labelled(el) && labelOf(el) === label);
   }
   if (options.text !== undefined) {
     const text = normal(options.text);
@@ -383,7 +405,7 @@ function shows(scope, options) {
   const quoted = (text) => rt.pyFormat(text.length > 60 ? text.slice(0, 59) + "…" : text, "", true);
   if (options.label !== undefined) {
     const fields = [...scope.querySelectorAll("*")].filter(
-      (el) => visible(el) && (CONTROLS.includes(el.tagName.toLowerCase()) || el.isContentEditable),
+      (el) => visible(el) && labelled(el),
     );
     const labels = fields.map(labelOf).filter((label) => label !== "");
     if (labels.length > 0) {
@@ -479,7 +501,7 @@ export function read(target, name) {
     case "value":
       return "value" in el ? el.value : null;
     case "checked":
-      return el.checked === true;
+      return ticked(el) === true;
     case "disabled":
       return el.matches(":disabled") || el.getAttribute("aria-disabled") === "true";
     case "tag":
@@ -640,12 +662,12 @@ export async function check(target, on = true) {
   const el = elementOf(target, "check");
   await settle();
   usable(el, "check");
-  const type = (el.getAttribute("type") || "").toLowerCase();
-  if (el.tagName.toLowerCase() !== "input" || (type !== "checkbox" && type !== "radio")) {
-    throw failure("TypeError", `check() takes a checkbox or radio button, not ${repr(found(el))}`);
+  const type = tickable(el);
+  if (type === null) {
+    throw failure("TypeError", `check() takes a checkbox, a radio button or a switch, not ${repr(found(el))}`);
   }
   const wanted = rt.truthy(on);
-  if (el.checked === wanted) return;
+  if (ticked(el) === wanted) return;
   if (type === "radio" && !wanted) throw failure("RuntimeError", "check(..., False): a radio button is unticked by ticking another");
   el.focus();
   el.click();
