@@ -277,6 +277,13 @@ impl<'a> Analyser<'a> {
             }
             return Ok(Action::Focus { id: scope.expr(id)? });
         }
+        // `set_theme("dark")`, unless the app has a `set_theme` of its own.
+        if callee.id.as_str() == "set_theme" && !scope.builtin_yields("set_theme") {
+            return match scope.expr(body)? {
+                Expr::Call { mut args, .. } => Ok(Action::SetTheme { choice: args.remove(0) }),
+                _ => unreachable!("set_theme(choice) is a call"),
+            };
+        }
         // `copy_text(text)`: a JavaScript function declared with `@js`.
         if let Some(function) = scope.js_of(call) {
             let args = scope.js_args(call, function)?;

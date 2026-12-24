@@ -896,7 +896,11 @@ impl<'a> Analyser<'a> {
         YIELDING_BUILTINS.contains(&name)
             && (self.local(name).is_some()
                 || self.app_names(name)
-                || self.current.is_some_and(|current| current.param(name).is_some()))
+                || self.current.is_some_and(|current| current.param(name).is_some())
+                // `theme, set_theme = state("light")`, an app's own from before
+                // spidder had them.
+                || (matches!(name, "theme" | "set_theme")
+                    && self.signals.iter().any(|signal| signal.name == name || signal.setter == name)))
     }
 
     /// The helper or constant with this name, defined at the top of this

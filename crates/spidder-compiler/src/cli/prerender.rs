@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     fn a_renamed_page_keeps_its_own_title_for_the_runtime() {
-        let tags = crate::cli::head::Head { title: "Tom & Jerry".into(), description: None }.tags();
+        let tags = crate::cli::head::Head { title: "Tom & Jerry".into(), description: None, theme: Default::default() }.tags();
         let page = format!("  <head>{tags}\n  </head>");
         let renamed = retitled(&page, "Tom & Jerry", "Reports  ·  sums");
         assert!(

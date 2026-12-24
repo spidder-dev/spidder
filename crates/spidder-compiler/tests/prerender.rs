@@ -136,13 +136,16 @@ def App():
     // A page that names itself has its name in its HTML, for search
     // results and link previews; one that doesn't keeps the project's.
     let reports = std::fs::read_to_string(dir.join("dist/reports/index.html")).unwrap();
+    let home = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
     assert!(reports.contains("<title>Reports &amp; sums</title>"), "{reports}");
     assert!(reports.contains(r#"<meta property="og:title" content="Reports &amp; sums" />"#), "{reports}");
     // The project's title is kept for the runtime to put back when the
-    // page's own leaves (tests/prerender-titles.mjs), and only there.
+    // page's own leaves (tests/prerender-titles.mjs), and only there,
+    // beside the key the theme script keeps a visitor's choice under, which
+    // every page of the app shares.
     assert!(reports.contains(r#"<meta name="spidder-title" content="Orbit" />"#), "{reports}");
-    assert_eq!(reports.matches("Orbit").count(), 1, "{reports}");
-    let home = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert_eq!(reports.matches("Orbit").count() - reports.matches("\"spidder-theme:Orbit\"").count(), 1, "{reports}");
+    assert!(home.contains("\"spidder-theme:Orbit\""), "{home}");
     assert!(home.contains("<title>Orbit</title>"), "{home}");
     assert!(!home.contains(r#"<meta name="spidder-title""#), "{home}");
 }

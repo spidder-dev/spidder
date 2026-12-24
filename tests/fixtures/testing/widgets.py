@@ -3,7 +3,7 @@
 from typing import Callable
 
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
-from spidder import a, fetch, location, nav, navigate, page_title, post, Router
+from spidder import a, fetch, location, nav, navigate, page_title, post, Router, set_theme, theme
 from spidder import audio, img, video
 from spidder.ui import BarChart, VirtualList
 
@@ -282,3 +282,13 @@ def Revenue():
     # arrow keys and the table, as a screen reader does.
     months = [{"month": m, "revenue": r} for m, r in [("Oct", 12400), ("Nov", 15100), ("Dec", 9800)]]
     return BarChart(months, x="month", y="revenue", label="Revenue", prefix="$")
+
+
+@component
+def Themed():
+    # theme() says what the page shows; render(theme=) picks it in a test.
+    dark = theme() == "dark"
+    return div(
+        p(f"Showing {theme()}", className="shown"),
+        button("Light" if dark else "Dark", on_click=lambda: set_theme("light" if dark else "dark")),
+    )

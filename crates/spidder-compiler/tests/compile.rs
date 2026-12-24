@@ -2466,3 +2466,74 @@ fn a_state_changed_by_item_in_a_def_handler_says_to_call_its_setter() {
         compile(&handler(&format!("        {fix}"))).unwrap_or_else(|err| panic!("{fix}: {err:?}"));
     }
 }
+
+#[test]
+fn theme_is_read_as_it_changes_and_set_theme_is_a_handler_call() {
+    let js = compile(
+        r#"
+from spidder import component, div, p, button, theme, set_theme
+
+@component
+def App():
+    def follow_device():
+        set_theme("auto")
+
+    return div(
+        p(f"Showing {theme()}"),
+        button("Dark", on_click=lambda: set_theme("dark")),
+        button("Device", on_click=follow_device),
+    )
+"#,
+    )
+    .expect("should compile");
+    // The text follows theme(), so it gets the one effect: the buttons' do not change.
+    assert_eq!(js.matches("effect(() =>").count(), 1, "{js}");
+    assert!(js.contains("__rt.str(__rt.theme())"), "{js}");
+    assert!(js.contains(r#"__rt.setTheme("dark")"#), "{js}");
+    assert!(js.contains(r#"__rt.setTheme("auto")"#), "{js}");
+}
+
+#[test]
+fn an_apps_own_theme_comes_before_spidders() {
+    // As examples/gallery.py has had since before spidder had theme().
+    let js = compile(
+        r#"
+from spidder import component, div, p, button, state
+
+@component
+def App():
+    theme, set_theme = state("System")
+    return div(p(theme), button("Dark", on_click=lambda: set_theme("Dark")))
+"#,
+    )
+    .expect("should compile");
+    assert!(!js.contains("__rt.setTheme") && !js.contains("__rt.theme("), "{js}");
+
+    let js = compile(
+        r#"
+from spidder import component, div, p
+
+def theme() -> str:
+    return "mine"
+
+@component
+def App():
+    return div(p(theme()))
+"#,
+    )
+    .expect("should compile");
+    assert!(!js.contains("__rt.theme("), "{js}");
+}
+
+#[test]
+fn set_theme_is_given_a_theme() {
+    let source = "from spidder import set_theme\n\n@component\ndef App():\n    return button(\"x\", on_click=lambda: set_theme(\"blue\"))\n";
+    let err = compile(source).expect_err("should reject");
+    assert!(
+        err.to_string().contains(r#"`set_theme()` takes "light", "dark" or "auto" (follow the device), not "blue""#),
+        "{err}"
+    );
+    let source = "from spidder import theme\n\n@component\ndef App():\n    return p(theme(\"dark\"))\n";
+    let err = compile(source).expect_err("should reject");
+    assert!(err.to_string().contains("`theme()` takes 0 argument(s), found 1"), "{err}");
+}

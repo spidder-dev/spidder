@@ -1302,6 +1302,63 @@ function pageOwnTitle() {
   return meta ? meta.content : document.title;
 }
 
+// --- Light and dark --------------------------------------------------------
+
+/**
+ * What the page shows, "light" or "dark", for `theme()`: `<html
+ * data-theme>`, which the script the compiler writes in the page's head
+ * sets before the page is drawn, from the visitor's choice, else the
+ * `theme` setting. Made the first time it is read.
+ */
+let THEME = null;
+
+function themeSignal() {
+  if (!THEME) {
+    THEME = new Signal(shownTheme());
+    // The head script says when it shows the other one: the device changed
+    // under "auto", or the app in another tab chose.
+    addEventListener("spidder-theme", () => THEME.set(shownTheme()));
+  }
+  return THEME;
+}
+
+function shownTheme() {
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+}
+
+/** `theme()`: "light" or "dark", whichever the page shows. What reads it follows it. */
+export function theme() {
+  return themeSignal().get();
+}
+
+/**
+ * `set_theme(choice)`: show "light", "dark" or "auto" (the device's) now,
+ * and on the visitor's next visit, which the head script reads before the
+ * page is drawn.
+ */
+export function setTheme(choice) {
+  if (choice !== "light" && choice !== "dark" && choice !== "auto") {
+    throw pyError("ValueError", `set_theme() takes "light", "dark" or "auto", not ${repr(choice)}`);
+  }
+  if (typeof window.__spidderTheme === "function") {
+    window.__spidderTheme(choice);
+  } else {
+    // A page without the head script: shown, not kept.
+    const dark = choice === "dark" || (choice === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+    showTheme(dark ? "dark" : "light");
+  }
+  themeSignal().set(shownTheme());
+  return null;
+}
+
+/** Show `shown`, "light" or "dark", without keeping it: `render(theme=)` in a test. */
+export function showTheme(shown) {
+  const root = document.documentElement;
+  root.dataset.theme = shown;
+  root.style.colorScheme = shown;
+  if (THEME) THEME.set(shown);
+}
+
 /**
  * Whether the component being built is still on the page, as a function;
  * `stop` runs when it leaves.

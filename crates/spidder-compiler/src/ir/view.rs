@@ -44,6 +44,8 @@ pub enum Action {
     /// `focus(tab_id)`: move the keyboard focus to the element with that id,
     /// once the page shows what the handler changed.
     Focus { id: Expr },
+    /// `set_theme("dark")`: show the page light, dark or as the device is.
+    SetTheme { choice: Expr },
     /// `upload.cancel()`: stop the request a sending function has out.
     Cancel { function: String },
 }
@@ -52,7 +54,8 @@ impl Action {
     /// Every expression the action evaluates, in order.
     pub fn exprs(&self) -> Vec<&Expr> {
         match self {
-            Action::Set { arg, .. } | Action::Navigate { to: arg, .. } | Action::Focus { id: arg } => vec![arg],
+            Action::Set { arg, .. } | Action::Navigate { to: arg, .. } | Action::Focus { id: arg }
+            | Action::SetTheme { choice: arg } => vec![arg],
             Action::Call { args, .. } => args.iter().collect(),
             Action::Cancel { .. } => Vec::new(),
             Action::Sequence(actions) => actions.iter().flat_map(Action::exprs).collect(),

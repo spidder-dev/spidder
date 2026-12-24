@@ -417,12 +417,14 @@ fn index_html(stem: &str, component: &str, head: &super::head::Head, css: bool, 
     let stylesheet = if css { format!("\n    <link rel=\"stylesheet\" href=\"{from}styles.css\" />") } else { String::new() };
     let meta = if base == "/" { String::new() } else { format!("\n    <meta name=\"spidder-base\" content=\"{base}\" />") };
     let tags = head.tags();
+    // Before the stylesheet, so the page is drawn in its theme at once.
+    let theme = head.theme_script();
     format!(
         r#"<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />{tags}{meta}{stylesheet}
+    <meta name="viewport" content="width=device-width, initial-scale=1" />{theme}{tags}{meta}{stylesheet}
   </head>
   <body>
     <div id="app"></div>

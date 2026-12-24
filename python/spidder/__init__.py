@@ -176,7 +176,9 @@ from .reactive import (
     preview,
     put,
     read_text,
+    set_theme,
     state,
+    theme,
     unique_id,
 )
 
@@ -204,6 +206,8 @@ __all__ = [
     "unique_id",
     "focus",
     "page_title",
+    "theme",
+    "set_theme",
     "Element",
     "a",
     "button",

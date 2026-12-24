@@ -312,6 +312,9 @@ fn dev_command(args: &[String]) -> ExitCode {
     if let Err(err) = tailwind::theme() {
         eprintln!("warning: {err}. Using the default accent.");
     }
+    if let Err(err) = head::theme() {
+        eprintln!("warning: {err}. Starting light.");
+    }
     match dev::serve(dev::Options { input, port, component, api, allow_hosts }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

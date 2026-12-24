@@ -2130,6 +2130,10 @@ AssertionError: assert '1' == '5'
   app with a `Router` at that path. `screen.url` is the path it is at now,
   after a link or `navigate()`, and `screen.title` the tab's title, as
   `page_title()` set it.
+- **Dark:** a test starts light, whatever the `theme` setting or the
+  machine says, so it passes the same everywhere.
+  `render(App(), theme="dark")` starts it dark, as `set_theme("dark")`
+  would.
 
 ### Standing in for the server
 
@@ -2342,6 +2346,52 @@ same way.
   pages are pre-rendered (below), it is also written into that page's HTML.
 - They are text in quotes, as TOML writes it: `title = "Say \"hi\""`.
   Anything else is an error that says so.
+
+## Dark mode
+
+A page is light unless you say otherwise. Give the dark look with
+Tailwind's `dark:` classes, and let visitors switch:
+
+```python
+from spidder import component, div, button, theme, set_theme
+
+@component
+def App():
+    dark = theme() == "dark"
+    return div["min-h-screen bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"](
+        button("☀️ Light" if dark else "🌙 Dark",
+               on_click=lambda: set_theme("light" if dark else "dark")),
+    )
+```
+
+- **`theme()`** is `"light"` or `"dark"`, whichever the page shows. What
+  reads it follows it, as it would a state.
+- **`set_theme(choice)`**, in a handler, shows `"light"`, `"dark"`, or
+  `"auto"`: as the device is set, following it while the page is open. The
+  choice is kept in the browser, so the next visit starts in it, and the
+  app's other open tabs follow it.
+- **`dark:` classes apply while the page shows dark**, not whenever the
+  device is dark, so a page that never chooses dark stays light.
+- **Until a visitor chooses**, the page shows the `theme` setting, light by
+  default:
+
+  ```toml
+  [tool.spidder]
+  theme = "auto"   # "light" (the default), "dark", or "auto": the device's
+  ```
+
+- **No flash of white.** `spidder build` and `spidder dev` put a few lines
+  of script at the top of the page's head that set `data-theme` and CSS
+  `color-scheme` on `<html>` before the page is drawn. The browser then
+  draws its own controls and scrollbars dark too.
+- **Each app keeps its own choice**, under its title, so apps that share an
+  address, as every `spidder dev` does at localhost:8000, don't take each
+  other's.
+- **What it doesn't do:** images, logos and what `@js` widgets draw stay as
+  they are, and spidder.ui's components have no dark styles yet. On a
+  pre-rendered page, text that reads `theme()` is as the build saw it (the
+  `theme` setting, light for `"auto"`) until the app runs; the colours are
+  the visitor's from the start.
 
 ## Ready-made HTML for public pages
 
