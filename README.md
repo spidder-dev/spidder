@@ -1485,6 +1485,7 @@ Card(
 | Feedback | `Alert`, `Toast` (closes itself), `Spinner` (a ring, or bouncing dots), `Progress`, `Skeleton` |
 | Overlays | `Dialog` (modal), `Drawer` (a panel from the edge of the screen, with `DrawerFooter`), `Menu` (a button that opens a list of actions), `Tooltip` |
 | Data | `Table` (click a header to sort; avatar and status-badge columns; `page_size=`), `VirtualList` (a long list that builds only the rows in view, so 5,000 rows cost what a screenful does), `Pagination`, `AsyncView`: a Spinner while loading, an Alert on error, then your content |
+| Charts | `BarChart` (across, stacked or side by side), `LineChart`, `AreaChart`, `Stat` and `Sparkline`, `SegmentedBar` and `Donut` (how a whole splits), `Histogram`, `Waterfall`, `FunnelChart`, `GoalBars`, `Heatmap` (a calendar, or any grid), `ScatterChart`: drawn in Python, each with a table of its numbers and arrow keys that read it |
 | Files | `FilePicker` (one file, chosen or dropped, shown with its picture), `MultiFilePicker` (several, as rows or a photo grid, with limits and upload progress), `FileThumbnail` |
 
 ```python

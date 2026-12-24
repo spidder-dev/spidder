@@ -4,6 +4,19 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **Charts in `spidder.ui`**, with spidder-ui 0.12.0 built in: `BarChart`
+  (across, stacked or side by side), `LineChart`, `AreaChart`, `Stat` and
+  `Sparkline`, `SegmentedBar`, `Donut`, `Histogram`, `Waterfall`,
+  `FunnelChart`, `GoalBars`, `Heatmap` and `ScatterChart`. They're
+  written in Python with no JavaScript library, a few KB each, and drawn
+  in the pre-rendered page, so they show at first paint. Each has a table
+  of its numbers, tooltips on hover and focus, and arrow keys that read it
+  point by point. `pip install -U spidder` brings spidder-ui 0.12.0.
+
 ## 0.20.7
 
 A small page carries its stylesheet and code inside it, so a phone has

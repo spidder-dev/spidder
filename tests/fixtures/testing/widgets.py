@@ -5,7 +5,7 @@ from typing import Callable
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
 from spidder import a, fetch, location, nav, navigate, page_title, post, Router
 from spidder import audio, img, video
-from spidder.ui import VirtualList
+from spidder.ui import BarChart, VirtualList
 
 # Shared state: each test must start with it fresh.
 visits, set_visits = state(0)
@@ -274,3 +274,11 @@ def Scroller():
         p(f"{down:.0f} down", className="down"),
         p(f"heard {heard}", className="heard"),
     )
+
+
+@component
+def Revenue():
+    # spidder.ui's charts are drawn in Python; a test reads them through the
+    # arrow keys and the table, as a screen reader does.
+    months = [{"month": m, "revenue": r} for m, r in [("Oct", 12400), ("Nov", 15100), ("Dec", 9800)]]
+    return BarChart(months, x="month", y="revenue", label="Revenue", prefix="$")
