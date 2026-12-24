@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.22.2
+
+spidder.ui's dark look, and `ThemeToggle()`. spidder now needs spidder-ui
+0.13.0, so `pip install -U spidder` brings it, where before it kept an
+installed 0.12. No app code needs to change, and light pages look as
+before.
 
 ### Changed
 
