@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue
 
 
 def money(cents):
@@ -343,3 +343,14 @@ def test_scrolls_a_box():
     # Already there, it doesn't move, and hears nothing.
     scroll(box, 900)
     assert screen.find(css=".heard").text == "heard 2"
+
+
+def test_reads_a_chart():
+    screen = render(Revenue())
+    bars = screen.find(role="group", name="Revenue: 3 bars. The arrow keys read each one.")
+    press(bars, "End")
+    assert screen.find(text="Dec: $9,800")
+    press(bars, "ArrowLeft")
+    assert screen.find(text="Nov: $15,100")
+    click(screen.find(role="button", name="Table"))
+    assert screen.find(role="table", name="Revenue").find(text="$12,400")
