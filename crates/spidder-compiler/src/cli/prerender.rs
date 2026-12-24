@@ -196,18 +196,24 @@ fn file_for(out: &Path, path: &str) -> Option<PathBuf> {
 /// The built `page` holding `html` in `#app`. With `full`, the path it was
 /// made for, a host that shows this file for another path, as an app with
 /// pages has it shown for any path with no file of its own, gets it emptied
-/// before it is shown. An app without pages is one page, wherever it is.
+/// before it is shown, and the project's title back in the tab if the page
+/// was named by its `page_title()`. An app without pages is one page,
+/// wherever it is.
 fn with_html(page: &str, full: Option<&str>, html: &str) -> String {
     let filled = match full {
         None => format!(r#"<div id="app">{html}</div>"#),
         Some(full) => format!(
             r#"<div id="app" data-prerendered="{full}">{html}</div>
     <script>
-      // Made for {full}: shown for another path, it is not that page.
+      // Made for {full}: shown for another path, it is not that page, nor
+      // named as it is. The project's title until a page_title() names it.
       (() => {{
         const app = document.getElementById("app");
         const here = decodeURIComponent(location.pathname).replace(/\/+$/, "") || "/";
-        if (here !== app.dataset.prerendered) app.replaceChildren();
+        if (here === app.dataset.prerendered) return;
+        app.replaceChildren();
+        const own = document.querySelector('meta[name="spidder-title"]');
+        if (own) document.title = own.content;
       }})();
     </script>"#,
             full = attribute(match full.trim_end_matches('/') {
@@ -474,6 +480,9 @@ mod tests {
         let made = with_html(page, Some("/myapp/about/"), "<h1>About</h1>");
         assert!(made.contains(r#"<div id="app" data-prerendered="/myapp/about"><h1>About</h1></div>"#), "{made}");
         assert!(made.contains("app.replaceChildren()"), "{made}");
+        // There, a page named by its page_title() gives the tab back the project's title.
+        assert!(made.contains(r#"document.querySelector('meta[name="spidder-title"]')"#), "{made}");
+        assert!(made.contains("if (own) document.title = own.content;"), "{made}");
         assert!(made.contains(r#"mount(App, Object.assign(document.getElementById("app"), { textContent: "" }));"#), "{made}");
         // What was typed is kept before #app is emptied, and put back after.
         let kept = made.find(r#"const typed = keepTyped(document.getElementById("app"));"#).expect("kept");
