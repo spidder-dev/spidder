@@ -19,7 +19,7 @@ Find elements the way a person sees them:
 
 - ``text="Save"``: the text it shows;
 - ``role="button"``, with ``name="Save"``: what it is, and its accessible name;
-- ``label="Email"``: the form field a label names;
+- ``label="Email"``: the form field a label names, or a control such as spidder.ui's ``Switch``;
 - ``css=".total"``: any CSS selector, when nothing else fits.
 
 ``find`` waits up to a second for exactly one match. Every action waits for
@@ -69,7 +69,9 @@ class Element:
     value: str
     """What a text box or select holds."""
     checked: bool
-    """Whether a checkbox or radio button is ticked."""
+    """Whether a checkbox, radio button or switch is ticked: an element with
+    the role of one, such as spidder.ui's ``Switch``, says by
+    ``aria-checked``."""
     disabled: bool
     """Whether it is disabled."""
     tag: str
@@ -221,7 +223,8 @@ def choose(element: Element, option: str) -> None:
 
 
 def check(element: Element, on: bool = True) -> None:
-    """Tick a checkbox or radio button; ``check(box, False)`` unticks it."""
+    """Tick a checkbox, radio button or switch, such as spidder.ui's
+    ``Switch``; ``check(box, False)`` unticks it."""
     raise _declaration_only("check")
 
 

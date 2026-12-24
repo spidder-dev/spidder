@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts
 
 
 def money(cents):
@@ -230,6 +230,21 @@ def test_theme_toggle_turns_the_page_dark():
     assert toggle.attr("title") == "Switch to light"
     click(toggle)
     assert screen.find(css=".shown").text == "Showing light"
+
+
+def test_finds_and_ticks_a_switch_by_its_label():
+    screen = render(Alerts())
+    alerts = screen.find(label="Alerts")
+    assert alerts.attr("role") == "switch"
+    assert not alerts.checked
+    check(alerts)
+    assert alerts.checked
+    assert screen.find(css=".alerts").text == "alerts=True"
+    check(alerts)
+    assert screen.find(css=".alerts").text == "alerts=True"
+    check(alerts, False)
+    assert not alerts.checked
+    assert screen.find(css=".alerts").text == "alerts=False"
 
 
 def test_picks_and_uploads_files():
