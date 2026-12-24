@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (315eb44)
+# Generated from https://github.com/spidder-dev/components (58ea957)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -14,7 +14,7 @@ They are developed at https://github.com/spidder-dev/components, one file
 each, and contributions are welcome there.
 
 Components: Button, Badge, Avatar, Image, Card, Stack, Page, Icon, TextField, Textarea, Checkbox, RadioGroup,
-Switch, Slider, Select, Combobox, Tabs, Alert, Spinner, Skeleton, Progress, Toast, Tooltip, AsyncView,
+Switch, Slider, Select, Combobox, Tabs, Alert, Spinner, Skeleton, Progress, Toast, Tooltip, ThemeToggle, AsyncView,
 Dialog, DatePicker, Drawer and DrawerFooter, Accordion, Menu, Table and TableCell, VirtualList, BarChart, LineChart, AreaChart, Stat and Sparkline, SegmentedBar and Donut, Histogram and Waterfall, FunnelChart and GoalBars, ScatterChart, Heatmap, Pagination,
 FilePicker, MultiFilePicker, FileThumbnail, AudioPlayer and VideoPlayer.
 
@@ -24,6 +24,10 @@ hairline edge and two soft shadows, tinted icon tiles, and dark glass toasts.
 Motion is short and has a purpose: a sweep of light across a primary button,
 a switch that springs, a dialog that settles into place. It all stops for
 people who ask their system to reduce motion.
+
+Every component has a dark look too, shown when the page is dark: set
+`theme` under `[tool.spidder]` ("light", the default, "dark" or "auto"),
+or let visitors choose with `ThemeToggle`.
 
 Every control has a visible focus ring for keyboard users, the ARIA roles
 screen readers need, and keyboard support (Escape closes a dialog or menu,
@@ -83,6 +87,7 @@ from spidder import (
     preview,
     section,
     select,
+    set_theme,
     source,
     span,
     state,
@@ -93,6 +98,7 @@ from spidder import (
     textarea,
     th,
     thead,
+    theme,
     tr,
     track,
     ul,
@@ -108,7 +114,7 @@ ACCENT_RING = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visi
 # soft shadows, one close and one wide. High Contrast mode drops rings and
 # shadows, so there it has a border instead, in the mode's own text colour.
 SURFACE = (
-    "bg-white ring-1 ring-zinc-950/[0.07] "
+    "bg-white dark:bg-zinc-900 ring-1 ring-zinc-950/[0.07] dark:ring-white/10 "
     "shadow-[0_1px_2px_rgb(24_24_27/0.04),0_8px_24px_-8px_rgb(24_24_27/0.08)] forced-colors:border"
 )
 
@@ -160,6 +166,8 @@ ICONS = {
     "eye-off": "M4 4l16 16M10.6 6.2A9.6 9.6 0 0 1 12 6c4 0 7.5 2 10 6a16.4 16.4 0 0 1-3.4 3.8M6.9 7.9A16 16 0 0 0 2 12c2.5 4 6 6 10 6a9.7 9.7 0 0 0 4.3-1M9.9 9.9a3 3 0 0 0 4.2 4.2",
     "menu": "M4 7h16M4 12h16M4 17h16",
     "bell": "M12 3a6 6 0 0 0-6 6v5l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 20a2 2 0 0 0 4 0",
+    "sun": "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4",
+    "moon": "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z",
 }
 
 # Avatar colours, picked from the name so a person keeps theirs. White
@@ -176,30 +184,30 @@ AVATAR_TONES = [
 # A centred column at a readable width.
 _COLUMN = "mx-auto w-full max-w-2xl px-6 py-12 sm:py-16"
 
-_HEADING = "text-3xl font-semibold tracking-tight text-balance text-zinc-950"
+_HEADING = "text-3xl font-semibold tracking-tight text-balance text-zinc-950 dark:text-zinc-50"
 
 # The content, evenly spaced. Text, paragraphs, headings and lists placed
 # straight in it look finished with no classes. These rules add no
 # specificity (`:where`), so an element's own classes win, and they reach
 # only the Page's direct children: nothing inside a component changes.
 _CONTENT = (
-    "mt-6 flex flex-col gap-4 text-sm leading-relaxed text-zinc-600 "
-    "[:where(&>h2)]:pt-4 [:where(&>h2)]:text-lg [:where(&>h2)]:font-semibold [:where(&>h2)]:text-zinc-950 "
+    "mt-6 flex flex-col gap-4 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400 "
+    "[:where(&>h2)]:pt-4 [:where(&>h2)]:text-lg [:where(&>h2)]:font-semibold [:where(&>h2)]:text-zinc-950 dark:[:where(&>h2)]:text-zinc-50 "
     "[:where(&>ul,&>ol)]:overflow-hidden [:where(&>ul,&>ol)]:rounded-xl [:where(&>ul,&>ol)]:border "
-    "[:where(&>ul,&>ol)]:border-zinc-950/10 [:where(&>ul,&>ol)]:bg-white [:where(&>ul,&>ol)]:shadow-sm "
+    "[:where(&>ul,&>ol)]:border-zinc-950/10 dark:[:where(&>ul,&>ol)]:border-white/[0.14] [:where(&>ul,&>ol)]:bg-white dark:[:where(&>ul,&>ol)]:bg-zinc-900 [:where(&>ul,&>ol)]:shadow-sm "
     "[:where(&>ol)]:list-inside [:where(&>ol)]:list-decimal "
-    "[:where(&>ul>li,&>ol>li)]:px-4 [:where(&>ul>li,&>ol>li)]:py-2.5 [:where(&>ul>li,&>ol>li)]:text-zinc-700 "
-    "[:where(&>ul>li+li,&>ol>li+li)]:border-t [:where(&>ul>li+li,&>ol>li+li)]:border-zinc-950/5 "
-    "[:where(&>ul>li>strong,&>ol>li>strong)]:font-medium [:where(&>ul>li>strong,&>ol>li>strong)]:text-zinc-950"
+    "[:where(&>ul>li,&>ol>li)]:px-4 [:where(&>ul>li,&>ol>li)]:py-2.5 [:where(&>ul>li,&>ol>li)]:text-zinc-700 dark:[:where(&>ul>li,&>ol>li)]:text-zinc-300 "
+    "[:where(&>ul>li+li,&>ol>li+li)]:border-t [:where(&>ul>li+li,&>ol>li+li)]:border-zinc-950/5 dark:[:where(&>ul>li+li,&>ol>li+li)]:border-white/10 "
+    "[:where(&>ul>li>strong,&>ol>li>strong)]:font-medium [:where(&>ul>li>strong,&>ol>li>strong)]:text-zinc-950 dark:[:where(&>ul>li>strong,&>ol>li>strong)]:text-zinc-50"
 )
 
 # Every thumb rule twice: Chrome, Safari and Edge style ::-webkit-slider-thumb,
 # Firefox ::-moz-range-thumb, and a selector list naming both would be dropped.
 _THUMB = (
     "[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full "
-    "[&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:transition-transform "
+    "[&::-webkit-slider-thumb]:bg-white dark:[&::-webkit-slider-thumb]:bg-zinc-900 [&::-webkit-slider-thumb]:transition-transform "
     "[&::-webkit-slider-thumb]:duration-150 [&::-webkit-slider-thumb]:ease-[cubic-bezier(.34,1.56,.64,1)] "
-    "[&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-white "
+    "[&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-white dark:[&::-moz-range-thumb]:bg-zinc-900 "
     "[&::-moz-range-thumb]:transition-transform [&::-moz-range-thumb]:duration-150 "
     "[&::-moz-range-thumb]:ease-[cubic-bezier(.34,1.56,.64,1)] "
     "focus-visible:[&::-webkit-slider-thumb]:outline-3 focus-visible:[&::-webkit-slider-thumb]:outline-offset-2 "
@@ -276,13 +284,13 @@ _STEP = (
 # Each series' colour, by its place: the first in the accent, the second in grey behind it, as a
 # period before is drawn, then orange and aqua. That order is colour-blind safe, and a series keeps
 # its colour when others are added or taken away.
-_CHART_STROKES = ["stroke-accent", "stroke-zinc-400", "stroke-[#f47230]", "stroke-[#00b894]"]
+_CHART_STROKES = ["stroke-accent", "stroke-zinc-400 dark:stroke-zinc-500", "stroke-[#f47230] dark:stroke-[#e76624]", "stroke-[#00b894] dark:stroke-[#00a888]"]
 
-_CHART_FILLS = ["bg-accent", "bg-zinc-400", "bg-[#f47230]", "bg-[#00b894]"]
+_CHART_FILLS = ["bg-accent", "bg-zinc-400 dark:bg-zinc-500", "bg-[#f47230] dark:bg-[#e76624]", "bg-[#00b894] dark:bg-[#00a888]"]
 
 # The parts of a whole, in the tested colour-blind-safe order: blue, orange, aqua and yellow, then
 # magenta and green. Parts past the last fold into "Other", in grey.
-_CHART_PARTS = ["bg-[#257de0]", "bg-[#f47230]", "bg-[#00b894]", "bg-[#f2a600]", "bg-[#ee7fac]", "bg-[#008a17]"]
+_CHART_PARTS = ["bg-[#257de0] dark:bg-[#338ced]", "bg-[#f47230] dark:bg-[#e76624]", "bg-[#00b894] dark:bg-[#00a888]", "bg-[#f2a600] dark:bg-[#d28e05]", "bg-[#ee7fac] dark:bg-[#e24d8b]", "bg-[#008a17] dark:bg-[#0aac23]"]
 
 # The y axis's labels sit in a column this wide, left of the plot.
 _CHART_GUTTER = 52
@@ -292,21 +300,21 @@ _CHART_ACROSS = 20
 
 _CHART_ACROSS_GROUPED = 12
 
-_CHART_RINGS = ["stroke-[#257de0]", "stroke-[#f47230]", "stroke-[#00b894]", "stroke-[#f2a600]"]
+_CHART_RINGS = ["stroke-[#257de0] dark:stroke-[#338ced]", "stroke-[#f47230] dark:stroke-[#e76624]", "stroke-[#00b894] dark:stroke-[#00a888]", "stroke-[#f2a600] dark:stroke-[#d28e05]"]
 
 # A waterfall's bars: its totals in the accent, a rise in blue and a fall in red, the tested pair.
-_CHART_STEPS = {"total": "bg-accent", "up": "bg-[#257de0]", "down": "bg-[#ec4647]"}
+_CHART_STEPS = {"total": "bg-accent", "up": "bg-[#257de0] dark:bg-[#338ced]", "down": "bg-[#ec4647] dark:bg-[#eb6263]"}
 
 # A funnel's steps, light to dark through one blue: a validated ordinal ramp, its light end still
 # clearing 2:1 against white. Past five steps, neighbours may share a blue.
-_CHART_FUNNEL = ["bg-[#84b9f3]", "bg-[#519ced]", "bg-[#257de0]", "bg-[#1b64be]", "bg-[#0f4a96]"]
+_CHART_FUNNEL = ["bg-[#84b9f3] dark:bg-[#9dc8f7]", "bg-[#519ced] dark:bg-[#6aabf1]", "bg-[#257de0] dark:bg-[#338ced]", "bg-[#1b64be] dark:bg-[#2370cd]", "bg-[#0f4a96] dark:bg-[#1757ac]"]
 
 # A scatter's groups: the first three of the parts' order, the most that stay apart for every pair;
 # a fourth group and later ones are grey.
-_CHART_GROUPS = ["bg-[#257de0]", "bg-[#f47230]", "bg-[#00b894]"]
+_CHART_GROUPS = ["bg-[#257de0] dark:bg-[#338ced]", "bg-[#f47230] dark:bg-[#e76624]", "bg-[#00b894] dark:bg-[#00a888]"]
 
 # A heatmap's cells, light to dark through one blue as their values rise: the sequential ramp.
-_CHART_HEAT = ["bg-[#cce3fd]", "bg-[#9dc8f7]", "bg-[#6aabf1]", "bg-[#338ced]", "bg-[#2370cd]", "bg-[#1757ac]", "bg-[#0e3d7e]"]
+_CHART_HEAT = ["bg-[#cce3fd] dark:bg-[#0e3d7e]", "bg-[#9dc8f7] dark:bg-[#1757ac]", "bg-[#6aabf1] dark:bg-[#2370cd]", "bg-[#338ced]", "bg-[#2370cd] dark:bg-[#6aabf1]", "bg-[#1757ac] dark:bg-[#9dc8f7]", "bg-[#0e3d7e] dark:bg-[#cce3fd]"]
 
 _CHART_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -344,7 +352,7 @@ def Icon(name: str, size: str = "md", className: str = ""):
     settings, home, folder, chart, help, log-out, panel-left, trending-up,
     trending-down, clock, edit, copy, trash, download, upload, file, image,
     more, calendar, play, pause, volume, volume-off, external-link, eye,
-    eye-off, menu, bell. `size` is "sm", "md" or "lg"."""
+    eye-off, menu, bell, sun, moon. `size` is "sm", "md" or "lg"."""
     return svg(
         view_box="0 0 24 24",
         fill="none",
@@ -370,7 +378,7 @@ def Spinner(label: str = "Loading", size: str = "md", variant: str = "ring", cla
         role="status",
         aria_label=label if label else "Loading",
         className=merge_classes(
-            "inline-flex items-center gap-2.5 text-sm text-zinc-500", className
+            "inline-flex items-center gap-2.5 text-sm text-zinc-500 dark:text-zinc-400", className
         ),
         children=[
             span(
@@ -416,7 +424,8 @@ def Skeleton(width: str = "100%", height: str = "1rem", round: bool = False, cla
         style=f"width: {width}; height: {height}",
         className=merge_classes(
             "block bg-[linear-gradient(90deg,var(--color-zinc-100)_0%,var(--color-zinc-200)_50%,"
-        "var(--color-zinc-100)_100%)] bg-size-[200%_100%] animate-spidder-shimmer motion-reduce:animate-none "
+        "var(--color-zinc-100)_100%)] dark:bg-[linear-gradient(90deg,var(--color-zinc-800)_0%,var(--color-zinc-700)_50%,"
+        "var(--color-zinc-800)_100%)] bg-size-[200%_100%] animate-spidder-shimmer motion-reduce:animate-none "
         + ("rounded-full" if round else "rounded-md"), className
         ),
     )
@@ -435,8 +444,8 @@ def Progress(value: float, label: str = "", tone: str = "accent", className: str
             div(
                 className="flex items-center justify-between text-sm",
                 children=[
-                    span(label, className="font-medium text-zinc-800"),
-                    span(f"{round(shown)}%", className="text-zinc-500 tabular-nums"),
+                    span(label, className="font-medium text-zinc-800 dark:text-zinc-200"),
+                    span(f"{round(shown)}%", className="text-zinc-500 dark:text-zinc-400 tabular-nums"),
                 ],
             )
             if label
@@ -447,7 +456,7 @@ def Progress(value: float, label: str = "", tone: str = "accent", className: str
                 aria_valuemin="0",
                 aria_valuemax="100",
                 aria_valuenow=str(round(shown)),
-                className="relative h-2 w-full overflow-hidden rounded-full bg-zinc-950/[0.06] "
+                className="relative h-2 w-full overflow-hidden rounded-full bg-zinc-950/[0.06] dark:bg-white/[0.07] "
                 "inset-shadow-[0_1px_2px_rgb(24_24_27/0.08)] forced-colors:border forced-colors:border-[color:CanvasText]",
                 children=[
                     div(
@@ -519,17 +528,20 @@ def Button(
         "motion-reduce:transition-none motion-reduce:active:translate-y-0 " + ACCENT_RING + " "
         + ("h-8 rounded-lg px-3 text-xs " if size == "sm" else "h-11 rounded-xl px-5 text-base " if size == "lg" else "h-9 rounded-lg px-3.5 text-sm ")
         + (
-            "bg-white text-zinc-800 ring-1 ring-zinc-950/10 shadow-[0_1px_2px_rgb(24_24_27/0.06)] "
-            "hover:bg-zinc-50 hover:text-zinc-950 hover:ring-zinc-950/15 forced-colors:border"
+            "bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 ring-1 ring-zinc-950/10 dark:ring-white/[0.14] shadow-[0_1px_2px_rgb(24_24_27/0.06)] "
+            "hover:bg-zinc-50 dark:hover:bg-zinc-800/50 hover:text-zinc-950 dark:hover:text-zinc-50 hover:ring-zinc-950/15 dark:hover:ring-white/[0.21] forced-colors:border"
             if variant == "secondary"
             else "bg-accent-soft text-accent-ink ring-1 ring-inset ring-accent/10 hover:bg-accent/10 forced-colors:border"
             if variant == "soft"
-            else "text-zinc-600 hover:bg-zinc-950/5 hover:text-zinc-950"
+            else "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-950/5 dark:hover:bg-white/[0.06] hover:text-zinc-950 dark:hover:text-zinc-50"
             if variant == "ghost"
-            else "border border-transparent font-semibold text-zinc-900 animate-spidder-beam "
+            else "border border-transparent font-semibold text-zinc-900 dark:text-zinc-100 animate-spidder-beam "
             "[background:linear-gradient(white,white)_padding-box,conic-gradient(from_var(--spidder-angle),"
             "var(--color-zinc-200)_0%,var(--color-zinc-200)_55%,var(--color-accent-light)_75%,"
             "var(--color-accent)_88%,var(--color-zinc-200)_100%)_border-box] "
+            "dark:[background:linear-gradient(var(--color-zinc-900),var(--color-zinc-900))_padding-box,conic-gradient(from_var(--spidder-angle),"
+            "var(--color-zinc-700)_0%,var(--color-zinc-700)_55%,var(--color-accent-light)_75%,"
+            "var(--color-accent)_88%,var(--color-zinc-700)_100%)_border-box] "
             "shadow-md shadow-accent/15 hover:shadow-lg hover:shadow-accent/20 "
             "motion-reduce:animate-none"
             if variant == "beam"
@@ -571,17 +583,17 @@ def Badge(label: str, tone: str = "slate", dot: bool = False, className: str = "
             "inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium "
         "whitespace-nowrap ring-1 ring-inset "
         + (
-            "bg-emerald-50 text-emerald-700 ring-emerald-600/20"
+            "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 ring-emerald-600/20 dark:ring-emerald-400/30"
             if tone == "green"
-            else "bg-amber-50 text-amber-800 ring-amber-600/25"
+            else "bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-200 ring-amber-600/25 dark:ring-amber-400/35"
             if tone == "amber"
-            else "bg-red-50 text-red-700 ring-red-600/20"
+            else "bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 ring-red-600/20 dark:ring-red-400/30"
             if tone == "red"
-            else "bg-sky-50 text-sky-700 ring-sky-600/20"
+            else "bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 ring-sky-600/20 dark:ring-sky-400/30"
             if tone == "blue"
-            else "bg-indigo-50 text-indigo-700 ring-indigo-600/20"
+            else "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 ring-indigo-600/20 dark:ring-indigo-400/30"
             if tone == "indigo"
-            else "bg-zinc-50 text-zinc-700 ring-zinc-500/20"
+            else "bg-zinc-50 dark:bg-zinc-800/50 text-zinc-700 dark:text-zinc-300 ring-zinc-500/20"
         ), className
         ),
         children=[
@@ -607,7 +619,7 @@ def Badge(label: str, tone: str = "slate", dot: bool = False, className: str = "
                             if tone == "blue"
                             else "bg-indigo-500"
                             if tone == "indigo"
-                            else "bg-zinc-400"
+                            else "bg-zinc-400 dark:bg-zinc-500"
                         ),
                     ),
                 ],
@@ -636,7 +648,7 @@ def Avatar(name: str, size: str = "md", className: str = ""):
         title=name,
         className=merge_classes(
             "inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white "
-        "ring-2 ring-white shadow-[0_1px_2px_rgb(24_24_27/0.15)] "
+        "ring-2 ring-white dark:ring-zinc-950 shadow-[0_1px_2px_rgb(24_24_27/0.15)] "
         + ("size-7 text-[11px] " if size == "sm" else "size-12 text-base " if size == "lg" else "size-9 text-sm ")
         + AVATAR_TONES[tone], className
         ),
@@ -678,19 +690,20 @@ def _ImageBox(
     sized = shape != "" or measured
     return div(
         style=f"aspect-ratio: {width} / {height}" if measured else None,
-        className=merge_classes("relative overflow-hidden rounded-xl bg-zinc-100 forced-colors:border " + shape, className),
+        className=merge_classes("relative overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800 forced-colors:border " + shape, className),
         children=[
             span(
                 aria_hidden="true",
                 className="absolute inset-0 bg-[linear-gradient(90deg,var(--color-zinc-100)_0%,var(--color-zinc-200)_50%,"
-                "var(--color-zinc-100)_100%)] bg-size-[200%_100%] animate-spidder-shimmer motion-reduce:animate-none",
+                "var(--color-zinc-100)_100%)] dark:bg-[linear-gradient(90deg,var(--color-zinc-800)_0%,var(--color-zinc-700)_50%,"
+                "var(--color-zinc-800)_100%)] bg-size-[200%_100%] animate-spidder-shimmer motion-reduce:animate-none",
             )
             if waiting
             else None,
             span(
                 aria_hidden="true",
-                className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center text-sm text-zinc-600",
-                children=[Icon("image", className="text-zinc-400"), span(fallback)],
+                className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center text-sm text-zinc-600 dark:text-zinc-400",
+                children=[Icon("image", className="text-zinc-400 dark:text-zinc-500"), span(fallback)],
             )
             if failed
             else None,
@@ -754,7 +767,7 @@ def Image(
             className=merge_classes("flex flex-col gap-2", className),
             children=[
                 _ImageBox(src, alt, width, height, srcset, sizes, ratio, fit, lazy, fallback, ""),
-                figcaption(caption, className="text-sm text-zinc-500"),
+                figcaption(caption, className="text-sm text-zinc-500 dark:text-zinc-400"),
             ],
         )
         if caption
@@ -778,6 +791,9 @@ def Card(title: str = "", *content, children=None, description: str = "", icon: 
             "[background:linear-gradient(white,white)_padding-box,conic-gradient(from_var(--spidder-angle),"
             "var(--color-zinc-200)_0%,var(--color-zinc-200)_50%,var(--color-accent-light)_72%,"
             "var(--color-accent)_86%,var(--color-zinc-200)_100%)_border-box] "
+            "dark:[background:linear-gradient(var(--color-zinc-900),var(--color-zinc-900))_padding-box,conic-gradient(from_var(--spidder-angle),"
+            "var(--color-zinc-700)_0%,var(--color-zinc-700)_50%,var(--color-accent-light)_72%,"
+            "var(--color-accent)_86%,var(--color-zinc-700)_100%)_border-box] "
             "shadow-xl shadow-accent/10"
             if highlight
             else SURFACE
@@ -797,8 +813,8 @@ def Card(title: str = "", *content, children=None, description: str = "", icon: 
                     div(
                         className="flex flex-col gap-1",
                         children=[
-                            h3(title, className="text-base font-semibold tracking-tight text-zinc-950"),
-                            p(description, className="text-sm text-zinc-500") if description else None,
+                            h3(title, className="text-base font-semibold tracking-tight text-zinc-950 dark:text-zinc-50"),
+                            p(description, className="text-sm text-zinc-500 dark:text-zinc-400") if description else None,
                         ],
                     ),
                 ],
@@ -938,13 +954,13 @@ def TextField(
     return label(
         className="group/field flex flex-col gap-1.5",
         children=[
-            span(label, className="text-sm font-medium text-zinc-800") if label else None,
+            span(label, className="text-sm font-medium text-zinc-800 dark:text-zinc-200") if label else None,
             div(
                 className="relative flex items-center",
                 children=[
                     span(
                         className="pointer-events-none absolute left-3 transition-colors duration-150 "
-                        + ("text-red-400" if error else "text-zinc-400 group-focus-within/field:text-accent-ink"),
+                        + ("text-red-400" if error else "text-zinc-400 dark:text-zinc-500 group-focus-within/field:text-accent-ink"),
                         children=[Icon(icon)],
                     )
                     if icon
@@ -961,14 +977,14 @@ def TextField(
                         on_input=on_input,
                         on_blur=on_blur,
                         className=merge_classes(
-            "h-10 w-full rounded-lg bg-white px-3 text-sm text-zinc-950 "
+            "h-10 w-full rounded-lg bg-white dark:bg-zinc-900 px-3 text-sm text-zinc-950 dark:text-zinc-50 "
                         "shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset transition duration-150 forced-colors:border "
-                        "placeholder:text-zinc-500 focus:outline-4 focus:outline-offset-0 "
+                        "placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-4 focus:outline-offset-0 "
                         + ("pl-9.5 " if icon else "")
                         + (
-                            "ring-red-300 focus:ring-red-500 focus:outline-red-500/15"
+                            "ring-red-300 dark:ring-red-500/50 focus:ring-red-500 focus:outline-red-500/15"
                             if error
-                            else "ring-zinc-950/12 hover:ring-zinc-950/20 focus:ring-accent focus:outline-accent/10"
+                            else "ring-zinc-950/12 dark:ring-white/[0.17] hover:ring-zinc-950/20 dark:hover:ring-white/[0.28] focus:ring-accent focus:outline-accent/10"
                         ), className
         ),
                     ),
@@ -976,11 +992,11 @@ def TextField(
             ),
             span(
                 id=f"{field}-error",
-                className="flex items-center gap-1.5 text-xs font-medium text-red-600",
+                className="flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400",
                 children=[Icon("error", size="sm"), span(error)],
             )
             if error
-            else span(hint, id=f"{field}-hint", className="text-xs text-zinc-500")
+            else span(hint, id=f"{field}-hint", className="text-xs text-zinc-500 dark:text-zinc-400")
             if hint
             else None,
         ],
@@ -1022,7 +1038,7 @@ def Textarea(
     return label(
         className="group/field flex flex-col gap-1.5",
         children=[
-            span(label, className="text-sm font-medium text-zinc-800") if label else None,
+            span(label, className="text-sm font-medium text-zinc-800 dark:text-zinc-200") if label else None,
             textarea(
                 value=value,
                 placeholder=placeholder,
@@ -1034,19 +1050,19 @@ def Textarea(
                 aria_describedby=described if described else None,
                 on_input=on_input,
                 className=merge_classes(
-                    "block w-full rounded-xl px-3.5 py-2.5 text-sm/6 text-zinc-950 transition duration-150 "
-                    "placeholder:text-zinc-500 focus:outline-4 focus:outline-offset-0 disabled:cursor-not-allowed "
+                    "block w-full rounded-xl px-3.5 py-2.5 text-sm/6 text-zinc-950 dark:text-zinc-50 transition duration-150 "
+                    "placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-4 focus:outline-offset-0 disabled:cursor-not-allowed "
                     "disabled:opacity-50 motion-reduce:transition-none forced-colors:border "
                     + ("field-sizing-content max-h-72 resize-none " if autogrow else "resize-y ")
                     + (
-                        "bg-white shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset "
+                        "bg-white dark:bg-zinc-900 shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset "
                         if variant == "outline"
-                        else "bg-zinc-950/[0.04] ring-1 ring-inset hover:bg-zinc-950/[0.06] focus:bg-white "
+                        else "bg-zinc-950/[0.04] dark:bg-white/5 ring-1 ring-inset hover:bg-zinc-950/[0.06] dark:hover:bg-white/[0.07] focus:bg-white dark:focus:bg-zinc-900 "
                     )
                     + (
-                        "ring-red-300 focus:ring-red-500 focus:outline-red-500/15"
+                        "ring-red-300 dark:ring-red-500/50 focus:ring-red-500 focus:outline-red-500/15"
                         if error
-                        else "ring-zinc-950/12 hover:ring-zinc-950/20 focus:ring-accent focus:outline-accent/10"
+                        else "ring-zinc-950/12 dark:ring-white/[0.17] hover:ring-zinc-950/20 dark:hover:ring-white/[0.28] focus:ring-accent focus:outline-accent/10"
                         if variant == "outline"
                         else "ring-transparent focus:ring-accent focus:outline-accent/10"
                     ),
@@ -1058,11 +1074,11 @@ def Textarea(
                 children=[
                     span(
                         id=f"{box}-error",
-                        className="flex items-center gap-1.5 text-xs font-medium text-red-600",
+                        className="flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400",
                         children=[Icon("error", size="sm"), span(error)],
                     )
                     if error
-                    else span(hint, id=f"{box}-hint", className="text-xs text-zinc-500")
+                    else span(hint, id=f"{box}-hint", className="text-xs text-zinc-500 dark:text-zinc-400")
                     if hint
                     else span(),
                     span(
@@ -1070,11 +1086,11 @@ def Textarea(
                         id=f"{box}-count",
                         className="shrink-0 text-xs tabular-nums transition-colors "
                         + (
-                            "font-medium text-red-600"
+                            "font-medium text-red-600 dark:text-red-400"
                             if count >= max_length
-                            else "font-medium text-amber-700"
+                            else "font-medium text-amber-700 dark:text-amber-300"
                             if count >= max_length * 0.9
-                            else "text-zinc-500"
+                            else "text-zinc-500 dark:text-zinc-400"
                         ),
                     )
                     if max_length
@@ -1123,7 +1139,7 @@ def Checkbox(checked: bool, on_change: Callable[[bool], None], label: str, descr
                     "forced-colors:forced-color-adjust-none forced-colors:border-[color:CanvasText] "
                     "forced-colors:bg-[color:CanvasText] forced-colors:text-[color:Canvas]"
                     if checked
-                    else "bg-white text-transparent ring-1 ring-zinc-950/15 shadow-[0_1px_2px_rgb(24_24_27/0.05)] "
+                    else "bg-white dark:bg-zinc-900 text-transparent ring-1 ring-zinc-950/15 dark:ring-white/[0.21] shadow-[0_1px_2px_rgb(24_24_27/0.05)] "
                     + ("" if disabled else "group-hover:ring-accent/40")
                 ),
                 children=[
@@ -1137,8 +1153,8 @@ def Checkbox(checked: bool, on_change: Callable[[bool], None], label: str, descr
             span(
                 className="flex flex-col gap-0.5",
                 children=[
-                    span(label, className="text-sm font-medium text-zinc-900"),
-                    span(description, id=f"{box}-description", className="text-sm text-zinc-500") if description else None,
+                    span(label, className="text-sm font-medium text-zinc-900 dark:text-zinc-100"),
+                    span(description, id=f"{box}-description", className="text-sm text-zinc-500 dark:text-zinc-400") if description else None,
                 ],
             ),
         ],
@@ -1176,7 +1192,7 @@ def RadioGroup(
         disabled=disabled,
         className=merge_classes("flex min-w-0 flex-col gap-3", className),
         children=[
-            legend(label, className="mb-3 text-sm font-medium text-zinc-800") if label else None,
+            legend(label, className="mb-3 text-sm font-medium text-zinc-800 dark:text-zinc-200") if label else None,
             span(
                 className="grid gap-3 "
                 + ("sm:grid-cols-2" if cards and columns == 2 else "sm:grid-cols-3" if cards and columns >= 3 else ""),
@@ -1210,8 +1226,8 @@ def _RadioChoice(group: str, i: int, item: dict, picked: bool, cards: bool, off:
             + (
                 "bg-accent-soft ring-2 ring-accent forced-colors:border-[color:Highlight] "
                 if picked
-                else "bg-white ring-zinc-950/10 shadow-[0_1px_2px_rgb(24_24_27/0.05)] "
-                + ("" if off else "hover:ring-zinc-950/20 hover:shadow-sm ")
+                else "bg-white dark:bg-zinc-900 ring-zinc-950/10 dark:ring-white/[0.14] shadow-[0_1px_2px_rgb(24_24_27/0.05)] "
+                + ("" if off else "hover:ring-zinc-950/20 dark:hover:ring-white/[0.28] hover:shadow-sm ")
             )
             if cards
             else ""
@@ -1239,12 +1255,12 @@ def _RadioChoice(group: str, i: int, item: dict, picked: bool, cards: bool, off:
                     "shadow-sm shadow-accent/30 forced-colors:forced-color-adjust-none "
                     "forced-colors:bg-[color:CanvasText]"
                     if picked
-                    else "bg-white ring-1 ring-zinc-950/15 shadow-[0_1px_2px_rgb(24_24_27/0.05)] "
+                    else "bg-white dark:bg-zinc-900 ring-1 ring-zinc-950/15 dark:ring-white/[0.21] shadow-[0_1px_2px_rgb(24_24_27/0.05)] "
                     + ("" if off else "group-hover:ring-accent/40")
                 ),
                 children=[
                     span(
-                        className="size-1.5 rounded-full bg-white transition duration-200 "
+                        className="size-1.5 rounded-full bg-white dark:bg-zinc-900 transition duration-200 "
                         "ease-[cubic-bezier(.34,1.56,.64,1)] forced-colors:bg-[color:Canvas] "
                         + ("scale-100 opacity-100" if picked else "scale-0 opacity-0")
                     )
@@ -1255,12 +1271,12 @@ def _RadioChoice(group: str, i: int, item: dict, picked: bool, cards: bool, off:
                 children=[
                     span(
                         item["label"],
-                        className="text-sm font-medium " + ("text-accent-ink" if cards and picked else "text-zinc-900"),
+                        className="text-sm font-medium " + ("text-accent-ink" if cards and picked else "text-zinc-900 dark:text-zinc-100"),
                     ),
                     span(
                         description,
                         id=f"{group}-{i}-description",
-                        className="text-sm " + ("text-zinc-600" if cards and picked else "text-zinc-500"),
+                        className="text-sm " + ("text-zinc-600 dark:text-zinc-400" if cards and picked else "text-zinc-500 dark:text-zinc-400"),
                     )
                     if description
                     else None,
@@ -1306,12 +1322,12 @@ def Switch(checked: bool, on_change: Callable[[bool], None], label: str = "", de
                     "forced-colors:forced-color-adjust-none forced-colors:border-[color:CanvasText] "
                     "forced-colors:bg-[color:CanvasText] justify-end"
                     if checked
-                    else "bg-zinc-200 inset-shadow-[0_1px_2px_rgb(0_0_0/0.1)] justify-start"
-                    + ("" if disabled else " hover:bg-zinc-300")
+                    else "bg-zinc-200 dark:bg-zinc-700 inset-shadow-[0_1px_2px_rgb(0_0_0/0.1)] justify-start"
+                    + ("" if disabled else " hover:bg-zinc-300 dark:hover:bg-zinc-600")
                 ),
                 children=[
                     span(
-                        className="h-5 w-5 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.25),0_1px_1px_rgb(0_0_0/0.06)] "
+                        className="h-5 w-5 rounded-full bg-white dark:bg-zinc-900 shadow-[0_1px_3px_rgb(0_0_0/0.25),0_1px_1px_rgb(0_0_0/0.06)] "
                         "transition-all duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] motion-reduce:transition-none "
                         "forced-colors:forced-color-adjust-none "
                         + ("forced-colors:bg-[color:Canvas]" if checked else "forced-colors:bg-[color:CanvasText]")
@@ -1322,8 +1338,8 @@ def Switch(checked: bool, on_change: Callable[[bool], None], label: str = "", de
             span(
                 className="flex flex-col gap-0.5 select-none " + ("cursor-not-allowed" if disabled else "cursor-pointer"),
                 children=[
-                    span(label, className="text-sm font-medium text-zinc-900"),
-                    span(description, id=f"{switch}-description", className="text-sm text-zinc-500") if description else None,
+                    span(label, className="text-sm font-medium text-zinc-900 dark:text-zinc-100"),
+                    span(description, id=f"{switch}-description", className="text-sm text-zinc-500 dark:text-zinc-400") if description else None,
                 ],
             )
             if label
@@ -1371,8 +1387,8 @@ def Slider(
                 for_=slider,
                 className="flex items-center justify-between text-sm",
                 children=[
-                    span(label, className="font-medium text-zinc-800"),
-                    span(f"{value}{suffix}", aria_hidden="true", className="text-zinc-500 tabular-nums"),
+                    span(label, className="font-medium text-zinc-800 dark:text-zinc-200"),
+                    span(f"{value}{suffix}", aria_hidden="true", className="text-zinc-500 dark:text-zinc-400 tabular-nums"),
                 ],
             )
             if label
@@ -1383,9 +1399,9 @@ def Slider(
                     div(
                         className="absolute inset-x-0 overflow-hidden rounded-full forced-colors:border forced-colors:border-[color:CanvasText] "
                         + (
-                            "h-6 bg-zinc-950/[0.06] inset-shadow-[0_1px_2px_rgb(24_24_27/0.1)]"
+                            "h-6 bg-zinc-950/[0.06] dark:bg-white/[0.07] inset-shadow-[0_1px_2px_rgb(24_24_27/0.1)]"
                             if thick
-                            else "h-1.5 bg-zinc-950/[0.08] inset-shadow-[0_1px_1px_rgb(24_24_27/0.08)]"
+                            else "h-1.5 bg-zinc-950/[0.08] dark:bg-white/10 inset-shadow-[0_1px_1px_rgb(24_24_27/0.08)]"
                         ),
                         children=[
                             div(
@@ -1449,7 +1465,7 @@ def Select(value: str, options: list, on_change: Callable[[str], None], label: s
     return label(
         className="group/field flex flex-col gap-1.5",
         children=[
-            span(label, className="text-sm font-medium text-zinc-800") if label else None,
+            span(label, className="text-sm font-medium text-zinc-800 dark:text-zinc-200") if label else None,
             div(
                 className="relative flex items-center",
                 children=[
@@ -1458,10 +1474,10 @@ def Select(value: str, options: list, on_change: Callable[[str], None], label: s
                         aria_label=label if label else None,
                         on_change=on_change,
                         className=merge_classes(
-            "h-10 w-full cursor-pointer appearance-none rounded-lg bg-white pr-9 pl-3 text-sm "
-                        + ("text-zinc-500 " if placeholder and value == "" else "text-zinc-950 ") +
-                        "shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset ring-zinc-950/12 "
-                        "transition duration-150 hover:ring-zinc-950/20 focus:outline-4 focus:outline-offset-0 "
+            "h-10 w-full cursor-pointer appearance-none rounded-lg bg-white dark:bg-zinc-900 pr-9 pl-3 text-sm "
+                        + ("text-zinc-500 dark:text-zinc-400 " if placeholder and value == "" else "text-zinc-950 dark:text-zinc-50 ") +
+                        "shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset ring-zinc-950/12 dark:ring-white/[0.17] "
+                        "transition duration-150 hover:ring-zinc-950/20 dark:hover:ring-white/[0.28] focus:outline-4 focus:outline-offset-0 "
                         "focus:outline-accent/10 focus:ring-accent forced-colors:border", className
         ),
                         # The placeholder is its own option, with a fixed value="": one
@@ -1471,7 +1487,7 @@ def Select(value: str, options: list, on_change: Callable[[str], None], label: s
                         + [option(choice, value=choice, key=choice) for choice in options],
                     ),
                     span(
-                        className="pointer-events-none absolute right-2.5 text-zinc-400 transition-colors "
+                        className="pointer-events-none absolute right-2.5 text-zinc-400 dark:text-zinc-500 transition-colors "
                         "group-focus-within/field:text-accent-ink",
                         children=[Icon("chevrons-up-down")],
                     ),
@@ -1521,7 +1537,7 @@ def Combobox(
     return div(
         className=merge_classes("relative flex w-full flex-col gap-1.5", className),
         children=[
-            span(label, id=f"{combo}-label", className="text-sm font-medium text-zinc-800") if label else None,
+            span(label, id=f"{combo}-label", className="text-sm font-medium text-zinc-800 dark:text-zinc-200") if label else None,
             button(
                 id=f"{combo}-trigger",
                 type="button",
@@ -1529,12 +1545,12 @@ def Combobox(
                 aria_expanded="true" if open else "false",
                 aria_labelledby=f"{combo}-label {combo}-trigger" if label else None,
                 on_click=lambda: (set_query(""), set_active(0), set_open(not open), focus(f"{combo}-input")),
-                className="flex h-10 w-full items-center justify-between gap-2 rounded-lg bg-white px-3 text-left "
-                "text-sm shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-zinc-950/12 ring-inset transition "
-                "hover:ring-zinc-950/20 forced-colors:border " + ACCENT_RING,
+                className="flex h-10 w-full items-center justify-between gap-2 rounded-lg bg-white dark:bg-zinc-900 px-3 text-left "
+                "text-sm shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-zinc-950/12 dark:ring-white/[0.17] ring-inset transition "
+                "hover:ring-zinc-950/20 dark:hover:ring-white/[0.28] forced-colors:border " + ACCENT_RING,
                 children=[
-                    span(value if value else placeholder, className="truncate " + ("text-zinc-950" if value else "text-zinc-500")),
-                    span(className="text-zinc-400", children=[Icon("chevrons-up-down", size="sm")]),
+                    span(value if value else placeholder, className="truncate " + ("text-zinc-950 dark:text-zinc-50" if value else "text-zinc-500 dark:text-zinc-400")),
+                    span(className="text-zinc-400 dark:text-zinc-500", children=[Icon("chevrons-up-down", size="sm")]),
                 ],
             )
             if not field
@@ -1549,8 +1565,8 @@ def Combobox(
                 className=(
                     "relative z-50"
                     if field
-                    else "absolute top-full left-0 z-50 mt-2 w-full min-w-60 overflow-hidden rounded-xl bg-white/95 "
-                    "ring-1 ring-zinc-950/[0.08] backdrop-blur-xl forced-colors:border "
+                    else "absolute top-full left-0 z-50 mt-2 w-full min-w-60 overflow-hidden rounded-xl bg-white/95 dark:bg-zinc-900/95 "
+                    "ring-1 ring-zinc-950/[0.08] dark:ring-white/[0.11] backdrop-blur-xl forced-colors:border "
                     "shadow-[0_2px_6px_rgb(24_24_27/0.05),0_16px_40px_-12px_rgb(24_24_27/0.25)] transition duration-200 "
                     "ease-[cubic-bezier(.34,1.56,.64,1)] starting:-translate-y-1 starting:scale-95 starting:opacity-0 "
                     "origin-top motion-reduce:transition-none"
@@ -1558,10 +1574,10 @@ def Combobox(
                 children=[
                     div(
                         className="relative flex items-center"
-                        + ("" if field else " border-b border-zinc-950/[0.06]"),
+                        + ("" if field else " border-b border-zinc-950/[0.06] dark:border-white/10"),
                         children=[
                             span(
-                                className="pointer-events-none absolute left-3 text-zinc-400",
+                                className="pointer-events-none absolute left-3 text-zinc-400 dark:text-zinc-500",
                                 children=[Icon("search", size="sm")],
                             ),
                             input(
@@ -1601,10 +1617,10 @@ def Combobox(
                                 )
                                 if key == "Enter" and armed and open and matches
                                 else None,
-                                className="w-full pr-9 pl-9 text-sm text-zinc-950 placeholder:text-zinc-500 "
+                                className="w-full pr-9 pl-9 text-sm text-zinc-950 dark:text-zinc-50 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 "
                                 + (
-                                    "h-10 rounded-lg bg-white shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset "
-                                    "ring-zinc-950/12 transition duration-150 hover:ring-zinc-950/20 focus:ring-accent "
+                                    "h-10 rounded-lg bg-white dark:bg-zinc-900 shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-inset "
+                                    "ring-zinc-950/12 dark:ring-white/[0.17] transition duration-150 hover:ring-zinc-950/20 dark:hover:ring-white/[0.28] focus:ring-accent "
                                     "focus:outline-4 focus:outline-offset-0 focus:outline-accent/10 forced-colors:border"
                                     if field
                                     else "h-11 bg-transparent focus:outline-none"
@@ -1615,8 +1631,8 @@ def Combobox(
                                 tabindex="-1",
                                 aria_hidden="true",
                                 on_click=lambda: (set_active(0), set_open(not open), focus(home)),
-                                className="absolute right-1.5 grid size-7 place-items-center rounded-md text-zinc-400 "
-                                "transition hover:bg-zinc-950/5 hover:text-zinc-600",
+                                className="absolute right-1.5 grid size-7 place-items-center rounded-md text-zinc-400 dark:text-zinc-500 "
+                                "transition hover:bg-zinc-950/5 dark:hover:bg-white/[0.06] hover:text-zinc-600 dark:hover:text-zinc-400",
                                 children=[Icon("chevrons-up-down", size="sm")],
                             )
                             if field
@@ -1627,8 +1643,8 @@ def Combobox(
                     else None,
                     div(
                         className=(
-                            "absolute top-full left-0 mt-2 w-full overflow-hidden rounded-xl bg-white/95 ring-1 "
-                            "ring-zinc-950/[0.08] backdrop-blur-xl forced-colors:border "
+                            "absolute top-full left-0 mt-2 w-full overflow-hidden rounded-xl bg-white/95 dark:bg-zinc-900/95 ring-1 "
+                            "ring-zinc-950/[0.08] dark:ring-white/[0.11] backdrop-blur-xl forced-colors:border "
                             "shadow-[0_2px_6px_rgb(24_24_27/0.05),0_16px_40px_-12px_rgb(24_24_27/0.25)] transition "
                             "duration-200 ease-[cubic-bezier(.34,1.56,.64,1)] starting:-translate-y-1 starting:scale-95 "
                             "starting:opacity-0 origin-top motion-reduce:transition-none"
@@ -1658,10 +1674,10 @@ def Combobox(
                                         className="flex h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm "
                                         "transition-colors duration-75 select-none forced-colors:forced-color-adjust-none "
                                         + (
-                                            "bg-zinc-100 text-zinc-950 forced-colors:bg-[color:CanvasText] "
+                                            "bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 forced-colors:bg-[color:CanvasText] "
                                             "forced-colors:text-[color:Canvas]"
                                             if i == active
-                                            else "text-zinc-700 forced-colors:text-[color:CanvasText]"
+                                            else "text-zinc-700 dark:text-zinc-300 forced-colors:text-[color:CanvasText]"
                                         ),
                                         children=[
                                             span(
@@ -1677,7 +1693,7 @@ def Combobox(
                             )
                             if matches
                             else None,
-                            p(empty, role="status", className="px-4 py-6 text-center text-sm text-zinc-500")
+                            p(empty, role="status", className="px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400")
                             if not matches
                             else None,
                         ],
@@ -1724,9 +1740,9 @@ def Tabs(
             div(
                 role="tablist",
                 className=merge_classes(
-                    "flex gap-2 border-b border-zinc-950/10"
+                    "flex gap-2 border-b border-zinc-950/10 dark:border-white/[0.14]"
                     if variant == "underline"
-                    else "inline-flex w-fit gap-1 rounded-xl bg-zinc-950/[0.04] p-1 ring-1 ring-inset ring-zinc-950/[0.04]",
+                    else "inline-flex w-fit gap-1 rounded-xl bg-zinc-950/[0.04] dark:bg-white/5 p-1 ring-1 ring-inset ring-zinc-950/[0.04] dark:ring-white/10",
                     className,
                 ),
                 children=[
@@ -1757,21 +1773,21 @@ def Tabs(
                                 "mb-[-1px] rounded-t-md px-3 pt-1.5 pb-3 after:absolute after:inset-x-2 after:bottom-0 "
                                 "after:h-0.5 after:rounded-full after:transition "
                                 + (
-                                    "text-zinc-950 after:bg-accent forced-colors:after:forced-color-adjust-none "
+                                    "text-zinc-950 dark:text-zinc-50 after:bg-accent forced-colors:after:forced-color-adjust-none "
                                     "forced-colors:after:h-1 forced-colors:after:bg-[color:CanvasText]"
                                     if tab == selected
-                                    else "text-zinc-600 after:bg-transparent hover:text-zinc-800 hover:after:bg-zinc-300"
+                                    else "text-zinc-600 dark:text-zinc-400 after:bg-transparent hover:text-zinc-800 dark:hover:text-zinc-200 hover:after:bg-zinc-300 dark:hover:after:bg-zinc-600"
                                 )
                             )
                             if variant == "underline"
                             else (
                                 "rounded-lg px-3.5 py-1.5 "
                                 + (
-                                    "bg-white text-zinc-950 ring-1 ring-zinc-950/[0.06] forced-colors:forced-color-adjust-none "
+                                    "bg-white dark:bg-zinc-900 text-zinc-950 dark:text-zinc-50 ring-1 ring-zinc-950/[0.06] dark:ring-white/10 forced-colors:forced-color-adjust-none "
                                     "forced-colors:bg-[color:CanvasText] forced-colors:text-[color:Canvas] "
                                     "shadow-[0_1px_2px_rgb(24_24_27/0.08),0_2px_6px_-2px_rgb(24_24_27/0.06)]"
                                     if tab == selected
-                                    else "text-zinc-600 hover:bg-white/60 hover:text-zinc-900"
+                                    else "text-zinc-600 dark:text-zinc-400 hover:bg-white/60 dark:hover:bg-zinc-900/60 hover:text-zinc-900 dark:hover:text-zinc-100"
                                 )
                             )
                         ),
@@ -1809,16 +1825,16 @@ def Alert(title: str, *content, children=None, tone: str = "info", on_close: Opt
     return div(
         role="alert" if tone == "error" or tone == "warning" else "status",
         className=merge_classes(
-            "relative flex gap-3.5 overflow-hidden rounded-xl bg-white p-4 text-sm ring-1 "
+            "relative flex gap-3.5 overflow-hidden rounded-xl bg-white dark:bg-zinc-900 p-4 text-sm ring-1 "
         "shadow-[0_1px_2px_rgb(24_24_27/0.04)] forced-colors:border "
         + (
-            "bg-linear-to-r from-emerald-50 via-white to-white ring-emerald-600/15"
+            "bg-linear-to-r from-emerald-50 dark:from-emerald-500/10 via-white dark:via-zinc-900 to-white dark:to-zinc-900 ring-emerald-600/15 dark:ring-emerald-400/25"
             if tone == "success"
-            else "bg-linear-to-r from-amber-50 via-white to-white ring-amber-600/20"
+            else "bg-linear-to-r from-amber-50 dark:from-amber-500/10 via-white dark:via-zinc-900 to-white dark:to-zinc-900 ring-amber-600/20 dark:ring-amber-400/30"
             if tone == "warning"
-            else "bg-linear-to-r from-red-50 via-white to-white ring-red-600/15"
+            else "bg-linear-to-r from-red-50 dark:from-red-500/10 via-white dark:via-zinc-900 to-white dark:to-zinc-900 ring-red-600/15 dark:ring-red-400/25"
             if tone == "error"
-            else "bg-linear-to-r from-sky-50 via-white to-white ring-sky-600/15"
+            else "bg-linear-to-r from-sky-50 dark:from-sky-500/10 via-white dark:via-zinc-900 to-white dark:to-zinc-900 ring-sky-600/15 dark:ring-sky-400/25"
         ), className
         ),
         children=[
@@ -1837,28 +1853,28 @@ def Alert(title: str, *content, children=None, tone: str = "info", on_close: Opt
             span(
                 className="flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset "
                 + (
-                    "bg-emerald-100 text-emerald-600 ring-emerald-600/15"
+                    "bg-emerald-100 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ring-emerald-600/15 dark:ring-emerald-400/25"
                     if tone == "success"
-                    else "bg-amber-100 text-amber-600 ring-amber-600/20"
+                    else "bg-amber-100 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 ring-amber-600/20 dark:ring-amber-400/30"
                     if tone == "warning"
-                    else "bg-red-100 text-red-600 ring-red-600/15"
+                    else "bg-red-100 dark:bg-red-500/15 text-red-600 dark:text-red-400 ring-red-600/15 dark:ring-red-400/25"
                     if tone == "error"
-                    else "bg-sky-100 text-sky-600 ring-sky-600/15"
+                    else "bg-sky-100 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 ring-sky-600/15 dark:ring-sky-400/25"
                 ),
                 children=[Icon(tone if tone == "success" or tone == "warning" or tone == "error" else "info")],
             ),
             div(
                 className="flex flex-col gap-1 pt-1" + (" pr-8" if on_close else ""),
                 children=[
-                    span(title, className="font-semibold text-zinc-950"),
-                    div(content, children, className="text-zinc-600"),
+                    span(title, className="font-semibold text-zinc-950 dark:text-zinc-50"),
+                    div(content, children, className="text-zinc-600 dark:text-zinc-400"),
                 ],
             ),
             button(
                 type="button",
                 aria_label="Dismiss",
                 on_click=on_close,
-                className="absolute top-3 right-3 cursor-pointer rounded-md p-1 text-zinc-500 transition hover:text-zinc-700 "
+                className="absolute top-3 right-3 cursor-pointer rounded-md p-1 text-zinc-500 dark:text-zinc-400 transition hover:text-zinc-700 dark:hover:text-zinc-300 "
                 + ACCENT_RING,
                 children=[Icon("x", size="sm")],
             )
@@ -1999,9 +2015,9 @@ def Tooltip(
                         "group-has-[:focus-visible]/tip:opacity-100 group-has-[:focus-visible]/tip:scale-100 "
                     )
                     + (
-                        "bg-zinc-900 text-white shadow-lg shadow-zinc-950/20"
+                        "bg-zinc-900 dark:bg-zinc-800 text-white shadow-lg shadow-zinc-950/20 dark:shadow-black/40"
                         if dark
-                        else "bg-white text-zinc-700 ring-1 ring-zinc-950/10 shadow-lg shadow-zinc-950/10"
+                        else "bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 ring-1 ring-zinc-950/10 dark:ring-white/[0.14] shadow-lg shadow-zinc-950/10 dark:shadow-black/20"
                     ),
                     className,
                 ),
@@ -2011,18 +2027,46 @@ def Tooltip(
                         shortcut,
                         aria_hidden="true",
                         className="rounded-md px-1.5 font-sans text-[11px] tracking-wide "
-                        + ("bg-white/10 text-zinc-300" if dark else "bg-zinc-100 text-zinc-600"),
+                        + ("bg-white/10 text-zinc-300" if dark else "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400"),
                     )
                     if shortcut
                     else None,
                     span(
                         className="absolute size-2 rotate-45 "
                         + _ARROW[side]
-                        + (" border-transparent bg-zinc-900" if dark else " border-zinc-950/10 bg-white")
+                        + (" border-transparent bg-zinc-900 dark:bg-zinc-800" if dark else " border-zinc-950/10 dark:border-white/[0.14] bg-white dark:bg-zinc-900")
                     ),
                 ],
             ),
         ],
+    )
+
+
+@component
+def ThemeToggle(className: str = ""):
+    """A button that turns the page dark, and light again: a moon on a
+    light page, a sun on a dark one. Screen readers hear it as "Dark
+    theme, toggle button", pressed or not.
+
+    The choice is kept in the browser, so the next visit starts in it (see
+    `set_theme` in spidder). Until a visitor chooses, the page shows the
+    `theme` setting under `[tool.spidder]`, light by default. Every
+    spidder.ui component has a dark look; give your own elements one with
+    Tailwind's `dark:` classes."""
+    dark = theme() == "dark"
+    return button(
+        Icon("sun" if dark else "moon"),
+        type="button",
+        aria_label="Dark theme",
+        aria_pressed="true" if dark else "false",
+        title="Switch to light" if dark else "Switch to dark",
+        on_click=lambda: set_theme("light" if dark else "dark"),
+        className=merge_classes(
+            "inline-grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-zinc-600 transition "
+            "hover:bg-zinc-950/5 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-50 "
+            "motion-reduce:transition-none " + ACCENT_RING,
+            className,
+        ),
     )
 
 
@@ -2107,7 +2151,7 @@ def Dialog(
         children=[
             div(
                 on_click=on_close,
-                className="fixed inset-0 bg-zinc-950/40 backdrop-blur-sm transition-opacity duration-200 "
+                className="fixed inset-0 bg-zinc-950/40 dark:bg-black/60 backdrop-blur-sm transition-opacity duration-200 "
                 "starting:opacity-0 motion-reduce:transition-none",
             ),
             div(
@@ -2119,9 +2163,9 @@ def Dialog(
                         tabindex="-1",
                         autofocus=True,
                         className=merge_classes(
-            "pointer-events-auto relative flex w-full flex-col gap-6 rounded-2xl bg-white p-6 "
+            "pointer-events-auto relative flex w-full flex-col gap-6 rounded-2xl bg-white dark:bg-zinc-900 p-6 "
                         "focus:outline-none "
-                        "ring-1 ring-zinc-950/10 shadow-[0_24px_64px_-16px_rgb(24_24_27/0.4)] forced-colors:border transition duration-300 "
+                        "ring-1 ring-zinc-950/10 dark:ring-white/[0.14] shadow-[0_24px_64px_-16px_rgb(24_24_27/0.4)] forced-colors:border transition duration-300 "
                         "ease-[cubic-bezier(.34,1.56,.64,1)] starting:translate-y-3 starting:scale-95 starting:opacity-0 "
                         "motion-reduce:transition-none "
                         + ("max-w-sm" if size == "sm" else "max-w-2xl" if size == "lg" else "max-w-md"), className
@@ -2133,7 +2177,7 @@ def Dialog(
                                     span(
                                         className="flex size-10 shrink-0 items-center justify-center rounded-full ring-8 "
                                         + (
-                                            "bg-red-100 text-red-600 ring-red-50"
+                                            "bg-red-100 dark:bg-red-500/15 text-red-600 dark:text-red-400 ring-red-50 dark:ring-red-500/10"
                                             if tone == "danger"
                                             else "bg-accent-soft text-accent-ink ring-accent/5"
                                         ),
@@ -2144,8 +2188,8 @@ def Dialog(
                                     div(
                                         className="flex flex-col gap-1.5 " + ("pt-1" if icon else ""),
                                         children=[
-                                            h2(title, id=f"{window}-title", className="text-lg font-semibold tracking-tight text-zinc-950"),
-                                            p(description, id=f"{window}-description", className="text-sm/6 text-zinc-500")
+                                            h2(title, id=f"{window}-title", className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-zinc-50"),
+                                            p(description, id=f"{window}-description", className="text-sm/6 text-zinc-500 dark:text-zinc-400")
                                             if description
                                             else None,
                                         ],
@@ -2156,12 +2200,12 @@ def Dialog(
                                 type="button",
                                 aria_label="Close",
                                 on_click=on_close,
-                                className="absolute top-4 right-4 cursor-pointer rounded-lg p-1.5 text-zinc-500 transition "
-                                "hover:rotate-90 hover:bg-zinc-950/5 hover:text-zinc-700 motion-reduce:hover:rotate-0 "
+                                className="absolute top-4 right-4 cursor-pointer rounded-lg p-1.5 text-zinc-500 dark:text-zinc-400 transition "
+                                "hover:rotate-90 hover:bg-zinc-950/5 dark:hover:bg-white/[0.06] hover:text-zinc-700 dark:hover:text-zinc-300 motion-reduce:hover:rotate-0 "
                                 + ACCENT_RING,
                                 children=[Icon("x")],
                             ),
-                            div(content, children, className="text-sm text-zinc-700"),
+                            div(content, children, className="text-sm text-zinc-700 dark:text-zinc-300"),
                         ],
                     ),
                 ],
@@ -2281,7 +2325,7 @@ def DatePicker(
     return div(
         className=merge_classes("relative flex w-fit flex-col gap-1.5", className),
         children=[
-            span(label, id=f"{calendar}-label", className="text-sm font-medium text-zinc-800") if label else None,
+            span(label, id=f"{calendar}-label", className="text-sm font-medium text-zinc-800 dark:text-zinc-200") if label else None,
             button(
                 id=f"{calendar}-trigger",
                 type="button",
@@ -2294,12 +2338,12 @@ def DatePicker(
                     set_open(not open),
                     focus(f"{calendar}-{start}"),
                 ),
-                className="flex h-10 w-64 items-center gap-2.5 rounded-lg bg-white px-3 text-left text-sm "
-                "shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-zinc-950/12 ring-inset transition "
-                "hover:ring-zinc-950/20 forced-colors:border " + ACCENT_RING,
+                className="flex h-10 w-64 items-center gap-2.5 rounded-lg bg-white dark:bg-zinc-900 px-3 text-left text-sm "
+                "shadow-[0_1px_2px_rgb(24_24_27/0.05)] ring-1 ring-zinc-950/12 dark:ring-white/[0.17] ring-inset transition "
+                "hover:ring-zinc-950/20 dark:hover:ring-white/[0.28] forced-colors:border " + ACCENT_RING,
                 children=[
-                    span(className="text-zinc-400", children=[Icon("calendar", size="sm")]),
-                    span(_calendar_short(value) if value else placeholder, className="text-zinc-950" if value else "text-zinc-500"),
+                    span(className="text-zinc-400 dark:text-zinc-500", children=[Icon("calendar", size="sm")]),
+                    span(_calendar_short(value) if value else placeholder, className="text-zinc-950 dark:text-zinc-50" if value else "text-zinc-500 dark:text-zinc-400"),
                 ],
             )
             if popover
@@ -2310,7 +2354,7 @@ def DatePicker(
                 aria_label=f"Choose {label.lower() if label else 'a date'}",
                 className="flex w-fit flex-col gap-3 rounded-2xl p-3 forced-colors:border "
                 + (
-                    "absolute top-full left-0 z-50 mt-2 bg-white/95 ring-1 ring-zinc-950/[0.08] backdrop-blur-xl "
+                    "absolute top-full left-0 z-50 mt-2 bg-white/95 dark:bg-zinc-900/95 ring-1 ring-zinc-950/[0.08] dark:ring-white/[0.11] backdrop-blur-xl "
                     "shadow-[0_2px_6px_rgb(24_24_27/0.05),0_16px_40px_-12px_rgb(24_24_27/0.25)] transition "
                     "duration-200 ease-[cubic-bezier(.34,1.56,.64,1)] starting:-translate-y-1 starting:scale-95 "
                     "starting:opacity-0 origin-top-left motion-reduce:transition-none"
@@ -2325,22 +2369,22 @@ def DatePicker(
                                 type="button",
                                 aria_label="Previous month",
                                 on_click=lambda: set_month(_calendar_move_months(month, -1)),
-                                className="grid size-8 place-items-center rounded-lg text-zinc-500 transition "
-                                "hover:bg-zinc-950/5 hover:text-zinc-900 " + ACCENT_RING,
+                                className="grid size-8 place-items-center rounded-lg text-zinc-500 dark:text-zinc-400 transition "
+                                "hover:bg-zinc-950/5 dark:hover:bg-white/[0.06] hover:text-zinc-900 dark:hover:text-zinc-100 " + ACCENT_RING,
                                 children=[Icon("chevron-left", size="sm")],
                             ),
                             span(
                                 _calendar_title(month),
                                 id=f"{calendar}-title",
                                 aria_live="polite",
-                                className="text-sm font-semibold text-zinc-950",
+                                className="text-sm font-semibold text-zinc-950 dark:text-zinc-50",
                             ),
                             button(
                                 type="button",
                                 aria_label="Next month",
                                 on_click=lambda: set_month(_calendar_move_months(month, 1)),
-                                className="grid size-8 place-items-center rounded-lg text-zinc-500 transition "
-                                "hover:bg-zinc-950/5 hover:text-zinc-900 " + ACCENT_RING,
+                                className="grid size-8 place-items-center rounded-lg text-zinc-500 dark:text-zinc-400 transition "
+                                "hover:bg-zinc-950/5 dark:hover:bg-white/[0.06] hover:text-zinc-900 dark:hover:text-zinc-100 " + ACCENT_RING,
                                 children=[Icon("chevron-right", size="sm")],
                             ),
                         ],
@@ -2357,7 +2401,7 @@ def DatePicker(
                                     div(
                                         role="columnheader",
                                         aria_label=name,
-                                        className="grid h-8 place-items-center text-[11px] font-medium text-zinc-500",
+                                        className="grid h-8 place-items-center text-[11px] font-medium text-zinc-500 dark:text-zinc-400",
                                         children=[span(name[:2])],
                                     )
                                     for name in names
@@ -2418,8 +2462,8 @@ def DatePicker(
                                                 "forced-colors:forced-color-adjust-none forced-colors:bg-[color:CanvasText] "
                                                 "forced-colors:text-[color:Canvas]"
                                                 if day == value
-                                                else " cursor-pointer hover:bg-zinc-950/5 "
-                                                + ("text-zinc-950" if day[:7] == month[:7] else "text-zinc-500")
+                                                else " cursor-pointer hover:bg-zinc-950/5 dark:hover:bg-white/[0.06] "
+                                                + ("text-zinc-950 dark:text-zinc-50" if day[:7] == month[:7] else "text-zinc-500 dark:text-zinc-400")
                                                 + (" font-semibold" if day == today else "")
                                             ),
                                             children=[
@@ -2493,14 +2537,14 @@ def Drawer(
         children=[
             div(
                 on_click=on_close,
-                className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[2px] transition-opacity duration-300 "
+                className="fixed inset-0 bg-zinc-950/40 dark:bg-black/60 backdrop-blur-[2px] transition-opacity duration-300 "
                 "starting:opacity-0 motion-reduce:transition-none",
             ),
             div(
                 tabindex="-1",
                 autofocus=True,
                 className=merge_classes(
-                    "fixed flex flex-col overflow-hidden bg-white focus:outline-none transition-transform duration-500 "
+                    "fixed flex flex-col overflow-hidden bg-white dark:bg-zinc-900 focus:outline-none transition-transform duration-500 "
                     "ease-[cubic-bezier(.32,.72,0,1)] motion-reduce:transition-none forced-colors:border "
                     + (_FLOATING[side] if floating else _PANEL[side])
                     + " "
@@ -2508,16 +2552,16 @@ def Drawer(
                     + " "
                     + ("" if side == "bottom" and not floating else _WIDTH[size])
                     + (
-                        " ring-1 ring-zinc-950/10 shadow-[0_24px_64px_-16px_rgb(24_24_27/0.45)]"
+                        " ring-1 ring-zinc-950/10 dark:ring-white/[0.14] shadow-[0_24px_64px_-16px_rgb(24_24_27/0.45)]"
                         if floating
-                        else " border-zinc-950/10 shadow-[0_0_64px_-16px_rgb(24_24_27/0.4)]"
+                        else " border-zinc-950/10 dark:border-white/[0.14] shadow-[0_0_64px_-16px_rgb(24_24_27/0.4)]"
                     ),
                     className,
                 ),
                 children=[
                     span(
                         aria_hidden="true",
-                        className="mx-auto mt-3 h-1.5 w-12 shrink-0 rounded-full bg-zinc-950/10",
+                        className="mx-auto mt-3 h-1.5 w-12 shrink-0 rounded-full bg-zinc-950/10 dark:bg-white/[0.12]",
                     )
                     if side == "bottom"
                     else None,
@@ -2528,8 +2572,8 @@ def Drawer(
                             div(
                                 className="flex flex-col gap-1",
                                 children=[
-                                    h2(title, id=f"{panel}-title", className="text-lg font-semibold tracking-tight text-zinc-950"),
-                                    p(description, id=f"{panel}-description", className="text-sm/6 text-zinc-500")
+                                    h2(title, id=f"{panel}-title", className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-zinc-50"),
+                                    p(description, id=f"{panel}-description", className="text-sm/6 text-zinc-500 dark:text-zinc-400")
                                     if description
                                     else None,
                                 ],
@@ -2538,8 +2582,8 @@ def Drawer(
                                 type="button",
                                 aria_label="Close",
                                 on_click=on_close,
-                                className="-mt-1 -mr-2 shrink-0 cursor-pointer rounded-lg p-1.5 text-zinc-500 transition "
-                                "hover:rotate-90 hover:bg-zinc-950/5 hover:text-zinc-700 motion-reduce:hover:rotate-0 "
+                                className="-mt-1 -mr-2 shrink-0 cursor-pointer rounded-lg p-1.5 text-zinc-500 dark:text-zinc-400 transition "
+                                "hover:rotate-90 hover:bg-zinc-950/5 dark:hover:bg-white/[0.06] hover:text-zinc-700 dark:hover:text-zinc-300 motion-reduce:hover:rotate-0 "
                                 + ACCENT_RING,
                                 children=[Icon("x")],
                             ),
@@ -2549,7 +2593,7 @@ def Drawer(
                     div(
                         content,
                         children,
-                        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6 text-sm text-zinc-700 "
+                        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6 text-sm text-zinc-700 dark:text-zinc-300 "
                         "has-[>[data-drawer-footer]]:pb-0",
                     ),
                 ],
@@ -2569,8 +2613,8 @@ def DrawerFooter(*content, children=None, className: str = ""):
         children,
         data_drawer_footer="",
         className=merge_classes(
-            "sticky bottom-0 -mx-6 mt-auto flex items-center justify-end gap-2 border-t border-zinc-950/[0.06] "
-            "bg-white/90 px-6 py-4 backdrop-blur-md",
+            "sticky bottom-0 -mx-6 mt-auto flex items-center justify-end gap-2 border-t border-zinc-950/[0.06] dark:border-white/10 "
+            "bg-white/90 dark:bg-zinc-900/90 px-6 py-4 backdrop-blur-md",
             className,
         ),
     )
@@ -2607,7 +2651,7 @@ def Accordion(
                 className=(
                     "rounded-2xl " + SURFACE
                     if cards
-                    else "border-b border-zinc-950/[0.08] last:border-b-0"
+                    else "border-b border-zinc-950/[0.08] dark:border-white/[0.11] last:border-b-0"
                 ),
                 children=[
                     div(
@@ -2626,16 +2670,16 @@ def Accordion(
                                     else [item["title"]]
                                 ),
                                 className="group flex w-full items-center justify-between gap-4 text-left text-sm "
-                                "font-medium text-zinc-900 transition-colors " + ACCENT_RING
-                                + (" rounded-2xl px-5 py-4 hover:bg-zinc-950/[0.02]" if cards else " rounded-md py-4 hover:text-zinc-600"),
+                                "font-medium text-zinc-900 dark:text-zinc-100 transition-colors " + ACCENT_RING
+                                + (" rounded-2xl px-5 py-4 hover:bg-zinc-950/[0.02] dark:hover:bg-white/[0.03]" if cards else " rounded-md py-4 hover:text-zinc-600 dark:hover:text-zinc-400"),
                                 children=[
                                     span(item["title"]),
                                     span(
-                                        className="grid size-6 shrink-0 place-items-center rounded-full text-zinc-500 "
+                                        className="grid size-6 shrink-0 place-items-center rounded-full text-zinc-500 dark:text-zinc-400 "
                                         "transition duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] "
                                         "motion-reduce:transition-none "
                                         + (
-                                            "bg-zinc-950/[0.04] group-hover:bg-zinc-950/[0.07] "
+                                            "bg-zinc-950/[0.04] dark:bg-white/5 group-hover:bg-zinc-950/[0.07] dark:group-hover:bg-white/[0.09] "
                                             + ("rotate-45 bg-accent-soft text-accent-ink" if item["title"] in opened else "")
                                             if cards
                                             else ("rotate-180" if item["title"] in opened else "")
@@ -2659,7 +2703,7 @@ def Accordion(
                                 children=[
                                     p(
                                         item["content"],
-                                        className="pb-4 text-sm/6 whitespace-pre-line text-zinc-600 "
+                                        className="pb-4 text-sm/6 whitespace-pre-line text-zinc-600 dark:text-zinc-400 "
                                         + ("px-5 pb-5" if cards else "pr-10"),
                                     )
                                 ],
@@ -2728,8 +2772,8 @@ def Menu(
                 else set_open(False)
                 if key == "Escape" or key == "Tab"
                 else None,
-                className="absolute top-full z-50 mt-2 flex min-w-56 flex-col gap-px rounded-xl bg-white/95 p-1.5 "
-                "ring-1 ring-zinc-950/[0.08] backdrop-blur-xl forced-colors:border "
+                className="absolute top-full z-50 mt-2 flex min-w-56 flex-col gap-px rounded-xl bg-white/95 dark:bg-zinc-900/95 p-1.5 "
+                "ring-1 ring-zinc-950/[0.08] dark:ring-white/[0.11] backdrop-blur-xl forced-colors:border "
                 "shadow-[0_2px_6px_rgb(24_24_27/0.05),0_16px_40px_-12px_rgb(24_24_27/0.25)] transition duration-200 "
                 "ease-[cubic-bezier(.34,1.56,.64,1)] focus:outline-none starting:-translate-y-1 starting:scale-95 "
                 "starting:opacity-0 motion-reduce:transition-none "
@@ -2747,9 +2791,9 @@ def Menu(
                         className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left "
                         "text-sm transition-colors duration-75 focus:outline-none "
                         + (
-                            ("bg-red-50 text-red-700" if i == active else "text-red-600")
+                            ("bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300" if i == active else "text-red-600 dark:text-red-400")
                             if item.get("danger", False)
-                            else ("bg-zinc-100 text-zinc-950" if i == active else "text-zinc-700")
+                            else ("bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50" if i == active else "text-zinc-700 dark:text-zinc-300")
                         ),
                         children=[
                             span(
@@ -2759,7 +2803,7 @@ def Menu(
                                     if item.get("danger", False)
                                     else "text-accent-ink"
                                     if i == active
-                                    else "text-zinc-400"
+                                    else "text-zinc-400 dark:text-zinc-500"
                                 ),
                                 children=[Icon(item.get("icon", ""))],
                             )
@@ -2769,8 +2813,8 @@ def Menu(
                             kbd(
                                 item.get("shortcut", ""),
                                 aria_hidden="true",
-                                className="min-w-5 rounded-md bg-white px-1.5 py-px text-center font-sans text-[11px] "
-                                "font-medium text-zinc-500 ring-1 ring-zinc-950/10 shadow-[0_1px_0_rgb(24_24_27/0.08)]",
+                                className="min-w-5 rounded-md bg-white dark:bg-zinc-900 px-1.5 py-px text-center font-sans text-[11px] "
+                                "font-medium text-zinc-500 dark:text-zinc-400 ring-1 ring-zinc-950/10 dark:ring-white/[0.14] shadow-[0_1px_0_rgb(24_24_27/0.08)]",
                             )
                             if item.get("shortcut", "")
                             else None,
@@ -2836,11 +2880,11 @@ def Pagination(
                                 className=_STEP
                                 + ACCENT_RING
                                 + (
-                                    " cursor-not-allowed text-zinc-400"
+                                    " cursor-not-allowed text-zinc-400 dark:text-zinc-500"
                                     if first
-                                    else " text-zinc-700 hover:bg-zinc-950/[0.04] hover:text-zinc-950"
+                                    else " text-zinc-700 dark:text-zinc-300 hover:bg-zinc-950/[0.04] dark:hover:bg-white/5 hover:text-zinc-950 dark:hover:text-zinc-50"
                                 )
-                                + (" pr-3 ring-1 ring-zinc-950/10 shadow-xs" if variant == "simple" else ""),
+                                + (" pr-3 ring-1 ring-zinc-950/10 dark:ring-white/[0.14] shadow-xs" if variant == "simple" else ""),
                                 children=[Icon("chevron-left", size="sm"), span("Previous", className="max-sm:sr-only")],
                             )
                         ]
@@ -2848,11 +2892,11 @@ def Pagination(
                     # "Page 3 of 10": the simple look, and the numbers' stand-in on phones,
                     # where a row of them would not fit.
                     li(
-                        className="px-3 text-sm whitespace-nowrap text-zinc-500 tabular-nums "
+                        className="px-3 text-sm whitespace-nowrap text-zinc-500 dark:text-zinc-400 tabular-nums "
                         + ("" if variant == "simple" else "sm:hidden"),
                         children=[
                             span("Page "),
-                            span(str(page), className="font-medium text-zinc-900"),
+                            span(str(page), className="font-medium text-zinc-900 dark:text-zinc-100"),
                             span(f" of {pages}"),
                         ],
                     ),
@@ -2861,7 +2905,7 @@ def Pagination(
                             key=str(n),
                             className="flex items-center gap-1 max-sm:hidden",
                             children=[
-                                span("…", aria_hidden="true", className="grid w-6 place-items-center text-zinc-400")
+                                span("…", aria_hidden="true", className="grid w-6 place-items-center text-zinc-400 dark:text-zinc-500")
                                 if i > 0 and n - shown[i - 1] > 1
                                 else None,
                                 button(
@@ -2879,7 +2923,7 @@ def Pagination(
                                         "forced-colors:forced-color-adjust-none forced-colors:bg-[color:CanvasText] "
                                         "forced-colors:text-[color:Canvas]"
                                         if n == page
-                                        else " font-medium text-zinc-600 hover:bg-zinc-950/[0.04] hover:text-zinc-950"
+                                        else " font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-950/[0.04] dark:hover:bg-white/5 hover:text-zinc-950 dark:hover:text-zinc-50"
                                     ),
                                 ),
                             ],
@@ -2898,11 +2942,11 @@ def Pagination(
                                 className=_STEP
                                 + ACCENT_RING
                                 + (
-                                    " cursor-not-allowed text-zinc-400"
+                                    " cursor-not-allowed text-zinc-400 dark:text-zinc-500"
                                     if last
-                                    else " text-zinc-700 hover:bg-zinc-950/[0.04] hover:text-zinc-950"
+                                    else " text-zinc-700 dark:text-zinc-300 hover:bg-zinc-950/[0.04] dark:hover:bg-white/5 hover:text-zinc-950 dark:hover:text-zinc-50"
                                 )
-                                + (" pl-3 ring-1 ring-zinc-950/10 shadow-xs" if variant == "simple" else ""),
+                                + (" pl-3 ring-1 ring-zinc-950/10 dark:ring-white/[0.14] shadow-xs" if variant == "simple" else ""),
                                 children=[span("Next", className="max-sm:sr-only"), Icon("chevron-right", size="sm")],
                             )
                         ]
@@ -2976,7 +3020,7 @@ def Table(
                 className="w-full border-collapse text-left text-sm",
                 children=[
                     thead(
-                        className="border-b border-zinc-950/[0.06] bg-zinc-50/80",
+                        className="border-b border-zinc-950/[0.06] dark:border-white/10 bg-zinc-50/80 dark:bg-zinc-800/40",
                         children=[
                             tr(
                                 children=[
@@ -2986,7 +3030,7 @@ def Table(
                                         aria_sort=("descending" if descending else "ascending")
                                         if column["key"] == sort_by
                                         else None,
-                                        className="px-5 py-3 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase "
+                                        className="px-5 py-3 text-[11px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 uppercase "
                                         + ("text-right" if column.get("align", "left") == "right" else "text-left"),
                                         children=[
                                             button(
@@ -2997,8 +3041,8 @@ def Table(
                                                 if not descending
                                                 else (set_sort_by(""), set_descending(False), set_page(1)),
                                                 className="group -mx-1.5 inline-flex cursor-pointer items-center gap-1 rounded-md "
-                                                "px-1.5 py-0.5 uppercase transition hover:text-zinc-950 " + ACCENT_RING + " "
-                                                + ("text-zinc-950" if column["key"] == sort_by else ""),
+                                                "px-1.5 py-0.5 uppercase transition hover:text-zinc-950 dark:hover:text-zinc-50 " + ACCENT_RING + " "
+                                                + ("text-zinc-950 dark:text-zinc-50" if column["key"] == sort_by else ""),
                                                 children=[
                                                     span(column["label"]),
                                                     span(
@@ -3031,22 +3075,22 @@ def Table(
                         ],
                     ),
                     tbody(
-                        className="divide-y divide-zinc-950/[0.05]",
+                        className="divide-y divide-zinc-950/[0.05] dark:divide-white/10",
                         children=[
                             tr(
-                                className="transition-colors hover:bg-zinc-50/80 "
+                                className="transition-colors hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 "
                                 "hover:shadow-[inset_3px_0_0_var(--color-accent)] "
-                                + ("even:bg-zinc-50/60" if striped else ""),
+                                + ("even:bg-zinc-50/60 dark:even:bg-zinc-800/30" if striped else ""),
                                 children=[
                                     td(
                                         key=column["key"],
                                         className="px-5 py-3.5 whitespace-nowrap "
                                         + (
-                                            "text-right text-zinc-700 tabular-nums"
+                                            "text-right text-zinc-700 dark:text-zinc-300 tabular-nums"
                                             if column.get("align", "left") == "right"
-                                            else "font-medium text-zinc-950"
+                                            else "font-medium text-zinc-950 dark:text-zinc-50"
                                             if column["key"] == columns[0]["key"]
-                                            else "text-zinc-600"
+                                            else "text-zinc-600 dark:text-zinc-400"
                                         ),
                                         children=[
                                             cell(row, column["key"]) or TableCell(column, row)
@@ -3066,21 +3110,21 @@ def Table(
                 className="flex flex-col items-center gap-3 px-4 py-14 text-center",
                 children=[
                     span(
-                        className="flex size-12 items-center justify-center rounded-2xl bg-linear-to-b from-zinc-50 "
-                        "to-zinc-100 text-zinc-400 ring-1 ring-inset ring-zinc-950/5",
+                        className="flex size-12 items-center justify-center rounded-2xl bg-linear-to-b from-zinc-50 dark:from-zinc-800/50 "
+                        "to-zinc-100 dark:to-zinc-800 text-zinc-400 dark:text-zinc-500 ring-1 ring-inset ring-zinc-950/5 dark:ring-white/10",
                         children=[Icon("search", size="lg")],
                     ),
-                    span(empty, className="text-sm font-medium text-zinc-500"),
+                    span(empty, className="text-sm font-medium text-zinc-500 dark:text-zinc-400"),
                 ],
             )
             if not shown
             else None,
             div(
-                className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-950/[0.06] px-5 py-3",
+                className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-950/[0.06] dark:border-white/10 px-5 py-3",
                 children=[
                     span(
                         f"{start + 1}–{end} of {len(rows)}" if end > start + 1 else f"{end} of {len(rows)}",
-                        className="text-sm text-zinc-500 tabular-nums",
+                        className="text-sm text-zinc-500 dark:text-zinc-400 tabular-nums",
                     ),
                     # The margin is on a wrapper: a className on Pagination would
                     # ship class merging to every app with a Table.
@@ -3197,7 +3241,7 @@ def VirtualList(
                             aria_posinset=entry["at"] + 1,
                             key=entry["id"],
                             style=f"position: absolute; left: 0; right: 0; top: {entry['at'] * row_height}px; height: {row_height}px",
-                            className="flex items-center overflow-hidden border-b border-zinc-950/[0.06] px-4 text-sm text-zinc-700",
+                            className="flex items-center overflow-hidden border-b border-zinc-950/[0.06] dark:border-white/10 px-4 text-sm text-zinc-700 dark:text-zinc-300",
                             children=[row(entry["item"]) or span(str(entry["item"])) if row else span(str(entry["item"]))],
                         )
                         for entry in built
@@ -3207,7 +3251,7 @@ def VirtualList(
         )
         if count
         else div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
     )
@@ -3293,12 +3337,12 @@ def _ChartAxis(ticks: list, height: int, prefix: str = "", suffix: str = ""):
                 children=[
                     div(
                         style=f"position: absolute; left: {_CHART_GUTTER}px; right: 0; top: 0; height: 1px",
-                        className="bg-zinc-950/[0.06] forced-colors:bg-[GrayText]",
+                        className="bg-zinc-950/[0.06] dark:bg-white/[0.07] forced-colors:bg-[GrayText]",
                     ),
                     span(
                         _chart_compact(tick, prefix, suffix),
                         style=f"position: absolute; left: 0; width: {_CHART_GUTTER - 8}px; top: -0.6em; text-align: right",
-                        className="text-[11px] leading-none text-zinc-500 tabular-nums",
+                        className="text-[11px] leading-none text-zinc-500 dark:text-zinc-400 tabular-nums",
                     ),
                 ],
             )
@@ -3334,7 +3378,7 @@ def _ChartXLabels(labels: list, height: int, every: int, fit: bool = False):
                 ),
                 # Every other label hides in a narrow chart, so they don't run into each other: under
                 # 28rem when there are more than four, and under 20rem when there are more than two.
-                className="text-[11px] leading-none text-zinc-500"
+                className="text-[11px] leading-none text-zinc-500 dark:text-zinc-400"
                 + (
                     (" @max-md:hidden" if shown > 4 else " @max-xs:hidden" if shown > 2 else "")
                     if ((count - 1 - i) // every) % 2 == 1 and not fit
@@ -3356,7 +3400,7 @@ def _ChartHeader(names: list, showing_table: bool, on_toggle: Callable[[], None]
         className="flex min-h-7 items-center justify-between gap-3",
         children=[
             div(
-                className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600",
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400",
                 children=[
                     span(
                         key=name,
@@ -3439,19 +3483,19 @@ def _ChartTooltip(
         style=f"position: absolute; {side}; top: {max(top, 0)}px; z-index: 10; pointer-events: none",
         className="min-w-36 rounded-xl px-3 py-2 text-xs " + SURFACE,
         children=[
-            div(str(row[x]), className="mb-1 font-semibold text-zinc-900"),
+            div(str(row[x]), className="mb-1 font-semibold text-zinc-900 dark:text-zinc-100"),
         ]
         + [
             div(
                 key=key,
-                className="flex items-center gap-2 text-zinc-600",
+                className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400",
                 children=[
                     span(aria_hidden="true", className="size-2 shrink-0 rounded-[2px] " + (fills[i] if fills else _CHART_FILLS[i])),
                     span(names[i], className="mr-3") if len(keys) > 1 else None,
                     # A value already in words (a share, "45%") shows as it is.
                     span(
                         row[key] if isinstance(row[key], str) else _chart_number(row[key], prefix, suffix, decimals),
-                        className="ml-auto font-semibold text-zinc-900 tabular-nums",
+                        className="ml-auto font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums",
                     ),
                 ],
             )
@@ -3459,8 +3503,8 @@ def _ChartTooltip(
         ]
         + [
             div(
-                className="mt-1 flex items-center gap-2 border-t border-zinc-950/[0.06] pt-1 text-zinc-600",
-                children=[span("Total", className="mr-3"), span(total, className="ml-auto font-semibold text-zinc-900 tabular-nums")],
+                className="mt-1 flex items-center gap-2 border-t border-zinc-950/[0.06] dark:border-white/10 pt-1 text-zinc-600 dark:text-zinc-400",
+                children=[span("Total", className="mr-3"), span(total, className="ml-auto font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums")],
             )
             if total
             else None
@@ -3594,7 +3638,7 @@ def BarChart(
     shown_total = _chart_number(totals[active], prefix, suffix, decimals) if stacked and len(keys) > 1 and active >= 0 else ""
     return (
         div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
         if not count
@@ -3624,7 +3668,7 @@ def BarChart(
                             style=f"display: grid; grid-template-columns: minmax(3rem, min(9rem, 30%)) minmax(0, 1fr) auto; align-items: center; column-gap: 12px; height: {line}px",
                             className="transition-opacity " + ("opacity-45" if active >= 0 and active != i else ""),
                             children=[
-                                span(str(row[x]), className="truncate text-sm text-zinc-700"),
+                                span(str(row[x]), className="truncate text-sm text-zinc-700 dark:text-zinc-300"),
                                 div(
                                     style=f"position: relative; height: {track}px",
                                     children=[
@@ -3635,7 +3679,7 @@ def BarChart(
                                 ),
                                 span(
                                     _chart_number(totals[i], prefix, suffix, decimals),
-                                    className="text-right text-sm font-semibold text-zinc-900 tabular-nums",
+                                    className="text-right text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums",
                                 ),
                             ],
                         )
@@ -3686,7 +3730,7 @@ def BarChart(
                                             else f"left: calc({(highest + 0.5) * 100 / count}% - {group / 2} * (min(24px, {round(60 / (count * group), 3)}%) + 2px) + min(12px, {round(30 / (count * group), 3)}%)); transform: {_chart_shift((highest + 0.5) / count)}"
                                         )
                                     ),
-                                    className="text-xs font-semibold text-zinc-900 tabular-nums",
+                                    className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums",
                                 )
                                 if totals[highest] > 0 and active < 0
                                 else None
@@ -3775,7 +3819,7 @@ def _LineView(
     under = count > 1 and rows[count - 2][keys[0]] > last
     return (
         div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
         if not count
@@ -3804,7 +3848,7 @@ def _LineView(
                                 div(
                                     aria_hidden="true",
                                     style=f"position: absolute; left: {across[active] * 100}%; top: 0; bottom: 0; width: 1px",
-                                    className="bg-zinc-300 forced-colors:bg-[GrayText]",
+                                    className="bg-zinc-300 dark:bg-zinc-600 forced-colors:bg-[GrayText]",
                                 )
                                 if active >= 0
                                 else None,
@@ -3856,7 +3900,7 @@ def _LineView(
                                     _chart_number(last, prefix, suffix, decimals),
                                     aria_hidden="true",
                                     style=f"position: absolute; left: {across[count - 1] * 100}%; top: {round(_chart_y(last, low, high, height), 1) + (10 if under else -24)}px; transform: {_chart_shift(across[count - 1])}; white-space: nowrap",
-                                    className="text-xs font-semibold text-zinc-900 tabular-nums",
+                                    className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums",
                                 )
                                 if area and active < 0
                                 else None,
@@ -4117,18 +4161,18 @@ def Stat(
     return div(
         className=merge_classes("flex flex-col gap-1 rounded-2xl p-5 " + SURFACE, className),
         children=[
-            span(label, className="text-sm text-zinc-500"),
-            span(value, className="mt-1 text-3xl font-semibold tracking-tight text-zinc-900"),
+            span(label, className="text-sm text-zinc-500 dark:text-zinc-400"),
+            span(value, className="mt-1 text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100"),
             div(
-                className="text-sm text-zinc-500",
+                className="text-sm text-zinc-500 dark:text-zinc-400",
                 children=[
                     span(
                         className=(
-                            "font-medium whitespace-nowrap text-emerald-700"
+                            "font-medium whitespace-nowrap text-emerald-700 dark:text-emerald-300"
                             if pleased
-                            else "font-medium whitespace-nowrap text-red-700"
+                            else "font-medium whitespace-nowrap text-red-700 dark:text-red-300"
                             if rising or falling
-                            else "font-medium whitespace-nowrap text-zinc-600"
+                            else "font-medium whitespace-nowrap text-zinc-600 dark:text-zinc-400"
                         ),
                         children=[
                             span("▲ " if rising else "▼ " if falling else "– ", aria_hidden="true"),
@@ -4161,8 +4205,8 @@ def _chart_parts(rows: list, name: str, value: str, most: int) -> list:
             "name": part["name"],
             "value": part["value"],
             "share": part["value"] / total if total else 0,
-            "fill": "bg-zinc-400" if part["name"] == "Other" and i == len(parts) - 1 and len(rows) > most else _CHART_PARTS[i],
-            "ring": "stroke-zinc-400" if part["name"] == "Other" and i == len(parts) - 1 and len(rows) > most else _CHART_RINGS[min(i, 3)],
+            "fill": "bg-zinc-400 dark:bg-zinc-500" if part["name"] == "Other" and i == len(parts) - 1 and len(rows) > most else _CHART_PARTS[i],
+            "ring": "stroke-zinc-400 dark:stroke-zinc-500" if part["name"] == "Other" and i == len(parts) - 1 and len(rows) > most else _CHART_RINGS[min(i, 3)],
         }
         for i, part in enumerate(parts)
     ]
@@ -4184,12 +4228,12 @@ def _ChartLegend(parts: list, prefix: str = "", suffix: str = "", decimals: Opti
             div(
                 key=part["name"],
                 role="listitem",
-                className="flex items-center gap-2 text-zinc-600",
+                className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400",
                 children=[
                     span(aria_hidden="true", className="size-2.5 shrink-0 rounded-[3px] forced-colors:bg-[CanvasText] " + part["fill"]),
                     span(part["name"], className="min-w-0 flex-1 truncate"),
-                    span(_chart_share(part["share"]), className="w-10 text-right font-semibold text-zinc-900 tabular-nums"),
-                    span(_chart_number(part["value"], prefix, suffix, decimals), className="text-right text-zinc-500 tabular-nums"),
+                    span(_chart_share(part["share"]), className="w-10 text-right font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums"),
+                    span(_chart_number(part["value"], prefix, suffix, decimals), className="text-right text-zinc-500 dark:text-zinc-400 tabular-nums"),
                 ],
             )
             for part in parts
@@ -4234,7 +4278,7 @@ def SegmentedBar(
     total = sum([part["value"] for part in parts])
     return (
         div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
         if total <= 0
@@ -4313,7 +4357,7 @@ def Donut(
     gap = 2.5 if shown > 1 else 0
     return (
         div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
         if total <= 0
@@ -4352,8 +4396,8 @@ def Donut(
                             aria_hidden="true",
                             style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center",
                             children=[
-                                span(center if center else _chart_number(total, prefix, suffix, decimals), className="text-lg font-semibold text-zinc-900"),
-                                span(caption, className="text-xs text-zinc-500") if caption else None,
+                                span(center if center else _chart_number(total, prefix, suffix, decimals), className="text-lg font-semibold text-zinc-900 dark:text-zinc-100"),
+                                span(caption, className="text-xs text-zinc-500 dark:text-zinc-400") if caption else None,
                             ],
                         ),
                     ],
@@ -4383,7 +4427,7 @@ def _ChartEdgeLabels(labels: list, height: int, every: int):
                 labels[i],
                 key=str(i),
                 style=f"position: absolute; left: {i * 100 / count}%; top: 0; white-space: nowrap; transform: {_chart_shift(i / count)}",
-                className="text-[11px] leading-none text-zinc-500"
+                className="text-[11px] leading-none text-zinc-500 dark:text-zinc-400"
                 + (
                     (" @max-md:hidden" if shown > 4 else " @max-xs:hidden" if shown > 2 else "")
                     if (i // every) % 2 == 1
@@ -4458,7 +4502,7 @@ def Histogram(
     titles = [items.capitalize() if items else "Count"]
     return (
         div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
         if not count
@@ -4499,7 +4543,7 @@ def Histogram(
                                     f"{counts[tallest]}{noun}",
                                     aria_hidden="true",
                                     style=f"position: absolute; left: {(tallest + 0.5) * 100 / count}%; top: {round(_chart_y(counts[tallest], low, high, height), 1) - 18}px; transform: {_chart_shift((tallest + 0.5) / count)}; white-space: nowrap",
-                                    className="text-xs font-semibold text-zinc-900 tabular-nums",
+                                    className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums",
                                 )
                                 if counts[tallest] > 0 and active < 0
                                 else None
@@ -4634,7 +4678,7 @@ def Waterfall(
     said = [f"{s['step']}: {s['change']}, total {s['total']}" if s["change"] else f"{s['step']}: {s['total']}" for s in shown]
     return (
         div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
         if not rows
@@ -4678,7 +4722,7 @@ def Waterfall(
                                     aria_hidden="true",
                                     style=f"position: absolute; left: calc({round((i + 0.5) * 100 / count, 3)}% + {width} / 2); width: calc({round(100 / count, 3)}% - {width}); "
                                     + f"top: {round(_chart_y(s['total'], low, high, height), 2)}px; height: 1px",
-                                    className="bg-zinc-300 forced-colors:bg-[GrayText]",
+                                    className="bg-zinc-300 dark:bg-zinc-600 forced-colors:bg-[GrayText]",
                                 )
                                 for i, s in enumerate(steps)
                                 if i < count - 1
@@ -4705,7 +4749,7 @@ def Waterfall(
                                     aria_hidden="true",
                                     style=f"position: absolute; left: {(i + 0.5) * 100 / count}%; top: {round(_chart_y(max(s['from'], s['to']), low, high, height), 1) - 18}px; "
                                     + f"transform: {'translateX(-50%)' if count <= 6 else _chart_shift((i + 0.5) / count)}; white-space: nowrap",
-                                    className="text-xs font-semibold text-zinc-900 tabular-nums",
+                                    className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums",
                                 )
                                 for i, s in enumerate(steps)
                                 if active < 0
@@ -4805,7 +4849,7 @@ def FunnelChart(
     line = 46
     return (
         div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
         if not count
@@ -4846,8 +4890,8 @@ def FunnelChart(
                                 div(
                                     className="flex min-w-0 flex-col",
                                     children=[
-                                        span(s["step"], className="truncate text-sm text-zinc-700"),
-                                        span(f"{s['count']} · {s['first']}", className="text-xs text-zinc-500 tabular-nums"),
+                                        span(s["step"], className="truncate text-sm text-zinc-700 dark:text-zinc-300"),
+                                        span(f"{s['count']} · {s['first']}", className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums"),
                                     ],
                                 ),
                                 div(
@@ -4940,7 +4984,7 @@ def GoalBars(
     line = 50
     return (
         div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
         if not count
@@ -4978,28 +5022,28 @@ def GoalBars(
                             style=f"display: grid; grid-template-columns: minmax(3rem, min(9rem, 30%)) minmax(0, 1fr) auto; align-items: center; column-gap: 12px; height: {line}px",
                             className="transition-opacity " + ("opacity-45" if active >= 0 and active != i else ""),
                             children=[
-                                span(it["item"], className="truncate text-sm text-zinc-700"),
+                                span(it["item"], className="truncate text-sm text-zinc-700 dark:text-zinc-300"),
                                 div(
                                     style="position: relative; height: 34px",
                                     children=[
                                         # The track, the value on it, and the goal across both.
-                                        div(style="position: absolute; left: 0; right: 0; top: 0; height: 16px; border-radius: 4px", className="bg-zinc-100 forced-colors:border"),
+                                        div(style="position: absolute; left: 0; right: 0; top: 0; height: 16px; border-radius: 4px", className="bg-zinc-100 dark:bg-zinc-800 forced-colors:border"),
                                         div(
                                             style=f"position: absolute; left: 0; top: 3px; height: 10px; width: {it['bar']}%; border-radius: 0 4px 4px 0",
                                             className="bg-accent forced-colors:bg-[CanvasText]",
                                         ),
                                         div(
                                             style=f"position: absolute; left: {it['line']}%; top: -3px; height: 22px; width: 2px; transform: translateX(-50%)",
-                                            className="bg-zinc-500 forced-colors:bg-[CanvasText]",
+                                            className="bg-zinc-500 dark:bg-zinc-400 forced-colors:bg-[CanvasText]",
                                         ),
                                         span(
                                             f"goal {it['short']}",
                                             style=f"position: absolute; left: {it['line']}%; top: 22px; transform: {_chart_shift(it['line'] / 100)}; white-space: nowrap",
-                                            className="text-[11px] leading-none text-zinc-500",
+                                            className="text-[11px] leading-none text-zinc-500 dark:text-zinc-400",
                                         ),
                                     ],
                                 ),
-                                span(it["share"], className="text-right text-sm font-semibold text-zinc-900 tabular-nums"),
+                                span(it["share"], className="text-right text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums"),
                             ],
                         )
                         for i, it in enumerate(items)
@@ -5015,7 +5059,7 @@ def GoalBars(
                             "",
                             "",
                             None,
-                            ["bg-accent", "bg-zinc-500", "bg-transparent"],
+                            ["bg-accent", "bg-zinc-500 dark:bg-zinc-400", "bg-transparent"],
                         )
                         if active >= 0
                         else None
@@ -5092,7 +5136,7 @@ def ScatterChart(
             "group": str(row[group]) if group else "",
             "at": round((row[x] - left) / (right - left) * 100, 3),
             "top": round(_chart_y(row[y], low, high, height), 2),
-            "fill": (_CHART_GROUPS[groups.index(str(row[group]))] if groups.index(str(row[group])) < 3 else "bg-zinc-400") if group else "bg-accent",
+            "fill": (_CHART_GROUPS[groups.index(str(row[group]))] if groups.index(str(row[group])) < 3 else "bg-zinc-400 dark:bg-zinc-500") if group else "bg-accent",
         }
         for row in ordered
     ]
@@ -5104,7 +5148,7 @@ def ScatterChart(
     ]
     return (
         div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
         if not count
@@ -5115,7 +5159,7 @@ def ScatterChart(
                     groups[:3] + (["Other"] if len(groups) > 3 else []),
                     showing_table,
                     lambda: set_showing_table(not showing_table),
-                    _CHART_GROUPS[: min(len(groups), 3)] + (["bg-zinc-400"] if len(groups) > 3 else []),
+                    _CHART_GROUPS[: min(len(groups), 3)] + (["bg-zinc-400 dark:bg-zinc-500"] if len(groups) > 3 else []),
                 ),
                 Table(
                     ([{"key": "dot", "label": name.replace("_", " ").capitalize(), "sortable": False}] if name else [])
@@ -5141,11 +5185,11 @@ def ScatterChart(
                                     _chart_compact(tick, x_prefix, x_suffix),
                                     key=str(tick),
                                     style=f"position: absolute; left: {round((tick - left) / (right - left) * 100, 3)}%; top: 0; white-space: nowrap; transform: {_chart_shift((tick - left) / (right - left))}",
-                                    className="text-[11px] leading-none text-zinc-500",
+                                    className="text-[11px] leading-none text-zinc-500 dark:text-zinc-400",
                                 )
                                 for tick in across
                             ]
-                            + [span(x_title, style="position: absolute; right: 0; top: 18px; white-space: nowrap", className="text-[11px] leading-none text-zinc-500")],
+                            + [span(x_title, style="position: absolute; right: 0; top: 18px; white-space: nowrap", className="text-[11px] leading-none text-zinc-500 dark:text-zinc-400")],
                         ),
                         div(
                             role="group",
@@ -5182,7 +5226,7 @@ def ScatterChart(
                                     f"{dots[highest]['dot']} · {dots[highest]['y']}",
                                     aria_hidden="true",
                                     style=f"position: absolute; left: {dots[highest]['at']}%; top: {dots[highest]['top'] - 22}px; transform: {_chart_shift(dots[highest]['at'] / 100)}; white-space: nowrap",
-                                    className="text-xs font-semibold text-zinc-900",
+                                    className="text-xs font-semibold text-zinc-900 dark:text-zinc-100",
                                 )
                                 if name and active < 0
                                 else None
@@ -5213,7 +5257,8 @@ def ScatterChart(
 
 
 def _chart_heat(value: float, low: float, high: float) -> str:
-    """A cell's blue: the lowest value lightest, the highest darkest."""
+    """A cell's blue: the lowest value nearest the page, the highest
+    farthest from it (lightest to darkest in light, the other way in dark)."""
     return _CHART_HEAT[0 if high <= low else min(int((value - low) / (high - low) * 7), 6)]
 
 
@@ -5318,7 +5363,7 @@ def Heatmap(
     said = [f"{cell['name']}: {cell['shown']}" for cell in cells]
     return (
         div(
-            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 " + SURFACE, className),
+            className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
             children=[span(empty)],
         )
         if not count
@@ -5353,7 +5398,7 @@ def Heatmap(
                                     key=f"row-{r}",
                                     aria_hidden="true",
                                     style=f"grid-column: 1; grid-row: {r + 2}; align-self: center; padding-right: 6px; white-space: nowrap",
-                                    className="text-[11px] leading-none text-zinc-500",
+                                    className="text-[11px] leading-none text-zinc-500 dark:text-zinc-400",
                                 )
                                 for r in range(tall)
                                 if not calendar or r % 2 == 0
@@ -5365,7 +5410,7 @@ def Heatmap(
                                     key=f"month-{cell['col']}",
                                     aria_hidden="true",
                                     style=f"grid-column: {cell['col'] + 2} / span 3; grid-row: 1; white-space: nowrap",
-                                    className="text-[11px] leading-none text-zinc-500",
+                                    className="text-[11px] leading-none text-zinc-500 dark:text-zinc-400",
                                 )
                                 for cell in cells
                                 if cell["month"]
@@ -5376,7 +5421,7 @@ def Heatmap(
                                     key=f"col-{c}",
                                     aria_hidden="true",
                                     style=f"grid-column: {c + 2}; grid-row: 1; text-align: center; white-space: nowrap",
-                                    className="text-[11px] leading-none text-zinc-500",
+                                    className="text-[11px] leading-none text-zinc-500 dark:text-zinc-400",
                                 )
                                 for c in range(wide)
                                 if not calendar and c % every == 0
@@ -5397,9 +5442,9 @@ def Heatmap(
                         ),
                         # The active cell's value, and the legend of the blues.
                         div(
-                            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-zinc-500",
+                            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-zinc-500 dark:text-zinc-400",
                             children=[
-                                span(said[active] if active >= 0 else "", aria_hidden="true", className="min-h-4 font-medium text-zinc-900"),
+                                span(said[active] if active >= 0 else "", aria_hidden="true", className="min-h-4 font-medium text-zinc-900 dark:text-zinc-100"),
                                 # In a very narrow chart the words go; the two values still say which end is which.
                                 div(
                                     aria_hidden="true",
@@ -5520,7 +5565,7 @@ def FileThumbnail(file: dict, size: str = "md", className: str = ""):
             # A hairline drawn over the picture, so a white image keeps its edge.
             "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-inset "
             + (
-                "bg-zinc-100 after:ring-zinc-950/5"
+                "bg-zinc-100 dark:bg-zinc-800 after:ring-zinc-950/5 dark:after:ring-white/10"
                 if file_is_image(file)
                 else "bg-accent-soft text-accent-ink after:ring-accent/10"
             ),
@@ -5564,13 +5609,13 @@ def _FileDropArea(
             "transition duration-200 ease-out motion-reduce:transition-none "
             + ("px-5 py-5 sm:flex-row sm:gap-4 sm:text-left " if compact else "px-6 py-9 ")
             + (
-                "cursor-not-allowed border-zinc-950/10 bg-zinc-50 opacity-60"
+                "cursor-not-allowed border-zinc-950/10 dark:border-white/[0.14] bg-zinc-50 dark:bg-zinc-800/50 opacity-60"
                 if disabled
                 else "border-accent bg-accent-soft shadow-[0_0_0_4px] shadow-accent/10"
                 if over
-                else "border-red-300 bg-red-50/40 hover:border-red-400"
+                else "border-red-300 dark:border-red-500/50 bg-red-50/40 dark:bg-red-500/5 hover:border-red-400"
                 if invalid
-                else "border-zinc-950/15 bg-zinc-50/60 hover:border-accent/50 hover:bg-accent-soft/60"
+                else "border-zinc-950/15 dark:border-white/[0.21] bg-zinc-50/60 dark:bg-zinc-800/30 hover:border-accent/50 hover:bg-accent-soft/60"
             ),
             className,
         ),
@@ -5582,7 +5627,7 @@ def _FileDropArea(
                 + (
                     "-translate-y-1 scale-110 bg-accent text-accent-contrast shadow-lg shadow-accent/30"
                     if over
-                    else "bg-white text-accent-ink shadow-[0_1px_2px_rgb(24_24_27/0.06)] ring-1 ring-zinc-950/[0.07] "
+                    else "bg-white dark:bg-zinc-900 text-accent-ink shadow-[0_1px_2px_rgb(24_24_27/0.06)] ring-1 ring-zinc-950/[0.07] dark:ring-white/10 "
                     + ("" if disabled else "group-hover/drop:-translate-y-0.5")
                 ),
                 children=[Icon("upload", size="lg")],
@@ -5591,7 +5636,7 @@ def _FileDropArea(
                 className="pointer-events-none flex flex-col gap-1",
                 children=[
                     span(
-                        className="text-sm text-zinc-600",
+                        className="text-sm text-zinc-600 dark:text-zinc-400",
                         children=[
                             span("Drop to add", className="font-semibold text-accent-ink") if over else span(
                                 children=[
@@ -5601,7 +5646,7 @@ def _FileDropArea(
                             ),
                         ],
                     ),
-                    span(hint, className="text-xs text-zinc-500") if hint else None,
+                    span(hint, className="text-xs text-zinc-500 dark:text-zinc-400") if hint else None,
                 ],
             ),
             children,
@@ -5632,7 +5677,7 @@ def _FileMessage(text: str, className: str = ""):
     """The line under a picker that says what went wrong."""
     return span(
         role="alert",
-        className=merge_classes("flex items-start gap-1.5 text-xs font-medium text-red-600", className),
+        className=merge_classes("flex items-start gap-1.5 text-xs font-medium text-red-600 dark:text-red-400", className),
         children=[_FileIcon("error", "size-3.5 mt-px"), span(text)],
     )
 
@@ -5679,7 +5724,7 @@ def FilePicker(
     return div(
         className=merge_classes("flex w-full min-w-0 flex-col gap-2", className),
         children=[
-            span(label, className="text-sm font-medium text-zinc-800") if label else None,
+            span(label, className="text-sm font-medium text-zinc-800 dark:text-zinc-200") if label else None,
             label(
                 className="group/drop block rounded-2xl has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 "
                 "has-[:focus-visible]:outline-accent/50 " + ("" if locked else "cursor-pointer"),
@@ -5743,11 +5788,11 @@ def FilePicker(
                     div(
                         className="flex min-w-0 flex-1 flex-col gap-0.5 contain-inline-size",
                         children=[
-                            span(file["name"], title=file["name"], className="truncate text-sm font-medium text-zinc-900"),
+                            span(file["name"], title=file["name"], className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100"),
                             span(
                                 className="flex flex-col gap-1.5 pt-0.5",
                                 children=[
-                                    span(f"Uploading… {round(min(max(progress, 0), 100))}%", className="text-xs tabular-nums text-zinc-500"),
+                                    span(f"Uploading… {round(min(max(progress, 0), 100))}%", className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400"),
                                     # The thin bar is set from a wrapper: a className on Progress
                                     # would ship class merging to every app with a picker.
                                     span(className="block [&_[role=progressbar]]:h-1", children=[Progress(progress)]),
@@ -5755,7 +5800,7 @@ def FilePicker(
                             )
                             if uploading
                             else span(
-                                className="flex items-center gap-1.5 text-xs text-zinc-500",
+                                className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400",
                                 children=[
                                     span(file_size_label(file["size"]), className="tabular-nums"),
                                     span("·", aria_hidden="true"),
@@ -5766,9 +5811,9 @@ def FilePicker(
                     ),
                     label(
                         className="relative inline-flex h-8 shrink-0 items-center rounded-lg px-2.5 text-xs font-medium "
-                        "text-zinc-700 ring-1 ring-zinc-950/10 transition duration-150 has-[:focus-visible]:outline-3 "
+                        "text-zinc-700 dark:text-zinc-300 ring-1 ring-zinc-950/10 dark:ring-white/[0.14] transition duration-150 has-[:focus-visible]:outline-3 "
                         "has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent/50 "
-                        + ("pointer-events-none opacity-40" if locked else "cursor-pointer hover:bg-zinc-50 hover:text-zinc-950"),
+                        + ("pointer-events-none opacity-40" if locked else "cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/50 hover:text-zinc-950 dark:hover:text-zinc-50"),
                         children=[
                             "Replace",
                             input(
@@ -5791,8 +5836,8 @@ def FilePicker(
                         aria_label=f"Remove {file['name']}",
                         disabled=locked,
                         on_click=lambda: (set_turned_away(""), on_change(None)),
-                        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition "
-                        "duration-150 hover:bg-red-50 hover:text-red-600 disabled:pointer-events-none disabled:opacity-40 "
+                        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 dark:text-zinc-400 transition "
+                        "duration-150 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:pointer-events-none disabled:opacity-40 "
                         + ACCENT_RING,
                         children=[Icon("x")],
                     ),
@@ -5851,9 +5896,9 @@ def MultiFilePicker(
             div(
                 className="flex min-h-5 items-end justify-between gap-3",
                 children=[
-                    span(label, className="text-sm font-medium text-zinc-800"),
+                    span(label, className="text-sm font-medium text-zinc-800 dark:text-zinc-200"),
                     span(
-                        className="flex items-center gap-3 text-xs text-zinc-500",
+                        className="flex items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400",
                         children=[
                             span(
                                 files_total_label(files) + (f" of {max_files}" if max_files else ""),
@@ -5864,8 +5909,8 @@ def MultiFilePicker(
                                 type="button",
                                 disabled=locked,
                                 on_click=lambda: (set_turned_away(""), on_change([])),
-                                className="rounded font-medium text-zinc-600 underline-offset-2 transition "
-                                "hover:text-red-600 hover:underline disabled:pointer-events-none disabled:opacity-40 "
+                                className="rounded font-medium text-zinc-600 dark:text-zinc-400 underline-offset-2 transition "
+                                "hover:text-red-600 dark:hover:text-red-400 hover:underline disabled:pointer-events-none disabled:opacity-40 "
                                 + ACCENT_RING,
                             ),
                         ],
@@ -5928,7 +5973,7 @@ def MultiFilePicker(
                     li(
                         key=f"{f['name']}:{f['size']}",
                         className=(
-                            "group/tile relative aspect-square overflow-hidden rounded-xl ring-1 ring-zinc-950/[0.07] "
+                            "group/tile relative aspect-square overflow-hidden rounded-xl ring-1 ring-zinc-950/[0.07] dark:ring-white/10 "
                             "transition duration-300 ease-out starting:scale-95 starting:opacity-0 motion-reduce:transition-none"
                             if view == "grid"
                             else SURFACE
@@ -5949,10 +5994,10 @@ def MultiFilePicker(
                             else span(
                                 className="flex min-w-0 flex-1 flex-col gap-0.5 contain-inline-size",
                                 children=[
-                                    span(f["name"], title=f["name"], className="truncate text-sm font-medium text-zinc-900"),
+                                    span(f["name"], title=f["name"], className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100"),
                                     span(
                                         f"{file_size_label(f['size'])} · {file_extension(f) if file_extension(f) != 'FILE' else 'File'}",
-                                        className="text-xs tabular-nums text-zinc-500",
+                                        className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400",
                                     ),
                                 ],
                             ),
@@ -5966,11 +6011,11 @@ def MultiFilePicker(
                                 ),
                                 className=(
                                     "absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-full "
-                                    "bg-zinc-950/55 text-white backdrop-blur-sm transition duration-150 hover:bg-red-600 "
+                                    "bg-zinc-950/55 dark:bg-black/75 text-white backdrop-blur-sm transition duration-150 hover:bg-red-600 "
                                     "sm:opacity-0 sm:group-hover/tile:opacity-100 focus-visible:opacity-100 disabled:invisible "
                                     if view == "grid"
-                                    else "flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 "
-                                    "transition duration-150 hover:bg-red-50 hover:text-red-600 disabled:pointer-events-none "
+                                    else "flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 dark:text-zinc-400 "
+                                    "transition duration-150 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:pointer-events-none "
                                     "disabled:opacity-40 "
                                 )
                                 + ACCENT_RING,
@@ -6065,8 +6110,8 @@ def AudioPlayer(
                     div(
                         className="flex min-w-0 items-baseline gap-2",
                         children=[
-                            span(title, className="truncate text-sm font-medium text-zinc-900") if title else None,
-                            span(subtitle, className="truncate text-xs text-zinc-500") if subtitle else None,
+                            span(title, className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100") if title else None,
+                            span(subtitle, className="truncate text-xs text-zinc-500 dark:text-zinc-400") if subtitle else None,
                         ],
                     )
                     if title or subtitle
@@ -6075,7 +6120,7 @@ def AudioPlayer(
                         className="relative flex h-[18px] items-center",
                         children=[
                             div(
-                                className="absolute inset-x-0 h-1.5 overflow-hidden rounded-full bg-zinc-950/[0.08] "
+                                className="absolute inset-x-0 h-1.5 overflow-hidden rounded-full bg-zinc-950/[0.08] dark:bg-white/10 "
                                 "forced-colors:border forced-colors:border-[color:CanvasText]",
                                 children=[
                                     div(
@@ -6112,10 +6157,10 @@ def AudioPlayer(
                     ),
                     div(
                         aria_hidden="true",
-                        className="flex justify-between font-mono text-[11px] tabular-nums text-zinc-500",
+                        className="flex justify-between font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400",
                         children=[span(_media_clock(at)), span(_media_clock(length) if length > 0 else "–:––")],
                     ),
-                    p(problem, role="alert", className="text-xs text-red-700") if problem else None,
+                    p(problem, role="alert", className="text-xs text-red-700 dark:text-red-300") if problem else None,
                 ],
             ),
             button(
@@ -6124,8 +6169,8 @@ def AudioPlayer(
                 aria_label="Mute",
                 aria_pressed="true" if muted else "false",
                 on_click=lambda: set_muted(not muted),
-                className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-zinc-500 transition "
-                "hover:bg-zinc-950/[0.05] hover:text-zinc-900 " + ACCENT_RING,
+                className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-zinc-500 dark:text-zinc-400 transition "
+                "hover:bg-zinc-950/[0.05] dark:hover:bg-white/[0.06] hover:text-zinc-900 dark:hover:text-zinc-100 " + ACCENT_RING,
             ),
         ],
     )
@@ -6272,7 +6317,7 @@ def VideoPlayer(
         # Escape closes the chapters list from anywhere in the player, the Chapters button included.
         on_keydown=lambda pressed: close_list() if pressed == "Escape" and listing else None,
         className=merge_classes(
-            "@container group/player relative w-full overflow-hidden rounded-2xl bg-black text-white shadow-xl ring-1 ring-zinc-950/10 "
+            "@container group/player relative w-full overflow-hidden rounded-2xl bg-black text-white shadow-xl ring-1 ring-zinc-950/10 dark:ring-white/[0.14] "
             "forced-colors:border",
             className,
         ),

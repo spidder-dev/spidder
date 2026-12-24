@@ -4,6 +4,15 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- **The built-in `spidder.ui` is spidder-ui 0.13.0**, and spidder needs
+  `spidder-ui>=0.13.0`. Every component has a dark look, shown when the
+  page is dark, and `ThemeToggle()` is a ready-made switch: a moon on a
+  light page, a sun on a dark one. Light looks as before.
+
 ## 0.22.1
 
 One fix for restyling a component on a dark page, ahead of spidder-ui's

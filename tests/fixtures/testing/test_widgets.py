@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch
 
 
 def money(cents):
@@ -206,6 +206,19 @@ def test_starts_dark_when_told():
     screen = render(Themed(), theme="dark")
     assert screen.find(css=".shown").text == "Showing dark"
     click(screen.find(text="Light"))
+    assert screen.find(css=".shown").text == "Showing light"
+
+
+def test_theme_toggle_turns_the_page_dark():
+    screen = render(ThemeSwitch())
+    toggle = screen.find(role="button", name="Dark theme")
+    assert toggle.attr("aria-pressed") == "false"
+    assert toggle.attr("title") == "Switch to dark"
+    click(toggle)
+    assert screen.find(css=".shown").text == "Showing dark"
+    assert toggle.attr("aria-pressed") == "true"
+    assert toggle.attr("title") == "Switch to light"
+    click(toggle)
     assert screen.find(css=".shown").text == "Showing light"
 
 
