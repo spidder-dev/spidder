@@ -1626,21 +1626,71 @@ impl<'a> Analyser<'a> {
         Expr::Logical { op, operands, native }
     }
 
-    /// The test of `a if test else b`. Besides any value, it may be a
-    /// callback prop on its own, as in `Button("Retry", on_click=on_retry)
-    /// if on_retry else None`, or a prop that builds elements: true when the
-    /// caller passed one.
+    /// The test of `a if test else b`, or of an `if` in a handler. Besides
+    /// any value, it may test a callback prop, as in `Button("Retry",
+    /// on_click=on_retry) if on_retry else None`, or a prop that builds
+    /// elements: true when the caller passed one. `not on_retry`, `on_retry
+    /// is None` and `is not None` test it too, alone or with `and` / `or`.
     pub(super) fn condition(&self, test: &PyExpr) -> Result<Expr, CompileError> {
-        if let PyExpr::Name(name) = test {
-            let id = name.id.as_str();
-            if self.local(id).is_none()
-                && self.current.and_then(|current| current.param(id)).is_some()
-                && self.prop(id).is_some_and(|prop| matches!(prop.role, PropRole::Callback | PropRole::Builder))
-            {
-                return Ok(Expr::Truthy(Box::new(Expr::VarRead(id.to_string()))));
+        let passed = |expr: &PyExpr| match expr {
+            PyExpr::Name(name) => {
+                let id = name.id.as_str();
+                (self.local(id).is_none()
+                    && self.current.and_then(|current| current.param(id)).is_some()
+                    && self.prop(id).is_some_and(|prop| matches!(prop.role, PropRole::Callback | PropRole::Builder)))
+                .then(|| Expr::Truthy(Box::new(Expr::VarRead(id.to_string()))))
             }
+            _ => None,
+        };
+        if let Some(passed) = passed(test) {
+            return Ok(passed);
+        }
+        match test {
+            PyExpr::UnaryOp(unary) if matches!(unary.op, ast::UnaryOp::Not) => {
+                if let Some(passed) = passed(&unary.operand) {
+                    return Ok(Expr::Not(Box::new(passed)));
+                }
+            }
+            PyExpr::Compare(compare)
+                if compare.ops.len() == 1
+                    && matches!(compare.ops[0], ast::CmpOp::Is | ast::CmpOp::IsNot)
+                    && matches!(compare.operands[1], PyExpr::NoneLiteral(_)) =>
+            {
+                if let Some(passed) = passed(&compare.operands[0]) {
+                    return Ok(match compare.ops[0] {
+                        ast::CmpOp::IsNot => passed,
+                        _ => Expr::Not(Box::new(passed)),
+                    });
+                }
+            }
+            // Only when a part tests a prop: any other `and` stays as it was.
+            PyExpr::BoolOp(boolop) if boolop.values.iter().any(|value| self.tests_a_prop(value)) => {
+                let op = match boolop.op {
+                    ast::BoolOp::And => LogicalOp::And,
+                    ast::BoolOp::Or => LogicalOp::Or,
+                };
+                let operands = boolop.values.iter().map(|value| self.condition(value)).collect::<Result<_, _>>()?;
+                return Ok(self.truthy(self.logical(op, operands)));
+            }
+            _ => {}
         }
         Ok(self.truthy(self.expr(test)?))
+    }
+
+    /// Whether `condition` reads `test` as a test of a callback or builder
+    /// prop, there or in a part of an `and` / `or`.
+    fn tests_a_prop(&self, test: &PyExpr) -> bool {
+        let prop = |expr: &PyExpr| {
+            matches!(expr, PyExpr::Name(name) if self.local(name.id.as_str()).is_none()
+                && self.current.and_then(|current| current.param(name.id.as_str())).is_some()
+                && self.prop(name.id.as_str()).is_some_and(|prop| matches!(prop.role, PropRole::Callback | PropRole::Builder)))
+        };
+        match test {
+            PyExpr::UnaryOp(unary) if matches!(unary.op, ast::UnaryOp::Not) => prop(&unary.operand),
+            PyExpr::Compare(compare) if compare.ops.len() == 1 => prop(&compare.operands[0]),
+            PyExpr::BoolOp(boolop) => boolop.values.iter().any(|value| self.tests_a_prop(value)),
+            _ => prop(test),
+        }
     }
 
 }

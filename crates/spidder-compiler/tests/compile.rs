@@ -2493,6 +2493,30 @@ def Retry(on_retry: Optional[Callable[[], None]] = None):
 }
 
 #[test]
+fn an_optional_callback_can_be_tested_in_a_handler() {
+    let card = |test: &str| {
+        format!(
+            "from typing import Callable, Optional\n\n@component\ndef Card(on_open: Optional[Callable[[], None]] = None):\n    seen, set_seen = state(0)\n    def open_it():\n        set_seen(seen + 1)\n        if {test}:\n            on_open()\n    return button(f\"Open {{seen}}\", on_click=open_it)\n"
+        )
+    };
+    let js = compile(&card("on_open")).expect("if on_open");
+    assert!(js.contains("if (__rt.truthy(on_open))"), "{js}");
+    let js = compile(&card("on_open is not None")).expect("is not None");
+    assert!(js.contains("if (__rt.truthy(on_open))"), "{js}");
+    let js = compile(&card("not on_open")).expect("not");
+    assert!(js.contains("if ((!__rt.truthy(on_open)))"), "{js}");
+    let js = compile(&card("on_open is None")).expect("is None");
+    assert!(js.contains("if ((!__rt.truthy(on_open)))"), "{js}");
+    let js = compile(&card("on_open and seen > 0")).expect("and");
+    assert!(js.contains("__rt.truthy(on_open)"), "{js}");
+    // `is None` in the view, as `if on_open` already was.
+    let view = "from typing import Callable, Optional\n\n@component\ndef R(on_retry: Optional[Callable[[], None]] = None):\n    return div(None if on_retry is None else button(\"Retry\", on_click=on_retry))\n";
+    compile(view).expect("is None in the view");
+    // A callback read as a value says it can be tested.
+    rejects(&card("on_open == 1"), "or tested for being passed: `if on_open:`, `on_open is None`", 8);
+}
+
+#[test]
 fn an_empty_list_branch_renders_nothing() {
     // `[]` is no children, as `None` is nothing: never the text "[]".
     let source = r#"

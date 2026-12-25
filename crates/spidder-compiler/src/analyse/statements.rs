@@ -467,9 +467,10 @@ impl<'a> Analyser<'a> {
 
     /// The test of an `if` or `while`, with Python's truthiness.
     pub(super) fn test(&self, expr: &PyExpr, body: &Body, flow: &Flow) -> Result<Expr, CompileError> {
-        let test = self.expr(expr)?;
+        // `self.condition`, so `if on_done:` tests a callback prop.
+        let test = self.condition(expr)?;
         testing::check_waits(&test)?;
-        Ok(self.guarded(self.truthy(test), body, flow))
+        Ok(self.guarded(test, body, flow))
     }
 
     fn guarded(&self, mut value: Expr, body: &Body, flow: &Flow) -> Expr {
