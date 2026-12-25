@@ -1609,6 +1609,13 @@ DataTable("/api/sales", search=True, link=True)
   too, which `DataTable` shows under the rows. Prices add up to the cent, as
   they would by hand, a missing value is skipped, and a column has to be in
   `columns` to be added up.
+- `pick=order` says that people pick rows by their `order`. The column has to
+  tell every row apart, or what is done to the picked ones would reach others
+  too: one with the same value in two rows, or with none in one, is refused.
+  `format=keys&pick=order` answers `{"keys": [7, 9, ...]}`, the `order` of every
+  matching row, for "Pick all": the first 10,000 at most, or
+  `table_route(..., pick_all=500)`, or none with `pick_all=0`. A page asked
+  for with `pick` says how many in its answer, as `"pick_all": 10000`.
 - A column can hold a list of numbers in each row, such as a customer's sales
   month by month. It is sent as numbers, with `null` for a missing one, and
   its `type` is `numbers`. It can't be sorted, filtered or added up. Each list
@@ -1623,8 +1630,8 @@ DataTable("/api/sales", search=True, link=True)
   It must return its rows in the same order every time, so a database query
   needs an `ORDER BY`: otherwise a row can be on two pages, or on none.
 
-With another web framework, or in a route of your own, call `table_page`, and
-`table_csv` for the download. A request they can't answer raises `TableError`,
+With another web framework, or in a route of your own, call `table_page`,
+`table_csv` for the download, and `table_keys` for "Pick all". A request they can't answer raises `TableError`,
 whose text says why:
 
 ```python

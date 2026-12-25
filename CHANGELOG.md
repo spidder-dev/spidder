@@ -6,6 +6,15 @@ What changed in each release of spidder on
 
 ## Unreleased
 
+### Added
+
+- **The server's part of picking rows in a table.** `table_route` and
+  `table_page` take `pick=order` in the address: the column that tells the
+  rows apart. They check that it does, among all the rows, so that marking
+  one order as paid can't mark another. `?format=keys&pick=order` answers
+  with every row that matches, up to `table_route(..., pick_all=10_000)`, and
+  `table_keys` does that for another web framework.
+
 ### Fixed
 
 - **Back and forward keep their place in a site that isn't spidder's.** A
