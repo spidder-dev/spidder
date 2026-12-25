@@ -749,8 +749,9 @@ pub enum ErrorKind {
     ChildrenAsValue { name: String },
 
     #[error(
-        "`{name}` is a callback, so it can only be called in a handler or passed on, \
-         e.g. `on_click=lambda: {name}()`"
+        "`{name}` is a callback, so it can only be called in a handler, passed on, \
+         e.g. `on_click=lambda: {name}()`, or tested for being passed: `if {name}:`, \
+         `{name} is None`"
     )]
     CallbackAsValue { name: String },
 

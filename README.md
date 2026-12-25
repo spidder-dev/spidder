@@ -317,7 +317,9 @@ Card(
   is the `title`.
 - **Callbacks** are parameters named `on_*` or annotated `Callable`. They take
   a lambda, which can have parameters, or another component's callback
-  passed on unchanged.
+  passed on unchanged. One that defaults to `None` is optional: test it,
+  `if on_open:` or `on_open is None`, in the view or in a handler, before
+  calling it.
 - **Type hints count.** `items: list` makes `not items` true for an empty
   list, as in Python. `Callable[[int], None]` makes calling it with the wrong
   number of arguments a compile error.
