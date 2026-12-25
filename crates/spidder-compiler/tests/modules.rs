@@ -156,9 +156,23 @@ fn the_modules_compile_to_their_runtime_functions() {
 
 #[test]
 fn time_sleep_says_why_it_is_not_compiled() {
+    let said = "`time.sleep()` would freeze the page, so it is not compiled. To run something later, \
+                `after(seconds, lambda: ...)` goes on a line of a component's body; to run it a while after a click, \
+                have the handler show a component with `after()` in its body";
+    // In a helper's value, on a helper's line, imported by name.
     let err = fails(&app("import time", "def f():\n    return time.sleep(1)"));
-    assert!(err.contains("`sleep()` would freeze the page"), "{err}");
-    assert!(err.contains("after(seconds, fn)"), "{err}");
+    assert!(err.contains(said), "{err}");
+    let err = fails(&app("import time", "def f():\n    time.sleep(1)\n    return 1"));
+    assert!(err.contains(said), "{err}");
+    let err = fails(&app("from time import sleep", "def f():\n    return 1"));
+    assert!(err.contains(said), "{err}");
+    // On a line of a handler, and of the body.
+    let handler = "import time\nfrom spidder import component, button, state\n\n@component\ndef App():\n    said, set_said = state(\"\")\n    def wait_then_say():\n        time.sleep(1)\n        set_said(\"done\")\n    return button(said, on_click=wait_then_say)\n";
+    let err = fails(handler);
+    assert!(err.contains(said), "{err}");
+    let body = "import time\nfrom spidder import component, p\n\n@component\ndef App():\n    time.sleep(1)\n    return p(\"x\")\n";
+    let err = fails(body);
+    assert!(err.contains(said), "{err}");
 }
 
 #[test]

@@ -132,6 +132,10 @@ impl<'a> Analyser<'a> {
                 }
                 // A docstring or other bare literal is harmless; skip it.
                 Stmt::Expr(expr) if matches!(expr.value.as_ref(), PyExpr::StringLiteral(_)) => {}
+                // `time.sleep(1)`: no page waits.
+                Stmt::Expr(expr) if matches!(expr.value.as_ref(), PyExpr::Call(call) if self.is_sleep(call)) => {
+                    return Err(sleep_error(expr.range().start()));
+                }
                 // `PEOPLE.sort()`: the file's constant, changed in place.
                 Stmt::Expr(expr) if self.constant_changed(&expr.value).is_some() => {
                     return Err(self.constant_changed(&expr.value).expect("checked"));

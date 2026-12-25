@@ -1038,7 +1038,9 @@ name)` (SHA-1, as CPython's), and `NAMESPACE_DNS`, `NAMESPACE_URL`,
 `ValueError`.
 
 - **`time.sleep()` is not compiled**: it would freeze the page. Use
-  `after(seconds, fn)` (see [Lifetime and data](#lifetime-and-data)).
+  `after(seconds, fn)` on a line of a component's body; to wait after a
+  click, have the handler show a component that has `after()` in its body
+  (see [Lifetime and data](#lifetime-and-data)).
 - **Not compiled yet:** `time_ns()`, `localtime()`, `gmtime()`,
   `uuid1()` (it needs the machine's address), `uuid3()` (MD5), and a
   UUID's `.int`, `.bytes` and `.fields`.

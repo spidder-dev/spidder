@@ -710,6 +710,10 @@ impl<'a> Analyser<'a> {
         if let Some(error) = self.request_in_handler(call) {
             return Err(error);
         }
+        // `time.sleep(1)`: no page waits.
+        if self.is_sleep(call) {
+            return Err(sleep_error(at));
+        }
         if call_to(line, "page_title").is_some() && self.spidders("page_title") {
             return Err(CompileError::new(ErrorKind::PageTitleNotInBody, at));
         }
