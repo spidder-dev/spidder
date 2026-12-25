@@ -896,7 +896,7 @@ async function mockedFetch(input, init = {}) {
   const body = json ? JSON.stringify(options.json ?? null) : "text" in options ? rt.str(options.text) : null;
   const empty = [204, 205, 304].includes(status);
   const headers = body === null ? {} : { "content-type": json ? "application/json" : "text/plain; charset=utf-8" };
-  return new CountedResponse(empty ? null : body, { status, statusText: REASONS[status] ?? "", headers });
+  return new CountedResponse(empty ? null : body, { status, statusText: REASONS[status] ?? "", headers }, url);
 }
 
 /** A response in a test's page: one with a body to read counts as on its
@@ -908,8 +908,10 @@ async function mockedFetch(input, init = {}) {
 const UNREAD = Symbol("unread");
 
 class CountedResponse extends Response {
-  constructor(body, init) {
+  constructor(body, init, url = "") {
     super(body, init);
+    // Where it came from, which names a file from `download()`.
+    if (url) Object.defineProperty(this, "url", { value: new URL(url, location.href).href });
     this[UNREAD] = this.ok && body !== null && body !== undefined;
     ACTIVITY++;
     if (this[UNREAD]) ANSWERING++;
@@ -919,6 +921,9 @@ class CountedResponse extends Response {
   }
   text() {
     return this.counted(super.text());
+  }
+  blob() {
+    return this.counted(super.blob());
   }
   counted(reading) {
     return reading.finally(() => {
@@ -1309,6 +1314,11 @@ function standIn() {
   window.fetch = mockedFetch;
   window.XMLHttpRequest = MockedRequest;
   window.Response = CountedResponse;
+  // A test saves no files: `download()` clicks a link that is on no page.
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    if (this.isConnected || !this.download) click.call(this);
+  };
   window.setTimeout = (fn, ms, ...args) => schedule(fn, ms, args, false);
   window.setInterval = (fn, ms, ...args) => schedule(fn, ms, args, true);
   window.clearTimeout = clear;

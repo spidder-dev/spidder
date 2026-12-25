@@ -1,0 +1,132 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder download</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/saving.py against tests/serve.py's /api/file. The
+  // address and the sign-in token are live props from this page. The click
+  // that saves is caught, and the file it would have saved is read. With
+  // `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "saving.js");
+  const runtime = release ? module : await import("../../dist/runtime.js");
+  const { Saving } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // Headless Chrome's virtual time can run past a request still out, so
+  // while one is, this waits for it rather than for a timer.
+  const inflight = new Set();
+  const until = async (test, ms = 8000) => {
+    for (let waited = 0; waited < ms; ) {
+      if (test()) return true;
+      if (inflight.size) {
+        await Promise.race(inflight);
+      } else {
+        await wait(10);
+        waited += 10;
+      }
+    }
+    return test();
+  };
+  const realFetch = window.fetch.bind(window);
+  let asked = 0;
+  window.fetch = (url, options) => {
+    asked++;
+    const promise = realFetch(url, options);
+    const settled = promise.then(() => wait(20), () => wait(20)).then(() => inflight.delete(settled));
+    inflight.add(settled);
+    return promise;
+  };
+  const files = [];
+  HTMLAnchorElement.prototype.click = function () {
+    const file = { name: this.download, address: this.href };
+    files.push(file);
+    file.bytes = realFetch(this.href).then((response) => response.arrayBuffer()).then((buffer) => new Uint8Array(buffer));
+  };
+  let errors = 0;
+  window.addEventListener("error", () => errors++);
+  window.addEventListener("unhandledrejection", () => errors++);
+
+  try {
+    const app = document.getElementById("app");
+    const address = runtime.signal("/api/file?delay=30");
+    const token = runtime.signal("abc");
+    const unmount = runtime.mount(Saving, app, { address: () => address.get(), token: () => token.get() });
+    const $ = (id) => app.querySelector("#" + id);
+    const text = (id) => $(id).textContent;
+    const say = (header) => address.set("/api/file?said=" + encodeURIComponent(header));
+    const save = async (button = "save") => {
+      const before = files.length;
+      $(button).click();
+      await until(() => files.length > before && text("state") === "idle");
+      return files.at(-1);
+    };
+
+    check(asked === 0 && text("state") === "idle", "nothing is asked for until the function is called");
+    $("save").click();
+    await wait(0);
+    check(text("state") === "saving" && $("save").disabled, "saving is True while the file comes");
+    await until(() => files.length === 1 && text("state") === "idle");
+    const bytes = await files[0].bytes;
+    check(new TextDecoder().decode(bytes) === "name,sent\nAda,Bearer abc\n", "the file holds what the server sent, asked for with the headers");
+    check(bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf, "byte for byte: a byte-order mark stays, which Excel needs");
+    check(files[0].address.startsWith("blob:"), "it is saved from the page, not from the address");
+    check(files[0].name === "file", `the end of the address names it: ${files[0].name}`);
+    check(text("saved") === "file" && text("runs") === "file", "a fourth name and then= get the file's name");
+
+    address.set("/files/year%20end.csv?x=1");
+    check((await save()).name === "year end.csv", `an address's %20 is a space: ${files.at(-1).name}`);
+    say('attachment; filename="sales 2026.csv"');
+    check((await save()).name === "sales 2026.csv", `Content-Disposition names it: ${files.at(-1).name}`);
+    say("attachment; filename=sales.csv; size=3");
+    check((await save()).name === "sales.csv", `without quotes too: ${files.at(-1).name}`);
+    say("attachment; filename=\"sales.csv\"; filename*=UTF-8''%C3%9Cbersicht%20%E2%82%AC.csv");
+    check((await save()).name === "Übersicht €.csv", `filename*= goes first, for other letters: ${files.at(-1).name}`);
+    say("attachment; filename=\"sales.csv\"; filename*=UTF-8''%ZZ.csv");
+    check((await save()).name === "sales.csv", `a broken filename*= falls back: ${files.at(-1).name}`);
+    token.set("q4");
+    check((await save("named")).name === "q4.csv", `name= wins, and reads live values: ${files.at(-1).name}`);
+    check(new TextDecoder().decode(await files.at(-1).bytes).includes("Ada,None"), "each download has its own headers");
+
+    let count = files.length;
+    address.set("/api/status?code=403&as=detail&say=Ask%20an%20admin%20for%20access.");
+    $("save").click();
+    await until(() => text("error") !== "none");
+    check(text("error") === "403 Forbidden: Ask an admin for access.", `an error says why: ${text("error")}`);
+    check(files.length === count && text("state") === "idle", "and saves nothing");
+    address.set("/api/file?delay=60");
+    await save();
+    check(text("error") === "none", "the next one clears the error");
+
+    count = files.length;
+    const before = asked;
+    $("save").click();
+    $("save").click();
+    await wait(0);
+    $("cancel").click();
+    await wait(0);
+    check(asked === before + 1, "a double click asks once");
+    check(text("state") === "idle" && text("error") === "none", "cancel() stops it, with no error");
+    await wait(150);
+    check(files.length === count, "and a cancelled file is not saved");
+
+    $("save").click();
+    await wait(0);
+    unmount();
+    await wait(150);
+    check(files.length === count, "nor is one whose component left the page");
+    check(errors === 0, `no uncaught errors (${errors})`);
+  } catch (error) {
+    check(false, `threw: ${error.stack}`);
+  }
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

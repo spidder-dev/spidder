@@ -1386,6 +1386,29 @@ A value goes back only while it still holds what `optimistic=` gave it: a
 change made since, such as a reload's answer, is kept. Show `like_error`, so
 a like that did not stick says why.
 
+### Saving a file from the server
+
+`download` gives you a function that asks for a file and saves it:
+
+```python
+save, saving, save_error = download("/api/sales.csv", headers={"Authorization": f"Bearer {token}"})
+
+button("Download", on_click=save, disabled=saving)
+```
+
+It works as `post` does: `saving` is True while the file comes, `save.cancel()`
+stops it, and the URL is read when `save` is called. When the server answers
+with an error, nothing is saved and `save_error` says why. The file is called
+what the server's `Content-Disposition` says, or the end of the URL;
+`name="sales.csv"` names it yourself. An optional fourth name holds the name
+it was saved by, which `then=` receives too.
+
+For a file anyone may have, a link is enough:
+`a("Download", href="/sales.csv", download=True)`. A link can't send headers,
+such as a sign-in token's, and saves an error page as if it were the file.
+`download` holds the file in memory until it is saved, so for one of
+hundreds of megabytes use a link.
+
 ### Uploading files
 
 A file input's `on_change` receives the picked files, as a list of dicts
@@ -2233,6 +2256,8 @@ def test_adds_a_todo():
 - **Loading states:** `delay=0.2` answers after 0.2 seconds, so a test can
   see the page while it waits, then `find` what the answer brings, or
   `wait(0.2)` for it.
+- **Files:** `download` is answered too, and a test saves nothing to the
+  disk; `requests` shows that the app asked.
 - **Nothing goes out:** a fetch that no mock answers fails the test, with the
   `mock_fetch(...)` line to add. Uploads with `progress` are answered too.
 
@@ -2662,10 +2687,10 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 653 Rust tests
+cargo test                                        # 658 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1907 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1907 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 1959 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1959 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 874 answers checked against CPython
 node tests/helpers.mjs                            # 341 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them

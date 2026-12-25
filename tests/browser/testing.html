@@ -52,6 +52,15 @@
       check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
     }
 
+    // And every test in test_files.py, which saves files.
+    const files = await import(dir + "test_files.js");
+    const saving = Object.keys(files).filter((name) => name.startsWith("test_"));
+    check(saving.length === 3, `test_files.py has its 3 tests (${saving.length})`);
+    for (const name of saving) {
+      const result = await runInFrame("test_files", name);
+      check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
+    }
+
     // Every test in test_failing.py fails: (error, part of the message, the
     // line it fails on, by what it says).
     const source = await (await fetch("../fixtures/testing/test_failing.py")).text();
