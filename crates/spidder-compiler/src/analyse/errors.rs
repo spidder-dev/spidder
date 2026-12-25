@@ -188,6 +188,10 @@ impl<'a> Analyser<'a> {
             PyExpr::Name(name) if name.id.as_str() == "focus" && self.spidders("focus") => {
                 CompileError::new(ErrorKind::FocusPlace, offset)
             }
+            // `location()` in a handler, a helper or the view: declared once, in the body.
+            PyExpr::Name(name) if name.id.as_str() == "location" && self.spidders("location") => {
+                CompileError::new(ErrorKind::LocationPlace, offset)
+            }
             // `put(...)` in a handler: a request is declared in the body.
             PyExpr::Name(_) if self.request_in_handler(call).is_some() => {
                 self.request_in_handler(call).expect("checked")
