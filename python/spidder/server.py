@@ -79,7 +79,12 @@ def table_page(
 
     The answer has the `rows`, the `total` that match, the `page` and `size`
     used, and the `columns`, each with a `key`, a `label` and a `type`:
-    `text`, `number`, `date`, `datetime` or `bool`.
+    `text`, `number`, `date`, `datetime`, `bool` or `numbers`.
+
+    `numbers` is a column that holds a list of numbers in each row, such as a
+    customer's sales month by month, for a small chart. A missing one in a
+    list is `null`. It can't be sorted or filtered. The whole list is sent
+    with its row, so keep it to what a small chart can show.
 
     `totals` lists the number columns to add up, such as `totals=["price"]`.
     The answer then has their `totals` too, `{"price": 1043221.5}`: over every
@@ -236,12 +241,27 @@ def _missing(value: Any) -> bool:
 
 
 def _plain(value: Any) -> Any:
-    """A numpy number as Python's own."""
-    return value.item() if type(value).__module__ == "numpy" and hasattr(value, "item") else value
+    """A numpy number as Python's own, and a numpy array as a list: a Parquet
+    file's lists are arrays."""
+    return value.tolist() if type(value).__module__ == "numpy" and hasattr(value, "tolist") else value
 
 
 def _day(value: Any) -> bool:
     return isinstance(value, date) and not isinstance(value, datetime)
+
+
+def _countable(value: Any) -> bool:
+    """Whether `value` is a list of numbers, or of missing ones, that
+    JavaScript reads back as they are."""
+    for item in value:
+        kind = type(item)
+        # Most are one of these two, and a million rows of twelve are many.
+        if kind is float or (kind is int and -_EXACT <= item <= _EXACT):
+            continue
+        item = _plain(item)
+        if not _missing(item) and (not _number(item) or (isinstance(item, int) and abs(item) > _EXACT)):
+            return False
+    return True
 
 
 def _type_of(values: Iterable[Any]) -> str:
@@ -261,6 +281,8 @@ def _type_of(values: Iterable[Any]) -> str:
             midnight = midnight and value.time() == time.min and value.tzinfo is None
         elif isinstance(value, date):
             found.add("date")
+        elif isinstance(value, (list, tuple)) and _countable(value):
+            found.add("numbers")
         else:
             return "text"
     if len(found) != 1:
@@ -286,6 +308,8 @@ def _sent(value: Any, kind: str) -> Any:
         return value.isoformat()[:10]
     if kind == "datetime":
         return value.isoformat()
+    if kind == "numbers":
+        return [_sent(item, "number") for item in value]
     return str(value)
 
 
@@ -324,6 +348,8 @@ def _cell(value: Any, kind: str) -> Any:
     if kind == "datetime":
         # Excel doesn't read the T.
         return value.isoformat(sep=" ")
+    if kind == "numbers":
+        return json.dumps(_sent(value, kind))
     return value
 
 
@@ -760,11 +786,15 @@ class _Table:
             raise TableError(f"The search is too long: {_LONGEST_SEARCH} characters at most.")
         sort = params.get("sort") or None
         by = self._asked(sort) if sort is not None else None
+        if by is not None and by.kind == "numbers":
+            raise TableError(f"{_quoted(sort)} holds lists of numbers, so it can't be sorted.")
         direction = params.get("dir") or "asc"
         if direction not in ("asc", "desc"):
             raise TableError(f'`dir` is "asc" or "desc", not {_quoted(direction)}.')
         for name, asked in _filters(params.get("filters") or "{}").items():
             column = self._asked(name)
+            if column.kind == "numbers":
+                raise TableError(f"{_quoted(name)} holds lists of numbers, so it can't be filtered.")
             kind = "text" if column.kind == "whole" else column.kind
             masks.append(column.matches(_condition(asked, name, kind, column.zone)))
         if search:

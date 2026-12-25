@@ -4,6 +4,23 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **Lists of numbers in a table from your server** (#341): a column that holds a
+  list of numbers in each row, such as a customer's sales month by month, is
+  sent as numbers, for a small chart, with the type `numbers`. It was sent as
+  text: `"[2150, 2300]"`. It can't be sorted or filtered: asking for that gets
+  a 422 that says so.
+
+### Fixed
+
+- **A column of numpy arrays no longer stops the app** (#341). That is what the
+  lists in a Parquet file are once pandas reads it, and `table_route` failed as
+  the app started, with "can only convert an array of size 1 to a Python
+  scalar". An array is now a list like any other.
+
 ## 0.23.2
 
 More for tables of data that stays on your server: `table_route` can add up
