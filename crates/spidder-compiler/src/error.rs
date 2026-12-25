@@ -501,13 +501,6 @@ pub enum ErrorKind {
     )]
     UnsupportedCall { name: String },
 
-    #[error(
-        "`{param}` of `{function}()` takes a handler only when its hint says so: \
-         `{param}: Callable[[int], None]`, with the types JavaScript passes it. \
-         A setter can be passed without one"
-    )]
-    JsCallbackHint { function: String, param: String },
-
     #[error("`{name}()` goes on a line of the component's body, not in a handler: {fix}")]
     RequestInHandler { name: String, fix: String },
 
@@ -585,6 +578,13 @@ pub enum ErrorKind {
          instead, `return p(\"Loading...\") if loading else ul(...)`"
     )]
     BlockReturns,
+
+    #[error(
+        "`{param}` of `{function}()` takes a handler only when its hint says so: \
+         `{param}: Callable[[int], None]`, with the types JavaScript passes it. \
+         A setter can be passed without one"
+    )]
+    JsCallbackHint { function: String, param: String },
 
     #[error(
         "`{name}` changes state, so it runs from a handler (`on_click={name}`), \
