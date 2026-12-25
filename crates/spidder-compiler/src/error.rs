@@ -341,6 +341,17 @@ pub enum ErrorKind {
     HandlerTooManyParams { name: String },
 
     #[error(
+        "`{name}` does not give a value, so `{function}` takes no parameter: \
+         `def {function}():`. A value comes with `on_input` and `on_change` (what \
+         was typed or picked), `on_keydown` and `on_keyup` (the key) and \
+         `on_drop` (the files dropped){more}"
+    )]
+    DefHandlerParams { name: String, function: String, more: &'static str },
+
+    #[error("`{name}` gives one value, so `{function}` takes at most one parameter, which receives it")]
+    DefHandlerTooManyParams { name: String, function: String },
+
+    #[error(
         "`on_{event}` listens for `{event}`, which is not an event the browser fires, \
          so its handler would never run"
     )]
