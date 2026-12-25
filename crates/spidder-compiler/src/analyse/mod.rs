@@ -191,6 +191,9 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
     let modules = library_modules(source)?;
     let mut dataclasses: Vec<(String, String)> = Vec::new();
     let mut testing: Vec<(String, String)> = Vec::new();
+    if let Some(at) = server_import(source)? {
+        return Err(CompileError::new(ErrorKind::ServerInBrowser, at));
+    }
     for line in import_lines(source)? {
         // `from spidder.testing import render, click`: in a test file only.
         if line.module == "spidder.testing" {

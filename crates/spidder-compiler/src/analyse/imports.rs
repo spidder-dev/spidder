@@ -69,6 +69,26 @@ pub fn whole_module_imports(source: &str) -> Result<Vec<(String, u32)>, CompileE
     Ok(modules)
 }
 
+/// Where `source` imports `spidder.server`, which runs on the server, if it
+/// does: `from spidder.server import x`, `from spidder import server` or
+/// `import spidder.server`.
+pub(super) fn server_import(source: &str) -> Result<Option<TextSize>, CompileError> {
+    let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
+        CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
+    })?;
+    Ok(parsed.suite().iter().find_map(|stmt| match stmt {
+        Stmt::ImportFrom(import) if import.level == 0 => match import.module.as_ref()?.as_str() {
+            "spidder.server" => Some(import.module.as_ref()?.range().start()),
+            "spidder" => import.names.iter().find(|alias| &alias.name == "server").map(|alias| alias.range().start()),
+            _ => None,
+        },
+        Stmt::Import(import) => {
+            import.names.iter().find(|alias| &alias.name == "spidder.server").map(|alias| alias.range().start())
+        }
+        _ => None,
+    }))
+}
+
 /// Every top-level `import math` or `import math as m` of a module of
 /// Python's standard library that spidder compiles: (the name this file
 /// reaches it by, the module). `import urllib.parse` is reached as

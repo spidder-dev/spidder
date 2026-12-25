@@ -147,6 +147,29 @@ fn test_files_are_named_as_pytest_names_them() {
 }
 
 #[test]
+fn spidder_server_is_for_the_server() {
+    for (import, column) in [
+        ("from spidder.server import table_page", 5),
+        ("from spidder.server import table_page as page_of", 5),
+        ("import os\nimport spidder.server", 17),
+        ("import spidder.server as server", 7),
+        ("from spidder import component, server", 31),
+    ] {
+        let source = format!("{import}\n\ndef helper():\n    return 1\n");
+        for analysed in [analyse::analyse_module(&source, &[]), analyse::analyse_test_module_partly(&source, &[]).map(|(analysis, _)| analysis)] {
+            let error = analysed.err().expect("should not compile");
+            assert!(error.kind.to_string().contains("`spidder.server` runs on your server"), "{import}: {error}");
+            assert!(error.kind.to_string().contains("get the data here with `fetch()`"), "{error}");
+            assert_eq!(u32::from(error.offset), column, "{import}");
+        }
+    }
+    // The project's own `server.py`, and the name anywhere else.
+    for source in ["from server import size\n", "from .server import size\n", "from spidder import component\nserver = 1\n"] {
+        assert!(!matches!(analyse::analyse_module(source, &[]), Err(error) if error.kind.to_string().contains("runs on your server")));
+    }
+}
+
+#[test]
 fn spidder_testing_is_for_test_files() {
     let source = "from spidder.testing import render\n\ndef helper():\n    return 1\n";
     let error = analyse::analyse_module(source, &[]).err().expect("should not compile");

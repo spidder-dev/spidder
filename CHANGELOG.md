@@ -36,6 +36,13 @@ What changed in each release of spidder on
   It opens in Excel with accents right, and text someone typed can't run as
   a formula.
 
+### Changed
+
+- **Importing `spidder.server` in a component's file is an error** (#303)
+  that says where it belongs: it runs on your server, and a component gets
+  the data with `fetch()`. `spidder lsp` leaves your server's own files
+  alone.
+
 ## 0.22.2
 
 spidder.ui's dark look, and `ThemeToggle()`. spidder now needs spidder-ui
