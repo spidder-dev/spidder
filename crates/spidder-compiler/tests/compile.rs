@@ -1209,6 +1209,25 @@ fn element_handlers_take_no_parameters() {
 }
 
 #[test]
+fn a_def_handler_takes_only_what_its_event_gives() {
+    let app = |def: &str, element: &str| {
+        format!("@component\ndef App():\n    at, set_at = state(0)\n    {def}\n        set_at(1)\n    return {element}\n")
+    };
+    rejects(
+        &app("def started(seconds):", "video(src=\"/a.mp4\", on_play=started)"),
+        "`on_play` does not give a value, so `started` takes no parameter: `def started():`. A value comes with `on_input` \
+         and `on_change` (what was typed or picked), `on_keydown` and `on_keyup` (the key) and `on_drop` (the files dropped); \
+         on a video or an audio, `on_timeupdate`",
+        6,
+    );
+    rejects(&app("def go(e):", "button(\"x\", on_click=go)"), "`on_click` does not give a value, so `go` takes no parameter: `def go():`", 6);
+    rejects(&app("def typed(a, b):", "input(on_input=typed)"), "`on_input` gives one value, so `typed` takes at most one parameter, which receives it", 6);
+    // A parameter with a default, or one the event gives, is fine.
+    compile(&app("def started(seconds=0):", "video(src=\"/a.mp4\", on_play=started)")).expect("a default");
+    compile(&app("def moved(seconds):", "video(src=\"/a.mp4\", on_timeupdate=moved)")).expect("a value event");
+}
+
+#[test]
 fn state_cannot_shadow_a_prop() {
     let source = "@component\ndef Counter(count):\n    count, set_count = state(0)\n    return p(count)\n";
     rejects(source, "`count` is both a prop and a state value", 3);

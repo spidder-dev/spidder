@@ -34,16 +34,7 @@ impl<'a> Analyser<'a> {
                     return Err(CompileError::new(
                         ErrorKind::HandlerParams {
                             name: name.to_string(),
-                            more: match tag {
-                                "video" | "audio" => {
-                                    "; on a video or an audio, `on_timeupdate`, `on_seeking` and `on_seeked` \
-                                     (where it is), `on_loadedmetadata` and `on_durationchange` (how long it \
-                                     is), `on_volumechange`, `on_ratechange`, `on_progress` (how far it has \
-                                     loaded) and `on_error` (what went wrong)"
-                                }
-                                "img" => "; on an image, `on_load` (its size)",
-                                _ => "",
-                            },
+                            more: value_events_more(tag),
                         },
                         offset,
                     ));
@@ -116,10 +107,12 @@ impl<'a> Analyser<'a> {
                 let (least, most) = own.takes();
                 let wants = usize::from(has_value);
                 if least > wants {
-                    return Err(CompileError::new(
-                        ErrorKind::CallbackArity { name: own.name.clone(), expected: wants, found: least },
-                        offset,
-                    ));
+                    let kind = if has_value {
+                        ErrorKind::DefHandlerTooManyParams { name: name.to_string(), function: own.name.clone() }
+                    } else {
+                        ErrorKind::DefHandlerParams { name: name.to_string(), function: own.name.clone(), more: value_events_more(tag) }
+                    };
+                    return Err(CompileError::new(kind, offset));
                 }
                 (Callback::Forward(own.name.clone()), has_value && most >= 1)
             }
@@ -375,4 +368,19 @@ impl<'a> Analyser<'a> {
 
     // --- Values ---------------------------------------------------------
 
+}
+
+/// Besides the events every element has, those on `tag` whose handler gets
+/// a value, for a message that lists them.
+fn value_events_more(tag: &str) -> &'static str {
+    match tag {
+        "video" | "audio" => {
+            "; on a video or an audio, `on_timeupdate`, `on_seeking` and `on_seeked` \
+             (where it is), `on_loadedmetadata` and `on_durationchange` (how long it \
+             is), `on_volumechange`, `on_ratechange`, `on_progress` (how far it has \
+             loaded) and `on_error` (what went wrong)"
+        }
+        "img" => "; on an image, `on_load` (its size)",
+        _ => "",
+    }
 }
