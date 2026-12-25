@@ -872,11 +872,13 @@ impl<'a> Analyser<'a> {
     }
 
     /// Whether `name` (`unique_id`, `focus`) is spidder's own: the app
-    /// neither defines it, imports it from elsewhere, nor has a prop or a
-    /// value by that name. An app that has one keeps it.
+    /// neither defines it (at the top of a file, or as a `def` of the
+    /// component's), imports it from elsewhere, nor has a prop or a value by
+    /// that name. An app that has one keeps it.
     fn spidders(&self, name: &str) -> bool {
         self.local(name).is_none()
             && self.definition(name).is_none()
+            && self.own_fn(name).is_none()
             && !self.unresolved.iter().any(|(local, _)| local == name)
             && !self.signals.iter().any(|signal| signal.name == name || signal.setter == name)
             && !self.is_function(name)
