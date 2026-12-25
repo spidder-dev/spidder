@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.23.0
+
+Tables of data that stays on your server. `spidder.server` answers a table's
+requests from a pandas DataFrame, a page at a time, and `download()` saves a
+file from the server with a sign-in token. Handlers and callbacks also work
+in more places. No app code needs to change: `pip install -U spidder`.
 
 ### Added
 
@@ -14,7 +19,6 @@ What changed in each release of spidder on
   one you import, or a lambda, `lambda value: f"{value}%"`. A lambda a
   component makes can read its state, and what it shows follows. Before,
   both were compile errors. Apps that don't use it ship nothing for it.
-
 - **`spidder.server`, with `table_page`** (#301): one page of a pandas
   DataFrame or a list of dicts, sorted, searched and filtered as the address
   asks, to answer a table's request with. It sends only the columns you
@@ -35,7 +39,6 @@ What changed in each release of spidder on
   that matches the search and filters, in the order asked, up to 100,000.
   It opens in Excel with accents right, and text someone typed can't run as
   a formula.
-
 - **`download()` saves a file from the server** (#317), with the headers a
   link can't send, such as a sign-in token's:
 
@@ -46,9 +49,24 @@ What changed in each release of spidder on
   called what the server says, or the end of the URL, or `name=`. An app
   that doesn't use it doesn't ship it, and an app's own `download()` stays
   its own.
+- **`every`, `after`, `on_mount` and `on_cleanup` take a function by name**
+  (#189): `every(1, tick)`, as well as `every(1, lambda: tick())`.
+- **An optional callback prop can be tested in a handler** (#205):
+  `if on_open:` or `if on_open is None:`, before calling it. The view takes
+  `on_open is None` too.
+- **A JavaScript function can call a handler of yours** (#203), where its
+  parameter is annotated `Callable`: a lambda,
+  `watch_clicks(el, lambda n: set_clicks(clicks + n))`, or a `def` by name.
+  Before, it could only be given a setter.
+- **A component's callback prop takes `upload.cancel`** (#192), as an
+  element's event does: `Button("Cancel", on_click=upload.cancel)`.
 
 ### Changed
 
+- **`after()`, `every()`, `on_mount()` and `on_cleanup()` in a `def` handler,
+  or under an `if`, say where they go** (#188), and how to start a timer
+  after a click.
+- **`location()` outside a component's body says where it goes** (#185).
 - **Importing `spidder.server` in a component's file is an error** (#303)
   that says where it belongs: it runs on your server, and a component gets
   the data with `fetch()`. `spidder lsp` leaves your server's own files
