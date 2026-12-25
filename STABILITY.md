@@ -10,8 +10,9 @@ spidder is pre-alpha. Until 1.0:
 - **A minor release (0.15 → 0.16)** can change what an app means or
   rejects. Each such change is listed under **Changed** in
   [CHANGELOG.md](CHANGELOG.md), with what to write instead.
-- **A patch release (0.15.0 → 0.15.1)** only fixes bugs and security
-  problems. It does not take anything away.
+- **A patch release (0.15.0 → 0.15.1)** fixes bugs and security problems,
+  and can add to a feature that is still being built. It does not take
+  anything away.
 - Fixes, including security fixes, go into the newest release only (see
   [SECURITY.md](SECURITY.md)).
 

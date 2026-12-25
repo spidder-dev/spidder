@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.23.3
+
+Small charts in a table's cells, beside the numbers they explain: a line, bars
+or progress in each row of a `DataTable`, from lists of numbers that
+`table_route` now sends as numbers. spidder now needs spidder-ui 0.15.1, so
+`pip install -U spidder` brings it. No working code needs to change.
 
 ### Added
 
