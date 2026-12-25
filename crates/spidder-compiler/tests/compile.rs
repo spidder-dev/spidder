@@ -1438,6 +1438,35 @@ fn value_events_belong_on_form_controls() {
 }
 
 #[test]
+fn a_misspelled_event_is_refused_with_the_one_meant() {
+    let app = |handler: &str| format!("@component\ndef App():\n    n, set_n = state(0)\n    return button(\"Go\", {handler}=lambda: set_n(n + 1))\n");
+    for (written, meant) in [
+        ("on_clik", "on_click"),
+        ("on_sumbit", "on_submit"),
+        ("on_double_click", "on_dblclick"),
+        ("on_mouse_enter", "on_mouseenter"),
+        ("on_key_down", "on_keydown"),
+        ("on_mouseEnter", "on_mouseenter"),
+        ("on_hover", "on_mouseenter"),
+        ("on_right_click", "on_contextmenu"),
+    ] {
+        let source = app(written);
+        let event = &written["on_".len()..];
+        rejects(&source, &format!("`{written}` listens for `{event}`, which is not an event the browser fires"), 4);
+        let err = compile(&source).expect_err("refused");
+        assert_eq!(err.suggestion.as_deref(), Some(meant), "{written}");
+    }
+    // The DOM's own events compile, and a name close to none is a custom event.
+    for handler in ["on_click", "on_dblclick", "on_mouseenter", "on_contextmenu", "on_pointerdown", "on_item_picked"] {
+        let js = compile(&app(handler)).expect(handler);
+        assert!(js.contains(&format!("addEventListener(\"{}\"", &handler["on_".len()..])), "{js}");
+    }
+    // A component's own callback props are its to name.
+    compile("@component\ndef Row(on_clik=None):\n    return p(\"r\")\n\n@component\ndef App():\n    n, set_n = state(0)\n    return Row(on_clik=lambda: set_n(1))\n")
+        .expect("a prop named on_clik");
+}
+
+#[test]
 fn a_value_handler_takes_at_most_one_parameter() {
     let source = "@component\ndef App():\n    t, set_t = state(\"\")\n    return input(on_input=lambda a, b: set_t(a))\n";
     rejects(source, "`on_input` takes at most one parameter", 4);

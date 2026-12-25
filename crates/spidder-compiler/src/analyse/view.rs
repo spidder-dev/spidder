@@ -384,6 +384,14 @@ impl<'a> Analyser<'a> {
                 // `use=lambda el: draw_chart(el, points)`: JavaScript given the element.
                 "use" => uses.push(self.element_use(&keyword.value)?),
                 handler if handler.starts_with("on_") => {
+                    let event = &handler["on_".len()..];
+                    if let Some(meant) = meant_event(event) {
+                        return Err(CompileError::new(
+                            ErrorKind::UnknownEvent { event: event.to_string() },
+                            keyword.range().start(),
+                        )
+                        .suggest(Some(format!("on_{meant}"))));
+                    }
                     handlers.push(self.handler(handler, &tag, file_input, &keyword.value)?);
                 }
                 // `dialog(modal=True, ...)`: shown as a modal once on the page.
