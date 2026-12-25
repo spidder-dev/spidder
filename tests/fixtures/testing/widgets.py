@@ -346,3 +346,13 @@ def OpenOrders():
         page_size=2,
         columns=[{"key": "status", "filter": ["Open", None]}, {"key": "total", "format": dollars, "filter": True}],
     )
+
+
+@component
+def Customers():
+    # A small chart in each row: a list of numbers, and one out of 100.
+    return DataTable(
+        "/api/customers",
+        page_size=2,
+        columns=[{"key": "sales", "chart": "line", "format": dollars}, {"key": "stock", "chart": "progress"}],
+    )
