@@ -2084,6 +2084,34 @@ fn shared_state_errors() {
     rejects("cart, set_cart = state([])\ncart = 1\n\n@component\ndef E():\n    return p(\"x\")\n", "two components named `cart`", 2);
 }
 
+#[test]
+fn a_helper_that_sets_shared_state_says_only_a_component_can() {
+    let store = "account, set_account = state(None)\n\ndef sign_in(name):\n    set_account({\"name\": name})\n\n";
+    // The helper's line.
+    let shown = format!("{store}@component\ndef Login():\n    return p(str(account))\n");
+    rejects(
+        &shown,
+        "`set_account()` sets shared state, and only a component sets state: a function outside any component can't, \
+         since its change would not reach what shows it. Set it in a component's handler, `on_click=lambda: set_account(...)`, \
+         or in a `def` inside the component",
+        4,
+    );
+    // A handler that calls a helper on its own.
+    let called = "def sign_in(name):\n    return name\n\n@component\ndef Login():\n    who, set_who = state(\"\")\n    return button(\"Sign in\", on_click=lambda: sign_in(\"Ada\"))\n";
+    rejects(
+        called,
+        "`sign_in()` is a function outside the component: it can work out a value, but it can't set state, so a handler's lambda can't call it alone. \
+         Set the state with its setter, `on_click=lambda: set_x(...)`, or move `sign_in` into the component as a `def`",
+        7,
+    );
+    // What it suggests compiles: a `def` of the component's sets shared state.
+    compile("account, set_account = state(None)\n\n@component\ndef Login():\n    def sign_in(name):\n        set_account({\"name\": name})\n    return button(\"Sign in\", on_click=lambda: sign_in(\"Ada\"))\n")
+        .expect("a def of the component's");
+    // A helper's result, used, is still fine in a handler.
+    compile("def double(n):\n    return n * 2\n\n@component\ndef C():\n    n, set_n = state(1)\n    return button(\"x\", on_click=lambda: set_n(double(n)))\n")
+        .expect("a helper's value");
+}
+
 // --- Calling JavaScript --------------------------------------------------------
 
 #[test]

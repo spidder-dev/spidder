@@ -710,6 +710,14 @@ impl<'a> Analyser<'a> {
         if let Some(error) = self.request_in_handler(call) {
             return Err(error);
         }
+        // `set_account(...)` in a helper: only a component sets shared state.
+        if let PyExpr::Name(callee) = call.func.as_ref()
+            && self.local(callee.id.as_str()).is_none()
+            && self.definition(callee.id.as_str()).is_some_and(|definition| matches!(definition.defines, Defines::SharedSetter))
+            && !self.signals.iter().any(|signal| signal.setter == callee.id.as_str())
+        {
+            return Err(CompileError::new(ErrorKind::SharedSetOutsideComponent { setter: callee.id.to_string() }, at));
+        }
         if call_to(line, "page_title").is_some() && self.spidders("page_title") {
             return Err(CompileError::new(ErrorKind::PageTitleNotInBody, at));
         }

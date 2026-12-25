@@ -221,6 +221,22 @@ pub enum ErrorKind {
     SharedOutsideComponent { name: String },
 
     #[error(
+        "`{setter}()` sets shared state, and only a component sets state: a function \
+         outside any component can't, since its change would not reach what shows it. \
+         Set it in a component's handler, `on_click=lambda: {setter}(...)`, or in a \
+         `def` inside the component"
+    )]
+    SharedSetOutsideComponent { setter: String },
+
+    #[error(
+        "`{name}()` is a function outside the component: it can work out a value, but \
+         it can't set state, so a handler's lambda can't call it alone. Set the state with \
+         its setter, `on_click=lambda: set_x(...)`, or move `{name}` into the component as \
+         a `def`, where it can set state, shared state too"
+    )]
+    HelperAsAction { name: String },
+
+    #[error(
         "`{name}` is worked out once, as the page loads, so it would not follow \
          `theme()` when the page turns light or dark. Read `theme()` in the \
          component: `dark = theme() == \"dark\"` in its body updates"
