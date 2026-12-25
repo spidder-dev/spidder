@@ -2735,3 +2735,63 @@ fn theme_at_the_top_of_a_file_is_refused() {
     )
     .expect("an app's own theme");
 }
+
+#[test]
+fn a_package_in_a_component_says_it_runs_on_the_server() {
+    let app = |import: &str, body: &str| {
+        format!("{import}\nfrom spidder import button, component, div, p, state\n\n@component\ndef App():\n    {body}\n")
+    };
+    let pandas = "`pandas` can't run here, since this file is compiled for the browser: use it on your server, and get the data here with `fetch()`";
+    rejects(&app("import pandas as pd", "return div(len(pd.read_csv(\"a.csv\")))"), pandas, 6);
+    // The method of the last call isn't what is wrong.
+    rejects(&app("import pandas as pd", "return div(pd.read_csv(\"a.csv\").head().upper())"), pandas, 6);
+    // Methods that text and dates have too.
+    rejects(&app("import os", "return div(os.path.join(\"a\", \"b\"))"), "`os` can't run here", 6);
+    rejects(&app("import pandas as pd", "return div(pd.replace(\"a\"))"), pandas, 6);
+    // Values, by attribute, by key and whole.
+    rejects(&app("import numpy as np", "return div(f\"{np.pi}\")"), "`numpy` can't run here", 6);
+    rejects(&app("import os", "return div(os.environ[\"KEY\"])"), "`os` can't run here", 6);
+    rejects(&app("import numpy", "return div(len(numpy))"), "`numpy` can't run here", 6);
+    // In state, on a line of its own, in a lambda and in a handler.
+    rejects(&app("import pandas as pd", "rows, set_rows = state(pd.DataFrame())\n    return div(\"a\")"), pandas, 6);
+    rejects(&app("import matplotlib.pyplot as plt", "plt.show()\n    return div(\"a\")"), "`matplotlib.pyplot` can't run here", 6);
+    rejects(&app("import requests", "return button(\"Save\", on_click=lambda: requests.post(\"/a\"))"), "`requests` can't run here", 6);
+    rejects(
+        &app("import requests", "def save():\n        requests.post(\"/a\")\n    return button(\"Save\", on_click=save)"),
+        "`requests` can't run here",
+        7,
+    );
+    // Above the components, and in a helper.
+    rejects(&app("import pandas as pd\n\nDATA = pd.read_csv(\"a.csv\")", "return div(\"a\")"), pandas, 3);
+    rejects(&app("import numpy as np\n\ndef total():\n    return np.sum([1])", "return div(total())"), "`numpy` can't run here", 4);
+    // By name: a package, or a file that isn't there.
+    let from = "If it's a Python package, it can't run in the browser: use it on your server, and get the data here with `fetch()`";
+    rejects(&app("from pandas import DataFrame", "return div(len(DataFrame([])))"), from, 6);
+    rejects(&app("from pandas import DataFrame", "return div(DataFrame([]))"), from, 6);
+    rejects(&app("from pandas import DataFrame", "return div(DataFrame.from_dict({}))"), from, 6);
+    // One spidder compiles, beside one of the same package that it doesn't.
+    let both = "import urllib.request\nimport urllib.parse";
+    compile(&app(both, "return div(urllib.parse.quote(\"a b\"))")).expect("urllib.parse is compiled");
+    rejects(&app(both, "return div(urllib.request.urlopen(\"/a\"))"), "`urllib.request` can't run here", 7);
+}
+
+#[test]
+fn a_package_that_is_not_used_as_a_value_is_left_alone() {
+    let app = |top: &str, body: &str| {
+        format!("{top}\n\nfrom spidder import button, component, div, p, state\n\n@component\ndef App():\n    {body}\n")
+    };
+    for (top, body) in [
+        ("import pandas as pd\nimport os", "return div(\"a\")"),
+        ("import numpy as np\n\ndef size(x: np.ndarray) -> int:\n    return len(x)", "return div(size([1]))"),
+        ("from pandas import DataFrame\n\ndef size(x: DataFrame) -> int:\n    return len(x)", "return div(size([1]))"),
+        // A name the file gives to something of its own.
+        ("import os\n\ndef loud(os):\n    return os.upper()", "return div(loud(\"mac\"))"),
+        ("import os", "os = \"mac\"\n    return div(os.upper())"),
+        ("import os", "os, set_os = state(\"mac\")\n    return button(os.upper(), on_click=lambda: set_os(\"linux\"))"),
+        ("import os", "return div([p(os.upper()) for os in [\"mac\"]])"),
+        ("import os", "return div([p(x) for x in sorted([\"mac\"], key=lambda os: os.upper())])"),
+        ("import os", "n, set_n = state(\"\")\n    def go():\n        os = \"mac\"\n        set_n(os.upper())\n    return button(n, on_click=go)"),
+    ] {
+        compile(&app(top, body)).unwrap_or_else(|err| panic!("{top}: {body}: {err}"));
+    }
+}

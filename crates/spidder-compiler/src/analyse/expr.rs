@@ -261,6 +261,7 @@ impl<'a> Analyser<'a> {
                     None if self.partial.iter().any(|(name, _)| *name == id) => {
                         Err(CompileError::new(ErrorKind::SetOnSomePaths { name: id }, offset))
                     }
+                    None if self.import_error(expr).is_some() => Err(self.import_error(expr).expect("checked")),
                     None => {
                         let suggestion = crate::error::closest(&id, self.names_in_scope());
                         Err(CompileError::new(ErrorKind::UnknownName { name: id, place: self.place() }, offset).suggest(suggestion))
@@ -588,6 +589,10 @@ impl<'a> Analyser<'a> {
                         ErrorKind::LibraryModuleCall { module, name: method.to_string() },
                         offset,
                     ));
+                }
+                // `pd.read_csv(url)`, after `import pandas as pd`: not in the browser.
+                if let Some(err) = self.import_error(&call.func) {
+                    return Err(err);
                 }
                 // `day.strftime("%d %b")`, `day.replace(day=1)`: a method of a library record.
                 // `.replace()` is a str's with two or three positional arguments, a date's otherwise.

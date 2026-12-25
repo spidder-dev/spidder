@@ -146,6 +146,8 @@ struct FirstPass<'s> {
     first: Vec<usize>,
     shared: Vec<Signal>,
     unresolved: Vec<(String, String)>,
+    /// Packages imported whole: (the name this file reaches it by, the module).
+    packages: Vec<(String, String)>,
 }
 
 /// Every signature, constant and import of a parsed file: what each body is
@@ -282,6 +284,18 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
     // Constants, shared state and helper signatures, top to bottom: as in
     // Python, a constant or a default can only use what is defined above it.
     // Shared state defines two names, its value and its setter.
+    // Names imported from a file that was not given to us, or from a package:
+    // using one is an error that says where it should run.
+    let unresolved: Vec<(String, String)> = import_lines(source)?
+        .into_iter()
+        .filter(|line| line.module != "spidder" && line.module != "spidder.testing" && !is_library_module(&line.module))
+        .flat_map(|line| {
+            line.names.into_iter().map(move |name| (name.local, line.module.clone()))
+        })
+        .filter(|(local, _)| !imported.iter().any(|import| &import.local == local))
+        .collect();
+    let packages = package_imports(source)?;
+
     let later: Vec<String> = tops.iter().flat_map(|top| top.names()).map(str::to_string).collect();
     let waiting = if tests { testing::waiting_helpers(&tops, &testing) } else { Vec::new() };
     // `global COUNT` in a helper: a constant of this file, which it sets.
@@ -324,6 +338,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
             class: None,
         };
         let mut analyser = Analyser::new(&signatures);
+        analyser.unresolved = &unresolved;
+        analyser.packages = &packages;
         analyser.library = &library;
         analyser.constants = &constants;
         analyser.modules = &modules;
@@ -432,17 +448,6 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         })
         .collect();
 
-    // Names imported from a file that was not given to us: calling one as a
-    // component is an error that says where it should come from.
-    let unresolved: Vec<(String, String)> = import_lines(source)?
-        .into_iter()
-        .filter(|line| line.module != "spidder" && line.module != "spidder.testing" && !is_library_module(&line.module))
-        .flat_map(|line| {
-            line.names.into_iter().map(move |name| (name.local, line.module.clone()))
-        })
-        .filter(|(local, _)| !imported.iter().any(|import| &import.local == local))
-        .collect();
-
     Ok(FirstPass {
         imported,
         functions,
@@ -461,6 +466,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         first,
         shared,
         unresolved,
+        packages,
     })
 }
 
@@ -521,11 +527,13 @@ impl FirstPass<'_> {
             first,
             shared,
             unresolved,
+            packages,
         } = self;
         let mut errors = Vec::new();
         let analyser = || {
             let mut analyser = Analyser::new(&signatures);
             analyser.unresolved = &unresolved;
+            analyser.packages = &packages;
             analyser.library = &library;
             analyser.constants = &constants;
             analyser.modules = &modules;
@@ -705,6 +713,9 @@ struct Analyser<'a> {
     /// Names imported from modules that were not compiled with this file:
     /// (local name, module).
     unresolved: &'a [(String, String)],
+    /// Packages imported whole, as `import pandas as pd`, which can't run in
+    /// the browser: (the name this file reaches it by, the module).
+    packages: &'a [(String, String)],
     /// Functions imported from Python's standard library: (local name,
     /// index in `LIBRARY`).
     library: &'a [(String, usize)],
@@ -790,6 +801,7 @@ impl<'a> Analyser<'a> {
             signals: Vec::new(),
             locals: Vec::new(),
             unresolved: &[],
+            packages: &[],
             library: &[],
             constants: &[],
             modules: &[],

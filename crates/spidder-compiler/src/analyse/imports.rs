@@ -69,6 +69,31 @@ pub fn whole_module_imports(source: &str) -> Result<Vec<(String, u32)>, CompileE
     Ok(modules)
 }
 
+/// Every top-level `import pandas as pd` of a module that is neither
+/// spidder's nor one it compiles: (the name this file reaches it by, the
+/// module). `import os.path` is reached as `os`. Importing one is allowed,
+/// for a type hint; using it as a value is an error.
+pub(super) fn package_imports(source: &str) -> Result<Vec<(String, String)>, CompileError> {
+    let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
+        CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
+    })?;
+    let mut packages = Vec::new();
+    for stmt in parsed.suite() {
+        let Stmt::Import(import) = stmt else { continue };
+        for alias in &import.names {
+            let module = alias.name.as_str();
+            if is_library_module(module) || module == "spidder" || module.starts_with("spidder.") {
+                continue;
+            }
+            packages.push(match &alias.asname {
+                Some(name) => (name.to_string(), module.to_string()),
+                None => (module.split('.').next().unwrap_or(module).to_string(), module.to_string()),
+            });
+        }
+    }
+    Ok(packages)
+}
+
 /// Where `source` imports `spidder.server`, which runs on the server, if it
 /// does: `from spidder.server import x`, `from spidder import server` or
 /// `import spidder.server`.

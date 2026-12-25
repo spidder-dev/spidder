@@ -163,9 +163,50 @@ impl<'a> Analyser<'a> {
         Some(CompileError::new(ErrorKind::RequestInHandler { name: name.to_string(), fix }, call.range().start()))
     }
 
+    /// The error for using what an import gave, if `expr` starts with a name
+    /// from a package or a file that isn't there: `pd` in
+    /// `pd.read_csv(url).head()`. A prop, a variable or a function of that
+    /// name hides the import, as in Python.
+    pub(super) fn import_error(&self, expr: &PyExpr) -> Option<CompileError> {
+        let mut first = expr;
+        let name = loop {
+            // `urllib.parse.quote(text)`, beside `import urllib.request`.
+            if self.module_of(first).is_some() {
+                return None;
+            }
+            first = match first {
+                PyExpr::Attribute(attribute) => attribute.value.as_ref(),
+                PyExpr::Call(call) => call.func.as_ref(),
+                PyExpr::Subscript(subscript) => subscript.value.as_ref(),
+                PyExpr::Name(name) => break name.id.as_str(),
+                _ => return None,
+            };
+        };
+        let hidden = self.local(name).is_some()
+            || self.current.is_some_and(|current| current.param(name).is_some())
+            || self.signals.iter().any(|signal| signal.name == name || signal.setter == name)
+            || self.version_of(name).is_some()
+            || self.own_fn(name).is_some()
+            || self.is_function(name)
+            || self.signature(name).is_some();
+        if hidden {
+            return None;
+        }
+        let find = |names: &[(String, String)]| names.iter().find(|(local, _)| local == name).map(|(_, module)| module.clone());
+        let kind = if let Some(module) = find(self.packages) {
+            ErrorKind::PackageInBrowser { module }
+        } else {
+            ErrorKind::UnresolvedImport { name: name.to_string(), module: find(self.unresolved)? }
+        };
+        Some(CompileError::new(kind, first.range().start()))
+    }
+
     /// The error for a call that is neither an element nor a builtin.
     pub(super) fn call_error(&self, call: &ast::ExprCall) -> CompileError {
         let offset = call.range().start();
+        if let Some(err) = self.import_error(&call.func) {
+            return err;
+        }
         match call.func.as_ref() {
             // `str(cell(row))`: what a builder builds goes in the view, not in a value.
             PyExpr::Name(name) if self.builder_prop(name.id.as_str()).is_some() => {

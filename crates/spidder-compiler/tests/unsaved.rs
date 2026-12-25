@@ -96,7 +96,7 @@ fn a_file_that_was_never_saved_can_be_imported() {
         .replace("f\"{count}\"", "f\"{count} of {total([1, 2])}\"");
     unsaved.set(&dir.join("app.py"), edited);
     // Without extra.py, `total` comes from nowhere.
-    assert_eq!(codes(&check(&dir, &unsaved)), ["unsupported-call"]);
+    assert_eq!(codes(&check(&dir, &unsaved)), ["unresolved-import"]);
 
     unsaved.set(&dir.join("extra.py"), "def total(items: list) -> int:\n    return len(items)\n".to_string());
     assert!(!dir.join("extra.py").exists());

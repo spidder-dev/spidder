@@ -536,11 +536,18 @@ pub enum ErrorKind {
     // --- Components and props ---------------------------------------------
 
     #[error(
-        "`{name}` is imported from `{module}`, but no `{module}` file was compiled with \
-         this one. Compile the file that imports it with `spidderc`, which reads the \
-         files it imports"
+        "`{name}` is imported from `{module}`, but no `{module}` file was compiled with this \
+         one. If it's a file of yours, compile the app's main file, which reads the files it \
+         imports. If it's a Python package, it can't run in the browser: use it on your server, \
+         and get the data here with `fetch()`"
     )]
     UnresolvedImport { name: String, module: String },
+
+    #[error(
+        "`{module}` can't run here, since this file is compiled for the browser: use it on your \
+         server, and get the data here with `fetch()`"
+    )]
+    PackageInBrowser { module: String },
 
     #[error("`{name}` from `{module}` is not supported yet. From `{module}`, spidder compiles {supported}")]
     UnsupportedLibraryName { module: String, name: String, supported: String },
