@@ -609,6 +609,33 @@ fn js_decorator(decorators: &[ast::Decorator]) -> Option<&ast::ExprCall> {
     })
 }
 
+/// Objects every page has, which `@js` might be given in place of a module.
+const BROWSER_OBJECTS: &[&str] = &[
+    "window", "document", "navigator", "localStorage", "sessionStorage", "location", "history",
+    "console", "screen", "crypto", "performance", "indexedDB", "Notification", "Intl", "Math",
+    "JSON", "Date",
+];
+
+/// What to write for `@js(module, name=export)` when `module` is one of the
+/// browser's objects: a file of its own with a function that calls it, and
+/// the `@js` that names that file.
+fn browser_object_fix(module: &str, export: &str, func: &ast::StmtFunctionDef) -> String {
+    let file = if module.ends_with("Storage") {
+        "storage.js"
+    } else if module.contains("clipboard") {
+        "clipboard.js"
+    } else {
+        "browser.js"
+    };
+    let params = func.parameters.posonlyargs.iter().chain(&func.parameters.args).chain(&func.parameters.kwonlyargs);
+    let params = params.map(|param| param.parameter.name.to_string()).collect::<Vec<_>>().join(", ");
+    format!(
+        "write the function in a file beside this one, {file}, as \
+         `export function {export}({params}) {{ return {module}.{export}({params}); }}`, \
+         and name that file: `@js(\"./{file}\", name=\"{export}\")`"
+    )
+}
+
 /// `@js("./chart.js")` or `@js(url, name="drawChart")` over a function
 /// whose body is only a docstring or `...`: the JavaScript does the work.
 fn js_function(func: &ast::StmtFunctionDef) -> Result<Top<'_>, CompileError> {
@@ -631,6 +658,14 @@ fn js_function(func: &ast::StmtFunctionDef) -> Result<Top<'_>, CompileError> {
     }
     let local = module.starts_with("./") || module.starts_with("../");
     let url = module.starts_with("https://") || module.starts_with("http://");
+    if module.starts_with("data:") {
+        return bad("takes a JavaScript file beside this one, `@js(\"./hello.js\")`, or an `https://` URL, not a `data:` URL: put the code in a file");
+    }
+    // `@js("localStorage", name="getItem")`: an object every page has.
+    if !local && !url && BROWSER_OBJECTS.contains(&module.split('.').next().unwrap_or_default()) {
+        let fix = browser_object_fix(&module, &export, func);
+        return Err(CompileError::new(ErrorKind::JsBrowserObject { module, fix }, at));
+    }
     if !local && !url {
         return Err(CompileError::new(ErrorKind::JsPackage { module }, at));
     }
