@@ -188,10 +188,17 @@ pub enum ErrorKind {
     UnknownName { name: String, place: &'static str },
 
     #[error(
-        "`{name}` is a function: call it here (`{name}(...)`). Only lambdas \
-         can be passed as values"
+        "`{name}` is a function: call it here (`{name}(...)`). To hand it on, \
+         pass a lambda, or keep it in a dict, `{{\"format\": {name}}}`, and call \
+         that: `column[\"format\"](value)`"
     )]
     HelperAsValue { name: String },
+
+    #[error(
+        "a function kept in a dict takes its values in order: `column[\"format\"](value)`, \
+         without names (`digits=2`), `*` or `**`"
+    )]
+    HeldCallArguments,
 
     #[error("a helper function cannot contain {found}")]
     HelperStatement { found: &'static str },
@@ -355,6 +362,19 @@ pub enum ErrorKind {
          function it gives: `create({{\"text\": text}})`"
     )]
     SendArguments { name: String },
+
+    #[error(
+        "`download()` gives three or four values to unpack: the function that saves the \
+         file, whether it is saving, the error, and optionally the saved file's name: \
+         `save, saving, error = download(url)`"
+    )]
+    DownloadBinding,
+
+    #[error(
+        "`download()` takes one URL, e.g. `download(\"/api/sales.csv\")`; the file is called \
+         what the server says, or what `name=` does"
+    )]
+    DownloadArguments,
 
     #[error("`{function}()` does not take `{name}=`; it takes {takes}")]
     RequestKeyword { function: String, name: String, takes: &'static str },
@@ -886,6 +906,13 @@ pub enum ErrorKind {
          `*_test.py`) and run it with `spidder test`"
     )]
     TestingOutsideTestFile,
+
+    #[error(
+        "`spidder.server` runs on your server, and this file is compiled for the \
+         browser: import it in the server's own file, and get the data here with \
+         `fetch()`"
+    )]
+    ServerInBrowser,
 
     #[error("`spidder.testing` has no `{name}`. It has: {supported}")]
     UnknownTestingName { name: String, supported: String },

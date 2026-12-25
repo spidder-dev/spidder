@@ -508,6 +508,7 @@ up with, `PEOPLE = sorted([...])`. `if __name__ == "__main__":` and
 | Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
 | Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted divmod pow chr ord hex oct bin repr format dict print hash`; `sorted(xs, key=len, reverse=True)`, `max(words, key=len, default="")`, `round(x, ndigits=2)`, `pow(b, e, mod)`, `dict(pairs, extra=1)`; `print(...)` writes to the browser's console. A builtin added since an app could define its own function by that name (`hex`, `format`, `print`, ...) gives way to the app's |
 | Functions as arguments | `map(str, xs)`, `map(str.upper, words)`, `filter(lambda x: x > 0, xs)`, `filter(None, xs)`, with a lambda, a builtin, a `str` method, a helper or a `@js` function; they give lists |
+| Functions in dicts | `{"key": "total", "format": money}`: a helper by its name, or a lambda, called as `column["format"](value)` with its values in order; one a component makes can read its state, and what it shows follows |
 | Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list tuple set dict` and your own classes; `issubclass(Square, Shape)`, `type(x).__name__`, `type(a) == type(b)`, `getattr(obj, "name", default)`, `hasattr(obj, "name")` |
 | Tuples | `(x, y)`, `(item,)`, `return low, high`, `tuple(xs)`; they print, compare and join as Python's do, `enumerate`, `zip` and `.items()` give them, and they cannot change |
 | Sets | `{1, 2}`, `set()`, `set(xs)`, `{t for t in tags}`, `in`, `len`, `| & - ^`, `<=` and `<` as subset, `union intersection difference symmetric_difference issubset issuperset isdisjoint`; a helper's own set can `add discard remove update clear`. `1` and `True`, or two equal tuples, are one item, and a list cannot be one. A set keeps the order items were added in, where Python's order is its own |
@@ -1385,6 +1386,29 @@ A value goes back only while it still holds what `optimistic=` gave it: a
 change made since, such as a reload's answer, is kept. Show `like_error`, so
 a like that did not stick says why.
 
+### Saving a file from the server
+
+`download` gives you a function that asks for a file and saves it:
+
+```python
+save, saving, save_error = download("/api/sales.csv", headers={"Authorization": f"Bearer {token}"})
+
+button("Download", on_click=save, disabled=saving)
+```
+
+It works as `post` does: `saving` is True while the file comes, `save.cancel()`
+stops it, and the URL is read when `save` is called. When the server answers
+with an error, nothing is saved and `save_error` says why. The file is called
+what the server's `Content-Disposition` says, or the end of the URL;
+`name="sales.csv"` names it yourself. An optional fourth name holds the name
+it was saved by, which `then=` receives too.
+
+For a file anyone may have, a link is enough:
+`a("Download", href="/sales.csv", download=True)`. A link can't send headers,
+such as a sign-in token's, and saves an error page as if it were the file.
+`download` holds the file in memory until it is saved, so for one of
+hundreds of megabytes use a link.
+
 ### Uploading files
 
 A file input's `on_change` receives the picked files, as a list of dicts
@@ -1462,6 +1486,68 @@ a forwarded address, such as a Codespace or a tunnel, it says so and names
 the fix: `spidder dev --allow-host abc-8000.app.github.dev`. What spidder
 protects against, and what stays your app's job, is in
 [SECURITY.md](SECURITY.md).
+
+### A table's rows, from your server
+
+A table with many rows is quicker when the browser asks for one page at a
+time. `table_route` adds a route that answers for that page, from a pandas
+DataFrame or a list of dicts, to a FastAPI app. It runs on your server, in
+ordinary Python:
+
+```python
+import pandas as pd
+from fastapi import FastAPI
+from spidder.server import table_route
+
+app = FastAPI()
+df = pd.read_csv("sales.csv", parse_dates=["date"])
+
+table_route(app, "/api/sales", df, columns=["order", "date", "customer", "total"])
+```
+
+`/api/sales?page=2&size=50&sort=total&dir=desc&search=ada` answers with
+
+```json
+{"rows": [{"order": 7, "date": "2026-12-24", "customer": "Ada", "total": 97.02}],
+ "total": 12000, "page": 2, "size": 50, "download": 100000,
+ "columns": [{"key": "order", "label": "Order", "type": "number"}, ...]}
+```
+
+- **Only the columns you list** are sent, sorted, searched or filtered. The
+  rest stay on the server. `columns="all"` sends every one, for a prototype
+  only: a column added to the data later is then public too.
+- `search` looks in the text columns, whatever the case. It doesn't look in
+  number columns.
+- `filters` is JSON by column: `{"status": ["Open", null]}` for any of these,
+  where `null` is a missing value, and `{"total": {"min": 10, "max": 50}}`
+  for numbers and dates. A date with no time is the whole of that day.
+- `format=csv` downloads every matching row as `sales.csv`, not just a page:
+  the first 100,000 at most, or `table_route(..., download=5000)`, or none
+  with `download=0`. Text that a spreadsheet would run as a formula, such as
+  `=HYPERLINK(...)`, gets a `'` in front.
+- **Anyone who can open the address gets the data.** Pass your login check as
+  for any other route: `table_route(..., dependencies=[Depends(signed_in)])`.
+- `df` is read once, when the app starts. Pass a function for data that
+  changes, or that differs for each user: it is called for each request, and
+  can take what a FastAPI dependency can, such as `user = Depends(signed_in)`.
+  It must return its rows in the same order every time, so a database query
+  needs an `ORDER BY`: otherwise a row can be on two pages, or on none.
+
+With another web framework, or in a route of your own, call `table_page`, and
+`table_csv` for the download. A request they can't answer raises `TableError`,
+whose text says why:
+
+```python
+from fastapi import HTTPException, Request
+from spidder.server import TableError, table_page
+
+@app.get("/api/sales")
+def sales(request: Request):
+    try:
+        return table_page(df, request.query_params, columns=["order", "total"])
+    except TableError as error:
+        raise HTTPException(422, str(error))
+```
 
 ## The component library
 
@@ -2170,6 +2256,8 @@ def test_adds_a_todo():
 - **Loading states:** `delay=0.2` answers after 0.2 seconds, so a test can
   see the page while it waits, then `find` what the answer brings, or
   `wait(0.2)` for it.
+- **Files:** `download` is answered too, and a test saves nothing to the
+  disk; `requests` shows that the app asked.
 - **Nothing goes out:** a fetch that no mock answers fails the test, with the
   `mock_fetch(...)` line to add. Uploads with `progress` are answered too.
 
@@ -2599,12 +2687,12 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 642 Rust tests
+cargo test                                        # 658 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1903 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1903 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 1959 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1959 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 874 answers checked against CPython
-node tests/helpers.mjs                            # 335 helper calls checked against CPython, both runtimes
+node tests/helpers.mjs                            # 341 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
 node tests/stdlib.mjs                             # 1068 standard-library calls (math to re) checked against CPython, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them

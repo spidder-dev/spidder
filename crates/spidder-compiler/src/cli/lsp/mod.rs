@@ -419,7 +419,12 @@ fn diagnostic(problem: &Problem, lines: &[&str], encoding: Encoding) -> Value {
 
 /// Whether `source` imports spidder, as the VS Code extension decides it:
 /// `from spidder import ...`, `from spidder.ui import ...`, `import spidder`.
+/// Importing `spidder.server` doesn't count: that's the server's own file.
 fn imports_spidder(source: &str) -> bool {
+    let of_server = |rest: &str| {
+        rest.strip_prefix(".server")
+            .is_some_and(|rest| !rest.starts_with(|next: char| next.is_alphanumeric() || next == '_'))
+    };
     source.lines().any(|line| {
         let line = line.trim_start_matches([' ', '\t']);
         let after = |keyword: &str| {
@@ -429,10 +434,10 @@ fn imports_spidder(source: &str) -> bool {
         };
         if let Some(name) = after("from") {
             let rest = name.strip_prefix("spidder_ui").or_else(|| name.strip_prefix("spidder"));
-            return rest.is_some_and(|rest| rest.starts_with([' ', '\t', '.']));
+            return rest.is_some_and(|rest| rest.starts_with([' ', '\t', '.']) && !of_server(rest));
         }
         after("import").and_then(|name| name.strip_prefix("spidder")).is_some_and(|rest| {
-            !rest.starts_with(|next: char| next.is_alphanumeric() || next == '_')
+            !of_server(rest) && !rest.starts_with(|next: char| next.is_alphanumeric() || next == '_')
         })
     })
 }
@@ -450,10 +455,21 @@ mod tests {
             "import spidder",
             "import spidder.testing",
             "x = 1\nimport spidder, os",
+            "from spidder.server import table_page\nfrom spidder import component",
+            "from spidder.servers import x",
         ] {
             assert!(imports_spidder(source), "{source}");
         }
-        for source in ["from spiddery import x", "import spidder_ui", "# from spidder import x", "fromspidder import x", "import os"] {
+        for source in [
+            "from spiddery import x",
+            "import spidder_ui",
+            "# from spidder import x",
+            "fromspidder import x",
+            "import os",
+            "from spidder.server import table_page",
+            "import spidder.server",
+            "import spidder.server as server",
+        ] {
             assert!(!imports_spidder(source), "{source}");
         }
     }

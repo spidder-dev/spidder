@@ -4,6 +4,56 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **A dict can hold a function, and you can call it from there** (#299).
+  `COLUMNS = [{"key": "total", "format": money}]`, then
+  `column["format"](row["total"])`, where `money` is a helper of yours or
+  one you import, or a lambda, `lambda value: f"{value}%"`. A lambda a
+  component makes can read its state, and what it shows follows. Before,
+  both were compile errors. Apps that don't use it ship nothing for it.
+
+- **`spidder.server`, with `table_page`** (#301): one page of a pandas
+  DataFrame or a list of dicts, sorted, searched and filtered as the address
+  asks, to answer a table's request with. It sends only the columns you
+  list. It runs on your server, with any web framework:
+
+      @app.get("/api/sales")
+      def sales(request: Request):
+          return table_page(df, request.query_params, columns=["order", "total"])
+
+- **`table_route`, the same in one line for FastAPI** (#305). It checks the
+  columns as the app starts, answers a request it can't serve with a 422
+  that says why, and takes your login check:
+
+      table_route(app, "/api/sales", df, columns=["order", "total"], dependencies=[Depends(signed_in)])
+
+- **A table's rows as a CSV file** (#308): `?format=csv` on a
+  `table_route`, or `table_csv` in a route of your own. It has every row
+  that matches the search and filters, in the order asked, up to 100,000.
+  It opens in Excel with accents right, and text someone typed can't run as
+  a formula.
+
+- **`download()` saves a file from the server** (#317), with the headers a
+  link can't send, such as a sign-in token's:
+
+      save, saving, error = download("/api/sales.csv", headers={"Authorization": f"Bearer {token}"})
+      button("Download", on_click=save, disabled=saving)
+
+  It works as `post` does. An error saves nothing and says why. The file is
+  called what the server says, or the end of the URL, or `name=`. An app
+  that doesn't use it doesn't ship it, and an app's own `download()` stays
+  its own.
+
+### Changed
+
+- **Importing `spidder.server` in a component's file is an error** (#303)
+  that says where it belongs: it runs on your server, and a component gets
+  the data with `fetch()`. `spidder lsp` leaves your server's own files
+  alone.
+
 ## 0.22.2
 
 spidder.ui's dark look, and `ThemeToggle()`. spidder now needs spidder-ui

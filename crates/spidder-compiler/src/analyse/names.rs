@@ -846,6 +846,8 @@ pub(super) fn call_kind(function: &str) -> Kind {
         // Every itertools function gives a list here.
         name if name.starts_with("pyIt") => Kind::List,
         "pyFtReduce" => Kind::Unknown,
+        // Whatever the function a dict holds gives.
+        "pyCall" => Kind::Unknown,
         // A list, a tuple, or one of the data's own values.
         "pyStatMultimode" | "pyStatQuantiles" => Kind::List,
         "pyStatLinearRegression" => Kind::Tuple,
@@ -893,8 +895,9 @@ pub(super) const DICT_ATTRIBUTES: &[&str] = &[
 ];
 
 /// Functions that declare a request to send: (Python name, HTTP method).
+/// `download` asks for a file, and saves what comes.
 pub(super) const SENDERS: &[(&str, &str)] =
-    &[("post", "POST"), ("put", "PUT"), ("patch", "PATCH"), ("delete", "DELETE")];
+    &[("post", "POST"), ("put", "PUT"), ("patch", "PATCH"), ("delete", "DELETE"), ("download", "GET")];
 
 /// The call, if `value` calls the plain name `name`.
 pub(super) fn call_to<'e>(value: &'e PyExpr, name: &str) -> Option<&'e ast::ExprCall> {

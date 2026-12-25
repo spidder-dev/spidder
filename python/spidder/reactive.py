@@ -264,6 +264,36 @@ patch = _sender("patch")
 delete = _sender("delete")
 
 
+def download(
+    url: str,
+    name: Optional[str] = None,
+    then: Optional[Callable[..., Any]] = None,
+    headers: Optional[dict] = None,
+    credentials: Optional[str] = None,
+    retries: int = 0,
+) -> tuple[Sending, bool, Optional[str]]:
+    """Declare a file to save from the server, and unpack what follows it::
+
+        save, saving, error = download("/api/sales.csv")
+        button("Download", on_click=save, disabled=saving)
+
+    The first name is a function: calling it asks for the file and saves it.
+    ``saving`` is True meanwhile, further calls are ignored, and
+    ``save.cancel()`` stops it. When the server answers with an error,
+    nothing is saved, and ``error`` says why.
+
+    The file is called ``name``, or what the server's ``Content-Disposition``
+    calls it, or the end of the URL. An optional fourth name holds what it
+    was, and ``then`` receives it.
+
+    A plain link, ``a("Download", href="/sales.csv", download=True)``, is
+    enough for a file anyone may have. This one sends ``headers``, such as a
+    sign-in token's, which a link can't, and ``credentials`` and ``retries``
+    as ``fetch`` does. The file is held in memory until it is saved.
+    """
+    raise _declaration_only("download")
+
+
 def preview(file: Optional[dict]) -> Optional[str]:
     """An address the page can show a picked file from, before it is sent::
 

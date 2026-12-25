@@ -46,9 +46,18 @@
     // Every test in test_widgets.py passes, in a page of its own.
     const widgets = await import(dir + "test_widgets.js");
     const names = Object.keys(widgets).filter((name) => name.startsWith("test_"));
-    check(names.length === 34, `test_widgets.py has its 34 tests (${names.length})`);
+    check(names.length === 36, `test_widgets.py has its 36 tests (${names.length})`);
     for (const name of names) {
       const result = await runInFrame("test_widgets", name);
+      check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
+    }
+
+    // And every test in test_files.py, which saves files.
+    const files = await import(dir + "test_files.js");
+    const saving = Object.keys(files).filter((name) => name.startsWith("test_"));
+    check(saving.length === 3, `test_files.py has its 3 tests (${saving.length})`);
+    for (const name of saving) {
+      const result = await runInFrame("test_files", name);
       check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
     }
 
