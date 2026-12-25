@@ -365,7 +365,16 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 (None, vec![Signature { name: name.clone(), params, returns: None, single: false, defines: Defines::Record, class: Some(info) }])
             }
             Top::Js { func, .. } => {
-                let params = helper_params(func, &analyser).map_err(above)?;
+                let mut params = helper_params(func, &analyser).map_err(above)?;
+                // `report: Callable[[int], None]` takes a handler, as an event does.
+                let hints = func.parameters.posonlyargs.iter().chain(&func.parameters.args).chain(&func.parameters.kwonlyargs);
+                for hinted in hints {
+                    let Some(hint) = hinted.parameter.annotation.as_deref().filter(|hint| signature::is_callable(hint)) else { continue };
+                    if let Some(param) = params.iter_mut().find(|param| param.name == hinted.parameter.name.as_str()) {
+                        param.role = PropRole::Callback;
+                        param.arity = signature::callable_arity(hint);
+                    }
+                }
                 let name = func.name.to_string();
                 // `-> list` says what it returns, so `+` and `if` on its
                 // result follow Python without asking at run time.

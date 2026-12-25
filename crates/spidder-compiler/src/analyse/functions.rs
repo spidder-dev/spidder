@@ -41,7 +41,22 @@ impl<'a> Analyser<'a> {
     /// helper's. Every parameter gets a value: a default written in Python
     /// is passed, since the JavaScript function cannot see it.
     pub(super) fn js_args(&self, call: &ast::ExprCall, function: &Signature) -> Result<Vec<Expr>, CompileError> {
-        let mut given = self.helper_args(call, function)?.into_iter();
+        let value = |param: Option<&Param>, arg: &PyExpr| match param {
+            Some(param) if param.role == PropRole::Callback => self.js_callback(param, arg),
+            // A handler given where no `Callable` hint says one goes. A def
+            // that only works out a value is passed as the value it is.
+            Some(param)
+                if matches!(arg, PyExpr::Lambda(_))
+                    || matches!(arg, PyExpr::Name(name) if self.own_fn(name.id.as_str()).is_some_and(|own| own.changes)) =>
+            {
+                Err(CompileError::new(
+                    ErrorKind::JsCallbackHint { function: function.name.clone(), param: param.name.clone() },
+                    arg.range().start(),
+                ))
+            }
+            _ => self.expr(arg),
+        };
+        let mut given = self.bind_args_by(call, &function.name, &function.params, value)?.into_iter();
         Ok(function
             .params
             .iter()
@@ -73,12 +88,52 @@ impl<'a> Analyser<'a> {
         self.bind_args(call, &helper.name, &helper.params)
     }
 
+    /// `arg`, given to a JavaScript function's `Callable` parameter: a lambda
+    /// or a `def` of the component's runs as an event handler does; anything
+    /// else, a setter among them, is the value it is.
+    fn js_callback(&self, param: &Param, arg: &PyExpr) -> Result<Expr, CompileError> {
+        let offset = arg.range().start();
+        let arity = |found: usize| match param.arity.filter(|expected| *expected != found) {
+            Some(expected) => Err(CompileError::new(ErrorKind::CallbackArity { name: param.name.clone(), expected, found }, offset)),
+            None => Ok(()),
+        };
+        match arg {
+            PyExpr::Lambda(lambda) => {
+                arity(lambda.parameters.as_ref().map_or(0, |params| params.len()))?;
+                let (params, action) = self.lambda(&param.name, lambda)?;
+                let at = lambda.body.range().start().to_u32();
+                Ok(Expr::Handler(Box::new(Callback::Lambda { params, action, at })))
+            }
+            PyExpr::Name(name) if self.own_fn(name.id.as_str()).is_some() => {
+                let own = self.own_fn(name.id.as_str()).expect("checked");
+                let (least, most) = own.takes();
+                if let Some(expected) = param.arity.filter(|expected| *expected < least || *expected > most) {
+                    return Err(CompileError::new(ErrorKind::CallbackArity { name: param.name.clone(), expected, found: least }, offset));
+                }
+                Ok(Expr::Handler(Box::new(Callback::Forward(own.name.clone()))))
+            }
+            _ => self.expr(arg),
+        }
+    }
+
     /// A call's arguments, in the order of `params`, the function's.
     pub(super) fn bind_args(
         &self,
         call: &ast::ExprCall,
         name: &str,
         params: &[Param],
+    ) -> Result<Vec<Option<Expr>>, CompileError> {
+        self.bind_args_by(call, name, params, |_, arg| self.expr(arg))
+    }
+
+    /// As `bind_args`, with `work_out` working out each argument, given the
+    /// parameter it fills (none for `*args` and `**kwargs`).
+    fn bind_args_by(
+        &self,
+        call: &ast::ExprCall,
+        name: &str,
+        params: &[Param],
+        work_out: impl Fn(Option<&Param>, &PyExpr) -> Result<Expr, CompileError>,
     ) -> Result<Vec<Option<Expr>>, CompileError> {
         let offset = call.range().start();
         let problem = |problem: String| {
@@ -109,12 +164,16 @@ impl<'a> Analyser<'a> {
             if matches!(arg, PyExpr::Starred(_)) {
                 return Err(problem("cannot take `*xs` before its named parameters are given: pass each argument".into()));
             }
-            args[index] = Some(self.expr(arg)?);
+            args[index] = Some(work_out(params.get(index), arg)?);
         }
         // Keywords no parameter is named for are `**kwargs`.
         let mut extra = Vec::new();
         for keyword in &call.arguments.keywords {
-            let value = self.expr(&keyword.value)?;
+            let filled = keyword
+                .arg
+                .as_ref()
+                .and_then(|name| params.iter().find(|param| param.name == name.as_str() && param.collects == Collects::One));
+            let value = work_out(filled, &keyword.value)?;
             let Some(name) = &keyword.arg else {
                 if keywords.is_none() {
                     return Err(problem("cannot take `**kwargs` here: pass each argument".into()));

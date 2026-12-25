@@ -98,6 +98,11 @@ pub enum Expr {
     /// parameters: `lambda total, x: total + x` for `reduce()`, or a helper
     /// or builtin named as a value, called with them.
     Function { params: Vec<String>, body: Box<Expr> },
+    /// A handler given to a JavaScript function's `Callable` parameter:
+    /// `watch_clicks(el, lambda n: set_clicks(clicks + n))`, or a `def` of the
+    /// component's by name. It runs later, as an event handler does, so it
+    /// reads what is current then and the value around it depends on none of it.
+    Handler(Box<crate::ir::Callback>),
     /// In a test, a call to `spidder.testing`: `render(...)`, `click(el)`,
     /// `screen.find(text="+")`, or a read such as `el.text`.
     Test(Box<TestCall>),
@@ -145,6 +150,8 @@ impl Expr {
     /// The expressions directly inside this one, to change in place.
     pub fn children_mut(&mut self) -> Vec<&mut Expr> {
         match self {
+            // A handler runs later, with what is current then.
+            Expr::Handler(_) => Vec::new(),
             Expr::Concat(parts)
             | Expr::ListConcat(parts)
             | Expr::List(parts)
@@ -215,6 +222,8 @@ impl Expr {
     /// The expressions directly inside this one, to read.
     pub fn children(&self) -> Vec<&Expr> {
         match self {
+            // A handler runs later, with what is current then: none of it is read here.
+            Expr::Handler(_) => Vec::new(),
             Expr::Concat(parts)
             | Expr::ListConcat(parts)
             | Expr::List(parts)
@@ -294,6 +303,9 @@ impl Expr {
 
     pub(super) fn collect_deps(&self, found: &mut Vec<String>) {
         match self {
+            // It runs later, as an event handler does: what it reads then is
+            // not what the value around it depends on.
+            Expr::Handler(_) => {}
             Expr::SignalRead(name) | Expr::PropRead(name) => {
                 if !found.iter().any(|existing| existing == name) {
                     found.push(name.clone());
