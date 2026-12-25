@@ -11,7 +11,7 @@
   const dir = release ? "../../dist/release/" : "../../dist/";
   const module = await import(dir + "url.js");
   const { mount } = release ? module : await import("../../dist/runtime.js");
-  const { App } = module;
+  const { App, OnePage } = module;
   const testPage = location.pathname + location.search;
 
   const lines = [];
@@ -30,7 +30,19 @@
     const app = document.getElementById("app");
     const $ = (selector) => app.querySelector(selector);
 
+    // An app with no Router, first: once there is one, links are its.
+    const leave = mount(OnePage, app);
+    const here = location.pathname;
+    click($(".red"));
+    await settle();
+    check(location.search === "?q=red" && $(".word").textContent === "red", `without a Router, a link to another query changes it in place (${location.search})`);
+    click($(".out"));
+    await settle();
+    check(location.pathname === here, `and one to another path is left to the browser, which loads it (${location.pathname})`);
+    leave();
+
     history.replaceState(null, "", "/search");
+    dispatchEvent(new PopStateEvent("popstate"));
     const unmount = mount(App, app);
     check($(".tags")?.textContent === "tag=red&tag=dark+blue", `urlencode(doseq=True), as Python gives it (${$(".tags")?.textContent})`);
 

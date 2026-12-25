@@ -22,6 +22,17 @@ def Search():
     )
 
 
+# One page, with no Router, that keeps a word in its address.
+@component
+def OnePage():
+    _, query = location()
+    return div(
+        p(query.get("q", ""), className="word"),
+        a("Red", href="?q=red", className="red"),
+        a("Log out", href="/logout", className="out"),
+    )
+
+
 @component
 def Person(name: str):
     return h1(name, className="name")

@@ -177,6 +177,15 @@ fn location_gives_two_live_values() {
 }
 
 #[test]
+fn a_path_named_underscore_is_not_used() {
+    let app = |names: &str| compile(&format!("@component\ndef Search():\n    {names} = location()\n    return p(query.get(\"q\", \"\"))\n"));
+    let js = app("_, query").expect("compiles");
+    assert!(js.contains("const _ = __rt.urlPath(false);") && js.contains("const query = __rt.urlQuery();"), "{js}");
+    let js = app("path, query").expect("compiles");
+    assert!(js.contains("const path = __rt.urlPath();"), "{js}");
+}
+
+#[test]
 fn location_must_be_unpacked() {
     for body in ["url = location()", "path, query = location(\"x\")", "a, b, c = location()"] {
         let source = format!("@component\ndef Nav():\n    {body}\n    return p(\"x\")\n");

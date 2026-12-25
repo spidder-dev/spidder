@@ -536,6 +536,9 @@ function isScriptUrl(url) {
  */
 let PATH = null;
 let QUERY = null;
+/** Whether the app shows pages by path: it has a `Router`, or a component
+ * that reads the path. */
+let PAGED = false;
 
 function urlSignals() {
   if (!PATH) {
@@ -553,8 +556,9 @@ function urlSignals() {
   return PATH;
 }
 
-/** `path, query = location()`: the first name. */
-export function urlPath() {
+/** `path, query = location()`: the first name, `used` unless it is `_`. */
+export function urlPath(used = true) {
+  if (used) PAGED = true;
   return urlSignals();
 }
 
@@ -673,7 +677,9 @@ function restoreScroll(hash, saved = true) {
  * without reloading it. Left alone, as a browser would treat them: links to
  * other sites or outside the app's folder, links opened in a new tab or
  * window (a modifier key, or `target`), downloads, links marked
- * `rel="external"`, and links to a `#section` of the page already shown.
+ * `rel="external"`, and links to a `#section` of the page already shown. In
+ * an app that doesn't show pages by path, so are links to another path: the
+ * server has the page.
  */
 function followLink(event) {
   if (event.defaultPrevented || event.button !== 0) return;
@@ -684,6 +690,7 @@ function followLink(event) {
   if (link.relList.contains("external")) return;
   const to = new URL(link.href);
   if (to.origin !== location.origin) return;
+  if (!PAGED && to.pathname !== location.pathname) return;
   if (to.pathname === location.pathname && to.search === location.search && to.hash) return;
   const folder = appBase();
   if (folder && to.pathname !== folder && !to.pathname.startsWith(folder + "/")) return;
@@ -820,6 +827,7 @@ export function lazy(url, build) {
 }
 
 export function router(routes, notFound, failed = null) {
+  PAGED = true;
   const table = routes.map(([pattern, build]) => [
     pattern.split("/").filter(Boolean).map((part) => (part.startsWith("<") ? { param: part.slice(1, -1) } : part)),
     build,
