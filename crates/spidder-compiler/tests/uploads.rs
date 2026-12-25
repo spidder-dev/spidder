@@ -212,6 +212,35 @@ def App():
 }
 
 #[test]
+fn a_component_callback_takes_the_cancel_too() {
+    // `Button("Cancel", on_click=upload.cancel)`, as an element's event takes
+    // it: the same as `lambda: upload.cancel()`.
+    let app = |on_click: &str| {
+        format!(
+            r#"from typing import Callable
+from spidder import component, post, button, div
+
+@component
+def Btn(label: str, on_click: Callable[[], None]):
+    return button(label, on_click=lambda: on_click())
+
+@component
+def App():
+    upload, uploading, error = post("/api/upload")
+    return div(Btn("Cancel", on_click={on_click}))
+"#
+        )
+    };
+    let named = compiles(&app("upload.cancel"));
+    assert!(named.contains("on_click: () => upload.cancel()"), "{named}");
+    assert_eq!(named, compiles(&app("lambda: upload.cancel()")));
+    // A callback that is given a value can't take it, as a lambda with no
+    // parameters can't.
+    let source = app("upload.cancel").replace("Callable[[], None]", "Callable[[str], None]").replace("lambda: on_click()", "lambda: on_click(label)");
+    assert!(error(&source).contains("callback `on_click` takes 1 argument(s), found 0"), "{}", error(&source));
+}
+
+#[test]
 fn drop_zones_ship_only_when_used() {
     let plain = release("plain-drop", PLAIN);
     for helper in ["dropZone", "dragEdge", "function dropped", "refuseDrop"] {
