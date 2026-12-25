@@ -21,7 +21,7 @@ impl<'a> Analyser<'a> {
         for keyword in &call.arguments.keywords {
             match keyword.arg.as_ref().map(|id| id.as_str()) {
                 Some("not_found") => {
-                    let page = self.route_page(&keyword.value)?;
+                    let page = self.route_page(&keyword.value, Page::NotFound)?;
                     if let Some(param) = page.params.iter().find(|param| param.default.is_none()) {
                         return Err(CompileError::new(
                             ErrorKind::NotFoundProps { page: page.name.clone(), name: param.name.clone() },
@@ -31,14 +31,21 @@ impl<'a> Analyser<'a> {
                     not_found = Some(page.name.clone());
                 }
                 Some("error") => {
-                    let page = self.route_page(&keyword.value)?;
+                    let page = self.route_page(&keyword.value, Page::Error)?;
                     let at = keyword.value.range().start();
                     // It is given the error's text as `message`, and nothing else.
                     if let Some(param) =
                         page.params.iter().find(|param| param.default.is_none() && param.name != "message")
                     {
+                        // Without a `message` of its own, the parameter is most
+                        // likely it under another name: a default would hide the error.
+                        let fix = if page.param("message").is_none() {
+                            format!("Name it `message`, so the page sees the error: `def {}(message: str)`", page.name)
+                        } else {
+                            format!("Give `{}` a default", param.name)
+                        };
                         return Err(CompileError::new(
-                            ErrorKind::ErrorPageProps { page: page.name.clone(), name: param.name.clone() },
+                            ErrorKind::ErrorPageProps { page: page.name.clone(), name: param.name.clone(), fix },
                             at,
                         ));
                     }
@@ -72,7 +79,7 @@ impl<'a> Analyser<'a> {
             let pattern = literal.value.to_str().to_string();
             let segments = segments(&pattern)
                 .map_err(|kind| CompileError::new(kind, key.range().start()))?;
-            let page = self.route_page(&item.value)?;
+            let page = self.route_page(&item.value, Page::Path)?;
             let route = Route { pattern, segments, page: page.name.clone() };
             self.check_route_props(&route, page, item.value.range().start())?;
 
@@ -98,8 +105,9 @@ impl<'a> Analyser<'a> {
         })
     }
 
-    /// A page in the table: the name of a component this file can call.
-    fn route_page(&self, value: &PyExpr) -> Result<&'a Signature, CompileError> {
+    /// A page in the table, or the `not_found` or `error` page: the name of a
+    /// component this file can call.
+    fn route_page(&self, value: &PyExpr, page: Page) -> Result<&'a Signature, CompileError> {
         let offset = value.range().start();
         match value {
             PyExpr::Name(name) => self.signature(name.id.as_str()).ok_or_else(|| {
@@ -107,9 +115,14 @@ impl<'a> Analyser<'a> {
             }),
             // `Home()` builds a page; the table wants the component itself.
             PyExpr::Call(call) => match call.func.as_ref() {
-                PyExpr::Name(name) if self.signature(name.id.as_str()).is_some() => Err(
-                    CompileError::new(ErrorKind::RoutePageCalled { name: name.id.to_string() }, offset),
-                ),
+                PyExpr::Name(name) if self.signature(name.id.as_str()).is_some() => {
+                    let when = match page {
+                        Page::Path => "when its path is visited, and gives it the path's params as props",
+                        Page::NotFound => "when no path matches, and gives it no props",
+                        Page::Error => "when a page raises an error, and gives it the error's text as `message`",
+                    };
+                    Err(CompileError::new(ErrorKind::RoutePageCalled { name: name.id.to_string(), when }, offset))
+                }
                 _ => Err(CompileError::new(ErrorKind::RoutePage { found: "a call".into() }, offset)),
             },
             _ => Err(CompileError::new(ErrorKind::RoutePage { found: "a value".into() }, offset)),
@@ -158,6 +171,17 @@ impl<'a> Analyser<'a> {
         }
         Ok(())
     }
+}
+
+/// Which of the router's pages a component is given as.
+#[derive(Clone, Copy)]
+enum Page {
+    /// A path's, in the table.
+    Path,
+    /// `not_found=`.
+    NotFound,
+    /// `error=`.
+    Error,
 }
 
 /// Split `/users/<id>` into its segments. A trailing slash is ignored, as

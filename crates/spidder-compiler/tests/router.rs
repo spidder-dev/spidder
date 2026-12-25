@@ -84,7 +84,12 @@ fn the_table_must_be_a_dict() {
 #[test]
 fn a_page_is_a_component_named_not_called() {
     let report = error(r#"Router({"/": Home()})"#);
-    assert!(report.contains("write `Home`, not `Home(...)`"), "{report}");
+    assert!(
+        report.contains("write `Home`, not `Home(...)`: `Router()` builds it when its path is visited, and gives it the path's params as props"),
+        "{report}"
+    );
+    let report = error(r#"div(Router({"/": Home}, not_found=Missing()))"#);
+    assert!(report.contains("write `Missing`, not `Missing(...)`: `Router()` builds it when no path matches, and gives it no props"), "{report}");
     let report = error(r#"Router({"/": Nowhere})"#);
     assert!(report.contains("`Nowhere` is not a component this file defines or imports"), "{report}");
     let report = error(r#"Router({"/": "Home"})"#);
@@ -233,11 +238,22 @@ fn a_router_without_an_error_page_compiles_as_before() {
 fn an_error_page_takes_only_the_message() {
     let report = error(r#"div(Router({"/": Home}, error=Broken))"#);
     assert!(report.contains("the `error` page is given only `message`"), "{report}");
-    assert!(report.contains("`Broken()` needs `code`"), "{report}");
+    // It has `message`: the other parameter gets a default.
+    assert!(report.contains("`Broken()` needs `code`. Give `code` a default"), "{report}");
+    // It has none: its parameter is the message under another name, which a
+    // default would hide.
+    let report = error(r#"div(Router({"/": Home}, error=Tab))"#);
+    assert!(
+        report.contains("but `Tab()` needs `tab`. Name it `message`, so the page sees the error: `def Tab(message: str)`"),
+        "{report}"
+    );
     let report = error(r#"div(Router({"/": Home}, error=Counted))"#);
     assert!(report.contains("declares it as int. Declare `message: str`"), "{report}");
     let report = error(r#"div(Router({"/": Home}, error=Oops()))"#);
-    assert!(report.contains("write `Oops`, not `Oops(...)`"), "{report}");
+    assert!(
+        report.contains("write `Oops`, not `Oops(...)`: `Router()` builds it when a page raises an error, and gives it the error's text as `message`"),
+        "{report}"
+    );
 }
 
 #[test]
