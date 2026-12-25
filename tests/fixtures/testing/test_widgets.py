@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders
 
 
 def money(cents):
@@ -436,3 +436,20 @@ def test_a_data_table_asks_for_a_page_at_a_time():
     assert table.find_all(css="tbody tr")[0].find(text="$5.00")
     assert "sort=total" in sorted_page.requests[0].url
     assert screen.find(role="button", name="Download")
+
+
+def test_a_data_table_filters_and_adds_up_on_the_server():
+    columns = [{"key": "status", "label": "Status", "type": "text"}, {"key": "total", "label": "Total", "type": "number"}]
+    page = {"rows": [{"status": "Open", "total": 5}], "page": 1, "size": 2, "columns": columns}
+    mock_fetch("/api/orders", json={**page, "total": 3, "totals": {"total": 1205}})
+    screen = render(OpenOrders())
+    # The sum of every row that matches, under its column and in its format.
+    assert [cell.text for cell in screen.find_all(css="tfoot th, tfoot td")] == ["Total", "$1,205.00"]
+    click(screen.find(role="button", name="Filters"))
+    asked = mock_fetch("/api/orders", json={**page, "total": 1, "totals": {"total": 5}})
+    click(screen.find(role="group", name="Status").find(role="button", name="No value"))
+    fill(screen.find(label="Total from"), "2.5")
+    wait(0.3)
+    assert asked.requests[-1].url == "/api/orders?size=2&filters=%7B%22status%22%3A%20%5Bnull%5D%2C%20%22total%22%3A%20%7B%22min%22%3A%202.5%7D%7D&page=1"
+    assert screen.has(role="button", name="Filters (2)")
+    assert screen.find(css="tfoot td").text == "$5.00"

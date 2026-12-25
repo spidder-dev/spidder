@@ -46,7 +46,7 @@
     // Every test in test_widgets.py passes, in a page of its own.
     const widgets = await import(dir + "test_widgets.js");
     const names = Object.keys(widgets).filter((name) => name.startsWith("test_"));
-    check(names.length === 37, `test_widgets.py has its 37 tests (${names.length})`);
+    check(names.length === 38, `test_widgets.py has its 38 tests (${names.length})`);
     for (const name of names) {
       const result = await runInFrame("test_widgets", name);
       check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);

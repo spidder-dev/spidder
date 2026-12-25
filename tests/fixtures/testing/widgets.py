@@ -335,3 +335,14 @@ def Orders():
     # spidder.ui's DataTable: its rows stay on the server, which it asks for
     # one page at a time.
     return DataTable("/api/orders", label="Orders", page_size=2, download=True, columns=[{"key": "total", "format": dollars}])
+
+
+@component
+def OpenOrders():
+    # The same, with filters above the rows. The totals need nothing here.
+    return DataTable(
+        "/api/orders",
+        label="Orders",
+        page_size=2,
+        columns=[{"key": "status", "filter": ["Open", None]}, {"key": "total", "format": dollars, "filter": True}],
+    )
