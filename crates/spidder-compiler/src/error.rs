@@ -405,7 +405,7 @@ pub enum ErrorKind {
     ThenExpected,
 
     #[error(
-        "`{name}()` takes a lambda with no parameters{seconds}, e.g. `{name}({example}lambda: set_ready(True))`",
+        "`{name}()` takes a lambda with no parameters, or a function of the component's that needs none{seconds}, e.g. `{name}({example}lambda: set_ready(True))` or `{name}({example}tick)`",
         seconds = if matches!(name.as_str(), "every" | "after") { ", after the number of seconds" } else { "" },
         example = if matches!(name.as_str(), "every" | "after") { "1, " } else { "" }
     )]

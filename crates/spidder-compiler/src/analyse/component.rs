@@ -554,11 +554,36 @@ impl<'a> Analyser<'a> {
             (true, [seconds, function]) => (Some(self.expr(seconds)?), function),
             _ => return Err(wrong()),
         };
-        let PyExpr::Lambda(lambda) = function else { return Err(wrong()) };
-        if lambda.parameters.as_ref().is_some_and(|params| !params.is_empty()) {
-            return Err(wrong());
-        }
-        let (_, action) = self.lambda(&name, lambda)?;
+        let action = match function {
+            PyExpr::Lambda(lambda) => {
+                if lambda.parameters.as_ref().is_some_and(|params| !params.is_empty()) {
+                    return Err(wrong());
+                }
+                self.lambda(&name, lambda)?.1
+            }
+            // `every(1, tick)`: a function the component defines, a callback
+            // prop or `reload`, called with nothing, as `lambda: tick()` is.
+            PyExpr::Name(callee) => {
+                let called = callee.id.as_str();
+                let needs = if let Some(own) = self.own_fn(called) {
+                    own.takes().0
+                } else if let Some(prop) = self.prop(called).filter(|prop| prop.role == PropRole::Callback) {
+                    prop.arity.unwrap_or(0)
+                } else if self.is_function(called) {
+                    0
+                } else {
+                    return Err(wrong());
+                };
+                if needs > 0 {
+                    return Err(CompileError::new(
+                        ErrorKind::CallbackArity { name: called.to_string(), expected: 0, found: needs },
+                        callee.range().start(),
+                    ));
+                }
+                Action::Call { callback: called.to_string(), args: Vec::new() }
+            }
+            _ => return Err(wrong()),
+        };
         let kind = match (name.as_str(), seconds) {
             ("on_mount", _) => LifecycleKind::Mount,
             ("on_cleanup", _) => LifecycleKind::Cleanup,
