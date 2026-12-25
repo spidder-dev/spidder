@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.23.4
+
+Two changes to addresses, for the view of a `DataTable` in the page's link,
+which comes next: an address can change without the page scrolling, and an app
+that reads its query keeps its links to other pages. No working code needs to
+change.
 
 ### Added
 
