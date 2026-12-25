@@ -894,6 +894,13 @@ pub enum ErrorKind {
     )]
     TestingOutsideTestFile,
 
+    #[error(
+        "`spidder.server` runs on your server, and this file is compiled for the \
+         browser: import it in the server's own file, and get the data here with \
+         `fetch()`"
+    )]
+    ServerInBrowser,
+
     #[error("`spidder.testing` has no `{name}`. It has: {supported}")]
     UnknownTestingName { name: String, supported: String },
 
