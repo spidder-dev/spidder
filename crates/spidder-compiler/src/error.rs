@@ -321,6 +321,12 @@ pub enum ErrorKind {
     HandlerTooManyParams { name: String },
 
     #[error(
+        "`on_{event}` listens for `{event}`, which is not an event the browser fires, \
+         so its handler would never run"
+    )]
+    UnknownEvent { event: String },
+
+    #[error(
         "`{name}` gives what was typed or picked, so it belongs on an `input`, \
          `textarea` or `select`, not on `{tag}`"
     )]

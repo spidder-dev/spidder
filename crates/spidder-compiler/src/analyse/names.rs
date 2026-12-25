@@ -53,6 +53,59 @@ pub(super) const VOID_ELEMENTS: &[&str] =
 /// Events whose handler can take a parameter, and what it receives.
 pub(super) const VALUE_EVENTS: &[&str] = &["input", "change", "keydown", "keyup", "drop"];
 
+/// The DOM's events an element can fire: `on_<event>` listens for one. A name
+/// that is none of these but close to one is a mistake (`on_clik`,
+/// `on_double_click`); any other is a custom event, from JavaScript or a web
+/// component, and is listened for as it is.
+pub(super) const DOM_EVENTS: &[&str] = &[
+    // Mouse and pointer.
+    "click", "dblclick", "auxclick", "contextmenu", "mousedown", "mouseup", "mousemove", "mouseover",
+    "mouseout", "mouseenter", "mouseleave", "wheel", "pointerdown", "pointerup", "pointermove",
+    "pointerover", "pointerout", "pointerenter", "pointerleave", "pointercancel", "gotpointercapture",
+    "lostpointercapture", "touchstart", "touchend", "touchmove", "touchcancel",
+    // Keys, focus, forms and the clipboard.
+    "keydown", "keyup", "keypress", "focus", "blur", "focusin", "focusout", "input", "beforeinput",
+    "change", "submit", "reset", "invalid", "select", "selectionchange", "formdata", "copy", "cut",
+    "paste", "compositionstart", "compositionupdate", "compositionend",
+    // Dragging, scrolling, animation.
+    "drag", "dragstart", "dragend", "dragenter", "dragleave", "dragover", "drop", "scroll", "scrollend",
+    "animationstart", "animationend", "animationiteration", "animationcancel", "transitionstart",
+    "transitionend", "transitionrun", "transitioncancel",
+    // Dialogs, details and popovers; images, frames and canvases.
+    "close", "cancel", "toggle", "beforetoggle", "load", "error", "abort", "contextlost",
+    "contextrestored", "fullscreenchange", "fullscreenerror", "slotchange",
+    // Video and audio.
+    "play", "playing", "pause", "ended", "timeupdate", "seeking", "seeked", "durationchange",
+    "loadedmetadata", "loadeddata", "loadstart", "canplay", "canplaythrough", "progress", "ratechange",
+    "volumechange", "waiting", "stalled", "suspend", "emptied", "cuechange",
+];
+
+/// The event `event` (from `on_<event>`) was most likely meant to be, when
+/// it is not one of the DOM's but close to one: `clik` is `click`, `double_click`
+/// `dblclick`, `mouseEnter` `mouseenter`. `None` for a DOM event, and for a
+/// name close to none, a custom event.
+pub(super) fn meant_event(event: &str) -> Option<String> {
+    if DOM_EVENTS.contains(&event) {
+        return None;
+    }
+    // Names other libraries use for one of the DOM's.
+    let joined = event.replace('_', "").to_lowercase();
+    let alias = match joined.as_str() {
+        "hover" | "mousehover" => Some("mouseenter"),
+        "doubleclick" => Some("dblclick"),
+        "rightclick" => Some("contextmenu"),
+        "mousewheel" => Some("wheel"),
+        _ => None,
+    };
+    if let Some(alias) = alias {
+        return Some(alias.to_string());
+    }
+    if DOM_EVENTS.contains(&joined.as_str()) {
+        return Some(joined);
+    }
+    crate::error::closest(&joined, DOM_EVENTS.iter().copied())
+}
+
 /// Elements that have a value someone types or picks.
 pub(super) const FORM_CONTROLS: &[&str] = &["input", "textarea", "select"];
 

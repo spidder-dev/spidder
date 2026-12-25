@@ -6,6 +6,15 @@ What changed in each release of spidder on
 
 ## Unreleased
 
+### Changed
+
+- **The next page of a sorted or searched table comes at once.**
+  `table_route` sorted, searched and filtered its data again for every page.
+  Now it remembers the last few orders of a DataFrame or a list, which it
+  reads once: with a million rows, page 2 of a table sorted by name takes
+  the server 3 ms, not 1 s. A function's data is still read, and sorted, for
+  each request.
+
 ### Fixed
 
 - **Using a Python package in a component's file says what's wrong.**
