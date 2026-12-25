@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders
 
 
 def money(cents):
@@ -417,3 +417,22 @@ def test_calls_functions_kept_in_dicts():
     click(screen.find(role="button", name="Points"))
     assert [row.text for row in screen.find_all(css=".row")] == ["$5.00", "5 pts"]
     assert [cell.text for cell in screen.find_all(css=".cell")] == ["$1,200.00", "1200 pts", "1200"]
+
+
+def test_a_data_table_asks_for_a_page_at_a_time():
+    columns = [{"key": "date", "label": "Date", "type": "date"}, {"key": "total", "label": "Total", "type": "number"}]
+    page = {"total": 3, "page": 1, "size": 2, "download": 100, "columns": columns}
+    first = mock_fetch("/api/orders", json={**page, "rows": [{"date": "2026-12-24", "total": 1200}, {"date": None, "total": 5}]})
+    screen = render(Orders())
+    table = screen.find(role="table", name="Orders")
+    assert table.find(text="24 Dec 2026")
+    assert table.find(text="$1,200.00")
+    assert table.find(text="–")
+    assert screen.find(css="[role=status]").text == "Showing 1–2 of 3"
+    assert [request.url for request in first.requests] == ["/api/orders?size=2&page=1"]
+    # A header asks the server for its order, and the page starts again.
+    sorted_page = mock_fetch("/api/orders", json={**page, "rows": [{"date": None, "total": 5}, {"date": "2026-12-24", "total": 1200}]})
+    click(screen.find(role="button", name="Total"))
+    assert table.find_all(css="tbody tr")[0].find(text="$5.00")
+    assert "sort=total" in sorted_page.requests[0].url
+    assert screen.find(role="button", name="Download")

@@ -1531,6 +1531,15 @@ df = pd.read_csv("sales.csv", parse_dates=["date"])
 table_route(app, "/api/sales", df, columns=["order", "date", "customer", "total"])
 ```
 
+In your app, spidder.ui's `DataTable` shows it: a page at a time, sorted by
+clicking a header, with a search box and a Download button if you ask.
+
+```python
+from spidder.ui import DataTable
+
+DataTable("/api/sales", label="Sales", search=True, download=True)
+```
+
 `/api/sales?page=2&size=50&sort=total&dir=desc&search=ada` answers with
 
 ```json
@@ -1596,7 +1605,7 @@ Card(
 | Form input | `TextField`, `Textarea`, `Checkbox`, `RadioGroup`, `Switch`, `Slider`, `Select`, `Combobox` (type to find an option), `DatePicker` (a calendar) |
 | Feedback | `Alert`, `Toast` (closes itself), `Spinner` (a ring, or bouncing dots), `Progress`, `Skeleton` |
 | Overlays | `Dialog` (modal), `Drawer` (a panel from the edge of the screen, with `DrawerFooter`), `Menu` (a button that opens a list of actions), `Tooltip` |
-| Data | `Table` (click a header to sort; avatar and status-badge columns; `page_size=`), `VirtualList` (a long list that builds only the rows in view, so 5,000 rows cost what a screenful does), `Pagination`, `AsyncView`: a Spinner while loading, an Alert on error, then your content |
+| Data | `Table` (click a header to sort; avatar and status-badge columns; `format` for how a value looks; `page_size=`), `DataTable` (rows that stay on [your server](#a-tables-rows-from-your-server), a page at a time, with a search box and a Download button), `VirtualList` (a long list that builds only the rows in view, so 5,000 rows cost what a screenful does), `Pagination`, `AsyncView`: a Spinner while loading, an Alert on error, then your content |
 | Charts | `BarChart` (across, stacked or side by side), `LineChart`, `AreaChart`, `Stat` and `Sparkline`, `SegmentedBar` and `Donut` (how a whole splits), `Histogram`, `Waterfall`, `FunnelChart`, `GoalBars`, `Heatmap` (a calendar, or any grid), `ScatterChart`: drawn in Python, each with a table of its numbers and arrow keys that read it |
 | Files | `FilePicker` (one file, chosen or dropped, shown with its picture), `MultiFilePicker` (several, as rows or a photo grid, with limits and upload progress), `FileThumbnail` |
 
@@ -2718,8 +2727,8 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ```sh
 cargo test                                        # 664 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1959 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1959 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 1961 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1961 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 874 answers checked against CPython
 node tests/helpers.mjs                            # 341 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them

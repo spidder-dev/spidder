@@ -5,7 +5,7 @@ from typing import Callable
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
 from spidder import a, fetch, location, nav, navigate, page_title, post, Router, set_theme, theme
 from spidder import audio, img, video
-from spidder.ui import BarChart, Switch, ThemeToggle, VirtualList
+from spidder.ui import BarChart, DataTable, Switch, ThemeToggle, VirtualList
 
 # Shared state: each test must start with it fresh.
 visits, set_visits = state(0)
@@ -328,3 +328,10 @@ def Formats():
         div([Cell(column, 1200) for column in columns]),
         button("Points", on_click=lambda: set_unit(" pts")),
     )
+
+
+@component
+def Orders():
+    # spidder.ui's DataTable: its rows stay on the server, which it asks for
+    # one page at a time.
+    return DataTable("/api/orders", label="Orders", page_size=2, download=True, columns=[{"key": "total", "format": dollars}])
