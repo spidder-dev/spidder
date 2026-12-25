@@ -4,7 +4,14 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.23.2
+
+More for tables of data that stays on your server: `table_route` can add up
+number columns, and `DataTable` has filters by column and a row for those
+totals. More mistakes also get an error that says what to write instead.
+spidder now needs spidder-ui 0.15.0, so `pip install -U spidder` brings it.
+No working code needs to change, but a misspelled event such as `on_clik=`,
+which built and never ran, now stops the build.
 
 ### Added
 
@@ -21,6 +28,11 @@ What changed in each release of spidder on
   `"filter": ["Open", "Paid"]`, or `"filter": True` for numbers, dates and
   true or false, gets a place in a panel above the rows. It also shows the
   totals the server sends, in a row under the others.
+- **A misspelled event on an element is an error** (#322). `on_clik=`,
+  `on_double_click=` and `on_mouse_enter=` built, but listened for events the
+  browser never fires, so the handler never ran. Now the build stops and
+  names the event that was meant, such as `on_click`. Any other name is still
+  an event of your own, and a component's props are as before.
 - **The next page of a sorted or searched table comes at once.**
   `table_route` sorted, searched and filtered its data again for every page.
   Now it remembers the last few orders of a DataFrame or a list, which it
@@ -28,8 +40,22 @@ What changed in each release of spidder on
   the server 3 ms, not 1 s. A function's data is still read, and sorted, for
   each request.
 
+- **More errors say what to write instead:**
+  - `focus()`, `navigate()`, `set_theme()` or `title()` on a line of a
+    component's body (#195).
+  - A function outside a component that sets shared state, and a handler that
+    calls it (#196).
+  - `Router(error=...)` with a page whose parameter isn't `message`, and an
+    error or not-found page that is called, not named (#197).
+  - `@js("localStorage")` and other browser objects, and a `data:` URL (#200).
+  - `time.sleep()`, wherever it is written (#204).
+  - A `def` handler that takes a value its event doesn't give (#227).
+
 ### Fixed
 
+- **A component's own `def delete` can be called in a handler** (#187), and
+  one named `post`, `put`, `patch`, `fetch` or `read_text`. It was taken for
+  spidder's request of that name.
 - **Using a Python package in a component's file says what's wrong.**
   `pd.read_csv("sales.csv")` was answered with a list of text methods. Now
   the error says that pandas can't run in the browser, and to use it on your
