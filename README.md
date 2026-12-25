@@ -1309,6 +1309,27 @@ def Team():
 | `every(seconds, fn)` | repeatedly while it is on the page |
 | `after(seconds, fn)` | once, unless it leaves first |
 
+Each goes on a line of its own in the component's body, outside any `if`:
+the component's lifetime starts and stops it. To start a timer later, such
+as an undo bar that goes 5 seconds after a click, have the handler show a
+component with the timer in its body. It starts when that component appears:
+
+```python
+@component
+def UndoBar(on_done: Callable[[], None]):
+    after(5, lambda: on_done())                          # starts as the bar appears
+    return p("Deleted", role="status")
+
+
+@component
+def Files():
+    pending, set_pending = state(False)
+    return div(
+        button("Delete", on_click=lambda: set_pending(True)),
+        UndoBar(on_done=lambda: set_pending(False)) if pending else None,
+    )
+```
+
 `page_title(text)` names the browser tab while the component is on the
 page: `page_title("Reports · Orbit")`, or `page_title(f"({unread}) Inbox")`
 to follow state. The tab shows the newest title still on the page, so a page

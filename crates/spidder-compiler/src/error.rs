@@ -521,6 +521,9 @@ pub enum ErrorKind {
     )]
     UnsupportedCall { name: String },
 
+    #[error("`{name}()` goes on a line of its own in a component's body, outside any `if` or loop: {fix}")]
+    LifecycleNotInBody { name: String, fix: String },
+
     #[error("`{name}()` goes on a line of the component's body, not in a handler: {fix}")]
     RequestInHandler { name: String, fix: String },
 

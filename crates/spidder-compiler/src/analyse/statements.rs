@@ -712,6 +712,14 @@ impl<'a> Analyser<'a> {
         if call_to(line, "page_title").is_some() && self.spidders("page_title") {
             return Err(CompileError::new(ErrorKind::PageTitleNotInBody, at));
         }
+        // `after(5, ...)` in a handler, or under an `if` in the body: the
+        // component's lifetime starts and stops it, so it is on a line of the body.
+        if let PyExpr::Name(callee) = call.func.as_ref() {
+            let name = callee.id.as_str();
+            if LIFECYCLE.contains(&name) && self.spidders(name) {
+                return Err(CompileError::new(ErrorKind::LifecycleNotInBody { name: name.to_string(), fix: lifecycle_fix(name) }, at));
+            }
+        }
         // In a function the component defines, `set_count(0)` and the other
         // calls a handler makes; never in a block, which works out values.
         if (self.own_function.is_some() || self.in_block) && self.acts(call) {
@@ -2118,6 +2126,23 @@ fn guard(expr: &mut Expr, unsure: &BTreeSet<&str>) {
             for child in other.children_mut() {
                 guard(child, unsure);
             }
+        }
+    }
+}
+
+/// What `on_mount()`, `on_cleanup()`, `every()` or `after()` does, and how to
+/// start a timer later than the component.
+fn lifecycle_fix(name: &str) -> String {
+    match name {
+        "on_mount" => "it runs once, when the component appears".to_string(),
+        "on_cleanup" => "it runs once, when the component leaves".to_string(),
+        _ => {
+            let shown = if name == "every" { "Stopwatch() if running else None" } else { "UndoBar(on_done=finish) if pending else None" };
+            format!(
+                "it starts when the component appears and stops when it leaves. To start one later, \
+                 such as a while after a click, have the handler show a component with `{name}()` in its \
+                 body: `{shown}`"
+            )
         }
     }
 }
