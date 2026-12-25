@@ -1991,6 +1991,8 @@ def Search():
 `replace=True` changes the URL without adding a visit to the history, so
 typing doesn't fill the back button. Going back or forward returns to where
 the page was scrolled; a new page starts at the top, or at its `#section`.
+`scroll=False` keeps the page where it is, as when a list halfway down it
+turns to its next page: `navigate("?page=2", scroll=False)`.
 
 Text goes into a URL encoded, with Python's own functions from
 `urllib.parse`. `urlencode({"q": text})` gives `q=a%26b+c` for `a&b c`, so

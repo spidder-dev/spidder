@@ -958,8 +958,9 @@ pub enum ErrorKind {
     TitleForTab { text: String },
 
     #[error(
-        "`navigate()` takes only `replace=True` or `replace=False` besides the path, \
-         e.g. `navigate(\"?q=\" + text, replace=True)`"
+        "`navigate()` takes only `replace=` and `scroll=` besides the path, each \
+         written as `True` or `False`: `navigate(\"?q=\" + text, replace=True)`, \
+         `navigate(\"?page=2\", scroll=False)`"
     )]
     NavigateKeyword,
 

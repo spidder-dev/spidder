@@ -207,7 +207,23 @@ fn navigate_can_replace() {
     let js = compiles(r#"button("Go", on_click=lambda: navigate("?q=x", replace=True))"#);
     assert!(js.contains(r#"__rt.navigate("?q=x", true)"#), "{js}");
     let report = error(r#"button("Go", on_click=lambda: navigate("/", push=True))"#);
-    assert!(report.contains("only `replace=True`"), "{report}");
+    assert!(report.contains("only `replace=` and `scroll=`"), "{report}");
+}
+
+#[test]
+fn navigate_can_leave_the_page_where_it_is() {
+    for (call, written) in [
+        (r#"navigate("?page=2", scroll=False)"#, r#"__rt.navigate("?page=2", false, false)"#),
+        (r#"navigate("?page=2", replace=True, scroll=False)"#, r#"__rt.navigate("?page=2", true, false)"#),
+        // What the default is needs no words.
+        (r#"navigate("?page=2", scroll=True)"#, r#"__rt.navigate("?page=2")"#),
+    ] {
+        let js = compiles(&format!(r#"button("Go", on_click=lambda: {call})"#));
+        assert!(js.contains(written), "{call}: {js}");
+    }
+    // Written out, as `replace=` is.
+    let report = error(r#"button("Go", on_click=lambda: navigate("/", scroll=1 > 2))"#);
+    assert!(report.contains("each written as `True` or `False`"), "{report}");
 }
 
 #[test]

@@ -15,6 +15,7 @@ def Users():
         h1("Users", className="users"),
         a("Ada", href="/users/ada", className="to-ada"),
         button("Open Grace", className="to-grace", on_click=lambda: navigate("/users/grace")),
+        button("More", className="to-more", on_click=lambda: navigate("?page=2", scroll=False)),
         # Tall, so the page can be scrolled and the position restored.
         div(className="spacer", style="height: 4000px"),
     )

@@ -393,7 +393,7 @@ def Router(
     raise _declaration_only("Router")
 
 
-def navigate(to: str, replace: bool = False) -> None:
+def navigate(to: str, replace: bool = False, scroll: bool = True) -> None:
     """Go to another page of the app, in an event handler::
 
         button("Open", on_click=lambda: navigate(f"/users/{id}"))
@@ -407,6 +407,11 @@ def navigate(to: str, replace: bool = False) -> None:
 
     (``urlencode`` from ``urllib.parse`` keeps an ``&`` or ``#`` that was
     typed as part of the text.)
+
+    A new address starts at the top of the page. With ``scroll=False`` the
+    page stays where it is, as when a list halfway down it turns to its next
+    page: ``navigate("?page=2", scroll=False)``. Going back returns to where
+    the page was, as after any other visit.
 
     A path starting with ``/`` is within the app's folder (see ``--base``).
     """

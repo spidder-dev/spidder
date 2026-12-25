@@ -4,6 +4,15 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **`navigate("?page=2", scroll=False)`** changes the address and leaves the
+  page where it is. Until now every new address started at the top, so a
+  list halfway down a page made the screen jump when it turned to its next
+  page. Going back still returns to where the page was.
+
 ## 0.23.3
 
 Small charts in a table's cells, beside the numbers they explain: a line, bars

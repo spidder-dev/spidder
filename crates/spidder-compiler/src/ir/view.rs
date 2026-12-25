@@ -39,8 +39,9 @@ pub enum Action {
     /// `add() if key == "Enter" else None`: one or the other, or nothing.
     If { test: Expr, then: Box<Action>, otherwise: Option<Box<Action>> },
     /// `navigate("/users/" + id)`: go to another page of the app. With
-    /// `replace=True` the visit replaces the current one in the history.
-    Navigate { to: Expr, replace: bool },
+    /// `replace=True` the visit replaces the current one in the history. With
+    /// `scroll=False` the page stays where it is scrolled to.
+    Navigate { to: Expr, replace: bool, scroll: bool },
     /// `focus(tab_id)`: move the keyboard focus to the element with that id,
     /// once the page shows what the handler changed.
     Focus { id: Expr },
