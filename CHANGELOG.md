@@ -14,6 +14,13 @@ What changed in each release of spidder on
   text: `"[2150, 2300]"`. It can't be sorted or filtered: asking for that gets
   a 422 that says so.
 
+### Changed
+
+- **The built-in `spidder.ui` is spidder-ui 0.15.1**, and spidder needs
+  `spidder-ui>=0.15.1`. `DataTable` draws small charts in its cells: a column
+  with `"chart": "line"` or `"bars"` draws a list of numbers, and `"progress"`
+  one number out of 100. `ChartCell` draws the same in a `Table`.
+
 ### Fixed
 
 - **A column of numpy arrays no longer stops the app** (#341). That is what the

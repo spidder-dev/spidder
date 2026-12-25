@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, Customers
 
 
 def money(cents):
@@ -453,3 +453,17 @@ def test_a_data_table_filters_and_adds_up_on_the_server():
     assert asked.requests[-1].url == "/api/orders?size=2&filters=%7B%22status%22%3A%20%5Bnull%5D%2C%20%22total%22%3A%20%7B%22min%22%3A%202.5%7D%7D&page=1"
     assert screen.has(role="button", name="Filters (2)")
     assert screen.find(css="tfoot td").text == "$5.00"
+
+
+def test_a_data_table_draws_small_charts():
+    columns = [{"key": "sales", "label": "Sales", "type": "numbers"}, {"key": "stock", "label": "Stock", "type": "number"}]
+    rows = [{"sales": [40, None, 10], "stock": 14}, {"sales": None, "stock": None}]
+    mock_fetch("/api/customers", json={"rows": rows, "total": 2, "page": 1, "size": 2, "columns": columns})
+    screen = render(Customers())
+    assert screen.find(role="img").attr("aria-label") == "From $40.00 to $10.00, highest $40.00, lowest $10.00"
+    # From zero, with a gap where a value is missing.
+    assert screen.find_all(css="tbody path")[1].attr("d").count("M") == 2
+    assert [cell.text for cell in screen.find_all(css="tbody td")] == ["", "14%", "–", "–"]
+    # The server can't sort by a list, so its header isn't a button.
+    assert not screen.has(role="button", name="Sales")
+    assert screen.has(role="button", name="Stock")
