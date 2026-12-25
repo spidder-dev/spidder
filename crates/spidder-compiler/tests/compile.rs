@@ -1547,18 +1547,6 @@ fn fetch_misuse_is_reported() {
 }
 
 #[test]
-fn lifetime_misuse_is_reported() {
-    let source = "@component\ndef App():\n    n, set_n = state(0)\n    every(lambda: set_n(1))\n    return p(\"x\")\n";
-    rejects(source, "`every()` takes a lambda with no parameters, or a function of the component's that needs none, after the number of seconds", 4);
-
-    let source = "@component\ndef App():\n    n, set_n = state(0)\n    on_mount(lambda x: set_n(1))\n    return p(\"x\")\n";
-    rejects(source, "`on_mount()` takes a lambda with no parameters", 4);
-
-    let source = "@component\ndef App(on_mount):\n    on_mount(lambda: on_mount())\n    return p(\"x\")\n";
-    rejects(source, "`on_mount` is the name of spidder's `on_mount()`", 3);
-}
-
-#[test]
 fn lifetime_calls_take_a_function_by_name() {
     // `every(1, tick)` is `every(1, lambda: tick())`, for each of the four,
     // with a function the component defines, a callback prop or `reload`.
@@ -1583,6 +1571,18 @@ fn lifetime_calls_take_a_function_by_name() {
     // A setter needs a value too: the lambda says which.
     let source = "@component\ndef App():\n    n, set_n = state(0)\n    every(1, set_n)\n    return p(n)\n";
     rejects(source, "`every()` takes a lambda with no parameters, or a function of the component's", 4);
+}
+
+#[test]
+fn lifetime_misuse_is_reported() {
+    let source = "@component\ndef App():\n    n, set_n = state(0)\n    every(lambda: set_n(1))\n    return p(\"x\")\n";
+    rejects(source, "`every()` takes a lambda with no parameters, or a function of the component's that needs none, after the number of seconds", 4);
+
+    let source = "@component\ndef App():\n    n, set_n = state(0)\n    on_mount(lambda x: set_n(1))\n    return p(\"x\")\n";
+    rejects(source, "`on_mount()` takes a lambda with no parameters", 4);
+
+    let source = "@component\ndef App(on_mount):\n    on_mount(lambda: on_mount())\n    return p(\"x\")\n";
+    rejects(source, "`on_mount` is the name of spidder's `on_mount()`", 3);
 }
 
 #[test]
