@@ -1988,6 +1988,10 @@ def Search():
     )
 ```
 
+In an app with no `Router`, a link to another path loads that page from the
+server, as on any site, unless a component reads the path: write `_` for one
+you don't use, as `Search` does.
+
 `replace=True` changes the URL without adding a visit to the history, so
 typing doesn't fill the back button. Going back or forward returns to where
 the page was scrolled; a new page starts at the top, or at its `#section`.

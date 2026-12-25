@@ -13,6 +13,14 @@ What changed in each release of spidder on
   list halfway down a page made the screen jump when it turned to its next
   page. Going back still returns to where the page was.
 
+### Fixed
+
+- **Links to other pages work in an app with no `Router` that reads the
+  query.** With `_, query = location()`, a click on `a("Log out",
+  href="/logout")` changed the address and showed nothing new. Now the
+  browser loads the page. Links in an app with a `Router`, or with a
+  component that reads the path, change the page in place, as before.
+
 ## 0.23.3
 
 Small charts in a table's cells, beside the numbers they explain: a line, bars

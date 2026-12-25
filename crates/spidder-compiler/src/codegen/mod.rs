@@ -406,8 +406,14 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, out: &mut String) 
         // `path, query = location()`: the runtime's own signals, shared by
         // every component that reads the URL.
         if matches!(sig.origin, Origin::UrlPath | Origin::UrlQuery) {
-            let source = if sig.origin == Origin::UrlPath { "urlPath" } else { "urlQuery" };
-            out.push_str(&format!("  const {} = __rt.{source}();\n", js_ident(&sig.name)));
+            // `_, query = location()`: the path isn't used, which says that
+            // the app may have no other pages (see `followLink`).
+            let source = match sig.origin {
+                Origin::UrlPath if sig.name == "_" => "urlPath(false)",
+                Origin::UrlPath => "urlPath()",
+                _ => "urlQuery()",
+            };
+            out.push_str(&format!("  const {} = __rt.{source};\n", js_ident(&sig.name)));
             continue;
         }
         // Each `state()` becomes one signal; the setter is a plain function so
