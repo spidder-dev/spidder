@@ -15,6 +15,35 @@ pub(super) fn stmt_label(stmt: &Stmt) -> &'static str {
     }
 }
 
+/// `call` as written, for a message: its name and each argument that is a
+/// name, a dotted name, a string, a number, `True`, `False` or `None`;
+/// anything else is `...`.
+pub(super) fn written_call(call: &ast::ExprCall) -> String {
+    let arg = |expr: &PyExpr| match expr {
+        PyExpr::StringLiteral(text) => format!("{:?}", text.value.to_str()),
+        PyExpr::NumberLiteral(_) | PyExpr::BooleanLiteral(_) | PyExpr::NoneLiteral(_) => written_literal(expr),
+        _ => expr::dotted(expr).unwrap_or_else(|| "...".to_string()),
+    };
+    let mut args: Vec<String> = call.arguments.args.iter().map(arg).collect();
+    args.extend(call.arguments.keywords.iter().map(|keyword| match &keyword.arg {
+        Some(name) => format!("{name}={}", arg(&keyword.value)),
+        None => "**...".to_string(),
+    }));
+    format!("{}({})", expr::dotted(&call.func).unwrap_or_else(|| "...".to_string()), args.join(", "))
+}
+
+fn written_literal(expr: &PyExpr) -> String {
+    match expr {
+        PyExpr::NumberLiteral(number) => match &number.value {
+            ast::Number::Int(int) => int.to_string(),
+            ast::Number::Float(float) => float.to_string(),
+            ast::Number::Complex { .. } => "...".to_string(),
+        },
+        PyExpr::BooleanLiteral(value) => if value.value { "True" } else { "False" }.to_string(),
+        _ => "None".to_string(),
+    }
+}
+
 pub(super) fn expr_label(expr: &PyExpr) -> &'static str {
     match expr {
         PyExpr::Call(_) => "a function call",

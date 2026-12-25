@@ -1764,7 +1764,7 @@ fn library_function_as_value(name: &str, function: &LibraryFunction, offset: Tex
 }
 
 /// `urllib.parse` for the expression `urllib.parse`: a dotted name.
-fn dotted(expr: &PyExpr) -> Option<String> {
+pub(super) fn dotted(expr: &PyExpr) -> Option<String> {
     match expr {
         PyExpr::Name(name) => Some(name.id.to_string()),
         PyExpr::Attribute(attribute) => Some(format!("{}.{}", dotted(&attribute.value)?, attribute.attr)),

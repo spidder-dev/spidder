@@ -124,3 +124,35 @@ fn what_a_body_may_not_do() {
     rejects(&body("def f(*args):\n    pass", "p(n)"), "`*args`, `**kwargs`", 7);
     rejects(&body("if n:\n    def inner():\n        pass\n    x = 1", "p(x)"), "a function defined inside a block", 8);
 }
+
+#[test]
+fn an_action_on_a_body_line_says_to_run_it_from_a_handler_or_on_mount() {
+    // Line 7 is the first of `lines`.
+    for (line, call) in [
+        ("focus(heading)", "focus(heading)"),
+        ("navigate(\"/login\")", "navigate(\"/login\")"),
+        ("set_theme(\"dark\")", "set_theme(\"dark\")"),
+        ("navigate(f\"/{n}\", replace=True)", "navigate(..., replace=True)"),
+    ] {
+        let name = &line[..line.find('(').expect("a call")];
+        let source = body(&format!("heading = unique_id(\"h\")\n{line}"), "p(\"x\", id=heading)");
+        rejects(
+            &source,
+            &format!("`{name}()` runs when something happens, so it goes in a handler: `on_click=lambda: {call}`. To run it once the component is on the page, `on_mount(lambda: {call})`"),
+            8,
+        );
+    }
+    // What it suggests compiles.
+    compiles(&body("heading = unique_id(\"h\")\non_mount(lambda: focus(heading))", "p(\"x\", id=heading)"));
+    // An app's own `focus` is its own.
+    let own = "from spidder import component, p, state\n\ndef focus(x):\n    return x\n\n@component\ndef C():\n    n, set_n = state(1)\n    focus(n)\n    return p(\"x\")\n";
+    let err = compile(own).expect_err("still a dropped value");
+    assert!(!err.to_string().contains("runs when something happens"), "{err}");
+}
+
+#[test]
+fn title_on_a_body_line_points_at_page_title() {
+    rejects(&body("title(\"Inbox\")", "p(\"x\")"), "`title()` is SVG's `<title>` element, which goes in an `svg(...)`. To name the browser's tab, write `page_title(\"Inbox\")`", 7);
+    rejects(&body("title(f\"{n} unread\")", "p(\"x\")"), "write `page_title(...)`", 7);
+    compiles(&body("page_title(\"Inbox\")", "p(\"x\")"));
+}
