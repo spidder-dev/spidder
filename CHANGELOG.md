@@ -36,6 +36,17 @@ What changed in each release of spidder on
   It opens in Excel with accents right, and text someone typed can't run as
   a formula.
 
+- **`download()` saves a file from the server** (#317), with the headers a
+  link can't send, such as a sign-in token's:
+
+      save, saving, error = download("/api/sales.csv", headers={"Authorization": f"Bearer {token}"})
+      button("Download", on_click=save, disabled=saving)
+
+  It works as `post` does. An error saves nothing and says why. The file is
+  called what the server says, or the end of the URL, or `name=`. An app
+  that doesn't use it doesn't ship it, and an app's own `download()` stays
+  its own.
+
 ### Changed
 
 - **Importing `spidder.server` in a component's file is an error** (#303)

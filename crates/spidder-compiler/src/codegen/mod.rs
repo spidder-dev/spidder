@@ -96,12 +96,16 @@ fn emit_module(module: &ModuleIR, runtime: &str, path_of: &dyn Fn(&str) -> Strin
 }
 
 /// A sending function's options: those `fetch` takes, and `optimistic=`
-/// with the function that records what it sets, which only an app that
-/// asks ships.
+/// with the function that records what it sets, or for a download the one
+/// that saves the answer. Only an app that asks ships either.
 fn send_options_js(send: &crate::ir::Send) -> Option<String> {
     let mut fields = option_fields(&send.options);
     if let Some(optimistic) = &send.optimistic {
         fields.push(format!("optimistic: {}, recording: __rt.recordSets", callback_js(optimistic)));
+    }
+    if let Some(name) = &send.saves {
+        let name = name.as_ref().map_or("null".to_string(), js);
+        fields.push(format!("reading: (response) => __rt.saveResponse(response, {name})"));
     }
     (!fields.is_empty()).then(|| format!("{{ {} }}", fields.join(", ")))
 }

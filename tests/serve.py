@@ -18,6 +18,10 @@ would, and a few endpoints the `fetch` tests need:
                                  /api/todos/ID (204), POST /api/todos/reset
     /api/inspect                 echoes what it received: method, body, headers
                                  (any method)
+    /api/file?said=HEADER&delay=MS
+                                 a CSV that starts with a byte-order mark and
+                                 holds the Authorization header it was sent,
+                                 with Content-Disposition: HEADER, if given
     /api/flaky?key=K&fail=N&code=503&after=S
                                  answers the first N requests for K with that
                                  status (and Retry-After: S, if given), then
@@ -100,6 +104,17 @@ class Handler(SimpleHTTPRequestHandler):
             return self.inspect()
         if url.path == "/api/flaky":
             return self.flaky(query)
+        if url.path == "/api/file" or url.path.startswith("/files/"):
+            time.sleep(int(query.get("delay", "0")) / 1000)
+            data = f"\ufeffname,sent\nAda,{self.headers.get('Authorization')}\n".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            if "said" in query:
+                self.send_header("Content-Disposition", query["said"])
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return None
         if url.path == "/api/tone.wav":
             return self.send_bytes("audio/wav", tone())
         if url.path == "/api/image.png":

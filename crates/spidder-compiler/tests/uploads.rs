@@ -212,6 +212,17 @@ def App():
 }
 
 #[test]
+fn saving_a_file_ships_only_when_used() {
+    let app = |line: &str| {
+        format!("from spidder import *\n\n@component\ndef App():\n    go, going, error = {line}\n    return button(\"x\", on_click=go)\n")
+    };
+    let sends = release("saves-not", &app("post(\"/x\")"));
+    assert!(!sends.contains("createObjectURL"), "{sends}");
+    let saves = release("saves", &app("download(\"/x\")"));
+    assert!(saves.contains("createObjectURL"), "{saves}");
+}
+
+#[test]
 fn drop_zones_ship_only_when_used() {
     let plain = release("plain-drop", PLAIN);
     for helper in ["dropZone", "dragEdge", "function dropped", "refuseDrop"] {

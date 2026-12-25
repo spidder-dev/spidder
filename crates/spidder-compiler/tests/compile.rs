@@ -1616,6 +1616,60 @@ def Row(todo: dict):
 }
 
 #[test]
+fn download_saves_the_answer_as_a_file() {
+    let source = r#"
+@component
+def App(token: str):
+    last, set_last = state("")
+    save, saving, error, saved = download("/api/x.csv", headers={"Authorization": token}, then=set_last)
+    named, naming, name_error = download(f"/api/{token}", name=f"{token}.csv")
+    return div(button("Save", on_click=save, disabled=saving), button("Stop", on_click=save.cancel), button("Named", on_click=lambda: named()))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(
+        js.contains(r#"__rt.send("GET", () => "/api/x.csv", saving, error, saved, set_last, { headers: () => ({"Authorization": token()}), reading: (response) => __rt.saveResponse(response, null) })"#),
+        "{js}"
+    );
+    assert!(js.contains(r#"{ reading: (response) => __rt.saveResponse(response, (__rt.str(token()) + ".csv")) }"#), "{js}");
+    assert!(js.contains("save.cancel()"), "{js}");
+}
+
+#[test]
+fn download_misuse_is_reported() {
+    let app = |line: &str| format!("@component\ndef App():\n    {line}\n    return p(\"x\")\n");
+    rejects(&app("save = download(\"/x\")"), "`download()` gives three or four values to unpack", 3);
+    rejects(&app("save, saving, error, name, progress = download(\"/x\")"), "`save, saving, error = download(url)`", 3);
+    rejects(&app("save, saving, error = download(\"/x\", \"x.csv\")"), "`download()` takes one URL", 3);
+    rejects(
+        &app("save, saving, error = download(\"/x\", optimistic=None)"),
+        "`download()` does not take `optimistic=`; it takes `name=`, `headers=`, `credentials=`, `retries=` and `then=`",
+        3,
+    );
+    rejects(&app("send, sending, error = post(\"/x\", name=\"a\")"), "`post()` does not take `name=`", 3);
+    // It sends nothing, so it takes nothing.
+    let source = "@component\ndef App():\n    save, saving, error = download(\"/x\")\n    return button(\"x\", on_click=lambda: save({}))\n";
+    rejects(source, "save", 4);
+    let source = "@component\ndef App():\n    return button(\"x\", on_click=lambda: download(\"/x\"))\n";
+    rejects(source, "`send, sending, error = download(\"/x\")` declares the request once", 3);
+}
+
+#[test]
+fn an_apps_own_download_stays_its_own() {
+    let source = r#"
+def download(name: str) -> str:
+    return name + ".csv"
+
+@component
+def App():
+    picked, set_picked = state("")
+    file = download("sales")
+    return button(file, on_click=lambda: set_picked(download("x")))
+"#;
+    let js = compile(source).expect("should compile");
+    assert!(js.contains(r#"download("sales")"#) && js.contains(r#"set_picked(download("x"))"#) && !js.contains("__rt.send"), "{js}");
+}
+
+#[test]
 fn headers_and_credentials_are_passed_as_options() {
     let source = r#"
 @component

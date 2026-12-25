@@ -1480,7 +1480,7 @@ export function send(method, url, pending, error, result, then, options, progres
     const address = untrack(url);
     const attempt = () => (transport ? transport(address, init, progress) : fetch(address, init));
     (options && options.retrying ? options.retrying(attempt, options, init.signal) : attempt())
-      .then(readResponse)
+      .then((options && options.reading) || readResponse)
       .then((value) => {
         if (!alive() || request !== latest) return;
         controller = null;
@@ -1508,6 +1508,38 @@ export function send(method, url, pending, error, result, then, options, progres
     pending.set(false);
   };
   return fn;
+}
+
+/**
+ * What `save, saving, error = download(url)` does with the answer: saves it
+ * as a file, and gives the file's name. That is `name`, or what the server
+ * calls it in `Content-Disposition`, or the end of its address. An error
+ * status saves nothing: it is an error as `fetch`'s is.
+ */
+export function saveResponse(response, name) {
+  if (!response.ok) return readResponse(response);
+  return response.blob().then((blob) => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = name ||= sentName(response);
+    link.click();
+    // Not at once: the browser may still be reading it.
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    return name;
+  });
+}
+
+/** What the server calls the file it sent: `filename*=UTF-8''...` can hold any letter, so it goes first. */
+function sentName(response) {
+  const said = response.headers.get("content-disposition") || "";
+  const [, any] = /filename\*=utf-8''([^;]+)/i.exec(said) || [];
+  const [, quoted, plain] = /filename=(?:"([^"]+)"|([^;\s]+))/i.exec(said) || [];
+  const end = new URL(response.url || "/", location.href).pathname.split("/").pop();
+  try {
+    return decodeURIComponent(any || "") || quoted || plain || decodeURIComponent(end) || "download";
+  } catch {
+    return quoted || plain || "download";
+  }
 }
 
 /**

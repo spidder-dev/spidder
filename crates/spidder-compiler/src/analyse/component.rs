@@ -65,7 +65,10 @@ impl<'a> Analyser<'a> {
                 }
                 // `create, creating, error = post(url)`.
                 Stmt::Assign(assign)
-                    if SENDERS.iter().any(|(name, _)| call_to(&assign.value, name).is_some()) =>
+                    if SENDERS.iter().any(|(name, _)| {
+                        // An app's own `download()` stays its own.
+                        call_to(&assign.value, name).is_some() && (*name != "download" || self.spidders(name))
+                    }) =>
                 {
                     let send = self.send(assign, signature)?;
                     sends.push(send);
@@ -260,7 +263,7 @@ impl<'a> Analyser<'a> {
         };
         // The URL is read again whenever what it reads changes.
         let url = self.expr(url)?;
-        let options = self.request_keywords("fetch", call, false)?.options;
+        let options = self.request_keywords("fetch", call, Takes::Loading)?.options;
 
         let at = offset.to_u32();
         let value = |name: &String, initial: Expr| Signal {
@@ -351,14 +354,20 @@ impl<'a> Analyser<'a> {
 
     /// Analyse `create, creating, error = post(url, then=..., headers=...)`,
     /// and `put`, `patch` and `delete`, with an optional fourth name for the
-    /// server's answer and a fifth for how much of the body has gone.
+    /// server's answer and a fifth for how much of the body has gone. And
+    /// `save, saving, error = download(url, name=...)`, whose optional fourth
+    /// name is the saved file's: it sends nothing.
     pub(super) fn send(&mut self, assign: &ast::StmtAssign, signature: &Signature) -> Result<Send, CompileError> {
         let offset = assign.range().start();
         let (python, method) = SENDERS
             .iter()
             .find(|(name, _)| call_to(&assign.value, name).is_some())
             .expect("caller checked");
-        let binding = || CompileError::new(ErrorKind::SendBinding { name: python.to_string() }, offset);
+        let saves = *python == "download";
+        let binding = || {
+            let kind = if saves { ErrorKind::DownloadBinding } else { ErrorKind::SendBinding { name: python.to_string() } };
+            CompileError::new(kind, offset)
+        };
         let [PyExpr::Tuple(target)] = assign.targets.as_slice() else { return Err(binding()) };
         let names: Vec<String> = target
             .elts
@@ -368,7 +377,7 @@ impl<'a> Analyser<'a> {
                 _ => Err(binding()),
             })
             .collect::<Result<_, _>>()?;
-        if !(3..=5).contains(&names.len()) {
+        if !(3..=if saves { 4 } else { 5 }).contains(&names.len()) {
             return Err(binding());
         }
         for name in &names {
@@ -379,15 +388,14 @@ impl<'a> Analyser<'a> {
 
         let call = call_to(&assign.value, python).expect("caller checked");
         let [url] = call.arguments.args.as_ref() else {
-            return Err(CompileError::new(
-                ErrorKind::SendArguments { name: python.to_string() },
-                call.range().start(),
-            ));
+            let kind = if saves { ErrorKind::DownloadArguments } else { ErrorKind::SendArguments { name: python.to_string() } };
+            return Err(CompileError::new(kind, call.range().start()));
         };
         // Read when the function is called: a row's `delete(f"/api/todos/{todo['id']}")`
         // deletes that row's item.
         let url = self.expr(url)?;
-        let Requested { options, then, optimistic } = self.request_keywords(python, call, true)?;
+        let takes = if saves { Takes::Saving } else { Takes::Sending };
+        let Requested { options, then, optimistic, name: saved } = self.request_keywords(python, call, takes)?;
         let then = then.map(|(then, _)| then);
 
         let at = offset.to_u32();
@@ -407,7 +415,7 @@ impl<'a> Analyser<'a> {
         if let Some(progress) = names.get(4) {
             self.signals.push(value(progress, Expr::Num("0".to_string())));
         }
-        self.functions.push((names[0].clone(), 1));
+        self.functions.push((names[0].clone(), if saves { 0 } else { 1 }));
         self.senders.push(names[0].clone());
         Ok(Send {
             method: method.to_string(),
@@ -419,27 +427,29 @@ impl<'a> Analyser<'a> {
             progress: names.get(4).cloned(),
             then,
             optimistic,
+            saves: saves.then_some(saved),
             options,
             at,
         })
     }
 
     /// `headers=`, `credentials=` and `retries=` on `fetch` or a sending
-    /// function, and `then=` and `optimistic=` where `allow_then` (sending
-    /// functions only).
+    /// function, `then=` on a sending function, `optimistic=` on one that
+    /// sends something, and `name=` on `download`.
     pub(super) fn request_keywords(
         &self,
         function: &str,
         call: &ast::ExprCall,
-        allow_then: bool,
+        kind: Takes,
     ) -> Result<Requested, CompileError> {
         let mut options = RequestOptions::default();
         let mut then = None;
         let mut optimistic = None;
-        let takes = if allow_then {
-            "`headers=`, `credentials=`, `retries=`, `then=` and `optimistic=`"
-        } else {
-            "`headers=`, `credentials=` and `retries=`"
+        let mut saved = None;
+        let takes = match kind {
+            Takes::Sending => "`headers=`, `credentials=`, `retries=`, `then=` and `optimistic=`",
+            Takes::Saving => "`name=`, `headers=`, `credentials=`, `retries=` and `then=`",
+            Takes::Loading => "`headers=`, `credentials=` and `retries=`",
         };
         for keyword in &call.arguments.keywords {
             let at = keyword.range().start();
@@ -476,7 +486,9 @@ impl<'a> Analyser<'a> {
                     }
                     options.retries = Some(self.expr(&keyword.value)?);
                 }
-                "then" | "optimistic" if allow_then => {
+                // `name="sales.csv"`: read as the file is saved.
+                "name" if kind == Takes::Saving => saved = Some(self.expr(&keyword.value)?),
+                "then" | "optimistic" if kind == Takes::Sending || (kind == Takes::Saving && name == "then") => {
                     let wrong = || {
                         CompileError::new(
                             if name == "then" { ErrorKind::ThenExpected } else { ErrorKind::OptimisticExpected },
@@ -521,7 +533,7 @@ impl<'a> Analyser<'a> {
                         optimistic = Some(callback);
                     }
                 }
-                "optimistic" => return Err(CompileError::new(ErrorKind::FetchOptimistic, at)),
+                "optimistic" if kind == Takes::Loading => return Err(CompileError::new(ErrorKind::FetchOptimistic, at)),
                 "then" => return Err(CompileError::new(ErrorKind::FetchThen, at)),
                 other => {
                     return Err(CompileError::new(
@@ -531,7 +543,7 @@ impl<'a> Analyser<'a> {
                 }
             }
         }
-        Ok(Requested { options, then, optimistic })
+        Ok(Requested { options, then, optimistic, name: saved })
     }
 
     /// Analyse `on_mount(lambda: ...)`, `on_cleanup(lambda: ...)`,
@@ -630,9 +642,19 @@ impl<'a> Analyser<'a> {
 
 /// The keywords a request is given: `headers=`, `credentials=` and
 /// `retries=`, and for a sending function `then=` (with where it is) and
-/// `optimistic=`.
+/// `optimistic=`, or `download`'s `name=`.
 pub(super) struct Requested {
     pub(super) options: RequestOptions,
     pub(super) then: Option<(Callback, TextSize)>,
     pub(super) optimistic: Option<Callback>,
+    pub(super) name: Option<Expr>,
+}
+
+/// Which keywords a request takes: `fetch`'s, those of a function that
+/// sends (`post`), or those of one that saves (`download`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Takes {
+    Loading,
+    Sending,
+    Saving,
 }

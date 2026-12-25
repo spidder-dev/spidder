@@ -72,10 +72,11 @@ pub struct RequestOptions {
 }
 
 /// `create, creating, error = post(url)`, and `put`, `patch`, `delete`:
-/// a function that sends a request, and the signals that follow it.
+/// a function that sends a request, and the signals that follow it. And
+/// `save, saving, error = download(url)`, whose answer is saved as a file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Send {
-    /// `POST`, `PUT`, `PATCH` or `DELETE`.
+    /// `POST`, `PUT`, `PATCH`, `DELETE`, or `GET` for a download.
     pub method: String,
     /// Read when the function is called, not before.
     pub url: Expr,
@@ -93,6 +94,8 @@ pub struct Send {
     /// `optimistic=`: runs as the request is sent, with the body, to show
     /// its result at once. What it sets is put back if the request fails.
     pub optimistic: Option<Callback>,
+    /// For a download, the file's name, if `name=` gives one.
+    pub saves: Option<Option<Expr>>,
     pub options: RequestOptions,
     pub at: u32,
 }

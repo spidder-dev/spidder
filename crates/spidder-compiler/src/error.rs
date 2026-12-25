@@ -363,6 +363,19 @@ pub enum ErrorKind {
     )]
     SendArguments { name: String },
 
+    #[error(
+        "`download()` gives three or four values to unpack: the function that saves the \
+         file, whether it is saving, the error, and optionally the saved file's name: \
+         `save, saving, error = download(url)`"
+    )]
+    DownloadBinding,
+
+    #[error(
+        "`download()` takes one URL, e.g. `download(\"/api/sales.csv\")`; the file is called \
+         what the server says, or what `name=` does"
+    )]
+    DownloadArguments,
+
     #[error("`{function}()` does not take `{name}=`; it takes {takes}")]
     RequestKeyword { function: String, name: String, takes: &'static str },
 
