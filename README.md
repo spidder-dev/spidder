@@ -1865,8 +1865,10 @@ def Sales(points: list):
   (`./chart.js`), which `spidder dev` serves and `spidder build` copies, with
   the app's own files it imports; or a URL, which the browser imports. A
   bare package name (`"chart.js"`) needs a bundler, so it is an error that
-  suggests a CDN URL. `name=` is the function's name in JavaScript when it
-  differs, or `"default"`.
+  suggests a CDN URL. A browser object (`"localStorage"`,
+  `"navigator.clipboard"`) is not a module: the error shows the line of
+  JavaScript to put in a file of your own, such as `storage.js`. `name=` is
+  the function's name in JavaScript when it differs, or `"default"`.
 
 ## Pages
 

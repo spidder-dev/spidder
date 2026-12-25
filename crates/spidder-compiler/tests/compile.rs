@@ -2136,6 +2136,31 @@ fn js_errors() {
 }
 
 #[test]
+fn js_given_a_browser_object_or_a_data_url_says_what_to_write() {
+    let app = |decorator: &str, def: &str| format!("{decorator}\n{def}\n\n@component\ndef App():\n    return p(\"x\")\n");
+    rejects(
+        &app("@js(\"localStorage\", name=\"getItem\")", "def get_item(key: str) -> str: ..."),
+        "`localStorage` is the browser's, not a module: write the function in a file beside this one, storage.js, as \
+         `export function getItem(key) { return localStorage.getItem(key); }`, and name that file: `@js(\"./storage.js\", name=\"getItem\")`",
+        1,
+    );
+    rejects(
+        &app("@js(\"navigator.clipboard\", name=\"writeText\")", "def copy_text(text: str): ..."),
+        "`export function writeText(text) { return navigator.clipboard.writeText(text); }`, and name that file: `@js(\"./clipboard.js\", name=\"writeText\")`",
+        1,
+    );
+    // Without `name=`, the function's own name is the export.
+    rejects(&app("@js(\"window\")", "def alert(text: str): ..."), "browser.js, as `export function alert(text) { return window.alert(text); }`", 1);
+    rejects(
+        &app("@js(\"data:text/javascript,export function hello() { return 'hi'; }\", name=\"hello\")", "def hello() -> str: ..."),
+        "`@js` takes a JavaScript file beside this one, `@js(\"./hello.js\")`, or an `https://` URL, not a `data:` URL: put the code in a file",
+        1,
+    );
+    // A package name still gets its own advice.
+    rejects(&app("@js(\"chart.js\")", "def draw(el): ..."), "`chart.js` is a package name, which needs a bundler", 1);
+}
+
+#[test]
 fn the_result_of_a_js_function_is_used_only_when_it_says_what_it_returns() {
     let app = |line: &str| {
         format!(

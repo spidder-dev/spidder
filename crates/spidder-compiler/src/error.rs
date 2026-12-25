@@ -256,6 +256,10 @@ pub enum ErrorKind {
     )]
     JsPackage { module: String },
 
+    /// `fix` is the JavaScript to write, and the `@js` that names it.
+    #[error("`{module}` is the browser's, not a module: {fix}")]
+    JsBrowserObject { module: String, fix: String },
+
     #[error("`{module}` {problem}")]
     JsFile { module: String, problem: String },
 
