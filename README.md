@@ -1790,7 +1790,16 @@ it, as `cart  shared state`.
 
 Only a component reads or sets it. A helper function cannot (it would not
 update what shows it): pass the value in, `total(cart)`, and set it in the
-component's handler.
+component's handler, or in a `def` inside the component:
+
+```python
+@component
+def Login():
+    def sign_in(name):
+        set_account({"name": name})
+
+    return button("Sign in", on_click=lambda: sign_in("Ada"))
+```
 
 ## Calling JavaScript
 

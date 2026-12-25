@@ -342,6 +342,12 @@ impl<'a> Analyser<'a> {
             let [arg] = <[Expr; 1]>::try_from(args).map_err(|_| unsupported())?;
             return Ok(Action::Set { setter: callee, arg });
         }
+        // `sign_in("Ada")`: a helper of the file's, or one it imports.
+        if scope.local(&callee).is_none()
+            && scope.definition(&callee).is_some_and(|definition| matches!(definition.defines, Defines::Function(_)))
+        {
+            return Err(CompileError::new(ErrorKind::HelperAsAction { name: callee }, callee_at));
+        }
         // At the name, so a misspelling can be replaced: `set_cuont`.
         let mut known: Vec<&str> = scope.signals.iter().map(|signal| signal.setter.as_str()).collect();
         known.extend(scope.functions.iter().map(|(name, _)| name.as_str()));
