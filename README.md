@@ -1464,6 +1464,49 @@ the fix: `spidder dev --allow-host abc-8000.app.github.dev`. What spidder
 protects against, and what stays your app's job, is in
 [SECURITY.md](SECURITY.md).
 
+### A table's rows, from your server
+
+A table with many rows is quicker when the browser asks for one page at a
+time. `table_page` answers for that page, from a pandas DataFrame or a list
+of dicts. It runs on your server, in ordinary Python:
+
+```python
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Request
+from spidder.server import TableError, table_page
+
+app = FastAPI()
+df = pd.read_csv("sales.csv", parse_dates=["date"])
+
+@app.get("/api/sales")
+def sales(request: Request):
+    try:
+        return table_page(df, request.query_params, columns=["order", "date", "customer", "total"])
+    except TableError as error:
+        raise HTTPException(422, str(error))
+```
+
+`/api/sales?page=2&size=50&sort=total&dir=desc&search=ada` answers with
+
+```json
+{"rows": [{"order": 7, "date": "2026-12-24", "customer": "Ada", "total": 97.02}],
+ "total": 12000, "page": 2, "size": 50,
+ "columns": [{"key": "order", "label": "Order", "type": "number"}, ...]}
+```
+
+- **Only the columns you list** are sent, sorted, searched or filtered. The
+  rest stay on the server. `columns="all"` sends every one, for a prototype
+  only: a column added to the data later is then public too.
+- `search` looks in the text columns, whatever the case. It doesn't look in
+  number columns.
+- `filters` is JSON by column: `{"status": ["Open", null]}` for any of these,
+  where `null` is a missing value, and `{"total": {"min": 10, "max": 50}}`
+  for numbers and dates. A date with no time is the whole of that day.
+- Pass a function instead of `df` for data that changes. It must return its
+  rows in the same order every time, so a database query needs an
+  `ORDER BY`: otherwise a row can be on two pages, or on none.
+- Who may ask is your route's own login check, as for any other.
+
 ## The component library
 
 ```python

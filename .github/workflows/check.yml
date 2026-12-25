@@ -109,6 +109,29 @@ jobs:
           persist-credentials: false
       - run: pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
 
+  # spidder.server runs in CPython, on the server: on the oldest Python and
+  # pandas it supports, and on the newest.
+  server:
+    name: spidder.server (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.10"
+            packages: pandas==2.0.3 "numpy<2" tzdata
+          - python: "3.14"
+            packages: pandas pyarrow tzdata
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install pytest ${{ matrix.packages }}
+      - run: python -m pytest -q tests/python
+
   # `spidder test` finds the browser each system installs and runs a new
   # project's tests in it: Chrome is on GitHub's Windows and macOS runners,
   # as on most machines. (Linux runs it in the wheel job below.)

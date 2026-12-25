@@ -15,6 +15,15 @@ What changed in each release of spidder on
   component makes can read its state, and what it shows follows. Before,
   both were compile errors. Apps that don't use it ship nothing for it.
 
+- **`spidder.server`, with `table_page`** (#301): one page of a pandas
+  DataFrame or a list of dicts, sorted, searched and filtered as the address
+  asks, to answer a table's request with. It sends only the columns you
+  list. It runs on your server, with any web framework:
+
+      @app.get("/api/sales")
+      def sales(request: Request):
+          return table_page(df, request.query_params, columns=["order", "total"])
+
 ## 0.22.2
 
 spidder.ui's dark look, and `ThemeToggle()`. spidder now needs spidder-ui
