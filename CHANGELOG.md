@@ -24,6 +24,12 @@ What changed in each release of spidder on
       def sales(request: Request):
           return table_page(df, request.query_params, columns=["order", "total"])
 
+- **`table_route`, the same in one line for FastAPI** (#305). It checks the
+  columns as the app starts, answers a request it can't serve with a 422
+  that says why, and takes your login check:
+
+      table_route(app, "/api/sales", df, columns=["order", "total"], dependencies=[Depends(signed_in)])
+
 ## 0.22.2
 
 spidder.ui's dark look, and `ThemeToggle()`. spidder now needs spidder-ui
