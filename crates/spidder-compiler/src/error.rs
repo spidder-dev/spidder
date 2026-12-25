@@ -906,6 +906,20 @@ pub enum ErrorKind {
     )]
     FocusPlace,
 
+    /// `call` is the call as written, as far as it can be shown.
+    #[error(
+        "`{name}()` runs when something happens, so it goes in a handler: \
+         `on_click=lambda: {call}`. To run it once the component is on the page, \
+         `on_mount(lambda: {call})`"
+    )]
+    HandlerOnlyCall { name: String, call: String },
+
+    #[error(
+        "`title()` is SVG's `<title>` element, which goes in an `svg(...)`. \
+         To name the browser's tab, write `page_title({text})`"
+    )]
+    TitleForTab { text: String },
+
     #[error(
         "`navigate()` takes only `replace=True` or `replace=False` besides the path, \
          e.g. `navigate(\"?q=\" + text, replace=True)`"

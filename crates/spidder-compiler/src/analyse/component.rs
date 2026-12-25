@@ -132,6 +132,29 @@ impl<'a> Analyser<'a> {
                 }
                 // A docstring or other bare literal is harmless; skip it.
                 Stmt::Expr(expr) if matches!(expr.value.as_ref(), PyExpr::StringLiteral(_)) => {}
+                // `focus(heading)`: it runs when something happens, or once on the page.
+                Stmt::Expr(expr)
+                    if ["focus", "navigate", "set_theme"]
+                        .iter()
+                        .any(|name| call_to(&expr.value, name).is_some() && self.spidders(name)) =>
+                {
+                    let PyExpr::Call(call) = expr.value.as_ref() else { unreachable!("checked") };
+                    let name = expr::dotted(&call.func).unwrap_or_default();
+                    return Err(CompileError::new(
+                        ErrorKind::HandlerOnlyCall { name, call: written_call(call) },
+                        expr.range().start(),
+                    ));
+                }
+                // `title("Inbox")`: SVG's element, most likely meant as the tab's title.
+                Stmt::Expr(expr) if call_to(&expr.value, "title").is_some() && self.is_element("title") => {
+                    let PyExpr::Call(call) = expr.value.as_ref() else { unreachable!("checked") };
+                    let text = match call.arguments.args.first() {
+                        Some(PyExpr::StringLiteral(text)) => format!("{:?}", text.value.to_str()),
+                        Some(other) => expr::dotted(other).unwrap_or_else(|| "...".to_string()),
+                        None => "\"...\"".to_string(),
+                    };
+                    return Err(CompileError::new(ErrorKind::TitleForTab { text }, expr.range().start()));
+                }
                 // `PEOPLE.sort()`: the file's constant, changed in place.
                 Stmt::Expr(expr) if self.constant_changed(&expr.value).is_some() => {
                     return Err(self.constant_changed(&expr.value).expect("checked"));
