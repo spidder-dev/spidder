@@ -4,6 +4,16 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- **The built-in `spidder.ui` is spidder-ui 0.14.0**, and spidder needs
+  `spidder-ui>=0.14.0`. `DataTable("/api/sales", label="Sales")` shows what
+  `table_route` answers: a page at a time, sorted by clicking a header, with
+  a search box (`search=True`) and a Download button (`download=True`). A
+  `Table` column can have a `format`, and a missing value shows as "–".
+
 ## 0.23.0
 
 Tables of data that stays on your server. `spidder.server` answers a table's
