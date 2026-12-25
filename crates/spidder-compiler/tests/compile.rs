@@ -170,6 +170,15 @@ fn a_request_in_a_handler_says_where_it_goes() {
     // An app's own `put` is its own.
     let own = "def put(url):\n    return url\n\n@component\ndef App():\n    def save():\n        put(\"/api/x\")\n    return button(\"Save\", on_click=save)\n";
     compile(own).expect("an app's own put()");
+    // So is a `def` of the component's, called from a lambda or a handler.
+    for name in ["delete", "post", "put", "patch", "fetch", "read_text"] {
+        let own = format!(
+            "@component\ndef Files():\n    files, set_files = state([\"a\", \"b\"])\n    def {name}(n):\n        set_files([f for f in files if f != n])\n    def clear():\n        {name}(\"a\")\n    return div(button(\"x\", on_click=lambda: {name}(\"b\")), button(\"Clear\", on_click=clear))\n"
+        );
+        let js = compile(&own).unwrap_or_else(|err| panic!("a def named {name}: {err}"));
+        // `delete` is JavaScript's word, so the function is `delete$` there.
+        assert!(js.contains(&format!("{name}(\"b\")")) || js.contains(&format!("{name}$(\"b\")")), "{js}");
+    }
 }
 
 #[test]
