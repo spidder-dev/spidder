@@ -44,6 +44,45 @@ def Names(items: list, item: Callable[[str], Element] = None):
 
 
 @component
+def Marked(mark: str, item: Callable[[str], Element] = None):
+    # Its own lambda gives what the caller's gives, else its own, else None:
+    # Names' own shows where both give None.
+    return Names(["a", "b", "c"], item=lambda name: item(name) or (span("mine", className="mine") if name == mark else None))
+
+
+@component
+def Handed(item: Callable[[str], Element] = None, other: Callable[[str], Element] = None):
+    # Each lambda gives None where the caller's does, or where there is none.
+    return div(
+        div(Names(["a", "b"], item=lambda name: item(name)), className="alone"),
+        div(Names(["a", "b"], item=lambda name: item(name) or None), className="or-none"),
+        div(Names(["a", "b"], item=lambda name: item(name) or (other(name) if other else None)), className="or-other"),
+        div(Names(["a", "b"], item=lambda name: other(name) if other else None), className="guarded"),
+    )
+
+
+@component
+def Fallbacks():
+    mark, set_mark = state("b")
+    given, set_given = state("c")
+    return div(
+        button("mark a", className="mark-a", on_click=lambda: set_mark("a")),
+        button("mark none", className="mark-none", on_click=lambda: set_mark("")),
+        button("give a", className="give-a", on_click=lambda: set_given("a")),
+        button("give none", className="give-none", on_click=lambda: set_given("")),
+        div(Marked(mark, item=lambda name: span(f"given {name}", className="given") if name == given else None), className="marked"),
+        div(Handed(item=lambda name: span(name.upper()) if name == given else None), className="one"),
+        div(
+            Handed(
+                item=lambda name: span(name.upper()) if name == given else None,
+                other=lambda name: span(name * 2) if name == mark else None,
+            ),
+            className="both",
+        ),
+    )
+
+
+@component
 def NoGuard(cell: Callable[[str], Element] = None):
     # Calls the prop without checking it was given: Python's TypeError.
     return div(cell("x"))

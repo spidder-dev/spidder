@@ -278,6 +278,27 @@ export function when(test, buildThen, buildElse) {
   return fragment;
 }
 
+/** The chooser a caller's lambda gives for these live values (see `pick`). */
+function chooserOf(builder, args) {
+  if (typeof builder !== "function") {
+    throw pyError("TypeError", `'${typeName(builder)}' object is not callable`);
+  }
+  return builder(...args);
+}
+
+/**
+ * `cell(row, key)` in a lambda that is itself given to a prop that builds
+ * elements: what `builder` chooses, for that lambda's own chooser. So its
+ * `None` stays `None`, and whoever calls the lambda can use its fallback.
+ *
+ * `builder` is first called when this is chosen: `cell(key) if cell else
+ * None` never calls a `cell` that was not given.
+ */
+export function given(builder, args) {
+  let choose = null;
+  return () => (choose ??= chooserOf(builder, args))();
+}
+
 /**
  * Where a component calls a prop that builds elements: `cell(row, key) or
  * fallback` in its view.
@@ -289,10 +310,7 @@ export function when(test, buildThen, buildElse) {
  * null, `fallback` is built instead (or nothing, if there is none).
  */
 export function pick(builder, args, fallback) {
-  if (typeof builder !== "function") {
-    throw pyError("TypeError", `'${typeName(builder)}' object is not callable`);
-  }
-  const choose = builder(...args);
+  const choose = chooserOf(builder, args);
   const anchor = document.createComment("");
   const fragment = document.createDocumentFragment();
   fragment.appendChild(anchor);

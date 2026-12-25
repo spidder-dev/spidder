@@ -352,12 +352,11 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
         // with `.get()`, as a row reads its item.
         Node::Pick { builder, args, fallback, .. } => {
             let var = next_var(counter, "pick");
-            let args: Vec<String> = args.iter().map(|arg| format!("{{ get: () => {} }}", js(arg))).collect();
             let fallback = closure("", fallback.as_deref(), counter);
             out.push_str(&format!(
-                "  const {var} = __rt.pick({}, [{}], {fallback});\n",
+                "  const {var} = __rt.pick({}, {}, {fallback});\n",
                 js_ident(builder),
-                args.join(", "),
+                live_args(args),
             ));
             var
         }
@@ -552,6 +551,12 @@ pub(super) fn children_closure(nodes: &[Node], counter: &mut usize) -> String {
     out
 }
 
+/// The values given to a prop that builds elements: `[{ get: () => row.get() }]`.
+fn live_args(args: &[Expr]) -> String {
+    let args: Vec<String> = args.iter().map(|arg| format!("{{ get: () => {} }}", js(arg))).collect();
+    format!("[{}]", args.join(", "))
+}
+
 /// A caller's `lambda row, key: ...` for a prop that builds elements: a
 /// function of the live values that returns a chooser, which gives the
 /// branch to build, or `null` for `None`. Each branch is one function, made
@@ -583,6 +588,15 @@ fn choice_js(choice: &Choice, builds: &mut Vec<(String, String)>, counter: &mut 
             let then = choice_js(then, builds, counter);
             let otherwise = choice_js(otherwise, builds, counter);
             format!("({} ? {then} : {otherwise})", js(test))
+        }
+        // Another chooser: its `null` is this one's, or goes on to `otherwise`.
+        Choice::Given { builder, args, otherwise, .. } => {
+            let name = next_var(counter, "given");
+            builds.push((name.clone(), format!("__rt.given({}, {})", js_ident(builder), live_args(args))));
+            match otherwise.as_ref() {
+                Choice::Nothing => format!("{name}()"),
+                otherwise => format!("({name}() ?? {})", choice_js(otherwise, builds, counter)),
+            }
         }
     }
 }

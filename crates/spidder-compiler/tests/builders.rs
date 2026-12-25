@@ -91,6 +91,52 @@ fn passing_it_on_forwards_the_callers_lambda() {
     assert!(js.contains("Grid({ rows: () => rows(), cell: cell })"), "{js}");
 }
 
+/// `lambda name: {body}`, in a component whose own props build elements, given
+/// to one that has its own for `None`.
+fn handed(body: &str) -> String {
+    let source = format!(
+        r#"from typing import Callable
+from spidder import component, Element, div, span
+
+@component
+def Box(cell: Callable[[str], Element]):
+    return div(cell("a") or span("own"))
+
+@component
+def Wrapped(mark: str, cell: Callable[[str], Element] = None, other: Callable[[str], Element] = None):
+    return Box(lambda name: {body})
+"#
+    );
+    let js = compile(&source).unwrap_or_else(|err| panic!("{body}: {}", err.report(&source, "app.py")));
+    js.split_once("function Wrapped(").expect("the component").1.to_string()
+}
+
+#[test]
+fn a_lambda_that_calls_a_builder_gives_none_where_it_does() {
+    let given = "__rt.given(cell, [{ get: () => name.get() }]);";
+    for (body, chooser) in [
+        (r#"cell(name) or (span("mine") if name == mark else None)"#, "(__given2() ?? (__rt.eq(name.get(), mark()) ? __build5 : null))"),
+        ("cell(name)", "__given2()"),
+        ("cell(name) or None", "__given2()"),
+        ("cell(name) or other(name)", "(__given2() ?? __given3())"),
+        (r#"cell(name) or (other(name) or span("mine"))"#, "(__given2() ?? (__given3() ?? __build6))"),
+        ("cell(name) if cell else None", "(__rt.truthy(cell) ? __given2() : null)"),
+    ] {
+        let js = handed(body);
+        assert!(js.contains(given), "{body}:\n{js}");
+        assert!(js.contains(&format!("return () => {chooser};")), "{body}:\n{js}");
+        // A region of its own would be empty, but never None.
+        assert!(!js.contains("__rt.when(") && !js.contains("__rt.pick("), "{body}:\n{js}");
+    }
+}
+
+#[test]
+fn inside_an_element_a_builder_is_called_where_it_goes() {
+    let js = handed(r#"div(cell(name) or (span("mine") if name == mark else None))"#);
+    assert!(js.contains("__rt.pick(cell, [{ get: () => name.get() }], () => {"), "{js}");
+    assert!(js.contains("__rt.when(") && !js.contains("__rt.given("), "{js}");
+}
+
 #[test]
 fn mistakes_are_compile_errors_that_say_what_to_write() {
     let cases = [
@@ -130,6 +176,10 @@ fn mistakes_are_compile_errors_that_say_what_to_write() {
             "@component\ndef Box(cell: Callable[[str], Element] = None):\n    return div(Grid([], cell=cell))\n",
             "`cell` is called with 2 argument(s), so its lambda takes 2, found 1",
         ),
+        (
+            "@component\ndef Box(cell: Callable[[str], Element] = None):\n    return div(Grid([], cell=lambda row, key: cell(row, key) or None))\n",
+            "`cell(...)` takes 1 argument(s), as its hint says, found 2",
+        ),
     ];
     for (app, expected) in cases {
         let report = error(app);
@@ -150,4 +200,17 @@ def App():
     assert!(report.contains("which branch of Grid's `cell` builds"), "{report}");
     assert!(report.contains("inside Grid's `cell`"), "{report}");
     assert!(report.contains("argument 1 of `cell`"), "{report}");
+}
+
+#[test]
+fn explain_follows_a_lambda_that_calls_a_builder() {
+    let app = r#"@component
+def Framed(rows: list, mark: str, cell: Callable[[dict, str], Element] = None):
+    return Grid(rows, cell=lambda row, key: cell(row, key) or (span(row["name"]) if key == mark else None))
+"#;
+    let source = format!("{GRID}\n{app}");
+    let report = explain(&source, "app.py").unwrap_or_else(|err| panic!("{}", err.report(&source, "app.py")));
+    assert!(report.contains("argument 2 of `cell`"), "{report}");
+    assert!(report.contains("which branch of Grid's `cell` builds"), "{report}");
+    assert!(report.contains("while `cell` gives None"), "{report}");
 }

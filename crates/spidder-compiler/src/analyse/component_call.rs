@@ -355,6 +355,13 @@ impl<'a> Analyser<'a> {
     }
 
     fn choice(&self, expr: &PyExpr) -> Result<Choice, CompileError> {
+        // `cell(row, key) or other`, with this component's own prop: when
+        // both give `None`, so does the lambda.
+        if let Some((call, other)) = self.builder_call(expr) {
+            let (at, builder, args) = self.given(call)?;
+            let otherwise = Box::new(other.map_or(Ok(Choice::Nothing), |other| self.choice(other))?);
+            return Ok(Choice::Given { at, builder, args, otherwise });
+        }
         match expr {
             _ if super::view::renders_nothing(expr) => Ok(Choice::Nothing),
             PyExpr::If(cond) => Ok(Choice::When {
@@ -366,9 +373,9 @@ impl<'a> Analyser<'a> {
         }
     }
 
-    /// Where a component calls its own prop that builds elements:
-    /// `cell(row, key)`, or `cell(row, key) or fallback`.
-    pub(super) fn pick(&self, call: &ast::ExprCall, fallback: Option<&PyExpr>) -> Result<Node, CompileError> {
+    /// Where a component calls its own prop that builds elements,
+    /// `cell(row, key)`: the call's place, the prop, and what it is given.
+    pub(super) fn given(&self, call: &ast::ExprCall) -> Result<(u32, String, Vec<Expr>), CompileError> {
         let offset = call.range().start();
         let PyExpr::Name(name) = call.func.as_ref() else { unreachable!("checked") };
         let builder = self.builder_prop(name.id.as_str()).expect("checked");
@@ -389,11 +396,7 @@ impl<'a> Analyser<'a> {
             return Err(problem(format!("takes {expected} argument(s), as its hint says, found {given}")));
         }
         let args = call.arguments.args.iter().map(|arg| self.expr(arg)).collect::<Result<_, _>>()?;
-        let fallback = match fallback {
-            Some(other) => self.branch(other)?,
-            None => None,
-        };
-        Ok(Node::Pick { at: offset.to_u32(), builder: builder.name.clone(), args, fallback })
+        Ok((offset.to_u32(), builder.name.clone(), args))
     }
 
     /// Whether `name` is the current component's `children`.
