@@ -4,6 +4,16 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- **The built-in `spidder.ui` is spidder-ui 0.15.2**, and spidder needs
+  `spidder-ui>=0.15.2`. `DataTable(link=True)` keeps what it is showing in the
+  page's link, so a refresh, the back button and a copied link return to it.
+  Charts are fixed on phones, with the keyboard and in dark mode: a tapped
+  value stays, focus shows a ring, and the active cell or dot stands out.
+
 ## 0.23.4
 
 Two changes to addresses, for the view of a `DataTable` in the page's link,

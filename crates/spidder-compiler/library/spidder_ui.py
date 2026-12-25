@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (5f75c49)
+# Generated from https://github.com/spidder-dev/components (3531a3a)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -56,7 +56,7 @@ from typing import Callable, Optional
 
 from json import dumps
 
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 
 from spidder import (
     after,
@@ -84,8 +84,10 @@ from spidder import (
     label,
     legend,
     li,
+    location,
     main,
     nav,
+    navigate,
     ol,
     option,
     p,
@@ -3431,6 +3433,7 @@ def DataTable(
     download: bool = False,
     page_size: int = 50,
     headers: dict = None,
+    link: bool | str = False,
     className: str = "",
 ):
     """A table of rows that stay on your server, however many there are: it
@@ -3495,6 +3498,20 @@ def DataTable(
     sums over every row that matches the search and the filters, not only the
     page, each with its column's `format`.
 
+    `link=True` keeps what is showing in the page's link: the sorting, the
+    search, the filters and the page. A refresh and the Back button return to
+    it, and someone who opens a copied link sees the same::
+
+        DataTable("/api/orders", search=True, link=True)
+        # /orders?search=kite&status=Open,Late&total=500..&sort=total&dir=desc&page=2
+
+    Anything else in the link stays. When the page has two such tables, or
+    keeps a word of its own there that is also a column's, give the table a
+    name to write in front of its words: `link="orders"` gives
+    `orders.sort=total`. The link has the words someone searches for, and the
+    browser's history keeps them. It doesn't have the rows: the server
+    decides who sees those, as before.
+
     `download=True` puts a Download button there: every row that matches the
     search and the filters, in the order showing, as a CSV that opens in
     Excel. The server says how many rows that is at most (`table_route`'s
@@ -3505,25 +3522,135 @@ def DataTable(
     a button to try again; without sign-in (401) or access (403), it says
     that instead. `headers` are sent with each request, such as a sign-in
     token's: `headers={"Authorization": f"Bearer {token}"}`."""
-    sort_by, set_sort_by = state("")
-    descending, set_descending = state(False)
-    sought, set_sought = state("")
-    # As the server takes them: {"status": ["Open"], "total": {"min": 10}}.
-    filters, set_filters = state({})
+    # What is showing, when it isn't in the link: see _TableShown.
+    kept, set_kept = state({})
+    return (
+        _TableInLink(
+            "" if link is True else f"{link}.",
+            url=url,
+            columns=columns,
+            label=label,
+            empty=empty,
+            striped=striped,
+            cell=cell,
+            search=search,
+            download=download,
+            page_size=page_size,
+            headers=headers,
+            className=className,
+        )
+        if link
+        else _TableShown(
+            kept,
+            lambda changes, again: set_kept({**kept, **changes}),
+            linked=False,
+            url=url,
+            columns=columns,
+            label=label,
+            empty=empty,
+            striped=striped,
+            cell=cell,
+            search=search,
+            download=download,
+            page_size=page_size,
+            headers=headers,
+            className=className,
+        )
+    )
+
+
+@component
+def _TableInLink(
+    prefix: str,
+    url: str,
+    columns: list,
+    label: str,
+    empty: str,
+    striped: bool,
+    cell: Callable[[dict, str], Element],
+    search: bool,
+    download: bool,
+    page_size: int,
+    headers: dict,
+    className: str = "",
+):
+    """The table with what is showing in the page's address. On its own,
+    since an app that reads its address handles its own links: a table that
+    doesn't need that leaves them to the browser."""
+    _, query = location()
+
+    def show(changes: dict, again: bool):
+        written = {prefix + name: changes[name] for name in changes}
+        after_it = {**query, **written}
+        # A word of the page's own stays, even with nothing after its "=".
+        words = [
+            f"{quote_plus(name)}={quote_plus(after_it[name], safe=',')}"
+            for name in after_it
+            if after_it[name] or name not in written
+        ]
+        to = "?" + "&".join(words)
+        if again:
+            navigate(to, replace=True, scroll=False)
+        else:
+            navigate(to, scroll=False)
+
+    return _TableShown(
+        {name[len(prefix) :]: query[name] for name in query if name.startswith(prefix)},
+        show,
+        linked=True,
+        url=url,
+        columns=columns,
+        label=label,
+        empty=empty,
+        striped=striped,
+        cell=cell,
+        search=search,
+        download=download,
+        page_size=page_size,
+        headers=headers,
+        className=className,
+    )
+
+
+@component
+def _TableShown(
+    showing: dict,
+    on_show: Callable[[dict, bool], None],
+    linked: bool,
+    url: str,
+    columns: list,
+    label: str,
+    empty: str,
+    striped: bool,
+    cell: Callable[[dict, str], Element],
+    search: bool,
+    download: bool,
+    page_size: int,
+    headers: dict,
+    className: str = "",
+):
+    """The table itself. `showing` is what it shows, as a link has it:
+    `{"sort": "total", "dir": "desc", "status": "Open,Late", "total": "500..",
+    "page": "2"}`. `on_show` is given what changes, with "" for what goes, and
+    whether that goes on with the change before it, as more typing does: then
+    it is one step for the Back button."""
+    sort_by = showing.get("sort", "")
+    descending = showing.get("dir", "") == "desc"
+    sought = showing.get("search", "")
+    filters = _shown_filters(showing, columns or [])
     filtering, set_filtering = state(False)
-    # Clearing the filters makes their boxes anew, empty.
-    cleared, set_cleared = state(0)
     opener = unique_id("table-filters")
-    # The page turned to, and of what: another address or search starts at its
-    # first.
-    turned, set_turned = state({"of": "", "page": 1})
+    # The page is of one address: another starts at its first. In a link, the
+    # link says, so that Back returns to the page it left.
+    source = f"{url} {page_size}"
+    turned_in, set_turned_in = state(source)
+    turned = showing.get("page", "")
+    page = max(1, int(turned)) if turned.isdecimal() and (linked or turned_in == source) else 1
     route = url + ("&" if "?" in url else "?")
     view = (f"&sort={quote(sort_by, safe='')}&dir={'desc' if descending else 'asc'}" if sort_by else "") + (
         f"&search={quote(sought, safe='')}" if sought else ""
     ) + (f"&filters={quote(dumps(filters, ensure_ascii=False), safe='')}" if filters else "")
-    asked = f"{route}size={page_size}{view}"
-    page = turned["page"] if turned["of"] == asked else 1
-    answer, loading, error, reload = fetch(f"{asked}&page={page}", headers=headers)
+    answer, loading, error, reload = fetch(f"{route}size={page_size}{view}&page={page}", headers=headers)
 
     own = {column["key"]: column for column in columns or []}
     narrows = any(column.get("filter") for column in columns or [])
@@ -3533,7 +3660,7 @@ def DataTable(
         for column in answer["columns"]
     ] + [column for column in columns or [] if column["key"] not in sent] if answer else []
     by_key = {column["key"]: column for column in shown}
-    filterable = [{**column, "made": cleared} for column in shown if column.get("filter") and column["key"] in sent]
+    filterable = [column for column in shown if column.get("filter") and column["key"] in sent]
     # The first row's number; the server's page, which past the end is the last.
     first = (answer["page"] - 1) * answer["size"] + 1 if answer else 1
     total = answer["total"] if answer else 0
@@ -3542,18 +3669,25 @@ def DataTable(
     # A route with no download doesn't say how many rows one gives.
     most = answer.get("download", 0) if answer and download else 0
 
+    unfiltered = {_link_name(column["key"]): "" for column in columns or [] if column.get("filter")}
+
+    def show(changes: dict, typing: bool):
+        # Any other change starts at the first page again.
+        set_turned_in(source)
+        on_show({"page": "", **changes}, typing and all(changes[name] and showing.get(name) for name in changes))
+
     def sort(key: str):
         again = sort_by == key
         stop = again and descending
-        set_sort_by("" if stop else key)
-        set_descending(again and not stop)
-        set_turned({"of": "", "page": 1})
+        show({"sort": "" if stop else key, "dir": "desc" if again and not stop else ""}, False)
 
     def clear():
-        set_filters({})
-        set_cleared(cleared + 1)
+        show(unfiltered, False)
         # The button that did this goes, with the filters.
         focus(opener)
+
+    def start_over():
+        show({"sort": "", "dir": "", "search": "", **unfiltered}, False)
 
     return div(
         aria_busy="true" if loading else "false",
@@ -3574,7 +3708,7 @@ def DataTable(
             div(
                 className="flex flex-wrap items-center gap-3 border-b border-zinc-950/[0.06] dark:border-white/10 p-3",
                 children=[
-                    _TableSearch(f"Search {label}" if label else "Search", sought, set_sought) if search else None,
+                    _TableSearch(f"Search {label}" if label else "Search", sought, lambda text: show({"search": text}, True)) if search else None,
                     Button(
                         f"Filters ({len(filters)})" if filters else "Filters",
                         on_click=lambda: set_filtering(not filtering),
@@ -3602,8 +3736,9 @@ def DataTable(
                             _TableFilter(
                                 column,
                                 filters.get(column["key"]),
-                                lambda value: set_filters(_table_filters(filters, column["key"], value)),
-                                key=f"{column['made']} {column['key']}",
+                                showing.get(_link_name(column["key"]), ""),
+                                lambda text, typing: show({_link_name(column["key"]): text}, typing),
+                                key=column["key"],
                             )
                             for column in filterable
                         ],
@@ -3627,7 +3762,14 @@ def DataTable(
                             className="flex flex-col items-start gap-3",
                             children=[
                                 p(error),
-                                Button("Try again", on_click=reload, variant="secondary", size="sm"),
+                                div(
+                                    className="flex flex-wrap gap-2",
+                                    children=[
+                                        Button("Try again", on_click=reload, variant="secondary", size="sm"),
+                                        # A link that someone changed can ask for a column that isn't there.
+                                        Button("Start over", on_click=start_over, variant="ghost", size="sm") if linked and (view or page > 1) else None,
+                                    ],
+                                ),
                             ],
                         ),
                     )
@@ -3669,7 +3811,7 @@ def DataTable(
                 f"{total:,}",
                 page if loading else answer["page"],
                 (total + answer["size"] - 1) // answer["size"],
-                lambda number: set_turned({"of": asked, "page": number}),
+                lambda number: show({"page": str(number) if number > 1 else ""}, False),
                 label,
             )
             if answer and not refused and total > answer["size"]
@@ -3717,16 +3859,20 @@ def _TableTotals(columns: list, totals: dict):
 def _TableSearch(name: str, sought: str, on_search: Callable[[str], None]):
     """The search box, which waits for a pause in the typing: a request that
     is cancelled still costs the server its work."""
-    typed, set_typed = state(sought)
+    # What is typed and not searched for yet, or None.
+    typed, set_typed = state(None)
+    now = sought if typed is None else typed
+
+    def search():
+        on_search(now)
+        set_typed(None)
+
     return div(
         className="w-full max-w-xs",
         children=[
-            TextField(typed, set_typed, placeholder=name, type="search", icon="search", autocomplete="off"),
+            TextField(now, set_typed, placeholder=name, type="search", icon="search", autocomplete="off"),
             # Each new text starts its own wait, and ends the one before it.
-            div(
-                hidden=True,
-                children=[_TableSearchWait(lambda: on_search(text), key=text) for text in [typed] if text != sought],
-            ),
+            div(hidden=True, children=[_TableSearchWait(search, key=text) for text in [now] if text != sought]),
         ],
     )
 
@@ -3737,15 +3883,51 @@ def _TableSearchWait(on_pause: Callable[[], None]):
     return span()
 
 
-def _table_filters(filters: dict, key: str, value) -> dict:
-    """`filters` with this column's changed, or without it."""
-    rest = {name: filters[name] for name in filters if name != key}
-    return {**rest, key: value} if value else rest
+def _link_name(key: str) -> str:
+    """What a column's filter is called in a link, where these four words are
+    the table's own."""
+    return f"filter.{key}" if key in ["sort", "dir", "search", "page"] else key
+
+
+def _choice_text(choice) -> str:
+    """A choice as a link has it. Commas go between choices."""
+    return "none" if choice is None else "yes" if choice is True else "no" if choice is False else str(choice).replace(",", "%2C")
+
+
+def _range_end(text: str):
+    """One end of a range: a date as it is written, a number, or None for
+    anything else. The server says which its column takes."""
+    if len(text) == 10 and text[4] == "-" and text[7] == "-":
+        return text
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if abs(value) < 1e300 else None
+
+
+def _shown_filter(choices, text: str):
+    """A column's filter, as the server takes it: ["Open"], or {"min": 500.0}.
+    What makes no sense is left out, since anyone can change a link."""
+    if choices is True and ".." in text:
+        low, high = text.split("..")[:2]
+        ends = {"min": _range_end(low), "max": _range_end(high)}
+        return {name: ends[name] for name in ends if ends[name] is not None}
+    return [choice for choice in ([True, False] if choices is True else choices) if text and _choice_text(choice) in text.split(",")]
+
+
+def _shown_filters(showing: dict, columns: list) -> dict:
+    found = {
+        column["key"]: _shown_filter(column["filter"], showing.get(_link_name(column["key"]), "")) for column in columns if column.get("filter")
+    }
+    return {key: found[key] for key in found if found[key]}
 
 
 @component
-def _TableFilter(column: dict, value, on_change: Callable[[object], None]):
-    """What narrows the rows by one column: its choices, or a from and a to."""
+def _TableFilter(column: dict, value, text: str, on_change: Callable[[str, bool], None]):
+    """What narrows the rows by one column: its choices, or a from and a to.
+    `text` is the filter as a link has it, and `on_change` is given the new
+    one, and whether it was typed."""
     name = column["label"] or column["key"]
     kind = column["type"]
     choices = column["filter"] if column["filter"] is not True else [True, False] if kind == "bool" else []
@@ -3755,7 +3937,7 @@ def _TableFilter(column: dict, value, on_change: Callable[[object], None]):
     return div(
         className="min-w-0",
         children=[
-            _TableRange(name, kind == "number", value or {}, on_change)
+            _TableRange(name, kind == "number", text, lambda now: on_change(now, True))
             if ranged
             else div(
                 role="group",
@@ -3771,7 +3953,7 @@ def _TableFilter(column: dict, value, on_change: Callable[[object], None]):
                                     "No value" if choice is None else column["format"](choice) if column.get("format") else str(choice),
                                     type="button",
                                     aria_pressed="true" if choice in chosen else "false",
-                                    on_click=lambda: on_change([one for one in choices if (one in chosen) != (one == choice)]),
+                                    on_click=lambda: on_change(",".join([_choice_text(one) for one in choices if (one in chosen) != (one == choice)]), False),
                                     className="h-8 cursor-pointer rounded-full px-3 text-sm ring-1 ring-inset transition motion-reduce:transition-none "
                                     + ACCENT_RING
                                     + (
@@ -3795,33 +3977,30 @@ def _TableFilter(column: dict, value, on_change: Callable[[object], None]):
 
 
 @component
-def _TableRange(name: str, number: bool, value: dict, on_change: Callable[[dict], None]):
-    """A from and a to, either of which can be empty. Both wait for a pause
-    in the typing, as the search does."""
-    low, set_low = state("")
-    high, set_high = state("")
+def _TableRange(name: str, number: bool, text: str, on_change: Callable[[str], None]):
+    """A from and a to, either of which can be empty: "500..", "..20". Both
+    wait for a pause in the typing, as the search does."""
+    typed, set_typed = state(None)
+    now = text if typed is None else typed
+    low, high = now.split("..")[:2] if ".." in now else ["", ""]
     kind = "number" if number else "date"
     width = "w-32" if number else "w-38"
-    asked = _table_range(low, high, number)
+
+    def narrow():
+        on_change(now)
+        set_typed(None)
+
+    def write(start: str, end: str):
+        set_typed(f"{start}..{end}" if start or end else "")
+
     return div(
         className="flex flex-wrap items-end gap-3",
         children=[
-            div(className=width, children=[TextField(low, set_low, label=f"{name} from", type=kind)]),
-            div(className=width, children=[TextField(high, set_high, label=f"{name} to", type=kind)]),
-            div(
-                hidden=True,
-                children=[_TableSearchWait(lambda: on_change(asked), key=text) for text in [f"{low} {high}"] if asked != value],
-            ),
+            div(className=width, children=[TextField(low, lambda start: write(start, high), label=f"{name} from", type=kind)]),
+            div(className=width, children=[TextField(high, lambda end: write(low, end), label=f"{name} to", type=kind)]),
+            div(hidden=True, children=[_TableSearchWait(narrow, key=one) for one in [now] if one != text]),
         ],
     )
-
-
-def _table_range(low: str, high: str, number: bool) -> dict:
-    """The from and the to, as the server takes them."""
-    return {
-        **({"min": float(low) if number else low} if low else {}),
-        **({"max": float(high) if number else high} if high else {}),
-    }
 
 
 @component
@@ -4378,10 +4557,13 @@ def BarChart(
                     tabindex="0",
                     on_keydown=lambda key: set_active(_chart_move(key, active, count)),
                     on_focus=lambda: set_active(0) if active < 0 else None,
-                    on_blur=lambda: set_active(-1),
-                    on_mouseleave=lambda: set_active(-1),
+                    # Not on_mouseleave, here and in the charts below: phones send one right after a
+                    # tap, and the value would only flash. A tap gives the plot focus, and one
+                    # elsewhere takes it.
+                    on_pointerleave=lambda: set_active(-1),
+                    on_focusout=lambda: set_active(-1),
                     style="position: relative",
-                    className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
+                    className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
                     children=[
                         div(
                             key=str(i),
@@ -4426,10 +4608,10 @@ def BarChart(
                             tabindex="0",
                             on_keydown=lambda key: set_active(_chart_move(key, active, count)),
                             on_focus=lambda: set_active(0) if active < 0 else None,
-                            on_blur=lambda: set_active(-1),
-                            on_mouseleave=lambda: set_active(-1),
+                            on_pointerleave=lambda: set_active(-1),
+                            on_focusout=lambda: set_active(-1),
                             style=f"position: absolute; left: {_CHART_GUTTER}px; right: 0; top: 0; height: {height}px",
-                            className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
+                            className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
                             children=[
                                 div(
                                     key=mark["key"],
@@ -4562,10 +4744,10 @@ def _LineView(
                             tabindex="0",
                             on_keydown=lambda key: set_active(_chart_move(key, active, count)),
                             on_focus=lambda: set_active(0) if active < 0 else None,
-                            on_blur=lambda: set_active(-1),
-                            on_mouseleave=lambda: set_active(-1),
+                            on_pointerleave=lambda: set_active(-1),
+                            on_focusout=lambda: set_active(-1),
                             style=f"position: absolute; left: {_CHART_GUTTER}px; right: 0; top: 0; height: {height}px",
-                            className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
+                            className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
                             children=[
                                 # The line down through the active point.
                                 div(
@@ -4614,8 +4796,8 @@ def _LineView(
                             + [
                                 div(
                                     aria_hidden="true",
-                                    style=f"position: absolute; left: {across[count - 1] * 100}%; top: {round(_chart_y(last, low, high, height), 1)}px; width: 8px; height: 8px; transform: translate(-50%, -50%); border-radius: 9999px; box-shadow: 0 0 0 2px white",
-                                    className="bg-accent forced-colors:bg-[CanvasText]",
+                                    style=f"position: absolute; left: {across[count - 1] * 100}%; top: {round(_chart_y(last, low, high, height), 1)}px; width: 8px; height: 8px; transform: translate(-50%, -50%); border-radius: 9999px",
+                                    className="bg-accent ring-2 ring-white dark:ring-zinc-900 forced-colors:bg-[CanvasText]",
                                 )
                                 if area and active < 0
                                 else None,
@@ -4633,8 +4815,8 @@ def _LineView(
                                 div(
                                     key=f"dot-{key}",
                                     aria_hidden="true",
-                                    style=f"position: absolute; left: {across[active] * 100}%; top: {round(_chart_y(rows[active][key], low, high, height), 1)}px; width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: 9999px; box-shadow: 0 0 0 2px white",
-                                    className=_CHART_FILLS[s] + " forced-colors:bg-[CanvasText]",
+                                    style=f"position: absolute; left: {across[active] * 100}%; top: {round(_chart_y(rows[active][key], low, high, height), 1)}px; width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: 9999px",
+                                    className=_CHART_FILLS[s] + " ring-2 ring-white dark:ring-zinc-900 forced-colors:bg-[CanvasText]",
                                 )
                                 for s, key in enumerate(keys)
                                 if active >= 0
@@ -4840,8 +5022,8 @@ def Sparkline(values: list, label: str = "", height: int = 40, className: str = 
             ),
             div(
                 aria_hidden="true",
-                style=f"position: absolute; left: {points[count - 1][0] / 10}%; top: {points[count - 1][1]}px; width: 8px; height: 8px; transform: translate(-50%, -50%); border-radius: 9999px; box-shadow: 0 0 0 2px white",
-                className="bg-accent forced-colors:bg-[CanvasText]",
+                style=f"position: absolute; left: {points[count - 1][0] / 10}%; top: {points[count - 1][1]}px; width: 8px; height: 8px; transform: translate(-50%, -50%); border-radius: 9999px",
+                className="bg-accent ring-2 ring-white dark:ring-zinc-900 forced-colors:bg-[CanvasText]",
             )
             if count
             else None,
@@ -5245,10 +5427,10 @@ def Histogram(
                             tabindex="0",
                             on_keydown=lambda key: set_active(_chart_move(key, active, count)),
                             on_focus=lambda: set_active(0) if active < 0 else None,
-                            on_blur=lambda: set_active(-1),
-                            on_mouseleave=lambda: set_active(-1),
+                            on_pointerleave=lambda: set_active(-1),
+                            on_focusout=lambda: set_active(-1),
                             style=f"position: absolute; left: {_CHART_GUTTER}px; right: 0; top: 0; height: {height}px",
-                            className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
+                            className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
                             children=[
                                 # The bars side by side, with a 2-pixel gap between them.
                                 div(
@@ -5434,10 +5616,10 @@ def Waterfall(
                             tabindex="0",
                             on_keydown=lambda key: set_active(_chart_move(key, active, count)),
                             on_focus=lambda: set_active(0) if active < 0 else None,
-                            on_blur=lambda: set_active(-1),
-                            on_mouseleave=lambda: set_active(-1),
+                            on_pointerleave=lambda: set_active(-1),
+                            on_focusout=lambda: set_active(-1),
                             style=f"position: absolute; left: {_CHART_GUTTER}px; right: 0; top: 0; height: {height}px",
-                            className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
+                            className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
                             children=[
                                 # The running total, carried from each bar to the next.
                                 div(
@@ -5597,10 +5779,10 @@ def FunnelChart(
                     tabindex="0",
                     on_keydown=lambda key: set_active(_chart_move(key, active, count)),
                     on_focus=lambda: set_active(0) if active < 0 else None,
-                    on_blur=lambda: set_active(-1),
-                    on_mouseleave=lambda: set_active(-1),
+                    on_pointerleave=lambda: set_active(-1),
+                    on_focusout=lambda: set_active(-1),
                     style="position: relative",
-                    className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
+                    className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
                     children=[
                         div(
                             key=str(i),
@@ -5732,10 +5914,10 @@ def GoalBars(
                     tabindex="0",
                     on_keydown=lambda key: set_active(_chart_move(key, active, count)),
                     on_focus=lambda: set_active(0) if active < 0 else None,
-                    on_blur=lambda: set_active(-1),
-                    on_mouseleave=lambda: set_active(-1),
+                    on_pointerleave=lambda: set_active(-1),
+                    on_focusout=lambda: set_active(-1),
                     style="position: relative",
-                    className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
+                    className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
                     children=[
                         div(
                             key=str(i),
@@ -5920,12 +6102,12 @@ def ScatterChart(
                             tabindex="0",
                             on_keydown=lambda key: set_active(_chart_move(key, active, count)),
                             on_focus=lambda: set_active(0) if active < 0 else None,
-                            on_blur=lambda: set_active(-1),
-                            on_mouseleave=lambda: set_active(-1),
+                            on_pointerleave=lambda: set_active(-1),
+                            on_focusout=lambda: set_active(-1),
                             style=f"position: absolute; left: {_CHART_GUTTER}px; right: 0; top: 0; height: {height}px",
-                            className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
+                            className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
                             children=[
-                                # Each dot, ringed in white, and a wider ring round it for the pointer to find.
+                                # Each dot, ringed in the page's colour, and a wider ring round it for the pointer to find.
                                 div(
                                     key=str(i),
                                     aria_hidden="true",
@@ -5934,11 +6116,11 @@ def ScatterChart(
                                     style=f"position: absolute; left: {d['at']}%; top: {d['top']}px; width: 20px; height: 20px; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center",
                                     children=[
                                         div(
-                                            style="width: 9px; height: 9px; border-radius: 9999px; box-shadow: 0 0 0 2px white",
-                                            className="forced-colors:bg-[CanvasText] "
+                                            style="width: 9px; height: 9px; border-radius: 9999px",
+                                            className="ring-2 ring-white dark:ring-zinc-900 forced-colors:bg-[CanvasText] "
                                             + d["fill"]
                                             + (" opacity-35" if active >= 0 and active != i else "")
-                                            + (" outline-2 outline-offset-2 outline-zinc-900" if active == i else ""),
+                                            + (" outline-2 outline-offset-2 outline-zinc-900 dark:outline-zinc-100" if active == i else ""),
                                         )
                                     ],
                                 )
@@ -6110,10 +6292,10 @@ def Heatmap(
                             tabindex="0",
                             on_keydown=lambda key: set_active(_chart_move(key, active, count)),
                             on_focus=lambda: set_active(0) if active < 0 else None,
-                            on_blur=lambda: set_active(-1),
-                            on_mouseleave=lambda: set_active(-1),
+                            on_pointerleave=lambda: set_active(-1),
+                            on_focusout=lambda: set_active(-1),
                             style=f"display: grid; grid-template-columns: auto repeat({wide}, minmax(0, 1fr)); gap: 3px; max-width: calc({wide} * 37px + 3rem)",
-                            className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
+                            className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/50",
                             children=[
                                 # The weekdays, or the rows' names, down the side.
                                 span(
@@ -6158,7 +6340,7 @@ def Heatmap(
                                     style=cell["place"] + "; aspect-ratio: 1; border-radius: 4px; max-width: 34px",
                                     className="forced-colors:border "
                                     + cell["fill"]
-                                    + (" outline-2 outline-offset-1 outline-zinc-900" if active == i else ""),
+                                    + (" outline-2 outline-offset-1 outline-zinc-900 dark:outline-zinc-100" if active == i else ""),
                                 )
                                 for i, cell in enumerate(cells)
                             ],

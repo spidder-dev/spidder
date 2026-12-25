@@ -349,6 +349,12 @@ def OpenOrders():
 
 
 @component
+def LinkedOrders():
+    # The same, with what is showing kept in the page's link.
+    return DataTable("/api/orders", label="Orders", page_size=2, link=True, columns=[{"key": "status", "filter": ["Open", None]}, {"key": "total", "filter": True}])
+
+
+@component
 def Customers():
     # A small chart in each row: a list of numbers, and one out of 100.
     return DataTable(

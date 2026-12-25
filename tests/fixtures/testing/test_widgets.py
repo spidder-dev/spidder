@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, Customers
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, Customers
 
 
 def money(cents):
@@ -453,6 +453,20 @@ def test_a_data_table_filters_and_adds_up_on_the_server():
     assert asked.requests[-1].url == "/api/orders?size=2&filters=%7B%22status%22%3A%20%5Bnull%5D%2C%20%22total%22%3A%20%7B%22min%22%3A%202.5%7D%7D&page=1"
     assert screen.has(role="button", name="Filters (2)")
     assert screen.find(css="tfoot td").text == "$5.00"
+
+
+def test_a_data_table_keeps_its_view_in_the_link():
+    columns = [{"key": "status", "label": "Status", "type": "text"}, {"key": "total", "label": "Total", "type": "number"}]
+    asked = mock_fetch("/api/orders", json={"rows": [{"status": "Open", "total": 5}], "total": 9, "page": 3, "size": 2, "columns": columns})
+    # A status that isn't a choice, and a number that isn't one, are left out.
+    screen = render(LinkedOrders(), url="/orders?tab=all&status=none,Lost&total=2.5..x&sort=total&dir=desc&page=3")
+    assert asked.requests[-1].url == "/api/orders?size=2&sort=total&dir=desc&filters=%7B%22status%22%3A%20%5Bnull%5D%2C%20%22total%22%3A%20%7B%22min%22%3A%202.5%7D%7D&page=3"
+    # Another order starts at the first page, and what isn't the table's stays.
+    click(screen.find(role="button", name="Status"))
+    assert asked.requests[-1].url.endswith("&page=1") and "sort=status&dir=asc" in asked.requests[-1].url
+    click(screen.find(role="button", name="Filters (2)"))
+    click(screen.find(role="button", name="Clear filters"))
+    assert asked.requests[-1].url == "/api/orders?size=2&sort=status&dir=asc&page=1"
 
 
 def test_a_data_table_draws_small_charts():
