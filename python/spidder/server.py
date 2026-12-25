@@ -15,7 +15,9 @@ is compiled for the browser: a component can't import it. It needs pandas
 only if you give it a DataFrame, and FastAPI only for `table_route`.
 """
 
+import csv
 import difflib
+import io
 import json
 import math
 import re
@@ -23,7 +25,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Iterable, Mapping, Sequence, Union
 
-__all__ = ["TableError", "table_page", "table_route"]
+__all__ = ["TableError", "table_csv", "table_page", "table_route"]
 
 # The largest whole number JavaScript keeps exactly.
 _EXACT = 2**53 - 1
@@ -76,7 +78,20 @@ def table_page(
     A request it can't answer raises `TableError`. A mistake in the call,
     such as a column that isn't in the data, raises `ValueError` or
     `TypeError`."""
+    if params.get("format"):
+        raise TableError("There is no download here.")
     return _Table(data() if callable(data) else data, columns).page(params, size, max_size)
+
+
+def table_csv(data: Any, params: Mapping[str, str], *, columns: Union[Sequence[str], str], max_rows: int = 100_000) -> bytes:
+    """Every row of `data` that matches the search and filters in `params`,
+    in the order asked, as a CSV file: `table_page` without the pages. At
+    most the first `max_rows`. Answer with it as `text/csv; charset=utf-8`.
+
+    It opens in Excel with every letter right. A text cell that a spreadsheet
+    would run as a formula, such as `=HYPERLINK(...)`, gets a `'` in front,
+    since anyone may have typed it."""
+    return _Table(data() if callable(data) else data, columns).csv(params, max_rows)
 
 
 def table_route(
@@ -87,12 +102,17 @@ def table_route(
     columns: Union[Sequence[str], str],
     size: int = 50,
     max_size: int = 500,
+    download: int = 100_000,
     **options: Any,
 ) -> None:
     """Adds a GET route to `app`, a FastAPI app or an `APIRouter`, that
     answers pages of `data`: `table_page` says how, and what `columns`,
     `size` and `max_size` do. A request it can't answer gets a 422 that says
     why.
+
+    `?format=csv` downloads every matching row instead of a page, as
+    `table_csv` does: the first `download` of them at most. `download=0`
+    has no download.
 
     **Anyone who can open the address gets the data.** `options` go to
     `app.get`, so a login check goes there:
@@ -109,13 +129,29 @@ def table_route(
 
         table_route(app, "/api/my-sales", my_sales, columns=["order", "total"])
     """
-    from fastapi import Depends, HTTPException, Request
+    from fastapi import Depends, HTTPException, Request, Response
 
-    def answer(request: Request, table: _Table) -> dict:
+    # `/api/sales` downloads as sales.csv.
+    named = [part for part in path.split("/") if part and "{" not in part]
+    file = re.sub("[^A-Za-z0-9_-]+", "-", named[-1] if named else "table") + ".csv"
+
+    def answer(request: Request, table: _Table) -> Any:
+        params = request.query_params
+        wanted = params.get("format") or "json"
         try:
-            return table.page(request.query_params, size, max_size)
+            if wanted == "csv" and download > 0:
+                return Response(
+                    table.csv(params, download),
+                    media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{file}"'},
+                )
+            if wanted != "json":
+                raise TableError("There is no download here." if wanted == "csv" else f'`format` is "csv", not {_quoted(wanted)}.')
+            page = table.page(params, size, max_size)
         except TableError as error:
             raise HTTPException(422, str(error)) from None
+        # The table offers a download, and says so if some rows are left out.
+        return {**page, "download": download} if download > 0 else page
 
     # Plain `def` routes: FastAPI runs them in a worker thread, so nobody
     # else waits while pandas sorts.
@@ -123,12 +159,12 @@ def table_route(
         if columns != "all":
             _listed(columns, [])
 
-        def rows(request: Request, found: Any = Depends(data)) -> dict:
+        def rows(request: Request, found: Any = Depends(data)) -> Any:
             return answer(request, _Table(found, columns))
     else:
         table = _Table(data, columns)
 
-        def rows(request: Request) -> dict:
+        def rows(request: Request) -> Any:
             return answer(request, table)
 
     options.setdefault("name", path.strip("/").replace("/", "-") or "table")
@@ -237,6 +273,26 @@ def _sent(value: Any, kind: str) -> Any:
     if kind == "datetime":
         return value.isoformat()
     return str(value)
+
+
+# What makes a spreadsheet read a cell as a formula, in any width.
+_FORMULA = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+
+
+def _cell(value: Any, kind: str) -> Any:
+    """`value` in a CSV file: a number whole, and a missing one empty."""
+    value = _plain(value)
+    if _missing(value):
+        return ""
+    if kind == "text":
+        text = str(value)
+        return "'" + text if text.startswith(_FORMULA) else text
+    if kind == "date":
+        return value.isoformat()[:10]
+    if kind == "datetime":
+        # Excel doesn't read the T.
+        return value.isoformat(sep=" ")
+    return value
 
 
 # ---- What a filter asks of one column ----
@@ -406,6 +462,9 @@ class _Values:
     def send(self, rows: Any) -> list:
         return [_sent(self.values[row], self.kind) for row in rows]
 
+    def cells(self, rows: Any) -> list:
+        return [_cell(self.values[row], self.kind) for row in rows]
+
 
 class _Series:
     """A DataFrame's column of numbers, dates, bools or pandas' own strings,
@@ -465,6 +524,9 @@ class _Series:
 
     def send(self, rows: Any) -> list:
         return [_sent(value, self.kind) for value in self.series.iloc[rows].tolist()]
+
+    def cells(self, rows: Any) -> list:
+        return [_cell(value, self.kind) for value in self.series.iloc[rows].tolist()]
 
 
 def _column(name: str, series: Any) -> Any:
@@ -656,3 +718,12 @@ class _Table:
                 for name, column in self.columns.items()
             ],
         }
+
+    def csv(self, params: Mapping[str, str], max_rows: int) -> bytes:
+        rows = self.rows(params)[:max_rows]
+        file = io.StringIO(newline="")
+        writer = csv.writer(file)
+        writer.writerow([_cell(_label(name), "text") for name in self.columns])
+        writer.writerows(zip(*(column.cells(rows) for column in self.columns.values())))
+        # Without the mark at the start, Excel reads "Zoë" as "ZoÃ«".
+        return file.getvalue().encode("utf-8-sig", errors="replace")

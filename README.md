@@ -1486,7 +1486,7 @@ table_route(app, "/api/sales", df, columns=["order", "date", "customer", "total"
 
 ```json
 {"rows": [{"order": 7, "date": "2026-12-24", "customer": "Ada", "total": 97.02}],
- "total": 12000, "page": 2, "size": 50,
+ "total": 12000, "page": 2, "size": 50, "download": 100000,
  "columns": [{"key": "order", "label": "Order", "type": "number"}, ...]}
 ```
 
@@ -1498,6 +1498,10 @@ table_route(app, "/api/sales", df, columns=["order", "date", "customer", "total"
 - `filters` is JSON by column: `{"status": ["Open", null]}` for any of these,
   where `null` is a missing value, and `{"total": {"min": 10, "max": 50}}`
   for numbers and dates. A date with no time is the whole of that day.
+- `format=csv` downloads every matching row as `sales.csv`, not just a page:
+  the first 100,000 at most, or `table_route(..., download=5000)`, or none
+  with `download=0`. Text that a spreadsheet would run as a formula, such as
+  `=HYPERLINK(...)`, gets a `'` in front.
 - **Anyone who can open the address gets the data.** Pass your login check as
   for any other route: `table_route(..., dependencies=[Depends(signed_in)])`.
 - `df` is read once, when the app starts. Pass a function for data that
@@ -1506,8 +1510,9 @@ table_route(app, "/api/sales", df, columns=["order", "date", "customer", "total"
   It must return its rows in the same order every time, so a database query
   needs an `ORDER BY`: otherwise a row can be on two pages, or on none.
 
-With another web framework, or in a route of your own, call `table_page`. A
-request it can't answer raises `TableError`, whose text says why:
+With another web framework, or in a route of your own, call `table_page`, and
+`table_csv` for the download. A request they can't answer raises `TableError`,
+whose text says why:
 
 ```python
 from fastapi import HTTPException, Request

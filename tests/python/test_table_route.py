@@ -25,7 +25,16 @@ ROWS = [{"order": i, "customer": name, "cost": 9} for i, name in enumerate(["Ada
 
 
 def get(app, address, headers=()):
-    """The status and the JSON (or text) of a GET, straight from the app."""
+    """The status and the JSON of a GET, straight from the app."""
+    status, _, body = fetch(app, address, headers)
+    try:
+        return status, json.loads(body)
+    except ValueError:
+        return status, body.decode()
+
+
+def fetch(app, address, headers=()):
+    """The status, headers and body of a GET."""
     path, _, query = address.partition("?")
     sent = []
     scope = {
@@ -50,11 +59,8 @@ def get(app, address, headers=()):
         sent.append(message)
 
     asyncio.run(app(scope, receive, send))
-    body = b"".join(message.get("body", b"") for message in sent)
-    try:
-        return sent[0]["status"], json.loads(body)
-    except ValueError:
-        return sent[0]["status"], body.decode()
+    received = {name.decode(): value.decode() for name, value in sent[0]["headers"]}
+    return sent[0]["status"], received, b"".join(message.get("body", b"") for message in sent)
 
 
 @pytest.mark.parametrize("data", [pd.DataFrame(ROWS), ROWS, lambda: ROWS, lambda: pd.DataFrame(ROWS)])
@@ -81,6 +87,37 @@ def test_size_and_max_size():
     table_route(app, "/api/sales", ROWS, columns=["order"], size=1, max_size=2)
     assert get(app, "/api/sales")[1]["size"] == 1
     assert get(app, "/api/sales?size=100")[1]["size"] == 2
+
+
+@pytest.mark.parametrize(
+    "path, name", [("/api/sales", "sales.csv"), ("/sales/{year}", "sales.csv"), ("/", "table.csv"), ("/api/my sales.v2/", "my-sales-v2.csv")]
+)
+def test_the_download(path, name):
+    app = FastAPI()
+    table_route(app, path, ROWS, columns=["order", "customer"])
+    status, headers, body = fetch(app, path.replace("{year}", "2026") + "?format=csv&search=" + quote("zoë"))
+    assert (status, headers["content-type"]) == (200, "text/csv; charset=utf-8")
+    assert headers["content-disposition"] == f'attachment; filename="{name}"'
+    assert body.decode("utf-8-sig") == "Order,Customer\r\n2,Zoë\r\n"
+
+
+def test_the_answer_says_how_many_rows_a_download_has():
+    app = FastAPI()
+    table_route(app, "/api/sales", ROWS, columns=["order"])
+    table_route(app, "/api/few", ROWS, columns=["order"], download=2)
+    table_route(app, "/api/none", ROWS, columns=["order"], download=0)
+    assert get(app, "/api/sales")[1]["download"] == 100_000
+    assert get(app, "/api/few")[1]["download"] == 2
+    assert fetch(app, "/api/few?format=csv")[2].decode("utf-8-sig") == "Order\r\n1\r\n2\r\n"
+    assert "download" not in get(app, "/api/none")[1]
+    assert get(app, "/api/none?format=csv") == (422, {"detail": "There is no download here."})
+
+
+def test_a_download_that_goes_wrong_is_a_422():
+    app = FastAPI()
+    table_route(app, "/api/sales", ROWS, columns=["order"])
+    assert get(app, "/api/sales?format=csv&sort=cost") == (422, {"detail": 'There is no column called "cost".'})
+    assert get(app, "/api/sales?format=xlsx") == (422, {"detail": '`format` is "csv", not "xlsx".'})
 
 
 def test_mistakes_stop_the_app_as_it_starts():

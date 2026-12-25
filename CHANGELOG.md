@@ -30,6 +30,12 @@ What changed in each release of spidder on
 
       table_route(app, "/api/sales", df, columns=["order", "total"], dependencies=[Depends(signed_in)])
 
+- **A table's rows as a CSV file** (#308): `?format=csv` on a
+  `table_route`, or `table_csv` in a route of your own. It has every row
+  that matches the search and filters, in the order asked, up to 100,000.
+  It opens in Excel with accents right, and text someone typed can't run as
+  a formula.
+
 ## 0.22.2
 
 spidder.ui's dark look, and `ThemeToggle()`. spidder now needs spidder-ui
