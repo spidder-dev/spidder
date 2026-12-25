@@ -406,6 +406,13 @@ form(
 | `on_keydown`, `on_keyup` | the key's name, e.g. `"Enter"` |
 | `on_scroll` | how far down the element is scrolled, in pixels (its `scrollTop`) |
 
+`on_<event>` listens for the DOM event of that name, written as the browser
+writes it: `on_dblclick`, `on_mouseenter`, `on_keydown`. A name close to one
+of the browser's events but not one of them, such as `on_clik`,
+`on_double_click` or `on_hover`, is an error that names the event meant,
+since its handler would never run. Any other name listens for a custom event
+of that name, from JavaScript or a web component.
+
 A setter can be passed directly when the event gives a value:
 `on_input=set_text` is `lambda t: set_text(t)`. A tuple runs several calls
 in order, and `... if test else ...` picks one. Submitting a form never
