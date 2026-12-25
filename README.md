@@ -1631,6 +1631,10 @@ in the browser.
   the first 100,000 at most, or `table_route(..., download=5000)`, or none
   with `download=0`. Text that a spreadsheet would run as a formula, such as
   `=HYPERLINK(...)`, gets a `'` in front.
+- `hide=email,phone` names the columns that people have hidden in the table.
+  A search skips them, so it finds no row for a reason nobody sees, and
+  `format=csv` leaves them out. The rows still have them, so hiding is not a
+  way to keep a value private: for that, leave its column out of `columns`.
 - `table_route(..., totals=["total"])` adds up number columns, over every row
   that matches, not only the page: the answer has `"totals": {"total": 1043221.5}`
   too, which `DataTable` shows under the rows. Prices add up to the cent, as

@@ -4,6 +4,15 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **The server's part of hiding columns in a table.** `table_route`,
+  `table_page`, `table_csv` and `table_keys` take `hide=email,phone` in the
+  address: a search skips those columns, and a downloaded file leaves them
+  out. The rows still have them.
+
 ## 0.23.6
 
 People can pick rows in a `DataTable` and act on all of them with one button.
