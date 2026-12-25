@@ -1559,6 +1559,21 @@ fn lifetime_misuse_is_reported() {
 }
 
 #[test]
+fn lifetime_calls_elsewhere_say_where_they_go() {
+    // In a handler, or under an `if` in the body: the component's lifetime
+    // starts and stops them, so each is on a line of the body.
+    let app = |body: &str| format!("@component\ndef App():\n    shown, set_shown = state(False)\n{body}");
+    let in_handler = |line: &str| app(&format!("    def show():\n        {line}\n\n    return button(\"x\", on_click=show)\n"));
+    let under_if = |line: &str| app(&format!("    if shown:\n        {line}\n    return p(\"x\")\n"));
+    let place = "goes on a line of its own in a component's body, outside any `if` or loop";
+    rejects(&in_handler("after(5, lambda: set_shown(False))"), &format!("`after()` {place}"), 5);
+    rejects(&under_if("after(5, lambda: set_shown(False))"), "have the handler show a component with `after()` in its body", 5);
+    rejects(&in_handler("every(1, lambda: set_shown(True))"), "`Stopwatch() if running else None`", 5);
+    rejects(&in_handler("on_mount(lambda: set_shown(True))"), &format!("`on_mount()` {place}: it runs once, when the component appears"), 5);
+    rejects(&under_if("on_cleanup(lambda: set_shown(False))"), "it runs once, when the component leaves", 5);
+}
+
+#[test]
 fn a_list_of_elements_can_be_passed_positionally() {
     let source = "@component\ndef App():\n    return ul([li(\"Ada\"), li(\"Grace\")], className=\"names\")\n";
     let js = compile(source).expect("a positional list is several children");
