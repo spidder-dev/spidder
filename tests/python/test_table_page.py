@@ -58,6 +58,13 @@ def ask(data, columns=LISTED, **params):
     return json.loads(json.dumps(answer, allow_nan=False))
 
 
+def added(data, names, columns=None, **params):
+    """The totals of these columns."""
+    params = {name: json.dumps(value) if name == "filters" else str(value) for name, value in params.items()}
+    answer = table_page(data, params, columns=columns or names, totals=names)
+    return json.loads(json.dumps(answer, allow_nan=False))["totals"]
+
+
 # ---- The answer ----
 
 
@@ -492,11 +499,105 @@ def test_arrows_kinds_of_column():
         assert read(data, "all", **params) == read(rows, "all", **params), params
 
 
+@pytest.mark.parametrize("dtype", ["float64", "Float64"])
+def test_a_nan_from_a_division_is_missing(dtype):
+    # pandas before 3 keeps it in a Float64, where notna() says it's there.
+    data = pd.DataFrame({"share": pd.array([0, 1, 5], dtype=dtype) / pd.array([0, 1, 1], dtype=dtype)})
+    answer = ask(data, ["share"], filters={"share": [None]})
+    assert (answer["rows"], answer["total"]) == ([{"share": None}], 1)
+    assert [row["share"] for row in ask(data, ["share"], sort="share", dir="desc")["rows"]] == [5, 1, None]
+    assert added(data, ["share"]) == {"share": 6}
+
+
 def test_a_length_of_time_is_text():
     data = pd.DataFrame({"order": [1, 2], "took": pd.to_timedelta(["1 day", None])})
     answer = ask(data, ["order", "took"])
     assert answer["columns"][1]["type"] == "text"
     assert [row["took"] for row in answer["rows"]] == ["1 days 00:00:00", None]
+
+
+# ---- Totals ----
+
+
+def test_totals_are_of_every_matching_row(made):
+    data = made(ROWS)
+    # Not only of the page, and the missing one is skipped.
+    assert added(data, ["order", "total_sales"], LISTED, size=2) == {"order": 15, "total_sales": 43}
+    assert added(data, ["total_sales"], LISTED, size=2, page=3, sort="total_sales", dir="desc") == {"total_sales": 43}
+    assert added(data, ["total_sales"], LISTED, search="ada") == {"total_sales": 20.5}
+    assert added(data, ["total_sales"], LISTED, filters={"status": ["Open"], "paid": [True]}) == {"total_sales": 41}
+
+
+def test_an_answer_has_totals_only_if_asked(made):
+    plain = ask(made(ROWS))
+    assert "totals" not in plain
+    assert table_page(made(ROWS), {}, columns=LISTED, totals=["order"]) == {**plain, "totals": {"order": 15}}
+
+
+def test_the_total_of_nothing_is_zero(made):
+    data = made(ROWS)
+    assert added(data, ["order", "total_sales"], LISTED, search="nobody") == {"order": 0, "total_sales": 0}
+    # Row 3, whose total is missing.
+    assert added(data, ["total_sales"], LISTED, filters={"status": [None]}) == {"total_sales": 0}
+
+
+@pytest.mark.parametrize("rows", [[], [{"total": None}], pd.DataFrame(columns=["total"]), pd.DataFrame({"total": [None, None]})])
+def test_a_column_with_no_values_yet_adds_up_to_zero(rows):
+    # What a query gives for someone who has sold nothing.
+    assert added(rows, ["total"]) == {"total": 0}
+
+
+def test_a_total_has_no_stray_digits(made):
+    # pandas gets more than half of these wrong, by ...0000001.
+    chance = random.Random(3)
+    for _ in range(100):
+        # Sales, and refunds.
+        cents = [chance.choice([1, 1, -1]) * chance.randrange(1, 99999) for _ in range(chance.randrange(3, 60))]
+        assert added(made([{"price": cent / 100} for cent in cents]), ["price"]) == {"price": sum(cents) / 100}
+
+
+def test_a_total_of_large_numbers(made):
+    # Past 2**63, where pandas goes round to a negative number.
+    assert added(made([{"n": 2**53 - 1}] * 2000), ["n"]) == {"n": float((2**53 - 1) * 2000)}
+    # A column that is sent as text has its total as text, with every digit.
+    assert added(made([{"n": 2**53 + 1}, {"n": 2}]), ["n"]) == {"n": "9007199254740995"}
+    assert added(made([{"n": 1e308}, {"n": 1e308}]), ["n"]) == {"n": None}
+
+
+def test_a_total_of_decimals_and_of_a_mix(made):
+    assert added(made([{"n": Decimal("0.10")}, {"n": Decimal("0.20")}, {"n": Decimal("NaN")}]), ["n"]) == {"n": 0.3}
+    assert added([{"n": Decimal("0.10")}, {"n": 2.5}, {"n": 3}], ["n"]) == {"n": 5.6}
+    assert added(made([{"n": float("inf")}, {"n": 1.5}]), ["n"]) == {"n": 1.5}
+
+
+@pytest.mark.parametrize("dtype", ["int8", "Int64", "UInt64", "float32", "Float64"])
+def test_a_total_of_each_kind_of_number(dtype):
+    # 100 + 100 is past the end of an int8.
+    data = pd.DataFrame({"n": pd.array([100, 100, 5], dtype=dtype)}, index=[7, 7, 7])
+    assert added(data, ["n"], sort="n") == {"n": 205}
+
+
+def test_a_total_isnt_a_way_to_a_private_column(made):
+    with pytest.raises(ValueError, match="^`totals` has 'secret', which isn't in `columns`. Add it there too.$"):
+        table_page(made(ROWS), {}, columns=LISTED, totals=["secret"])
+    # Nothing in the request asks for one.
+    assert "totals" not in ask(made(ROWS), totals="order")
+
+
+@pytest.mark.parametrize("name, value", [("customer", "'Zoë'"), ("paid", "True"), ("day", r"(Timestamp|datetime\.date)\(.*\)")])
+def test_only_numbers_add_up(made, name, value):
+    with pytest.raises(ValueError, match=f"^`totals` can't add up the column '{name}': {value} isn't a number.$"):
+        table_page(made(ROWS), {}, columns=LISTED, totals=["order", name])
+
+
+def test_mistakes_in_totals(made):
+    # One word among the numbers of a file.
+    with pytest.raises(ValueError, match="can't add up the column 'n': 'N/A' isn't a number"):
+        added(made([{"n": 1}, {"n": "N/A"}]), ["n"])
+    with pytest.raises(ValueError, match=r"isn't in `columns`\. Did you mean 'total_sales'\?"):
+        added(made(ROWS), ["total_sale"], LISTED)
+    with pytest.raises(TypeError, match=r"`totals` is a list of names, such as totals=\['order'\]"):
+        added(made(ROWS), "order", LISTED)
 
 
 # ---- The CSV ----
@@ -598,6 +699,11 @@ def test_a_frame_and_a_list_answer_the_same(seed):
         params["filters"] = {name: chance.choice(asked[name]) for name in chance.sample(list(asked), chance.randrange(3))}
         assert ask(data, "all", **params) == ask(rows, "all", **params), params
         assert read(data, "all", **params) == read(rows, "all", **params), params
+        sums = added(data, ["total", "count"], "all", **params)
+        assert sums == added(rows, ["total", "count"], "all", **params), params
+        # What adding up the rows of every page gives.
+        every = ask(rows, "all", **{**params, "page": 1, "size": 60})["rows"]
+        assert sums == {name: sum(row[name] or 0 for row in every) for name in sums}, params
 
 
 def test_without_pandas_a_list_of_dicts_works(monkeypatch):

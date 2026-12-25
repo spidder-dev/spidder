@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request  # noqa:
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from spidder.server import _KEPT, _Table, table_page, table_route  # noqa: E402
+from spidder.server import _KEPT, _Series, _Table, table_page, table_route  # noqa: E402
 
 ROWS = [{"order": i, "customer": name, "cost": 9} for i, name in enumerate(["Ada", "Zoë", "Lin"], 1)]
 
@@ -269,7 +269,7 @@ def test_only_the_last_few_orders_are_kept(monkeypatch):
 def test_what_is_kept_is_what_would_be_found(data):
     """Many questions, in many threads, answered as a new table answers."""
     app = FastAPI()
-    table_route(app, "/api/orders", data, columns=["order", "customer"], size=7, download=0)
+    table_route(app, "/api/orders", data, columns=["order", "customer"], size=7, download=0, totals=["order"])
     choose = random.Random(4)
     asked = [
         {
@@ -284,4 +284,47 @@ def test_what_is_kept_is_what_would_be_found(data):
     with ThreadPoolExecutor(8) as threads:
         answers = threads.map(lambda params: get(app, "/api/orders?" + urlencode(params)), asked)
         for params, answer in zip(asked, answers):
-            assert answer == (200, table_page(data, params, columns=["order", "customer"], size=7)), params
+            assert answer == (200, table_page(data, params, columns=["order", "customer"], size=7, totals=["order"])), params
+
+
+def test_totals():
+    app = FastAPI()
+    rows = [{**row, "cost": row["order"] * 1.5} for row in ROWS]
+    table_route(app, "/api/orders", pd.DataFrame(rows), columns=["order", "customer", "cost"], size=1, totals=["cost"])
+    assert get(app, "/api/orders")[1]["totals"] == {"cost": 9}
+    assert get(app, "/api/orders?page=2&search=n")[1]["totals"] == {"cost": 4.5}
+    # Only rows, so a sheet can sort them and add them up.
+    assert fetch(app, "/api/orders?format=csv")[2].decode("utf-8-sig").splitlines()[-1] == "3,Lin,4.5"
+
+
+@pytest.mark.parametrize("data", [ROWS, lambda: ROWS])
+def test_a_total_that_isnt_listed_stops_the_app_as_it_starts(data):
+    with pytest.raises(ValueError, match="`totals` has 'cost', which isn't in `columns`"):
+        table_route(FastAPI(), "/api/orders", data, columns=["order"], totals=["cost"])
+
+
+def test_a_functions_totals_are_of_its_own_rows():
+    def mine(who: str):
+        return [{"cost": 2}, {"cost": 3}] if who == "ada" else []
+
+    app = FastAPI()
+    table_route(app, "/api/orders", mine, columns=["cost"], totals=["cost"])
+    assert get(app, "/api/orders?who=ada")[1]["totals"] == {"cost": 5}
+    assert get(app, "/api/orders?who=lin")[1]["totals"] == {"cost": 0}
+
+
+def test_turning_the_page_doesnt_add_up_again(monkeypatch):
+    summed = []
+    sum_of = _Series.sum
+    monkeypatch.setattr(_Series, "sum", lambda column, rows: summed.append(len(rows)) or sum_of(column, rows))
+    app = FastAPI()
+    table_route(app, "/api/orders", pd.DataFrame(ROWS), columns=["order", "customer"], size=1, totals=["order"])
+    for query in ("page=1", "page=2", "sort=customer", "sort=customer&dir=desc&page=3"):
+        assert get(app, f"/api/orders?{query}")[1]["totals"] == {"order": 6}
+    assert summed == [3]
+    for query in ("search=ada", "search=ada&page=2", "search=ada&sort=order"):
+        assert get(app, f"/api/orders?{query}")[1]["totals"] == {"order": 1}
+    assert summed == [3, 1]
+    for i in range(20):
+        get(app, f"/api/orders?search=n{i}")
+    assert len(summed) == 22
