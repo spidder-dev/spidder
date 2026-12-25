@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.23.6
+
+People can pick rows in a `DataTable` and act on all of them with one button.
+spidder now needs spidder-ui 0.15.3, so `pip install -U spidder` brings it.
+Also, back and forward keep their place in a site that shows a spidder table
+in its own pages. No working code needs to change.
 
 ### Added
 
