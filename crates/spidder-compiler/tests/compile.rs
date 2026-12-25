@@ -2132,6 +2132,35 @@ fn the_result_of_a_js_function_is_used_only_when_it_says_what_it_returns() {
     compile("@js(\"./lib.js\")\ndef shout(text: str) -> str: ...\n\n@component\ndef App():\n    return p(shout(\"hi\"))\n").expect("-> str");
 }
 
+#[test]
+fn a_js_function_takes_a_handler_where_its_hint_says_callable() {
+    let app = |hint: &str, given: &str| {
+        format!(
+            "from typing import Callable\n\n@js(\"./lib.js\", name=\"watchClicks\")\ndef watch_clicks(element, report{hint}): ...\n\n@component\ndef App():\n    clicks, set_clicks = state(0)\n    def counted(n: int):\n        set_clicks(clicks + n)\n    def double(n):\n        return n * 2\n    return div(div(\"Go\", use=lambda el: watch_clicks(el, {given})), p(clicks))\n"
+        )
+    };
+    let hinted = ": Callable[[int], None]";
+    // A lambda and a def run later, as a handler does, and read what is current then.
+    let js = compile(&app(hinted, "lambda n: set_clicks(clicks + n)")).expect("a lambda");
+    assert!(js.contains("watch_clicks(el, ((n) => set_clicks(__rt.pyAdd(clicks.get(), n))))"), "{js}");
+    let js = compile(&app(hinted, "counted")).expect("a def");
+    assert!(js.contains("watch_clicks(el, (counted))"), "{js}");
+    let js = compile(&app(hinted, "report=lambda n: set_clicks(n)")).expect("a keyword");
+    assert!(js.contains("watch_clicks(el, ((n) => set_clicks(n)))"), "{js}");
+    // A setter is a value, with a hint or without.
+    compile(&app(hinted, "set_clicks")).expect("a setter, hinted");
+    compile(&app("", "set_clicks")).expect("a setter, no hint");
+    // So is a def that only works out a value.
+    compile(&app("", "double")).expect("a def that changes nothing");
+    rejects(&app(hinted, "lambda: set_clicks(1)"), "callback `report` takes 1 argument(s), found 0", 13);
+    rejects(
+        &app("", "lambda n: set_clicks(n)"),
+        "`report` of `watch_clicks()` takes a handler only when its hint says so: `report: Callable[[int], None]`",
+        13,
+    );
+    rejects(&app("", "counted"), "takes a handler only when its hint says so", 13);
+}
+
 // --- map, filter and isinstance ----------------------------------------------
 
 #[test]

@@ -35,6 +35,7 @@ pub(super) fn static_text(expr: &Expr) -> String {
 /// Render any expression as JavaScript.
 pub(super) fn js(expr: &Expr) -> String {
     match expr {
+        Expr::Handler(callback) => format!("({})", super::view::callback_js(callback)),
         Expr::Str(text) => js_string(text),
         Expr::Num(text) => text.clone(),
         Expr::Bool(true) => "true".into(),

@@ -478,7 +478,13 @@ def js(module: str, *, name: str | None = None) -> Callable[[F], F]:
     which runs once the element is on the page, again when ``points``
     changes, and calls a function it returns before each run and when the
     element leaves. A setter can be passed in, so JavaScript can set state:
-    ``locate(set_place)``.
+    ``locate(set_place)``. A parameter annotated ``Callable`` takes a handler
+    too, a lambda or a ``def`` of the component's, as an event does::
+
+        @js("./clicks.js", name="watchClicks")
+        def watch_clicks(element, report: Callable[[int], None]): ...
+
+        div(use=lambda el: watch_clicks(el, lambda n: set_clicks(clicks + n)))
     """
 
     def declare(function: F) -> F:

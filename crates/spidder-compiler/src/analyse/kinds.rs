@@ -178,6 +178,7 @@ impl<'a> Analyser<'a> {
             | Expr::Own { .. }
             | Expr::Lambda { .. }
             | Expr::Function { .. }
+            | Expr::Handler(_)
             | Expr::New { .. }
             | Expr::Method { .. } => {
                 Kind::Unknown

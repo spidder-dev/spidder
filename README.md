@@ -1813,7 +1813,10 @@ def Sales(points: list):
   call on a line of its own, in a lambda of a handler or `on_mount`, or in
   `use=` needs none.
 - **JavaScript can set state:** pass it a setter, `locate(set_place)`, and
-  it can call it whenever its answer is ready.
+  it can call it whenever its answer is ready. A parameter annotated
+  `Callable` takes a handler too, as an event does: a lambda,
+  `watch_clicks(el, lambda n: set_clicks(clicks + n))`, or a `def` of the
+  component's by name. It reads what is current when JavaScript calls it.
 - **What you write in JavaScript:** nothing, for a library that exports a
   function you can call directly (the confetti above, from a CDN URL), or a
   class: calling one makes it with `new`, as calling a class makes an object
