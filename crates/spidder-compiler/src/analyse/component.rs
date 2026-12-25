@@ -121,6 +121,10 @@ impl<'a> Analyser<'a> {
                 {
                     lifecycle.push(self.lifecycle(&expr.value, signature)?);
                 }
+                // `time.sleep(1)`: no page waits.
+                Stmt::Expr(expr) if matches!(expr.value.as_ref(), PyExpr::Call(call) if self.is_sleep(call)) => {
+                    return Err(sleep_error(expr.range().start()));
+                }
                 Stmt::Return(ret) => {
                     let value = ret.value.as_ref().ok_or_else(|| {
                         CompileError::new(

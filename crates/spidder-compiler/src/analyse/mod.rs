@@ -472,6 +472,22 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
 
 /// `name` is not one spidder compiles from the standard-library `module`:
 /// an error listing what it does compile, with the closest as a suggestion.
+/// `time.sleep()`, wherever it is written: in a handler, the body or a
+/// helper. What runs later is started by a component that appears.
+pub(super) fn sleep_error(at: TextSize) -> CompileError {
+    CompileError::new(
+        ErrorKind::LibraryCall {
+            function: "time.sleep".into(),
+            problem: "would freeze the page, so it is not compiled. To run something later, \
+                      `after(seconds, lambda: ...)` goes on a line of a component's body; to run it a while \
+                      after a click, have the handler show a component with `after()` in its body: \
+                      `UndoBar(on_done=finish) if pending else None`"
+                .into(),
+        },
+        at,
+    )
+}
+
 pub(super) fn unsupported_library_name(module: &str, name: &str, at: TextSize) -> CompileError {
     // Endless, so no list holds them, and spidder gives itertools' results as lists.
     if module == "itertools" && matches!(name, "count" | "cycle") {
@@ -485,13 +501,7 @@ pub(super) fn unsupported_library_name(module: &str, name: &str, at: TextSize) -
     }
     // A page never waits: the browser would freeze.
     if module == "time" && name == "sleep" {
-        return CompileError::new(
-            ErrorKind::LibraryCall {
-                function: name.to_string(),
-                problem: "would freeze the page, so it is not compiled: to run something later, use `after(seconds, fn)`".into(),
-            },
-            at,
-        );
+        return sleep_error(at);
     }
     let supported: Vec<String> = library_names(module).map(|name| format!("`{name}`")).collect();
     let suggestion = crate::error::closest(name, library_names(module));

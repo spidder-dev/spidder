@@ -733,6 +733,10 @@ impl<'a> Analyser<'a> {
                 return Err(CompileError::new(ErrorKind::LifecycleNotInBody { name: name.to_string(), fix: lifecycle_fix(name) }, at));
             }
         }
+        // `time.sleep(1)`: no page waits.
+        if self.is_sleep(call) {
+            return Err(sleep_error(at));
+        }
         // In a function the component defines, `set_count(0)` and the other
         // calls a handler makes; never in a block, which works out values.
         if (self.own_function.is_some() || self.in_block) && self.acts(call) {

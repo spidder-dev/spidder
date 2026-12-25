@@ -1090,6 +1090,12 @@ impl<'a> Analyser<'a> {
     /// The standard-library module `expr` names, if the file imported it
     /// whole under that name and nothing here hides it: `math` after
     /// `import math`, `m` after `import math as m`.
+    /// Whether `call` is `time.sleep(...)`, after `import time`.
+    pub(super) fn is_sleep(&self, call: &ast::ExprCall) -> bool {
+        matches!(call.func.as_ref(), PyExpr::Attribute(attribute)
+            if attribute.attr.as_str() == "sleep" && self.module_of(&attribute.value).as_deref() == Some("time"))
+    }
+
     pub(super) fn module_of(&self, expr: &PyExpr) -> Option<String> {
         let name = dotted(expr)?;
         let first = name.split('.').next().unwrap_or_default();
