@@ -109,6 +109,7 @@ node tests/breakpoints.mjs                     # a breakpoint on a Python line s
 node tests/split-pages.mjs                     # spidder build --split: each page loads from its own file (after cargo build)
 node tests/keep-state.mjs                      # state() keeps its value over a save in spidder dev (after cargo build)
 pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
+python -m pytest tests/python                  # spidder.server, in CPython (after pip install pandas pytest)
 ```
 
 CI also builds the wheel, installs it, and makes and builds a new app with it.
