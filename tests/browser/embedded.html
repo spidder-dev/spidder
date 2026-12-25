@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder: a component in a site that isn't spidder's</title>
+<div id="host"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/embedded.py in a page with a router of its own, as a
+  // site made with React has: the component is on one of its pages, and is
+  // taken away with it. Back and forward must return to where each page was
+  // scrolled, on the site's pages and on the component's. With `?release`,
+  // the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "embedded.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const testPage = location.pathname + location.search;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  // The site: every page is tall, and /sorted and /where have a component.
+  const host = document.getElementById("host");
+  let unmount = null;
+  const show = () => {
+    unmount?.();
+    unmount = null;
+    host.innerHTML = `<h1>${location.pathname}</h1><div class="app"></div><div style="height: 5000px"></div>`;
+    const component = { "/sorted": module.Sorted, "/where": module.Where }[location.pathname];
+    if (component) unmount = mount(component, host.querySelector(".app"));
+  };
+  const go = async (path) => {
+    history.pushState({ site: true }, "", path);
+    show();
+    scrollTo(0, 0);
+    await settle();
+  };
+  let shown = "";
+  addEventListener("popstate", () => {
+    if (location.pathname !== shown) show();
+    shown = location.pathname;
+  });
+  const travel = async (steps) => {
+    shown = location.pathname;
+    const popped = new Promise((resolve) => addEventListener("popstate", resolve, { once: true }));
+    history.go(steps);
+    await popped;
+    await settle();
+  };
+  const at = (path, y, message) =>
+    check(location.pathname + location.search === path && host.querySelector("h1").textContent === location.pathname && scrollY === y,
+      `${message} (${location.pathname}${location.search} at ${scrollY}, expected ${path} at ${y})`);
+
+  try {
+    for (const page of ["/sorted", "/where"]) {
+      await go("/list");
+      scrollTo(0, 700);
+      await go(page);
+      check(host.querySelector(".app").textContent !== "", `${page}: the component is on the page`);
+      check(history.scrollRestoration === "auto", "and leaves the browser's scroll memory on");
+      scrollTo(0, 900);
+      await travel(-1);
+      at("/list", 700, "back from the component's page to the site's");
+      await travel(1);
+      at(page, 900, "forward to the component's page");
+      await go("/about");
+      scrollTo(0, 1200);
+      await go("/contact");
+      scrollTo(0, 300);
+      await travel(-1);
+      at("/about", 1200, "back between the site's pages, once the component is gone");
+      await travel(-1);
+      at(page, 900, "back to the component's page");
+      await travel(2);
+      at("/contact", 300, "forward two pages");
+    }
+
+    // A visit the component adds, among the site's.
+    await go("/sorted");
+    scrollTo(0, 500);
+    host.querySelector(".by-total").click();
+    await settle();
+    at("/sorted?sort=total", 500, "the component's own visit leaves the page where it is");
+    scrollTo(0, 800);
+    await go("/list");
+    scrollTo(0, 100);
+    await travel(-1);
+    at("/sorted?sort=total", 800, "back to it from the site's page");
+    check(host.querySelector(".sort").textContent === "total", "with what its address says");
+    await travel(-1);
+    at("/sorted", 500, "back again undoes the visit");
+    check(host.querySelector(".sort").textContent === "none", "and the component follows");
+  } catch (error) {
+    check(false, `threw: ${error.stack ?? error}`);
+  }
+  unmount?.();
+  history.replaceState(null, "", testPage);
+
+  lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

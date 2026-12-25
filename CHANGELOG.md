@@ -4,6 +4,18 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Fixed
+
+- **Back and forward keep their place in a site that isn't spidder's.** A
+  component that reads the address, such as `DataTable(link=True)`, switched
+  off the browser's memory of where each page was scrolled. In a site made
+  with React or Next.js, going back then landed at the top of the site's
+  other pages, even after the component was gone. spidder now leaves back and
+  forward to the browser. In a spidder app they return to the same places as
+  before, and so does a reload.
+
 ## 0.23.5
 
 A table can keep its view in the page's link: `DataTable(link=True)`. spidder
