@@ -25,7 +25,7 @@ import threading
 from array import array
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any, Iterable, Mapping, Sequence, Union
+from typing import Any, Callable, Iterable, Mapping, Sequence, Union
 
 __all__ = ["TableError", "table_csv", "table_page", "table_route"]
 
@@ -51,6 +51,7 @@ def table_page(
     columns: Union[Sequence[str], str],
     size: int = 50,
     max_size: int = 500,
+    totals: Sequence[str] = (),
 ) -> dict:
     """One page of `data`, as a dict to answer with.
 
@@ -80,12 +81,17 @@ def table_page(
     used, and the `columns`, each with a `key`, a `label` and a `type`:
     `text`, `number`, `date`, `datetime` or `bool`.
 
+    `totals` lists the number columns to add up, such as `totals=["price"]`.
+    The answer then has their `totals` too, `{"price": 1043221.5}`: over every
+    row that matches, not only the page, without the missing values. Each has
+    to be in `columns`, since a total tells people about its column.
+
     A request it can't answer raises `TableError`. A mistake in the call,
     such as a column that isn't in the data, raises `ValueError` or
     `TypeError`."""
     if params.get("format"):
         raise TableError("There is no download here.")
-    return _Table(data() if callable(data) else data, columns).page(params, size, max_size)
+    return _Table(data() if callable(data) else data, columns, totals).page(params, size, max_size)
 
 
 def table_csv(data: Any, params: Mapping[str, str], *, columns: Union[Sequence[str], str], max_rows: int = 100_000) -> bytes:
@@ -107,17 +113,18 @@ def table_route(
     columns: Union[Sequence[str], str],
     size: int = 50,
     max_size: int = 500,
+    totals: Sequence[str] = (),
     download: int = 100_000,
     **options: Any,
 ) -> None:
     """Adds a GET route to `app`, a FastAPI app or an `APIRouter`, that
     answers pages of `data`: `table_page` says how, and what `columns`,
-    `size` and `max_size` do. A request it can't answer gets a 422 that says
-    why.
+    `size`, `max_size` and `totals` do. A request it can't answer gets a 422
+    that says why.
 
     `?format=csv` downloads every matching row instead of a page, as
-    `table_csv` does: the first `download` of them at most. `download=0`
-    has no download.
+    `table_csv` does: the first `download` of them at most, and no totals.
+    `download=0` has no download.
 
     **Anyone who can open the address gets the data.** `options` go to
     `app.get`, so a login check goes there:
@@ -164,12 +171,12 @@ def table_route(
     # else waits while pandas sorts.
     if callable(data):
         if columns != "all":
-            _listed(columns, [])
+            _added(totals, _listed(columns, []))
 
         def rows(request: Request, found: Any = Depends(data)) -> Any:
-            return answer(request, _Table(found, columns))
+            return answer(request, _Table(found, columns, totals))
     else:
-        table = _Table(data, columns)
+        table = _Table(data, columns, totals)
 
         def rows(request: Request) -> Any:
             return answer(request, table)
@@ -280,6 +287,24 @@ def _sent(value: Any, kind: str) -> Any:
     if kind == "datetime":
         return value.isoformat()
     return str(value)
+
+
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float, Decimal)) and not isinstance(value, bool)
+
+
+def _sum(values: Iterable[Any], kind: str) -> Any:
+    """The sum of `values`, none of them missing, as JSON can carry it. It
+    adds them as they are written: 20.15 is stored as a little less, so adding
+    what is stored, as pandas does, can show 2033.1499999999999. pandas also
+    goes round to a negative number past 2**63."""
+    total = sum(Decimal(repr(value)) if isinstance(value, float) else value for value in values)
+    if kind == "whole":
+        # The column is sent as text, with every digit.
+        return str(total)
+    if isinstance(total, Decimal) or abs(total) > _EXACT:
+        total = float(total)
+    return total if math.isfinite(total) else None
 
 
 # What makes a spreadsheet read a cell as a formula, in any width.
@@ -472,6 +497,14 @@ class _Values:
     def cells(self, rows: Any) -> list:
         return [_cell(self.values[row], self.kind) for row in rows]
 
+    def odd(self) -> list:
+        """The first value that can't be added up, if there is one."""
+        return [value for value in self.values if not _missing(value) and not _number(value)][:1]
+
+    def sum(self, rows: Any) -> Any:
+        values = (self.values[row] for row in rows)
+        return _sum((value for value in values if not _missing(value)), self.kind)
+
 
 class _Series:
     """A DataFrame's column of numbers, dates, bools or pandas' own strings,
@@ -493,7 +526,9 @@ class _Series:
         return rows[keys.sort_values(ascending=ascending, kind="stable", na_position="last").index.to_numpy()]
 
     def _endless(self) -> Any:
-        return self.series.isin([math.inf, -math.inf])
+        """Infinity, and the NaN that `Float64` before pandas 3 doesn't count
+        as missing."""
+        return self.series.isin([math.inf, -math.inf]) | (self.series != self.series).fillna(False).astype(bool)
 
     def _there(self) -> Any:
         there = self.series.notna()
@@ -534,6 +569,13 @@ class _Series:
 
     def cells(self, rows: Any) -> list:
         return [_cell(value, self.kind) for value in self.series.iloc[rows].tolist()]
+
+    def odd(self) -> list:
+        return [] if self.kind in ("number", "whole") else self.series[self._there()].head(1).tolist()
+
+    def sum(self, rows: Any) -> Any:
+        there = self._there().to_numpy(dtype=bool)[rows]
+        return _sum(self.series.iloc[rows[there]].tolist(), self.kind)
 
 
 def _column(name: str, series: Any) -> Any:
@@ -612,16 +654,32 @@ def _listed(columns: Any, names: list) -> list:
     return columns
 
 
+def _near(name: Any, names: list) -> str:
+    near = difflib.get_close_matches(str(name), [other for other in names if isinstance(other, str)], n=1)
+    return f" Did you mean {near[0]!r}?" if near else ""
+
+
 def _absent(name: str, names: list) -> ValueError:
-    near = difflib.get_close_matches(name, [other for other in names if isinstance(other, str)], n=1)
-    return ValueError(f"There is no column {name!r} in the data." + (f" Did you mean {near[0]!r}?" if near else ""))
+    return ValueError(f"There is no column {name!r} in the data." + _near(name, names))
+
+
+def _added(totals: Any, listed: Iterable[str]) -> list:
+    """The columns to add up, checked."""
+    listed = list(listed)
+    if isinstance(totals, str):
+        raise TypeError(f"`totals` is a list of names, such as totals=[{totals!r}].")
+    for name in totals:
+        if name not in listed:
+            raise ValueError(f"`totals` has {name!r}, which isn't in `columns`." + (_near(name, listed) or " Add it there too."))
+    return list(totals)
 
 
 class _Table:
     """The data, checked, with the type of each listed column."""
 
-    def __init__(self, data: Any, columns: Any) -> None:
+    def __init__(self, data: Any, columns: Any, totals: Sequence[str] = ()) -> None:
         self.kept: dict = {}
+        self.sums: dict = {}
         self.lock = threading.Lock()
         self.framed = type(data).__module__.partition(".")[0] == "pandas" and hasattr(data, "columns")
         if self.framed:
@@ -630,6 +688,11 @@ class _Table:
             self._read_rows(data, columns)
         else:
             raise TypeError(f"`data` is a pandas DataFrame, a list of dicts, or a function that returns one, not {type(data).__name__}.")
+        # "all" the columns of a list with no rows is none, so nothing to add up.
+        self.added = _added(totals, self.columns) if self.columns else []
+        for name in self.added:
+            for odd in self.columns[name].odd():
+                raise ValueError(f"`totals` can't add up the column {name!r}: {odd!r} isn't a number.")
 
     def _read_frame(self, frame: Any, columns: Any) -> None:
         if frame.columns.nlevels > 1:
@@ -666,22 +729,29 @@ class _Table:
     def rows(self, params: Mapping[str, str]) -> Any:
         """Every row that matches, in the order asked, by its position."""
         asked = tuple(params.get(name) or "" for name in ("search", "sort", "dir", "filters"))
-        if not any(asked):
-            return self._all([])
+        return self._remember(self.kept, asked, lambda: self._find(params)) if any(asked) else self._all([])
+
+    def _totals(self, params: Mapping[str, str], rows: Any) -> dict:
+        """The sums over `rows`, which are the same in any order."""
+        asked = tuple(params.get(name) or "" for name in ("search", "filters"))
+        return self._remember(self.sums, asked, lambda: {name: self.columns[name].sum(rows) for name in self.added})
+
+    def _remember(self, kept: dict, asked: tuple, find: Callable[[], Any]) -> Any:
+        """What `find` gives, from the last few times if it was asked then."""
         # A table that is read once answers many requests, in many threads,
         # and page 2 needs the order that page 1 did.
         with self.lock:
-            rows = self.kept.pop(asked, None)
-            if rows is not None:
-                self.kept[asked] = rows
-                return rows
-        rows = self._find(params)
+            found = kept.pop(asked, None)
+            if found is not None:
+                kept[asked] = found
+                return found
+        found = find()
         with self.lock:
-            self.kept[asked] = rows
-            while len(self.kept) > _KEPT:
+            kept[asked] = found
+            while len(kept) > _KEPT:
                 # The one asked for longest ago.
-                del self.kept[next(iter(self.kept))]
-        return rows
+                del kept[next(iter(kept))]
+        return found
 
     def _find(self, params: Mapping[str, str]) -> Any:
         masks = []
@@ -737,7 +807,7 @@ class _Table:
         page = min(page, max(1, -(-total // size)))
         shown = rows[(page - 1) * size : page * size]
         values = {name: column.send(shown) for name, column in self.columns.items()}
-        return {
+        answer = {
             "rows": [{name: values[name][i] for name in values} for i in range(len(shown))],
             "total": total,
             "page": page,
@@ -747,6 +817,7 @@ class _Table:
                 for name, column in self.columns.items()
             ],
         }
+        return {**answer, "totals": self._totals(params, rows)} if self.added else answer
 
     def csv(self, params: Mapping[str, str], max_rows: int) -> bytes:
         rows = self.rows(params)[:max_rows]

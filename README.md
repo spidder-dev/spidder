@@ -1567,6 +1567,10 @@ DataTable("/api/sales", label="Sales", search=True, download=True)
   the first 100,000 at most, or `table_route(..., download=5000)`, or none
   with `download=0`. Text that a spreadsheet would run as a formula, such as
   `=HYPERLINK(...)`, gets a `'` in front.
+- `table_route(..., totals=["total"])` adds up number columns, over every row
+  that matches, not only the page: the answer has `"totals": {"total": 1043221.5}`
+  too. Prices add up to the cent, as they would by hand, a missing value is
+  skipped, and a column has to be in `columns` to be added up.
 - **Anyone who can open the address gets the data.** Pass your login check as
   for any other route: `table_route(..., dependencies=[Depends(signed_in)])`.
 - `df` is read once, when the app starts, and its last few orders are

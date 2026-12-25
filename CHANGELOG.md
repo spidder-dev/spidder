@@ -6,6 +6,14 @@ What changed in each release of spidder on
 
 ## Unreleased
 
+### Added
+
+- **Totals for a table's number columns** (#331): `table_route(app, "/api/sales",
+  df, columns=["order", "total"], totals=["total"])` answers with
+  `"totals": {"total": 1043221.5}` beside the rows: the sum over every row that
+  matches the search and filters, not only the page. Prices add up to the cent,
+  where pandas' own sum can end in `.4899999999`. `table_page` takes it too.
+
 ### Changed
 
 - **The next page of a sorted or searched table comes at once.**
@@ -23,6 +31,9 @@ What changed in each release of spidder on
   server and get the data with `fetch()`. The same goes for any package or
   module spidder doesn't compile, such as numpy, requests or `os`. An import
   that is used only in type hints still builds.
+- **A filter for missing values finds the result of 0 ÷ 0** (#331). In a pandas
+  `Float64` column, before pandas 3, `table_route` sent it as missing but the
+  filter left it out.
 
 ## 0.23.1
 
