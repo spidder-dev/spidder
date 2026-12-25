@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.23.1
+
+`DataTable` in `spidder.ui`: the table that shows what 0.23.0's
+`table_route` answers. spidder now needs spidder-ui 0.14.0, so
+`pip install -U spidder` brings it. No app code needs to change. One thing
+looks different: a missing value in a `Table` is "–", where it said "None".
 
 ### Changed
 
