@@ -20,6 +20,12 @@ What changed in each release of spidder on
   lists in a Parquet file are once pandas reads it, and `table_route` failed as
   the app started, with "can only convert an array of size 1 to a Python
   scalar". An array is now a list like any other.
+- **A lambda that gives `None` after `or` gives `None`** (#343). In
+  `Table(..., cell=lambda row, key: cell(row, key) or (Badge("New") if row["new"]
+  else None))`, where `cell` is the component's own prop, a cell for which both
+  give `None` stayed empty. Now the table shows its own there, as Python would.
+  `cell(row, key)` alone, `cell(row, key) or other(row, key)` and
+  `cell(row, key) if cell else None` had the same fault, and are fixed too.
 
 ## 0.23.2
 

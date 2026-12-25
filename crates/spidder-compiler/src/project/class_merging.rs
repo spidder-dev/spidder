@@ -84,7 +84,7 @@ pub(super) fn plain_classes_in(node: &mut Node) {
                     Arg::Value(value) => plain_classes(value),
                     Arg::Children(nodes) => nodes.iter_mut().for_each(plain_classes_in),
                     Arg::Builder(crate::ir::Builder::Lambda { choice, .. }) => {
-                        choice.tests_mut().into_iter().for_each(plain_classes);
+                        choice.values_mut().into_iter().for_each(plain_classes);
                         choice.nodes_mut().into_iter().for_each(plain_classes_in);
                     }
                     Arg::Callback(_) | Arg::Builder(crate::ir::Builder::Forward(_)) => {}

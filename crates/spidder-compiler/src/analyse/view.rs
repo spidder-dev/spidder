@@ -6,19 +6,15 @@ use super::*;
 impl<'a> Analyser<'a> {
     /// Analyse a view expression into a `Node`.
     pub(super) fn node(&self, expr: &PyExpr) -> Result<Node, CompileError> {
+        // `cell(row, key)`: a prop of this component that builds elements.
+        // `cell(row, key) or span(row[key])`: this component's own, when the
+        // caller's lambda gives `None`.
+        if let Some((call, other)) = self.builder_call(expr) {
+            let (at, builder, args) = self.given(call)?;
+            let fallback = other.map_or(Ok(None), |other| self.branch(other))?;
+            return Ok(Node::Pick { at, builder, args, fallback });
+        }
         match expr {
-            // `cell(row, key)`: a prop of this component that builds elements.
-            PyExpr::Call(call) if self.is_builder_call(call) => self.pick(call, None),
-            // `cell(row, key) or span(row[key])`: this component's own, when
-            // the caller's lambda gives `None`.
-            PyExpr::BoolOp(bool_op)
-                if bool_op.op == ast::BoolOp::Or
-                    && bool_op.values.len() == 2
-                    && matches!(&bool_op.values[0], PyExpr::Call(call) if self.is_builder_call(call)) =>
-            {
-                let PyExpr::Call(call) = &bool_op.values[0] else { unreachable!("checked") };
-                self.pick(call, Some(&bool_op.values[1]))
-            }
             // `len(items)` and friends in child position are text.
             PyExpr::Call(call) if self.is_value_call(call) => {
                 Ok(Node::Text(self.shown(self.expr(expr)?)))
@@ -60,6 +56,22 @@ impl<'a> Analyser<'a> {
     /// Whether a call is to this component's own prop that builds elements.
     pub(super) fn is_builder_call(&self, call: &ast::ExprCall) -> bool {
         matches!(call.func.as_ref(), PyExpr::Name(name) if self.builder_prop(name.id.as_str()).is_some())
+    }
+
+    /// `cell(row, key)` or `cell(row, key) or other`, where `cell` is this
+    /// component's own prop that builds elements: the call, and the other.
+    pub(super) fn builder_call<'e>(&self, expr: &'e PyExpr) -> Option<(&'e ast::ExprCall, Option<&'e PyExpr>)> {
+        let (first, other) = match expr {
+            PyExpr::BoolOp(bool_op) if bool_op.op == ast::BoolOp::Or => match bool_op.values.as_slice() {
+                [first, other] => (first, Some(other)),
+                _ => return None,
+            },
+            first => (first, None),
+        };
+        match first {
+            PyExpr::Call(call) if self.is_builder_call(call) => Some((call, other)),
+            _ => None,
+        }
     }
 
     /// Analyse one branch of a conditional. `None` or `[]` means "render nothing".

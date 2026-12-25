@@ -150,6 +150,7 @@ impl Choice {
                 nodes.extend(otherwise.nodes());
                 nodes
             }
+            Choice::Given { otherwise, .. } => otherwise.nodes(),
         }
     }
 
@@ -162,18 +163,25 @@ impl Choice {
                 nodes.extend(otherwise.nodes_mut());
                 nodes
             }
+            Choice::Given { otherwise, .. } => otherwise.nodes_mut(),
         }
     }
 
-    /// The tests that choose between its branches.
-    pub fn tests_mut(&mut self) -> Vec<&mut Expr> {
+    /// The values it reads to choose: its tests, and what it gives to the
+    /// component's own props.
+    pub fn values_mut(&mut self) -> Vec<&mut Expr> {
         match self {
             Choice::Nothing | Choice::Build(_) => Vec::new(),
             Choice::When { test, then, otherwise } => {
-                let mut tests = vec![test];
-                tests.extend(then.tests_mut());
-                tests.extend(otherwise.tests_mut());
-                tests
+                let mut values = vec![test];
+                values.extend(then.values_mut());
+                values.extend(otherwise.values_mut());
+                values
+            }
+            Choice::Given { args, otherwise, .. } => {
+                let mut values: Vec<&mut Expr> = args.iter_mut().collect();
+                values.extend(otherwise.values_mut());
+                values
             }
         }
     }
@@ -188,6 +196,18 @@ pub enum Choice {
     Nothing,
     Build(Box<Node>),
     When { test: Expr, then: Box<Choice>, otherwise: Box<Choice> },
+    /// `cell(row, key) or other`, where `cell` is a prop of the component
+    /// the lambda is in: what that builder chooses, or `otherwise` when it
+    /// gives `None`. Both may give `None`, and then so does this: as a
+    /// `Node::Pick` it would be a region, perhaps empty, but never `None`.
+    Given {
+        /// Byte offset of the call in the Python source, for tools such as
+        /// `spidderc explain`.
+        at: u32,
+        builder: String,
+        args: Vec<Expr>,
+        otherwise: Box<Choice>,
+    },
 }
 
 /// A node in the component's view tree.

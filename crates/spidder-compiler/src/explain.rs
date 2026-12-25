@@ -499,10 +499,7 @@ impl<'a> Explainer<'a> {
             // What the caller's lambda builds is explained in the caller;
             // here, the values given to it, and the component's own cell.
             Node::Pick { at, builder, args, fallback } => {
-                let line = self.place(*at);
-                for (index, arg) in args.iter().enumerate() {
-                    self.wire(arg, format!("argument {} of `{builder}`", index + 1), line, context);
-                }
+                self.given(*at, builder, args, context);
                 if let Some(node) = fallback {
                     self.node(node, &context.with_note(format!("while `{builder}` gives None")));
                 }
@@ -543,6 +540,14 @@ impl<'a> Explainer<'a> {
 }
 
 impl Explainer<'_> {
+    /// `cell(row, key)`: the values a component gives to its prop.
+    fn given(&mut self, at: u32, builder: &str, args: &[Expr], context: &Context) {
+        let line = self.place(at);
+        for (index, arg) in args.iter().enumerate() {
+            self.wire(arg, format!("argument {} of `{builder}`", index + 1), line, context);
+        }
+    }
+
     /// A builder lambda's branches: the tests that choose, and what each builds.
     fn choice(&mut self, choice: &Choice, place: &str, line: (usize, usize), context: &Context) {
         match choice {
@@ -552,6 +557,10 @@ impl Explainer<'_> {
                 self.wire(test, format!("which branch of {place} builds"), line, context);
                 self.choice(then, place, line, context);
                 self.choice(otherwise, place, line, context);
+            }
+            Choice::Given { at, builder, args, otherwise } => {
+                self.given(*at, builder, args, context);
+                self.choice(otherwise, place, line, &context.with_note(format!("while `{builder}` gives None")));
             }
         }
     }

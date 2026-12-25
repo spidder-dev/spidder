@@ -11,7 +11,7 @@
   const dir = release ? "../../dist/release/" : "../../dist/";
   const module = await import(dir + "cells.js");
   const { mount } = release ? module : await import("../../dist/runtime.js");
-  const { App, NoGuard } = module;
+  const { App, Fallbacks, NoGuard } = module;
 
   const lines = [];
   let failed = 0;
@@ -80,6 +80,44 @@
     // One argument, from a list row's own value.
     check(JSON.stringify(texts(app, "li")) === JSON.stringify(["a", "B"]) && app.querySelector("li .upper") && app.querySelector("li .plain"),
       `one argument: B is the lambda's, a the component's own (${JSON.stringify(texts(app, "li"))})`);
+
+    // A lambda that calls a prop of the same kind gives None where Python
+    // does, so the component's own shows: `item(name) or (... if ... else None)`.
+    const page = document.createElement("div");
+    mount(Fallbacks, page);
+    const items = (selector) => texts(page.querySelector(selector), "li").join(",");
+    const click = async (selector) => {
+      page.querySelector(selector).click();
+      await settle();
+    };
+    const shows = (expected, when) => {
+      for (const [selector, wanted] of Object.entries(expected)) {
+        check(items(selector) === wanted, `${when}: ${selector} shows ${wanted} (${items(selector)})`);
+      }
+    };
+    shows({
+      ".marked": "a,mine,given c",
+      ".one .alone": "a,b", ".one .or-none": "a,b", ".one .or-other": "a,b", ".one .guarded": "a,b",
+      ".both .or-other": "a,bb", ".both .guarded": "a,bb",
+    }, "None after `or` is None");
+    const keptGiven = page.querySelector(".marked .given");
+    await click(".mark-a");
+    shows({ ".marked": "mine,b,given c", ".both .or-other": "aa,b", ".both .guarded": "aa,b" }, "the condition after `or` changes");
+    check(page.querySelector(".marked .given") === keptGiven, "and what the caller's lambda built is kept");
+    await click(".give-a");
+    shows({
+      ".marked": "given a,b,c",
+      ".one .alone": "A,b", ".one .or-none": "A,b", ".one .or-other": "A,b", ".one .guarded": "a,b",
+      ".both .or-other": "A,b", ".both .guarded": "aa,b",
+    }, "the caller's lambda gives another");
+    await click(".mark-none");
+    await click(".give-none");
+    shows({
+      ".marked": "a,b,c",
+      ".one .alone": "a,b", ".one .or-none": "a,b", ".both .or-other": "a,b", ".both .guarded": "a,b",
+    }, "and with nothing from either");
+    check(page.querySelectorAll(".marked li .plain").length === 3 && page.querySelectorAll(".marked li > *").length === 3,
+      "each place holds the component's own, and only that");
 
     // Calling it when the caller gave none is Python's TypeError.
     let error = null;
