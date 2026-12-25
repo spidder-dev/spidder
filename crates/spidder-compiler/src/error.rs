@@ -902,6 +902,14 @@ pub enum ErrorKind {
     LocationBinding,
 
     #[error(
+        "`location()` goes on a line of its own in a component's body: \
+         `path, query = location()`. The two names follow the URL; the \
+         component's handlers and view read them, and a function of yours is \
+         given them: `where(path)`"
+    )]
+    LocationPlace,
+
+    #[error(
         "`spidder.testing` is for test files: name this file `test_*.py` (or \
          `*_test.py`) and run it with `spidder test`"
     )]

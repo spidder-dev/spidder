@@ -181,6 +181,23 @@ fn location_must_be_unpacked() {
 }
 
 #[test]
+fn location_elsewhere_says_it_goes_in_the_body() {
+    // In a handler, a lambda, the view or a helper: declared once, in the body.
+    let places = [
+        "@component\ndef Nav():\n    def clear():\n        path, query = location()\n        navigate(path)\n\n    return button(\"x\", on_click=clear)\n",
+        "@component\ndef Nav():\n    return button(\"x\", on_click=lambda: navigate(location()[0]))\n",
+        "@component\ndef Nav():\n    return p(location()[0])\n",
+        "def where() -> str:\n    path, query = location()\n    return path\n\n@component\ndef Nav():\n    return p(where())\n",
+    ];
+    for source in places {
+        let err = compile(source).expect_err("should reject");
+        let report = err.report(source, "app.py");
+        assert!(err.to_string().contains("`location()` goes on a line of its own in a component's body"), "{report}");
+        assert!(!err.to_string().contains("is not supported"), "{report}");
+    }
+}
+
+#[test]
 fn navigate_can_replace() {
     let js = compiles(r#"button("Go", on_click=lambda: navigate("?q=x", replace=True))"#);
     assert!(js.contains(r#"__rt.navigate("?q=x", true)"#), "{js}");
