@@ -480,8 +480,9 @@ pub(super) fn action_js(action: &Action) -> String {
             format!("({} ? {} : {otherwise})", js(test), action_js(then))
         }
         Action::Cancel { function } => format!("{}.cancel()", js_ident(function)),
-        Action::Navigate { to, replace: false } => format!("__rt.navigate({})", js(to)),
-        Action::Navigate { to, replace: true } => format!("__rt.navigate({}, true)", js(to)),
+        Action::Navigate { to, replace: false, scroll: true } => format!("__rt.navigate({})", js(to)),
+        Action::Navigate { to, replace: true, scroll: true } => format!("__rt.navigate({}, true)", js(to)),
+        Action::Navigate { to, replace, scroll: false } => format!("__rt.navigate({}, {replace}, false)", js(to)),
         Action::Focus { id } => format!("__rt.focus({})", js(id)),
         Action::SetTheme { choice } => format!("__rt.setTheme({})", js(choice)),
     }

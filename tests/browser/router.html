@@ -173,6 +173,36 @@
     await settle();
     check($(".user") !== null && scrollY === 0, `forward returns to its position too (${scrollY})`);
 
+    // `scroll=False` changes the address and leaves the page where it is.
+    click($(".nav-users"));
+    await settle();
+    scrollTo(0, 1500);
+    const visits = history.length;
+    click($(".to-more"));
+    await settle();
+    await settle();
+    check(location.search === "?page=2" && scrollY === 1500, `navigate(..., scroll=False) stays where the page is (${location.search}, ${scrollY})`);
+    check(history.length === visits + 1, `and is a visit of its own (${visits}, ${history.length})`);
+    click($(".to-more"));
+    await settle();
+    await settle();
+    check(history.length === visits + 1 && scrollY === 1500, `the same address again does nothing (${history.length}, ${scrollY})`);
+    scrollTo(0, 700);
+    const less = popped();
+    history.back();
+    await less;
+    await settle();
+    await settle();
+    check(location.search === "" && scrollY === 1500, `back returns to where the page was before it (${location.search}, ${scrollY})`);
+    const more = popped();
+    history.forward();
+    await more;
+    await settle();
+    await settle();
+    check(location.search === "?page=2" && scrollY === 700, `and forward to where it was left (${location.search}, ${scrollY})`);
+    click($(".to-ada"));
+    await settle();
+
     // Links the router must leave to the browser.
     check(click($(".nav-out")) === false, "a link to another site is left alone");
     check(click($(".nav-blank")) === false, "a link with target=_blank is left alone");

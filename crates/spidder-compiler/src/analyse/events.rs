@@ -360,20 +360,21 @@ impl<'a> Analyser<'a> {
         .then(|| Action::Cancel { function: function.to_string() })
     }
 
-    /// `navigate(path)` or `navigate(path, replace=True)` in a handler.
+    /// `navigate(path)` in a handler, with `replace=` and `scroll=`.
     fn navigate(&self, call: &ast::ExprCall) -> Result<Action, CompileError> {
         let offset = call.range().start();
         let [to] = call.arguments.args.as_ref() else {
             return Err(CompileError::new(ErrorKind::NavigateArity { found: call.arguments.args.len() }, offset));
         };
-        let mut replace = false;
+        let (mut replace, mut scroll) = (false, true);
         for keyword in &call.arguments.keywords {
             match (keyword.arg.as_ref().map(|id| id.as_str()), &keyword.value) {
                 (Some("replace"), PyExpr::BooleanLiteral(value)) => replace = value.value,
+                (Some("scroll"), PyExpr::BooleanLiteral(value)) => scroll = value.value,
                 _ => return Err(CompileError::new(ErrorKind::NavigateKeyword, keyword.range().start())),
             }
         }
-        Ok(Action::Navigate { to: self.expr(to)?, replace })
+        Ok(Action::Navigate { to: self.expr(to)?, replace, scroll })
     }
 
     // --- Values ---------------------------------------------------------
