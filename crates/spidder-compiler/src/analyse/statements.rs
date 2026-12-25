@@ -706,6 +706,10 @@ impl<'a> Analyser<'a> {
             ))
         };
         let PyExpr::Call(call) = line else { return drops() };
+        // `requests.post(url)`: not in the browser.
+        if let Some(error) = self.import_error(&call.func) {
+            return Err(error);
+        }
         // `put("/api/x")` on a line of its own in a handler.
         if let Some(error) = self.request_in_handler(call) {
             return Err(error);

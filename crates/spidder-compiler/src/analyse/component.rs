@@ -136,6 +136,10 @@ impl<'a> Analyser<'a> {
                 Stmt::Expr(expr) if self.constant_changed(&expr.value).is_some() => {
                     return Err(self.constant_changed(&expr.value).expect("checked"));
                 }
+                // `plt.show()`: not in the browser.
+                Stmt::Expr(expr) if self.import_error(&expr.value).is_some() => {
+                    return Err(self.import_error(&expr.value).expect("checked"));
+                }
                 other => {
                     return Err(CompileError::new(
                         ErrorKind::UnsupportedStatement { found: stmt_label(other) },

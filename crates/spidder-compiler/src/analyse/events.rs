@@ -244,6 +244,10 @@ impl<'a> Analyser<'a> {
             _ => return Err(unsupported()),
         };
         let scope = self;
+        // `lambda: requests.post(url)`: not in the browser.
+        if let Some(err) = scope.import_error(&call.func) {
+            return Err(err);
+        }
         // `lambda: todos.append(x)` is the classic bug; explain it.
         if let Some(err) = scope.mutation_error(call) {
             return Err(err);

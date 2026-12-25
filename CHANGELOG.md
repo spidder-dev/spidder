@@ -4,6 +4,17 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Fixed
+
+- **Using a Python package in a component's file says what's wrong.**
+  `pd.read_csv("sales.csv")` was answered with a list of text methods. Now
+  the error says that pandas can't run in the browser, and to use it on your
+  server and get the data with `fetch()`. The same goes for any package or
+  module spidder doesn't compile, such as numpy, requests or `os`. An import
+  that is used only in type hints still builds.
+
 ## 0.23.1
 
 `DataTable` in `spidder.ui`: the table that shows what 0.23.0's
