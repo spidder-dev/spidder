@@ -422,6 +422,9 @@ def add():
 form(on_submit=add, children=[input(value=text, on_input=set_text), button("Add")])
 ```
 
+`every`, `after`, `on_mount` and `on_cleanup` take one by name too, when it
+needs no value: `every(1, tick)`.
+
 It is plain Python, as a [helper](#everyday-python) is, that may also call
 setters, callback props, request functions, `navigate` and `focus`, and the
 component's other functions. It reads what is current when it runs, and

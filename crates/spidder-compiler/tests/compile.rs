@@ -1547,9 +1547,36 @@ fn fetch_misuse_is_reported() {
 }
 
 #[test]
+fn lifetime_calls_take_a_function_by_name() {
+    // `every(1, tick)` is `every(1, lambda: tick())`, for each of the four,
+    // with a function the component defines, a callback prop or `reload`.
+    let app = |line: &str| {
+        format!(
+            "@component\ndef App(on_done: Callable[[], None]):\n    n, set_n = state(0)\n    data, loading, error, reload = fetch(\"/x\")\n\n    def tick():\n        set_n(n + 1)\n\n    {line}\n    return p(n)\n"
+        )
+    };
+    for (by_name, by_lambda) in [
+        ("every(1, tick)", "every(1, lambda: tick())"),
+        ("after(2, on_done)", "after(2, lambda: on_done())"),
+        ("on_mount(reload)", "on_mount(lambda: reload())"),
+        ("on_cleanup(tick)", "on_cleanup(lambda: tick())"),
+    ] {
+        let named = compile(&app(by_name)).unwrap_or_else(|err| panic!("{by_name}: {}", err.report(&app(by_name), "app.py")));
+        let lambda = compile(&app(by_lambda)).expect("the lambda compiles");
+        assert_eq!(named, lambda, "{by_name}");
+    }
+    // A function that needs a value can't be given one.
+    let source = "@component\ndef App():\n    n, set_n = state(0)\n\n    def add(step):\n        set_n(n + step)\n\n    every(1, add)\n    return p(n)\n";
+    rejects(source, "callback `add` takes 0 argument(s), found 1", 8);
+    // A setter needs a value too: the lambda says which.
+    let source = "@component\ndef App():\n    n, set_n = state(0)\n    every(1, set_n)\n    return p(n)\n";
+    rejects(source, "`every()` takes a lambda with no parameters, or a function of the component's", 4);
+}
+
+#[test]
 fn lifetime_misuse_is_reported() {
     let source = "@component\ndef App():\n    n, set_n = state(0)\n    every(lambda: set_n(1))\n    return p(\"x\")\n";
-    rejects(source, "`every()` takes a lambda with no parameters, after the number of seconds", 4);
+    rejects(source, "`every()` takes a lambda with no parameters, or a function of the component's that needs none, after the number of seconds", 4);
 
     let source = "@component\ndef App():\n    n, set_n = state(0)\n    on_mount(lambda x: set_n(1))\n    return p(\"x\")\n";
     rejects(source, "`on_mount()` takes a lambda with no parameters", 4);
