@@ -544,13 +544,7 @@ function urlSignals() {
   if (!PATH) {
     PATH = signal(appPath());
     QUERY = signal(readQuery());
-    startHistory();
-    addEventListener("popstate", (event) => {
-      leaveEntry();
-      ENTRY = event.state?.spidder ?? newEntry();
-      readLocation();
-      restoreScroll(location.hash);
-    });
+    addEventListener("popstate", readLocation);
     document.addEventListener("click", followLink);
   }
   return PATH;
@@ -599,65 +593,15 @@ function readLocation() {
 }
 
 /**
- * Scroll positions, by history entry. Each entry the app makes carries a
- * key in `history.state`, and the position is kept here when the app leaves
- * it, so going back returns to where the page was, once it is rebuilt.
- * They are kept in sessionStorage over a reload.
+ * Once the new page is built: to its `#section`, else to the top.
  *
- * Only the latest MAX_SCROLLS are kept: browsers keep 50 entries of
- * history, so one further back can't be returned to, and an app that moves
- * between pages all day would otherwise keep a position for every visit.
+ * Only for a visit the app adds. Going back or forward, and a reload, are
+ * the browser's: it returns to where each entry of its history was, after
+ * `popstate` and so after the page is built. The app must not do it too. It
+ * may be one part of a page whose other entries aren't its own, as in a site
+ * made with React, and those positions it can't know.
  */
-let ENTRY = null;
-let SCROLLS = new Map();
-let ENTRIES_MADE = 0;
-const MAX_SCROLLS = 50;
-
-function newEntry() {
-  return `${Date.now().toString(36)}.${ENTRIES_MADE++}`;
-}
-
-function startHistory() {
-  // The browser restores the position before the new page is built; the
-  // app does it after.
-  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-  try {
-    SCROLLS = new Map(JSON.parse(sessionStorage.getItem("spidder-scroll") ?? "[]"));
-  } catch {
-    SCROLLS = new Map();
-  }
-  ENTRY = history.state?.spidder;
-  if (!ENTRY) {
-    ENTRY = newEntry();
-    history.replaceState({ ...history.state, spidder: ENTRY }, "");
-  } else if (SCROLLS.has(ENTRY)) {
-    // A visit the app has seen before: a reload, or back to it from another
-    // site. Once the first page is built, return to where it was.
-    restoreScroll(location.hash);
-  }
-  addEventListener("pagehide", () => {
-    leaveEntry();
-    try {
-      sessionStorage.setItem("spidder-scroll", JSON.stringify([...SCROLLS]));
-    } catch {
-      // Storage full or blocked: positions are lost on reload, nothing else.
-    }
-  });
-}
-
-/** Remember where the current entry is scrolled to, before leaving it. */
-function leaveEntry() {
-  // Set anew, so the order is the order entries were last left in.
-  SCROLLS.delete(ENTRY);
-  SCROLLS.set(ENTRY, [scrollX, scrollY]);
-  if (SCROLLS.size > MAX_SCROLLS) SCROLLS.delete(SCROLLS.keys().next().value);
-}
-
-/**
- * Once the new page is built: back where it was (going back or forward),
- * else to its `#section`, else to the top.
- */
-function restoreScroll(hash, saved = true) {
+function showTop(hash) {
   queueMicrotask(() => {
     let target = null;
     try {
@@ -665,9 +609,7 @@ function restoreScroll(hash, saved = true) {
     } catch {
       target = null;
     }
-    const position = saved && SCROLLS.get(ENTRY);
-    if (position) scrollTo(position[0], position[1]);
-    else if (target) target.scrollIntoView();
+    if (target) target.scrollIntoView();
     else scrollTo(0, 0);
   });
 }
@@ -728,19 +670,17 @@ function goTo(target, replace, scroll = true) {
   const next = target.pathname + target.search + target.hash;
   // A link to the page already shown: to its `#section`, or the top.
   if (next === location.pathname + location.search + location.hash) {
-    if (scroll) restoreScroll(target.hash, false);
+    if (scroll) showTop(target.hash);
     return;
   }
   if (replace) {
-    history.replaceState({ ...history.state, spidder: ENTRY }, "", next);
+    history.replaceState(history.state, "", next);
     readLocation();
     return;
   }
-  leaveEntry();
-  ENTRY = newEntry();
-  history.pushState({ spidder: ENTRY }, "", next);
+  history.pushState(null, "", next);
   readLocation();
-  if (scroll) restoreScroll(target.hash, false);
+  if (scroll) showTop(target.hash);
 }
 
 /**
