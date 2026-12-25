@@ -188,10 +188,17 @@ pub enum ErrorKind {
     UnknownName { name: String, place: &'static str },
 
     #[error(
-        "`{name}` is a function: call it here (`{name}(...)`). Only lambdas \
-         can be passed as values"
+        "`{name}` is a function: call it here (`{name}(...)`). To hand it on, \
+         pass a lambda, or keep it in a dict, `{{\"format\": {name}}}`, and call \
+         that: `column[\"format\"](value)`"
     )]
     HelperAsValue { name: String },
+
+    #[error(
+        "a function kept in a dict takes its values in order: `column[\"format\"](value)`, \
+         without names (`digits=2`), `*` or `**`"
+    )]
+    HeldCallArguments,
 
     #[error("a helper function cannot contain {found}")]
     HelperStatement { found: &'static str },

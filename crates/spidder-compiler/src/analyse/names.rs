@@ -846,6 +846,8 @@ pub(super) fn call_kind(function: &str) -> Kind {
         // Every itertools function gives a list here.
         name if name.starts_with("pyIt") => Kind::List,
         "pyFtReduce" => Kind::Unknown,
+        // Whatever the function a dict holds gives.
+        "pyCall" => Kind::Unknown,
         // A list, a tuple, or one of the data's own values.
         "pyStatMultimode" | "pyStatQuantiles" => Kind::List,
         "pyStatLinearRegression" => Kind::Tuple,
