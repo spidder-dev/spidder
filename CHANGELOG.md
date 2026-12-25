@@ -16,6 +16,11 @@ What changed in each release of spidder on
 
 ### Changed
 
+- **The built-in `spidder.ui` is spidder-ui 0.15.0**, and spidder needs
+  `spidder-ui>=0.15.0`. `DataTable` has filters: a column with
+  `"filter": ["Open", "Paid"]`, or `"filter": True` for numbers, dates and
+  true or false, gets a place in a panel above the rows. It also shows the
+  totals the server sends, in a row under the others.
 - **The next page of a sorted or searched table comes at once.**
   `table_route` sorted, searched and filtered its data again for every page.
   Now it remembers the last few orders of a DataFrame or a list, which it
