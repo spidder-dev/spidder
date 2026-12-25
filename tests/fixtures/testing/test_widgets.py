@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, Customers
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, PickedOrders, Customers
 
 
 def money(cents):
@@ -467,6 +467,31 @@ def test_a_data_table_keeps_its_view_in_the_link():
     click(screen.find(role="button", name="Filters (2)"))
     click(screen.find(role="button", name="Clear filters"))
     assert asked.requests[-1].url == "/api/orders?size=2&sort=status&dir=asc&page=1"
+
+
+def test_a_data_table_sends_the_picked_rows():
+    page = {"rows": [{"order": "S-1"}, {"order": "S-2"}], "total": 5, "page": 1, "size": 2, "columns": [{"key": "order", "label": "Order", "type": "text"}], "pick_all": 10000}
+    asked = mock_fetch("/api/orders", json=page)
+    paid = mock_fetch("/api/orders/paid", method="POST", status=409, json={"detail": "S-3 is already paid"})
+    screen = render(PickedOrders())
+    click(screen.find(role="checkbox", name="Pick S-2"))
+    assert screen.find(role="checkbox", name="Pick every row on this page").attr("aria-checked") == "mixed"
+    click(screen.find(role="checkbox", name="Pick S-1"))
+    mock_fetch("/api/orders", json={"keys": ["S-1", "S-2", "S-3"]})
+    click(screen.find(role="button", name="Pick all 5"))
+    # Refused: the reason, and the rows stay picked.
+    click(screen.find(role="button", name="Mark as paid"))
+    assert screen.find(role="alert").text == "That didn't work: S-3 is already paid"
+    assert paid.requests[0].json == ["S-2", "S-1", "S-3"]
+    # It asks first, and then the rows load again with none picked.
+    deleted = mock_fetch("/api/orders/delete", method="POST", json=None)
+    asked = mock_fetch("/api/orders", json=page)
+    click(screen.find(role="button", name="Delete"))
+    assert screen.find(role="button", name="Cancel").focused and not deleted.requests
+    click(screen.find(role="button", name="Delete"))
+    screen.find(text="Delete: done for 3 rows", css="p:not([role])")
+    assert len(asked.requests) == 1
+    assert screen.find(role="checkbox", name="Pick S-1").attr("aria-checked") == "false"
 
 
 def test_a_data_table_draws_small_charts():

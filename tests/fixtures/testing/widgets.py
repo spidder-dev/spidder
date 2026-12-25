@@ -349,6 +349,12 @@ def OpenOrders():
 
 
 @component
+def PickedOrders():
+    # Rows to tick, a button that sends them, and one that asks first.
+    return DataTable("/api/orders", page_size=2, pick="order", actions={"Mark as paid": "/api/orders/paid", "Delete": {"url": "/api/orders/delete", "confirm": "Delete these orders?"}})
+
+
+@component
 def LinkedOrders():
     # The same, with what is showing kept in the page's link.
     return DataTable("/api/orders", label="Orders", page_size=2, link=True, columns=[{"key": "status", "filter": ["Open", None]}, {"key": "total", "filter": True}])

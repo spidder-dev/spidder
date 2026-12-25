@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (3531a3a)
+# Generated from https://github.com/spidder-dev/components (698c0fd)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -93,6 +93,7 @@ from spidder import (
     p,
     page_title,
     path,
+    post,
     preview,
     section,
     select,
@@ -126,6 +127,18 @@ ACCENT_RING = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visi
 SURFACE = (
     "bg-white dark:bg-zinc-900 ring-1 ring-zinc-950/[0.07] dark:ring-white/10 "
     "shadow-[0_1px_2px_rgb(24_24_27/0.04),0_8px_24px_-8px_rgb(24_24_27/0.08)] forced-colors:border"
+)
+
+# A tick box, ticked and not: Checkbox's, and the ones in DataTable's rows.
+BOX_ON = (
+    "bg-accent bg-linear-to-b from-white/15 to-transparent text-accent-contrast ring-1 ring-accent-strong "
+    "inset-shadow-[0_1px_0_rgb(255_255_255/0.18)] shadow-sm shadow-accent/30 "
+    "forced-colors:forced-color-adjust-none forced-colors:border-[color:CanvasText] "
+    "forced-colors:bg-[color:CanvasText] forced-colors:text-[color:Canvas]"
+)
+
+BOX_OFF = (
+    "bg-white dark:bg-zinc-900 text-transparent ring-1 ring-zinc-950/15 dark:ring-white/[0.21] shadow-[0_1px_2px_rgb(24_24_27/0.05)] "
 )
 
 # Icons, drawn on a 24×24 grid with a 2px round stroke. `Icon("check")`.
@@ -291,8 +304,24 @@ _STEP = (
     "select-none motion-reduce:transition-none "
 )
 
+# The look that Table and DataTable share.
+TABLE = "w-full border-collapse text-left text-sm"
+
+TABLE_HEAD = "border-b border-zinc-950/[0.06] dark:border-white/10 bg-zinc-50/80 dark:bg-zinc-800/40"
+
+TABLE_BODY = "divide-y divide-zinc-950/[0.05] dark:divide-white/10"
+
+TABLE_ROW = (
+    "transition-colors hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 hover:shadow-[inset_3px_0_0_var(--color-accent)] "
+)
+
+TABLE_STRIPE = "even:bg-zinc-50/60 dark:even:bg-zinc-800/30"
+
 # A small chart's height in pixels: an Avatar's, so it doesn't make its row taller.
 _CELL_CHART_HEIGHT = 28
+
+# The boxes are 44 px to tap, without making the rows taller.
+_PICK_CELL = "w-px py-0 pr-0 pl-2"
 
 # Each series' colour, by its place: the first in the accent, the second in grey behind it, as a
 # period before is drawn, then orange and aqua. That order is colour-blind safe, and a series keeps
@@ -1147,12 +1176,9 @@ def Checkbox(checked: bool, on_change: Callable[[bool], None], label: str, descr
                 "motion-reduce:transition-none forced-colors:border forced-colors:border-[color:CanvasText] "
                 + ("" if disabled else "group-active:scale-90 ")
                 + (
-                    "bg-accent bg-linear-to-b from-white/15 to-transparent text-accent-contrast ring-1 ring-accent-strong "
-                    "inset-shadow-[0_1px_0_rgb(255_255_255/0.18)] shadow-sm shadow-accent/30 "
-                    "forced-colors:forced-color-adjust-none forced-colors:border-[color:CanvasText] "
-                    "forced-colors:bg-[color:CanvasText] forced-colors:text-[color:Canvas]"
+                    BOX_ON
                     if checked
-                    else "bg-white dark:bg-zinc-900 text-transparent ring-1 ring-zinc-950/15 dark:ring-white/[0.21] shadow-[0_1px_2px_rgb(24_24_27/0.05)] "
+                    else BOX_OFF
                     + ("" if disabled else "group-hover:ring-accent/40")
                 ),
                 children=[
@@ -3046,7 +3072,38 @@ def Table(
             "relative overflow-x-auto rounded-2xl " + SURFACE, className
         ),
         children=[
-            _TableGrid(columns, shown[start:end] if page_size else shown, sort_by, descending, sort, cell, striped, label),
+            table(
+                aria_label=label or None,
+                className=TABLE,
+                children=[
+                    thead(
+                        className=TABLE_HEAD,
+                        children=[
+                            tr(
+                                children=[
+                                    _TableHeader(
+                                        column,
+                                        ("descending" if descending else "ascending") if column["key"] == sort_by else "",
+                                        sort,
+                                        key=column["key"],
+                                    )
+                                    for column in columns
+                                ]
+                            )
+                        ],
+                    ),
+                    tbody(
+                        className=TABLE_BODY,
+                        children=[
+                            tr(
+                                className=TABLE_ROW + (TABLE_STRIPE if striped else ""),
+                                children=[_TableData(column, row, column["key"] == columns[0]["key"], cell, key=column["key"]) for column in columns],
+                            )
+                            for row in (shown[start:end] if page_size else shown)
+                        ],
+                    ),
+                ],
+            ),
             _TableEmpty(empty) if not shown else None,
             _TableFooter(start + 1, end, str(len(rows)), current, pages, set_page, label) if pages > 1 else None,
         ],
@@ -3054,105 +3111,51 @@ def Table(
 
 
 @component
-def _TableGrid(
-    columns: list,
-    rows: list,
-    sort_by: str,
-    descending: bool,
-    on_sort: Callable[[str], None],
-    cell: Callable[[dict, str], Element] = None,
-    striped: bool = False,
-    label: str = "",
-    children: list = None,
-):
-    """The headers and the rows, for `Table` and `DataTable`, with a `tfoot`
-    in `children`, if there is one."""
-    return table(
-        aria_label=label if label else None,
-        className="w-full border-collapse text-left text-sm",
+def _TableHeader(column: dict, order: str, on_sort: Callable[[str], None]):
+    """A column's header, which sorts by it. `order` is "ascending",
+    "descending", or "" when the rows are sorted by another."""
+    return th(
+        scope="col",
+        aria_sort=order or None,
+        className="px-5 py-3 text-[11px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 uppercase "
+        + ("text-right" if column.get("align", "left") == "right" else "text-left"),
         children=[
-            thead(
-                className="border-b border-zinc-950/[0.06] dark:border-white/10 bg-zinc-50/80 dark:bg-zinc-800/40",
+            button(
+                type="button",
+                on_click=lambda: on_sort(column["key"]),
+                className="group -mx-1.5 inline-flex cursor-pointer items-center gap-1 rounded-md "
+                "px-1.5 py-0.5 uppercase transition hover:text-zinc-950 dark:hover:text-zinc-50 " + ACCENT_RING + " "
+                + ("text-zinc-950 dark:text-zinc-50" if order else ""),
                 children=[
-                    tr(
-                        children=[
-                            th(
-                                key=column["key"],
-                                scope="col",
-                                aria_sort=("descending" if descending else "ascending")
-                                if column["key"] == sort_by
-                                else None,
-                                className="px-5 py-3 text-[11px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 uppercase "
-                                + ("text-right" if column.get("align", "left") == "right" else "text-left"),
-                                children=[
-                                    button(
-                                        type="button",
-                                        on_click=lambda: on_sort(column["key"]),
-                                        className="group -mx-1.5 inline-flex cursor-pointer items-center gap-1 rounded-md "
-                                        "px-1.5 py-0.5 uppercase transition hover:text-zinc-950 dark:hover:text-zinc-50 " + ACCENT_RING + " "
-                                        + ("text-zinc-950 dark:text-zinc-50" if column["key"] == sort_by else ""),
-                                        children=[
-                                            span(column["label"]),
-                                            span(
-                                                className="transition "
-                                                + (
-                                                    "opacity-100"
-                                                    if column["key"] == sort_by
-                                                    else "opacity-0 group-hover:opacity-50"
-                                                ),
-                                                children=[
-                                                    Icon(
-                                                        "chevron-up"
-                                                        if column["key"] == sort_by and not descending
-                                                        else "chevron-down",
-                                                        size="sm",
-                                                    )
-                                                ],
-                                            ),
-                                        ],
-                                    )
-                                    if column.get("sortable", True)
-                                    else span(column["label"])
-                                    if column["label"]
-                                    else span(column["key"], className="sr-only"),
-                                ],
-                            )
-                            for column in columns
-                        ]
-                    )
+                    span(column["label"]),
+                    span(
+                        className="transition " + ("opacity-100" if order else "opacity-0 group-hover:opacity-50"),
+                        children=[Icon("chevron-up" if order == "ascending" else "chevron-down", size="sm")],
+                    ),
                 ],
-            ),
-            tbody(
-                className="divide-y divide-zinc-950/[0.05] dark:divide-white/10",
-                children=[
-                    tr(
-                        className="transition-colors hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 "
-                        "hover:shadow-[inset_3px_0_0_var(--color-accent)] "
-                        + ("even:bg-zinc-50/60 dark:even:bg-zinc-800/30" if striped else ""),
-                        children=[
-                            td(
-                                key=column["key"],
-                                className="px-5 py-3.5 whitespace-nowrap "
-                                + (
-                                    "text-right text-zinc-700 dark:text-zinc-300 tabular-nums"
-                                    if column.get("align", "left") == "right"
-                                    else "font-medium text-zinc-950 dark:text-zinc-50"
-                                    if column["key"] == columns[0]["key"]
-                                    else "text-zinc-600 dark:text-zinc-400"
-                                ),
-                                children=[
-                                    cell(row, column["key"]) or TableCell(column, row)
-                                    if cell
-                                    else TableCell(column, row)
-                                ],
-                            )
-                            for column in columns
-                        ],
-                    )
-                    for row in rows
-                ],
-            ),
-            children,
+            )
+            if column.get("sortable", True)
+            else span(column["label"] or column["key"], className="" if column["label"] else "sr-only"),
+        ],
+    )
+
+
+@component
+def _TableData(column: dict, row: dict, first: bool, cell: Callable[[dict, str], Element]):
+    """A row's cell in a column."""
+    return td(
+        className="px-5 py-3.5 whitespace-nowrap "
+        + (
+            "text-right text-zinc-700 dark:text-zinc-300 tabular-nums"
+            if column.get("align", "left") == "right"
+            else "font-medium text-zinc-950 dark:text-zinc-50"
+            if first
+            else "text-zinc-600 dark:text-zinc-400"
+        ),
+        children=[
+            cell(row, column["key"]) or TableCell(column, row)
+            if cell
+            else TableCell(column, row)
         ],
     )
 
@@ -3434,6 +3437,9 @@ def DataTable(
     page_size: int = 50,
     headers: dict = None,
     link: bool | str = False,
+    pick: str = "",
+    actions: dict = None,
+    on_pick: Callable[[list], None] = None,
     className: str = "",
 ):
     """A table of rows that stay on your server, however many there are: it
@@ -3512,6 +3518,28 @@ def DataTable(
     browser's history keeps them. It doesn't have the rows: the server
     decides who sees those, as before.
 
+    `pick` puts a box to tick in each row, and `actions` the buttons for the
+    picked rows, each with the address it calls::
+
+        DataTable("/api/orders", pick="order", actions={
+            "Mark as paid": "/api/orders/paid",
+            "Delete": {"url": "/api/orders/delete", "confirm": "Delete these orders?"},
+        })
+
+        # On your server
+        @app.post("/api/orders/paid")
+        def paid(picked: list[str]): ...
+
+    `pick` is the column that tells the rows apart, and the button sends its
+    values as a list. Then the rows load again, so give `table_route` a
+    function for data that changes. The table says what was done, or what
+    your route answers, if that is a text: "2 sent, 1 has no email". If it
+    goes wrong it says why, and the rows stay picked. `confirm` asks before
+    it sends. Picked rows stay picked on the other pages and through a search
+    or a filter, and the table says how many aren't on the page. Another
+    `url` starts with none. `on_pick` is given the list each time someone
+    picks, to use it yourself.
+
     `download=True` puts a Download button there: every row that matches the
     search and the filters, in the order showing, as a CSV that opens in
     Excel. The server says how many rows that is at most (`table_route`'s
@@ -3537,6 +3565,9 @@ def DataTable(
             download=download,
             page_size=page_size,
             headers=headers,
+            pick=pick,
+            actions=actions,
+            on_pick=on_pick,
             className=className,
         )
         if link
@@ -3554,6 +3585,9 @@ def DataTable(
             download=download,
             page_size=page_size,
             headers=headers,
+            pick=pick,
+            actions=actions,
+            on_pick=on_pick,
             className=className,
         )
     )
@@ -3572,6 +3606,9 @@ def _TableInLink(
     download: bool,
     page_size: int,
     headers: dict,
+    pick: str,
+    actions: dict,
+    on_pick: Callable[[list], None],
     className: str = "",
 ):
     """The table with what is showing in the page's address. On its own,
@@ -3608,6 +3645,9 @@ def _TableInLink(
         download=download,
         page_size=page_size,
         headers=headers,
+        pick=pick,
+        actions=actions,
+        on_pick=on_pick,
         className=className,
     )
 
@@ -3627,6 +3667,9 @@ def _TableShown(
     download: bool,
     page_size: int,
     headers: dict,
+    pick: str,
+    actions: dict,
+    on_pick: Callable[[list], None],
     className: str = "",
 ):
     """The table itself. `showing` is what it shows, as a link has it:
@@ -3650,7 +3693,8 @@ def _TableShown(
     view = (f"&sort={quote(sort_by, safe='')}&dir={'desc' if descending else 'asc'}" if sort_by else "") + (
         f"&search={quote(sought, safe='')}" if sought else ""
     ) + (f"&filters={quote(dumps(filters, ensure_ascii=False), safe='')}" if filters else "")
-    answer, loading, error, reload = fetch(f"{route}size={page_size}{view}&page={page}", headers=headers)
+    by = f"&pick={quote(pick, safe='')}" if pick else ""
+    answer, loading, error, reload = fetch(f"{route}size={page_size}{view}&page={page}{by}", headers=headers)
 
     own = {column["key"]: column for column in columns or []}
     narrows = any(column.get("filter") for column in columns or [])
@@ -3668,6 +3712,19 @@ def _TableShown(
     refused = _table_refused(error)
     # A route with no download doesn't say how many rows one gives.
     most = answer.get("download", 0) if answer and download else 0
+
+    # The picked rows, by their value in the `pick` column, in the order they
+    # were picked. Like the page, they are of one address. `all` is the search
+    # and filters whose every row was picked.
+    picks, set_picks = state({"url": url, "keys": [], "all": None})
+    picked = picks["keys"] if picks["url"] == url else []
+    is_picked = set(picked)
+    here = [row[pick] for row in answer["rows"]] if answer and pick else []
+    picked_here = len([key for key in here if key in is_picked])
+    whole = picked_here > 0 and picked_here == len(here)
+    narrowed = f"{sought} {dumps(filters)}" if sought or filters else ""
+    # The first few that match, when there are more than the server gives.
+    at_once = min(total, answer.get("pick_all", 0)) if answer else 0
 
     unfiltered = {_link_name(column["key"]): "" for column in columns or [] if column.get("filter")}
 
@@ -3689,9 +3746,31 @@ def _TableShown(
     def start_over():
         show({"sort": "", "dir": "", "search": "", **unfiltered}, False)
 
+    def choose(keys: list, every: str = None):
+        set_picks({"url": url, "keys": keys, "all": every})
+        if on_pick:
+            on_pick(keys)
+
+    def choose_page():
+        if whole:
+            gone = set(here)
+            choose([key for key in picked if key not in gone])
+        else:
+            choose(picked + [key for key in here if key not in is_picked])
+
+    def choose_all(keys: list):
+        choose(picked + [key for key in keys if key not in is_picked], narrowed)
+
+    def acted(sent: list):
+        # What was picked since stays.
+        gone = set(sent)
+        choose([key for key in picked if key not in gone])
+        reload()
+
     return div(
         aria_busy="true" if loading else "false",
-        className=merge_classes("relative overflow-hidden rounded-2xl " + SURFACE, className),
+        # clip, not hidden: the bar for the picked rows stays in sight.
+        className=merge_classes("relative overflow-clip rounded-2xl " + SURFACE, className),
         children=[
             # What a screen reader hears as rows come and go.
             p(
@@ -3782,17 +3861,76 @@ def _TableShown(
                 className="relative overflow-x-auto transition-opacity motion-reduce:transition-none "
                 + ("opacity-50 delay-200" if loading else ""),
                 children=[
-                    _TableGrid(
-                        shown,
-                        answer["rows"],
-                        sort_by,
-                        descending,
-                        sort,
-                        # A column with no chart gets the table's own cell from ChartCell.
-                        lambda row, key: cell(row, key) or ChartCell(by_key[key], row) if cell else ChartCell(by_key[key], row),
-                        striped,
-                        label,
-                        children=[_TableTotals(shown, answer["totals"]) if total and answer.get("totals") else None],
+                    table(
+                        aria_label=label or None,
+                        className=TABLE,
+                        children=[
+                            thead(
+                                className=TABLE_HEAD,
+                                children=[
+                                    tr(
+                                        children=[
+                                            th(
+                                                _PickBox("Pick every row on this page", whole, picked_here > 0 and not whole, choose_page, not here),
+                                                scope="col",
+                                                className=_PICK_CELL,
+                                            )
+                                            if pick
+                                            else None,
+                                            [
+                                                _TableHeader(
+                                                    column,
+                                                    ("descending" if descending else "ascending") if column["key"] == sort_by else "",
+                                                    sort,
+                                                    key=column["key"],
+                                                )
+                                                for column in shown
+                                            ],
+                                        ]
+                                    )
+                                ],
+                            ),
+                            tbody(
+                                className=TABLE_BODY,
+                                children=[
+                                    tr(
+                                        className="bg-accent/[0.07] transition-colors hover:bg-accent/[0.11] dark:bg-accent/[0.16] dark:hover:bg-accent/[0.22] "
+                                        if pick and row[pick] in is_picked
+                                        else TABLE_ROW + (TABLE_STRIPE if striped else ""),
+                                        children=[
+                                            td(
+                                                _PickBox(
+                                                    f"Pick {row[pick]}",
+                                                    row[pick] in is_picked,
+                                                    False,
+                                                    lambda: choose(
+                                                        [key for key in picked if key != row[pick]]
+                                                        if row[pick] in is_picked
+                                                        else picked + [row[pick]]
+                                                    ),
+                                                ),
+                                                className=_PICK_CELL,
+                                            )
+                                            if pick
+                                            else None,
+                                            [
+                                                _TableData(
+                                                    column,
+                                                    row,
+                                                    column["key"] == shown[0]["key"],
+                                                    # A column with no chart gets the table's own cell from ChartCell.
+                                                    lambda row, key: cell(row, key) or ChartCell(by_key[key], row) if cell else ChartCell(by_key[key], row),
+                                                    key=column["key"],
+                                                )
+                                                for column in shown
+                                            ],
+                                        ],
+                                    )
+                                    for row in answer["rows"]
+                                ],
+                            ),
+                            _TableTotals(shown, answer["totals"], 2 if pick else 1) if total and answer.get("totals") else None,
+                        ],
                     ),
                     _TableEmpty(nothing) if not total else None,
                 ],
@@ -3816,12 +3954,259 @@ def _TableShown(
             )
             if answer and not refused and total > answer["size"]
             else None,
+            _PickBar(
+                picked,
+                len(picked) - picked_here,
+                # Offered once the page is picked, if there are more.
+                at_once if whole and not loading and at_once > len(here) and picks["all"] != narrowed else 0,
+                (f"Pick the first {at_once:,}" if at_once < total else f"Pick all {total:,}") + (" that match" if narrowed else ""),
+                f"{route}format=keys{view}{by}",
+                headers,
+                actions or {},
+                choose_all,
+                lambda: choose([]),
+                acted,
+            )
+            if pick and not refused
+            else None,
         ],
     )
 
 
 @component
-def _TableTotals(columns: list, totals: dict):
+def _PickBox(name: str, on: bool, some: bool, on_click: Callable[[], None], disabled: bool = False):
+    """A row's box, or the one above them: ticked, empty, or with a dash when
+    some of the page's rows are picked."""
+    return button(
+        type="button",
+        role="checkbox",
+        aria_checked="mixed" if some else "true" if on else "false",
+        aria_label=name,
+        disabled=disabled,
+        on_click=on_click,
+        className="group -my-2.5 flex size-11 cursor-pointer items-center justify-center rounded-xl disabled:cursor-default disabled:opacity-50 " + ACCENT_RING,
+        children=[
+            span(
+                className="flex size-[18px] items-center justify-center rounded-[6px] transition duration-150 motion-reduce:transition-none "
+                "forced-colors:border forced-colors:border-[color:CanvasText] " + (BOX_ON if on or some else BOX_OFF + "group-hover:ring-accent/40"),
+                children=[Icon("check", size="sm") if on else span(className="h-0.5 w-2.5 rounded-full bg-current") if some else None],
+            )
+        ],
+    )
+
+
+@component
+def _PickBar(
+    picked: list,
+    away: int,
+    more: int,
+    more_text: str,
+    url: str,
+    headers: dict,
+    actions: dict,
+    on_all: Callable[[list], None],
+    on_clear: Callable[[], None],
+    on_done: Callable[[list], None],
+):
+    """How many rows are picked, and what to do with them. It comes in under
+    the rows, so that none of them moves away from the pointer, and stays in
+    sight in a table longer than the screen."""
+    said, set_said = state("")
+    # The button that is asking "Are you sure?", and of which rows: picking
+    # others takes the question back.
+    question, set_question = state({"name": "", "of": []})
+    asking = question["name"] if question["of"] == picked else ""
+    spot = unique_id("table-picked")
+    count = f"{len(picked):,} picked"
+
+    def clear():
+        on_clear()
+        # This button goes, with the bar.
+        focus(spot)
+
+    def ask(name: str):
+        set_question({"name": name, "of": picked})
+        set_said("")
+
+    def done(sent: list, text: str):
+        on_done(sent)
+        set_said(text)
+
+    return div(
+        className="sticky bottom-0",
+        children=[
+            # What a screen reader hears, always there to be heard.
+            p(said or (count if picked else ""), id=spot, role="status", tabindex="-1", className="sr-only"),
+            div(
+                # Hidden, not gone: a request that is on its way goes on.
+                hidden=not picked and not said,
+                className="border-t border-zinc-950/[0.06] bg-white dark:border-white/10 dark:bg-zinc-900",
+                children=[
+                    div(
+                        className="flex min-h-14 flex-wrap items-center gap-x-1 gap-y-2 bg-accent/[0.07] py-2.5 pr-3 pl-5 dark:bg-accent/[0.16]",
+                        children=[
+                            _PickSaid(said, lambda: set_said("")) if said else None,
+                            p(
+                                className="mr-2 text-sm text-zinc-600 tabular-nums dark:text-zinc-300",
+                                aria_hidden="true",
+                                children=[
+                                    span(count, className="font-semibold text-zinc-950 dark:text-zinc-50"),
+                                    f", {away:,} not on this page" if away else "",
+                                ],
+                            )
+                            if picked
+                            else None,
+                            _PickAll(more_text, url, headers, spot, on_all) if more else None,
+                            Button("Clear", on_click=clear, variant="ghost", size="sm") if picked else None,
+                            div(
+                                hidden=not picked,
+                                className="ml-auto flex flex-wrap items-center justify-end gap-2",
+                                children=[
+                                    _PickAction(
+                                        name,
+                                        actions[name],
+                                        name == list(actions)[0],
+                                        picked,
+                                        headers,
+                                        asking,
+                                        ask,
+                                        spot,
+                                        done,
+                                        key=name,
+                                    )
+                                    for name in actions
+                                ],
+                            ),
+                        ],
+                    )
+                ],
+            ),
+        ],
+    )
+
+
+@component
+def _PickSaid(text: str, on_over: Callable[[], None]):
+    """What a button did, for as long as it takes to read."""
+    after(8, lambda: on_over())
+    return p(text, aria_hidden="true", className="mr-3 text-sm font-medium text-zinc-950 dark:text-zinc-50")
+
+
+@component
+def _PickAll(text: str, url: str, headers: dict, spot: str, on_keys: Callable[[list], None]):
+    """Picks every row that matches. The server says which they are."""
+    asked, set_asked = state(False)
+    answer, loading, error, reload = fetch(url if asked else None, headers=headers)
+
+    def go():
+        if error:
+            reload()
+        set_asked(True)
+        # This button can't keep the focus: it waits for the answer, and goes.
+        focus(spot)
+
+    return div(
+        className="contents",
+        children=[
+            Button(text, on_click=go, variant="ghost", size="sm", loading=loading),
+            _PickWrong(error) if error else None,
+            div(hidden=True, children=[_PickAnswer(lambda: on_keys(answer["keys"]))]) if answer else None,
+        ],
+    )
+
+
+@component
+def _PickAnswer(on_answer: Callable[[], None]):
+    after(0, lambda: on_answer())
+    return span()
+
+
+@component
+def _PickWrong(error: str):
+    """Why a button didn't work, on a line of its own: in the server's words,
+    without the "409 Conflict: " that `post` puts before them."""
+    why = error.split(": ", 1)[-1] if error[:1].isdigit() else error
+    return p(
+        _table_refused(error) or f"That didn't work: {why}",
+        role="alert",
+        className="order-first basis-full text-right text-sm text-red-700 dark:text-red-400",
+    )
+
+
+@component
+def _PickAction(
+    name: str,
+    action,
+    first: bool,
+    picked: list,
+    headers: dict,
+    asking: str,
+    on_ask: Callable[[str], None],
+    spot: str,
+    on_done: Callable[[list, str], None],
+):
+    """A button that sends the picked rows to one of the app's addresses,
+    after a question, if it has one."""
+    url = action["url"] if isinstance(action, dict) else action
+    question = action.get("confirm", "") if isinstance(action, dict) else ""
+    sent, set_sent = state([])
+    send, sending, error = post(
+        url,
+        headers=headers,
+        then=lambda answer: on_done(
+            sent, answer if isinstance(answer, str) and answer else f"{name}: done for {len(sent):,} {'row' if len(sent) == 1 else 'rows'}"
+        ),
+    )
+    opener = unique_id("table-action")
+
+    def go():
+        on_ask("")
+        set_sent(picked)
+        send(picked)
+        # As in "Pick all", this button can't keep the focus.
+        focus(spot)
+
+    def ask():
+        on_ask(name)
+        focus(f"{opener}-no")
+
+    def leave():
+        on_ask("")
+        focus(opener)
+
+    return div(
+        # One question at a time, with nothing beside it to press by mistake.
+        hidden=asking != "" and asking != name,
+        className="contents",
+        children=[
+            # Until other rows are picked.
+            _PickWrong(error) if error and asking != name and sent == picked else None,
+            div(
+                role="group",
+                aria_labelledby=f"{opener}-question",
+                on_keydown=lambda key: leave() if key == "Escape" else None,
+                className="flex flex-wrap items-center justify-end gap-2",
+                children=[
+                    span(question, id=f"{opener}-question", className="mr-1 text-sm font-medium text-zinc-950 dark:text-zinc-50"),
+                    Button("Cancel", on_click=leave, variant="secondary", size="sm", id=f"{opener}-no"),
+                    Button(name, on_click=go, variant="danger", size="sm"),
+                ],
+            )
+            if asking == name
+            else Button(
+                name,
+                on_click=lambda: ask() if question else go(),
+                variant="primary" if first and not question else "secondary",
+                size="sm",
+                loading=sending,
+                id=opener,
+            ),
+        ],
+    )
+
+
+@component
+def _TableTotals(columns: list, totals: dict, across: int):
     """The sums the server sent, each under its column."""
 
     def text(column: dict) -> str:
@@ -3838,6 +4223,7 @@ def _TableTotals(columns: list, totals: dict):
                     th(
                         f"Total {text(first)}" if first["key"] in totals else "Total",
                         scope="row",
+                        colspan=across,
                         className="px-5 py-3.5 text-left font-semibold whitespace-nowrap tabular-nums",
                     ),
                     [
