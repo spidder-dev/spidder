@@ -119,9 +119,9 @@ jobs:
       matrix:
         include:
           - python: "3.10"
-            packages: pandas==2.0.3 "numpy<2" tzdata
+            packages: pandas==2.0.3 "numpy<2" tzdata fastapi
           - python: "3.14"
-            packages: pandas pyarrow tzdata
+            packages: pandas pyarrow tzdata fastapi
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

@@ -1467,23 +1467,19 @@ protects against, and what stays your app's job, is in
 ### A table's rows, from your server
 
 A table with many rows is quicker when the browser asks for one page at a
-time. `table_page` answers for that page, from a pandas DataFrame or a list
-of dicts. It runs on your server, in ordinary Python:
+time. `table_route` adds a route that answers for that page, from a pandas
+DataFrame or a list of dicts, to a FastAPI app. It runs on your server, in
+ordinary Python:
 
 ```python
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Request
-from spidder.server import TableError, table_page
+from fastapi import FastAPI
+from spidder.server import table_route
 
 app = FastAPI()
 df = pd.read_csv("sales.csv", parse_dates=["date"])
 
-@app.get("/api/sales")
-def sales(request: Request):
-    try:
-        return table_page(df, request.query_params, columns=["order", "date", "customer", "total"])
-    except TableError as error:
-        raise HTTPException(422, str(error))
+table_route(app, "/api/sales", df, columns=["order", "date", "customer", "total"])
 ```
 
 `/api/sales?page=2&size=50&sort=total&dir=desc&search=ada` answers with
@@ -1502,10 +1498,28 @@ def sales(request: Request):
 - `filters` is JSON by column: `{"status": ["Open", null]}` for any of these,
   where `null` is a missing value, and `{"total": {"min": 10, "max": 50}}`
   for numbers and dates. A date with no time is the whole of that day.
-- Pass a function instead of `df` for data that changes. It must return its
-  rows in the same order every time, so a database query needs an
-  `ORDER BY`: otherwise a row can be on two pages, or on none.
-- Who may ask is your route's own login check, as for any other.
+- **Anyone who can open the address gets the data.** Pass your login check as
+  for any other route: `table_route(..., dependencies=[Depends(signed_in)])`.
+- `df` is read once, when the app starts. Pass a function for data that
+  changes, or that differs for each user: it is called for each request, and
+  can take what a FastAPI dependency can, such as `user = Depends(signed_in)`.
+  It must return its rows in the same order every time, so a database query
+  needs an `ORDER BY`: otherwise a row can be on two pages, or on none.
+
+With another web framework, or in a route of your own, call `table_page`. A
+request it can't answer raises `TableError`, whose text says why:
+
+```python
+from fastapi import HTTPException, Request
+from spidder.server import TableError, table_page
+
+@app.get("/api/sales")
+def sales(request: Request):
+    try:
+        return table_page(df, request.query_params, columns=["order", "total"])
+    except TableError as error:
+        raise HTTPException(422, str(error))
+```
 
 ## The component library
 

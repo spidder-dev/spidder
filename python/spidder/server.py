@@ -1,24 +1,19 @@
 """spidder.server — helpers for your server, in ordinary Python.
 
-    from fastapi import FastAPI, HTTPException, Request
-    from spidder.server import TableError, table_page
+    from fastapi import FastAPI
+    from spidder.server import table_route
 
-    @app.get("/api/sales")
-    def sales(request: Request):
-        try:
-            return table_page(df, request.query_params, columns=["order", "date", "total"])
-        except TableError as error:
-            raise HTTPException(422, str(error))
+    app = FastAPI()
+    table_route(app, "/api/sales", df, columns=["order", "date", "total"])
 
-`table_page` answers one page of a table: sorted, searched and filtered as
-the address asks. The data stays on the server, however many rows it has.
+The route answers one page of a table: sorted, searched and filtered as the
+address asks. The data stays on the server, however many rows it has. With
+another web framework, or a route of your own, use `table_page`.
 
 This module runs on the server, in Python, unlike the rest of spidder, which
-is compiled for the browser: a component can't import it. It works with any
-web framework, and needs pandas only if you give it a DataFrame.
+is compiled for the browser: a component can't import it. It needs pandas
+only if you give it a DataFrame, and FastAPI only for `table_route`.
 """
-
-from __future__ import annotations
 
 import difflib
 import json
@@ -28,7 +23,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Iterable, Mapping, Sequence, Union
 
-__all__ = ["TableError", "table_page"]
+__all__ = ["TableError", "table_page", "table_route"]
 
 # The largest whole number JavaScript keeps exactly.
 _EXACT = 2**53 - 1
@@ -82,6 +77,62 @@ def table_page(
     such as a column that isn't in the data, raises `ValueError` or
     `TypeError`."""
     return _Table(data() if callable(data) else data, columns).page(params, size, max_size)
+
+
+def table_route(
+    app: Any,
+    path: str,
+    data: Any,
+    *,
+    columns: Union[Sequence[str], str],
+    size: int = 50,
+    max_size: int = 500,
+    **options: Any,
+) -> None:
+    """Adds a GET route to `app`, a FastAPI app or an `APIRouter`, that
+    answers pages of `data`: `table_page` says how, and what `columns`,
+    `size` and `max_size` do. A request it can't answer gets a 422 that says
+    why.
+
+    **Anyone who can open the address gets the data.** `options` go to
+    `app.get`, so a login check goes there:
+
+        table_route(app, "/api/sales", df, columns=["order", "total"], dependencies=[Depends(signed_in)])
+
+    A DataFrame or a list is read once, now, and a column that isn't in it
+    stops the app as it starts. For data that changes, pass a function: it is
+    called for each request. FastAPI fills in what it asks for, as for any
+    dependency, so it can take the `Request`, or the user who is signed in:
+
+        def my_sales(user: User = Depends(signed_in)):
+            return pd.read_sql("SELECT * FROM sales WHERE seller = %s ORDER BY id", database, params=[user.id])
+
+        table_route(app, "/api/my-sales", my_sales, columns=["order", "total"])
+    """
+    from fastapi import Depends, HTTPException, Request
+
+    def answer(request: Request, table: _Table) -> dict:
+        try:
+            return table.page(request.query_params, size, max_size)
+        except TableError as error:
+            raise HTTPException(422, str(error)) from None
+
+    # Plain `def` routes: FastAPI runs them in a worker thread, so nobody
+    # else waits while pandas sorts.
+    if callable(data):
+        if columns != "all":
+            _listed(columns, [])
+
+        def rows(request: Request, found: Any = Depends(data)) -> dict:
+            return answer(request, _Table(found, columns))
+    else:
+        table = _Table(data, columns)
+
+        def rows(request: Request) -> dict:
+            return answer(request, table)
+
+    options.setdefault("name", path.strip("/").replace("/", "-") or "table")
+    app.get(path, **options)(rows)
 
 
 # ---- What the address asks ----
