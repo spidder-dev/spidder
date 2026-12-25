@@ -5,6 +5,8 @@ same questions, the same answers. Run in CPython with pytest.
 """
 
 import copy
+import csv
+import io
 import json
 import random
 import sys
@@ -18,7 +20,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from spidder.server import TableError, table_page  # noqa: E402
+from spidder.server import TableError, table_csv, table_page  # noqa: E402
 
 ROWS = [
     {"order": 1, "customer": "Zoë", "status": "Open", "total_sales": 20.5, "paid": True, "day": date(2026, 12, 24), "secret": "a"},
@@ -467,7 +469,7 @@ def test_arrows_kinds_of_column():
     rows = [
         {"order": 1, "id": 7, "x": 1.5, "paid": True, "name": "Zoë", "at": datetime(2026, 12, 24, 9), "day": date(2026, 12, 24), "price": Decimal("1.10"), "utc": datetime(2026, 12, 24, 9, tzinfo=timezone.utc)},
         {"order": 2, "id": None, "x": None, "paid": None, "name": None, "at": None, "day": None, "price": None, "utc": None},
-        {"order": 3, "id": 2**60, "x": float("inf"), "paid": False, "name": "ada", "at": datetime(2026, 12, 25), "day": date(2026, 12, 23), "price": Decimal("0.5"), "utc": datetime(2026, 12, 25, tzinfo=timezone.utc)},
+        {"order": 3, "id": 2**60, "x": float("inf"), "paid": False, "name": "ada", "at": datetime(2026, 12, 25), "day": date(2026, 12, 23), "price": Decimal("0.50"), "utc": datetime(2026, 12, 25, tzinfo=timezone.utc)},
     ]
     data = pyarrow.Table.from_pylist(rows).to_pandas(types_mapper=pd.ArrowDtype)
     asked = [{"search": "ZOË"}] + [{"sort": name, "dir": direction} for name in rows[0] for direction in ("asc", "desc")]
@@ -487,6 +489,7 @@ def test_arrows_kinds_of_column():
     ]
     for params in asked:
         assert ask(data, "all", **params) == ask(rows, "all", **params), params
+        assert read(data, "all", **params) == read(rows, "all", **params), params
 
 
 def test_a_length_of_time_is_text():
@@ -494,6 +497,68 @@ def test_a_length_of_time_is_text():
     answer = ask(data, ["order", "took"])
     assert answer["columns"][1]["type"] == "text"
     assert [row["took"] for row in answer["rows"]] == ["1 days 00:00:00", None]
+
+
+# ---- The CSV ----
+
+
+def read(data, columns=LISTED, **params):
+    """The CSV's lines, header and all, as a spreadsheet reads them."""
+    file = table_csv(data, {name: json.dumps(value) if name == "filters" else str(value) for name, value in params.items()}, columns=columns)
+    assert file.startswith(b"\xef\xbb\xbf")
+    return list(csv.reader(io.StringIO(file.decode("utf-8-sig"), newline="")))
+
+
+def test_the_csv_has_every_matching_row_in_order(made):
+    assert read(made(ROWS), sort="total_sales", dir="desc", filters={"total_sales": {"min": 0}}, page=3, size=1) == [
+        ["Order", "Customer", "Status", "Total sales", "Paid", "Day"],
+        ["1", "Zoë", "Open", "20.5", "True", "2026-12-24"],
+        ["4", "Ada (UK)", "Open", "20.5", "True", "2026-01-02"],
+        ["2", "Straße 7", "Paid", "5.0", "False", "2026-12-23"],
+    ]
+
+
+def test_missing_values_are_empty_cells(made):
+    assert read(made(ROWS), filters={"day": [None]})[1] == ["3", "ada", "", "", "", ""]
+
+
+def test_the_csv_has_only_the_listed_columns(made):
+    file = table_csv(made(ROWS), {}, columns=["order"])
+    assert file.decode("utf-8-sig") == "Order\r\n1\r\n2\r\n3\r\n4\r\n5\r\n"
+    with pytest.raises(TableError, match="There is no column"):
+        table_csv(made(ROWS), {"sort": "secret"}, columns=["order"])
+
+
+@pytest.mark.parametrize("text", ["=1+1", "+91 98", "-x", "@SUM(A1)", "\t=1", "\r=1", "\n=1", "＝1+1", '=HYPERLINK("http://x","a")'])
+def test_text_is_never_a_formula(made, text):
+    assert read(made([{"note": text}, {"note": "a"}]), ["note"])[1] == ["'" + text]
+
+
+def test_numbers_and_dates_are_left_alone(made):
+    rows = [{"n": -12.5, "price": Decimal("-1.10"), "id": -(2**60), "at": datetime(2026, 12, 24, 18, 0, 31)}]
+    assert read(made(rows), "all")[1] == ["-12.5", "-1.10", "-1152921504606846976", "2026-12-24 18:00:31"]
+
+
+@pytest.mark.parametrize("text", ['say "hi"', "a,b", "two\nlines", "two\r\nlines", "'", ";", "日本", " x "])
+def test_text_comes_back_as_it_was(made, text):
+    rows = read(made([{"order": 1, "note": text}, {"order": 2, "note": "end"}]), "all")
+    assert rows[1:] == [["1", text], ["2", "end"]]
+
+
+def test_the_csv_has_a_most():
+    rows = [{"order": i} for i in range(30)]
+    assert len(read(rows, "all")) == 31
+    assert table_csv(rows, {}, columns="all", max_rows=2).decode("utf-8-sig") == "Order\r\n0\r\n1\r\n"
+
+
+def test_the_csv_of_no_rows_is_its_header(made):
+    assert read(made(ROWS), ["order", "status"], search="nobody") == [["Order", "Status"]]
+    assert read([], ["order"]) == [["Order"]]
+
+
+def test_a_page_has_no_download():
+    with pytest.raises(TableError, match="no download"):
+        ask(ROWS, format="csv")
 
 
 # ---- Both kinds of data, asked the same ----
@@ -532,6 +597,7 @@ def test_a_frame_and_a_list_answer_the_same(seed):
             params["search"] = chance.choice(["ADA", "strasse", "(", "z"])
         params["filters"] = {name: chance.choice(asked[name]) for name in chance.sample(list(asked), chance.randrange(3))}
         assert ask(data, "all", **params) == ask(rows, "all", **params), params
+        assert read(data, "all", **params) == read(rows, "all", **params), params
 
 
 def test_without_pandas_a_list_of_dicts_works(monkeypatch):
