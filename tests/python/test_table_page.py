@@ -151,6 +151,54 @@ def test_every_row_is_on_exactly_one_page(made):
         assert all(a < b for a, b, g, h in zip(seen, seen[1:], groups, groups[1:]) if g == h)
 
 
+def test_a_column_of_lists_of_numbers_is_sent_as_numbers(made):
+    rows = [
+        {"order": 1, "sales": [10, 27.5, None], "tags": ["a", "b"], "big": [2**53], "flags": [True]},
+        {"order": 2, "sales": None, "tags": [], "big": [1], "flags": [False]},
+        {"order": 3, "sales": (float("nan"), float("inf"), Decimal("1.10")), "tags": ["c"], "big": [], "flags": []},
+        {"order": 4, "sales": [], "tags": None, "big": None, "flags": None},
+    ]
+    answer = ask(made(rows), ["order", "sales", "tags", "big", "flags"])
+    assert [column["type"] for column in answer["columns"]] == ["number", "numbers", "text", "text", "text"]
+    assert [row["sales"] for row in answer["rows"]] == [[10, 27.5, None], None, [None, None, 1.1], []]
+    # Anything else in a list, and a number JavaScript would change, as before.
+    assert answer["rows"][0]["tags"] == "['a', 'b']"
+    assert answer["rows"][0]["big"] == f"[{2**53}]"
+
+
+def test_a_column_of_numpy_arrays_is_sent_as_lists(made):
+    # What a Parquet file's lists are, once read.
+    numpy = pytest.importorskip("numpy")
+    rows = [
+        {"order": 1, "sales": numpy.array([1, 2]), "one": numpy.array([5]), "tags": numpy.array(["a", "b"], dtype=object)},
+        {"order": 2, "sales": [numpy.int64(3), numpy.float64("nan")], "one": numpy.array([6.5]), "tags": numpy.array([], dtype=object)},
+    ]
+    answer = ask(pd.DataFrame(rows) if made is frame else rows, ["order", "sales", "one", "tags"])
+    assert [column["type"] for column in answer["columns"]] == ["number", "numbers", "numbers", "text"]
+    assert [row["sales"] for row in answer["rows"]] == [[1, 2], [3, None]]
+    assert [row["one"] for row in answer["rows"]] == [[5], [6.5]]
+    assert answer["rows"][0]["tags"] == "['a', 'b']"
+
+
+def test_a_column_of_lists_of_numbers_cannot_be_sorted_filtered_or_added_up(made):
+    data = made([{"order": 1, "sales": [1, 2]}, {"order": 2, "sales": [3]}])
+    with pytest.raises(TableError, match='"sales" holds lists of numbers, so it can\'t be sorted.'):
+        ask(data, ["order", "sales"], sort="sales")
+    with pytest.raises(TableError, match='"sales" holds lists of numbers, so it can\'t be filtered.'):
+        ask(data, ["order", "sales"], filters={"sales": [None]})
+    with pytest.raises(ValueError, match=r"can't add up the column 'sales': \[1, 2\] isn't a number"):
+        table_page(data, {}, columns=["order", "sales"], totals=["sales"])
+    # The other columns still sort, and a search passes it by.
+    assert orders(ask(data, ["order", "sales"], sort="order", dir="desc")) == [2, 1]
+    assert orders(ask(data, ["order", "sales"], search="1")) == []
+
+
+def test_lists_of_numbers_in_a_csv_file(made):
+    data = made([{"order": 1, "sales": [10, 2.5, None]}, {"order": 2, "sales": None}])
+    rows = list(csv.reader(io.StringIO(table_csv(data, {}, columns=["order", "sales"]).decode("utf-8-sig"))))
+    assert rows == [["Order", "Sales"], ["1", "[10, 2.5, null]"], ["2", ""]]
+
+
 def test_a_column_of_mixed_kinds_is_text(made):
     data = made([{"order": 1, "x": "b"}, {"order": 2, "x": 10}, {"order": 3, "x": ["l"]}, {"order": 4, "x": None}])
     answer = ask(data, ["order", "x"], sort="x")

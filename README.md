@@ -1584,6 +1584,11 @@ DataTable("/api/sales", label="Sales", columns=[
   too, which `DataTable` shows under the rows. Prices add up to the cent, as
   they would by hand, a missing value is skipped, and a column has to be in
   `columns` to be added up.
+- A column can hold a list of numbers in each row, such as a customer's sales
+  month by month. It is sent as numbers, with `null` for a missing one, and
+  its `type` is `numbers`. It can't be sorted, filtered or added up. Each list
+  goes with its row, so keep it to what a small chart shows: twelve months,
+  not every reading.
 - **Anyone who can open the address gets the data.** Pass your login check as
   for any other route: `table_route(..., dependencies=[Depends(signed_in)])`.
 - `df` is read once, when the app starts, and its last few orders are
