@@ -347,7 +347,7 @@ impl<'a> Analyser<'a> {
 
     /// `upload.cancel()`, with no arguments, on a function from `post`,
     /// `put`, `patch` or `delete`.
-    fn cancel(&self, attr: &ast::ExprAttribute, no_arguments: bool) -> Option<Action> {
+    pub(super) fn cancel(&self, attr: &ast::ExprAttribute, no_arguments: bool) -> Option<Action> {
         let PyExpr::Name(function) = attr.value.as_ref() else { return None };
         let function = function.id.as_str();
         (attr.attr.as_str() == "cancel"

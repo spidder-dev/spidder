@@ -211,6 +211,17 @@ impl<'a> Analyser<'a> {
                     }
                     Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
                 }
+                // `Button("Cancel", on_click=upload.cancel)`, as on an element's event.
+                PyExpr::Attribute(attr) if self.cancel(attr, true).is_some() => {
+                    if let Some(expected) = param.arity.filter(|expected| *expected != 0) {
+                        return Err(CompileError::new(
+                            ErrorKind::CallbackArity { name: param.name.clone(), expected, found: 0 },
+                            offset,
+                        ));
+                    }
+                    let action = self.cancel(attr, true).expect("checked");
+                    Ok(Arg::Callback(Callback::Lambda { params: Vec::new(), action, at: attr.range().start().to_u32() }))
+                }
                 // `Button("Reload", on_click=reload)`.
                 PyExpr::Name(name) if self.is_function(name.id.as_str()) => {
                     if let Some(expected) = param.arity.filter(|expected| *expected != 0) {
