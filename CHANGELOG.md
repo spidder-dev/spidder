@@ -15,6 +15,14 @@ What changed in each release of spidder on
   with every row that matches, up to `table_route(..., pick_all=10_000)`, and
   `table_keys` does that for another web framework.
 
+### Changed
+
+- **The built-in `spidder.ui` is spidder-ui 0.15.3**, and spidder needs
+  `spidder-ui>=0.15.3`. `DataTable(pick="order", actions={"Mark as paid":
+  "/api/orders/paid"})` puts a box to tick in each row, and a button that
+  sends the picked ones to your route in one request. It can ask "Are you
+  sure?" first, and "Pick all 312" picks every row that matches.
+
 ### Fixed
 
 - **Back and forward keep their place in a site that isn't spidder's.** A
