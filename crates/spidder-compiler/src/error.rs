@@ -542,6 +542,10 @@ pub enum ErrorKind {
     )]
     UnresolvedImport { name: String, module: String },
 
+    /// `more` lists the modules spidder compiles, and what to do instead.
+    #[error("`{module}` is not a module spidder compiles, so `{used}` can't run in the browser. {more}")]
+    UncompiledModule { module: String, used: String, more: String },
+
     #[error("`{name}` from `{module}` is not supported yet. From `{module}`, spidder compiles {supported}")]
     UnsupportedLibraryName { module: String, name: String, supported: String },
 

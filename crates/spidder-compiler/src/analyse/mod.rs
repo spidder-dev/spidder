@@ -133,6 +133,7 @@ struct FirstPass<'s> {
     library: Vec<(String, usize)>,
     constants: Vec<(String, usize)>,
     modules: Vec<(String, String)>,
+    foreign: Vec<(String, String)>,
     dataclasses: Vec<(String, String)>,
     /// Names imported from `spidder.testing`: (local name, name there).
     testing: Vec<(String, String)>,
@@ -189,6 +190,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
     let mut constants: Vec<(String, usize)> = Vec::new();
     // `import math`: its functions and values, as `math.sqrt(x)` and `math.pi`.
     let modules = library_modules(source)?;
+    // `import locale`: a module spidder does not compile.
+    let foreign = foreign_modules(source)?;
     let mut dataclasses: Vec<(String, String)> = Vec::new();
     let mut testing: Vec<(String, String)> = Vec::new();
     if let Some(at) = server_import(source)? {
@@ -327,6 +330,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         analyser.library = &library;
         analyser.constants = &constants;
         analyser.modules = &modules;
+        analyser.foreign = &foreign;
         analyser.dataclasses = &dataclasses;
         analyser.testing = &testing;
         analyser.test_file = tests;
@@ -452,6 +456,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
         library,
         constants,
         modules,
+        foreign,
         dataclasses,
         testing,
         tests,
@@ -512,6 +517,7 @@ impl FirstPass<'_> {
             library,
             constants,
             modules,
+            foreign,
             dataclasses,
             testing,
             tests,
@@ -529,6 +535,7 @@ impl FirstPass<'_> {
             analyser.library = &library;
             analyser.constants = &constants;
             analyser.modules = &modules;
+            analyser.foreign = &foreign;
             analyser.dataclasses = &dataclasses;
             analyser.testing = &testing;
             analyser.test_file = tests;
@@ -714,6 +721,9 @@ struct Analyser<'a> {
     /// Modules of Python's standard library imported whole, as `import
     /// math`: (the name this file reaches it by, the module).
     modules: &'a [(String, String)],
+    /// Modules imported whole that spidder does not compile: (local name,
+    /// module), as `import locale`.
+    foreign: &'a [(String, String)],
     /// Names imported from `dataclasses`: (local name, name there).
     dataclasses: &'a [(String, String)],
     /// Functions the body defines, callable from handlers, with the most
@@ -793,6 +803,7 @@ impl<'a> Analyser<'a> {
             library: &[],
             constants: &[],
             modules: &[],
+            foreign: &[],
             dataclasses: &[],
             functions: Vec::new(),
             senders: Vec::new(),

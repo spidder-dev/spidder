@@ -565,6 +565,11 @@ impl<'a> Analyser<'a> {
                     }
                     return Err(unsupported_library_name(module, &name, offset));
                 }
+                // `locale.currency(x)`, after `import locale`.
+                if let Some(module) = self.foreign_module(&attribute.value) {
+                    let used = format!("{}.{method}()", dotted(&attribute.value).unwrap_or_default());
+                    return Err(self.uncompiled_module(module, used, offset));
+                }
                 // `math.sqrt(x)`, after `import math`.
                 if let Some(module) = self.module_of(&attribute.value) {
                     let found = LIBRARY.iter().find(|function| function.module == module && function.name == method);
@@ -753,6 +758,12 @@ impl<'a> Analyser<'a> {
                     return Err(library_function_as_value(&name, function, offset));
                 }
                 Err(unsupported_library_name(module, &name, offset))
+            }
+            // `os.sep`, after `import os`.
+            PyExpr::Attribute(attribute) if self.foreign_module(&attribute.value).is_some() => {
+                let module = self.foreign_module(&attribute.value).expect("checked");
+                let used = format!("{}.{}", dotted(&attribute.value).unwrap_or_default(), attribute.attr);
+                Err(self.uncompiled_module(module, used, offset))
             }
             // `math.pi`, after `import math`.
             PyExpr::Attribute(attribute) if self.module_of(&attribute.value).is_some() => {
@@ -1085,6 +1096,38 @@ impl<'a> Analyser<'a> {
     /// The standard-library module `expr` names, if the file imported it
     /// whole under that name and nothing here hides it: `math` after
     /// `import math`, `m` after `import math as m`.
+    /// The module `expr` names, when it is one imported whole that spidder
+    /// does not compile: `locale` in `locale.currency(x)`, `os` in
+    /// `os.path.join(a, b)`.
+    pub(super) fn foreign_module(&self, expr: &PyExpr) -> Option<String> {
+        // `urllib.parse`, compiled, after `import urllib.request` too.
+        if self.module_of(expr).is_some() {
+            return None;
+        }
+        let name = dotted(expr)?;
+        let first = name.split('.').next().unwrap_or_default();
+        if self.local(first).is_some()
+            || self.definition(first).is_some()
+            || self.current.is_some_and(|current| current.param(first).is_some())
+            || self.signals.iter().any(|signal| signal.name == first || signal.setter == first)
+        {
+            return None;
+        }
+        self.foreign.iter().find(|(local, _)| local == first).map(|(_, module)| module.clone())
+    }
+
+    /// The error for `used`, a function or value of `module`, which spidder
+    /// does not compile.
+    pub(super) fn uncompiled_module(&self, module: String, used: String, offset: TextSize) -> CompileError {
+        let fix = match module.as_str() {
+            "locale" => "To format a number or money, an f-string does it: `f\"${amount:,.2f}\"`".to_string(),
+            _ => "Code that needs it can run on your server, which the page calls with `fetch()`".to_string(),
+        };
+        let compiled = library_module_names().iter().map(|module| format!("`{module}`")).collect::<Vec<_>>().join(", ");
+        let more = format!("From Python's library, spidder compiles {compiled}. {fix}");
+        CompileError::new(ErrorKind::UncompiledModule { module, used, more }, offset)
+    }
+
     pub(super) fn module_of(&self, expr: &PyExpr) -> Option<String> {
         let name = dotted(expr)?;
         let first = name.split('.').next().unwrap_or_default();

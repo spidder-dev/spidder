@@ -795,6 +795,16 @@ pub(super) fn library_names(module: &str) -> impl Iterator<Item = &'static str> 
 }
 
 /// Whether `module` is one of Python's that spidder compiles functions from.
+/// The modules of Python's library that spidder compiles, `dataclasses`
+/// among them, in alphabetical order.
+pub(super) fn library_module_names() -> Vec<&'static str> {
+    let mut modules: Vec<&'static str> = LIBRARY.iter().map(|function| function.module).collect();
+    modules.push("dataclasses");
+    modules.sort_unstable();
+    modules.dedup();
+    modules
+}
+
 pub fn is_library_module(module: &str) -> bool {
     module == "dataclasses" || LIBRARY.iter().any(|function| function.module == module)
 }

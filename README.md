@@ -530,6 +530,12 @@ up with, `PEOPLE = sorted([...])`. `if __name__ == "__main__":` and
 | Indexing | `xs[i]`, `d[key]`, slices `xs[1:3]`, `s[::-1]` |
 | Dict keys | strs, and also ints, floats, `True`/`False`, `None`, tuples of them, dates, enum members and frozen records: `{(0, 1): "start"}`, `counts[3] += 1`, `dict.fromkeys(ids, 0)`. As in Python, `1`, `1.0` and `True` are one key while `1` and `"1"` are two, a list cannot be a key, and a dict keeps the order keys were added in (see [Dict keys](#dict-keys)) |
 | f-strings | `{x:.2f}`, `{n:05d}`, `{x:,}`, `{s:>10}`, `{x:.1%}`, `{x!r}` |
+
+Another module can be imported, for its type hints, but its functions and
+values don't run in the browser: `locale.currency(x)` after `import locale`
+is an error that names the module and lists the ones spidder compiles. Code
+that needs such a module runs on your server, and the page calls it with
+`fetch()`.
 | Standard library | `import math` (see [Python's `math`](#pythons-math)), `import random` (see [Python's `random`](#pythons-random)), `import json` (see [Python's `json`](#pythons-json)), `import datetime` (see [Python's `datetime`](#pythons-datetime)), `zoneinfo` (see [`zoneinfo`](#pythons-zoneinfo)), `import time` and `import uuid` (see [`time` and `uuid`](#pythons-time-and-uuid)), `Counter` and `defaultdict` (see [`collections`](#pythons-counter-and-defaultdict)), `deque` (see [`deque`](#pythons-deque)), `namedtuple` and `NamedTuple` (see [Named tuples](#named-tuples)), `import itertools` and `functools.reduce` (see [`itertools`](#pythons-itertools-and-functoolsreduce)), `functools.partial` (see [`partial`](#functoolspartial)), `import statistics` and `string` (see [`statistics`](#pythons-statistics-and-string)), `import re` (see [`re`](#pythons-re)); `from urllib.parse import quote, quote_plus, urlencode`, for text in a URL |
 
 A plain assignment in a component is a **computed value**, recalculated

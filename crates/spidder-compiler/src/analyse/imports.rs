@@ -111,6 +111,31 @@ pub(super) fn library_modules(source: &str) -> Result<Vec<(String, String)>, Com
     Ok(modules)
 }
 
+/// Every top-level `import locale` or `import os.path as p` of a module that
+/// spidder does not compile (not Python's that it compiles, not spidder's):
+/// (the name this file reaches it by, the module). Its functions cannot run
+/// in the browser; importing it is no error, as a file may import a module
+/// for its type hints only.
+pub(super) fn foreign_modules(source: &str) -> Result<Vec<(String, String)>, CompileError> {
+    let parsed = ruff_python_parser::parse_module(source).map_err(|err| {
+        CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
+    })?;
+    let mut modules = Vec::new();
+    for stmt in parsed.suite() {
+        let Stmt::Import(import) = stmt else { continue };
+        for alias in &import.names {
+            let module = alias.name.to_string();
+            if is_library_module(&module) || module.starts_with("spidder") {
+                continue;
+            }
+            // `import os.path` reaches it as `os`.
+            let local = alias.asname.as_ref().map_or_else(|| module.split('.').next().unwrap_or_default().to_string(), |name| name.to_string());
+            modules.push((local, module));
+        }
+    }
+    Ok(modules)
+}
+
 /// A component defined in another file, as this file imports it.
 #[derive(Clone)]
 pub struct Imported {

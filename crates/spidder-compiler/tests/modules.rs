@@ -194,3 +194,30 @@ fn a_release_keeps_a_value_s_hooks_however_little_the_app_uses_of_it() {
         assert!(js.contains(hooks), "{value}: no {hooks}\n{js}");
     }
 }
+
+#[test]
+fn a_module_spidder_does_not_compile_is_named_where_it_is_used() {
+    let compiled = "From Python's library, spidder compiles `collections`, `contextlib`, `dataclasses`, `datetime`";
+    // A function, a value, one under a dotted name, and one by an alias.
+    for (imports, used, shown) in [
+        ("import locale", "locale.currency(12.5)", "locale.currency()"),
+        ("import os", "os.sep", "os.sep"),
+        ("import os", "os.path.join(\"a\", \"b\")", "os.path.join()"),
+        ("import os as o", "o.getcwd()", "o.getcwd()"),
+        ("import textwrap", "textwrap.shorten(\"abc\", 2)", "textwrap.shorten()"),
+    ] {
+        let module = imports.split_whitespace().nth(1).expect("a module");
+        let message = fails(&app(imports, &format!("def f():\n    return {used}")));
+        assert!(message.contains(&format!("`{module}` is not a module spidder compiles, so `{shown}` can't run in the browser")), "{message}");
+        assert!(message.contains(compiled), "{message}");
+    }
+    let money = fails(&app("import locale", "def f():\n    return locale.currency(1)"));
+    assert!(money.contains("an f-string does it: `f\"${amount:,.2f}\"`"), "{money}");
+    // Imported for its type hints, it is no error.
+    compiles("import typing\n\nfrom spidder import component, p\n\n@component\ndef App(x: typing.Optional[str] = None):\n    return p(x or \"-\")\n");
+    // A compiled module keeps its name beside one that is not.
+    compiles(&app("import urllib.parse\nimport urllib.request", "def f():\n    return urllib.parse.quote(\"a b\")"));
+    compiles(&app("import collections\nimport collections.abc", "def f():\n    return collections.Counter(\"ab\")"));
+    // A name of the app's shadows the module.
+    compiles(&app("import os", "def f():\n    os = {\"sep\": \"/\"}\n    return os[\"sep\"]"));
+}
