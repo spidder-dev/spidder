@@ -6,10 +6,12 @@ ask it. Run in CPython with pytest.
 
 import asyncio
 import json
+import random
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import pandas as pd
 import pytest
@@ -19,7 +21,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request  # noqa:
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from spidder.server import table_route  # noqa: E402
+from spidder.server import _KEPT, _Table, table_page, table_route  # noqa: E402
 
 ROWS = [{"order": i, "customer": name, "cost": 9} for i, name in enumerate(["Ada", "Zoë", "Lin"], 1)]
 
@@ -31,6 +33,19 @@ def get(app, address, headers=()):
         return status, json.loads(body)
     except ValueError:
         return status, body.decode()
+
+
+def count_finds(monkeypatch):
+    """A list that grows each time a table sorts, searches or filters."""
+    found = []
+    find = _Table._find
+
+    def counted(table, params):
+        found.append(table)
+        return find(table, params)
+
+    monkeypatch.setattr(_Table, "_find", counted)
+    return found
 
 
 def fetch(app, address, headers=()):
@@ -203,3 +218,70 @@ def test_the_sorting_is_done_in_a_worker_thread():
     table_route(app, "/api/sales", sales, columns=["order"])
     get(app, "/api/sales")
     assert threads and threading.main_thread() not in threads
+
+
+@pytest.mark.parametrize("data", [pd.DataFrame(ROWS), ROWS])
+def test_the_next_page_isnt_sorted_or_searched_again(data, monkeypatch):
+    found = count_finds(monkeypatch)
+    app = FastAPI()
+    table_route(app, "/api/orders", data, columns=["order", "customer"], size=1)
+    pages = [get(app, f"/api/orders?sort=customer&dir=desc&page={page}")[1] for page in (1, 2, 3)]
+    assert [page["rows"][0]["customer"] for page in pages] == ["Zoë", "Lin", "Ada"]
+    # Nor is the download, which has the same order.
+    assert fetch(app, "/api/orders?sort=customer&dir=desc&format=csv")[0] == 200
+    assert len(found) == 1
+    # Another order, search or filter is another question.
+    for query in ("sort=customer", "sort=order&dir=desc", "sort=customer&dir=desc&search=a", "sort=customer&dir=desc&filters=" + quote('{"order": [2]}')):
+        assert get(app, f"/api/orders?{query}")[0] == 200
+    assert len(found) == 5
+
+
+def test_a_mistake_isnt_remembered_as_an_answer():
+    app = FastAPI()
+    table_route(app, "/api/orders", ROWS, columns=["order", "customer"])
+    for _ in range(2):
+        assert get(app, "/api/orders?sort=cost") == (422, {"detail": 'There is no column called "cost".'})
+
+
+def test_a_functions_data_is_sorted_for_each_request(monkeypatch):
+    found = count_finds(monkeypatch)
+    names = iter([["Ada", "Zoë"], ["Lin", "Bo"]])
+    app = FastAPI()
+    table_route(app, "/api/orders", lambda: [{"customer": name} for name in next(names)], columns=["customer"])
+    assert [row["customer"] for row in get(app, "/api/orders?sort=customer")[1]["rows"]] == ["Ada", "Zoë"]
+    assert [row["customer"] for row in get(app, "/api/orders?sort=customer")[1]["rows"]] == ["Bo", "Lin"]
+    assert len(found) == 2
+
+
+def test_only_the_last_few_orders_are_kept(monkeypatch):
+    found = count_finds(monkeypatch)
+    app = FastAPI()
+    table_route(app, "/api/orders", pd.DataFrame(ROWS), columns=["order", "customer"])
+    for i in range(50):
+        get(app, f"/api/orders?search=a{i}")
+        get(app, "/api/orders?sort=customer")
+    # The one that is asked for again and again stays; the rest make way.
+    assert len(found) == 51
+    assert {len(table.kept) for table in found} == {_KEPT}
+
+
+@pytest.mark.parametrize("data", [pd.DataFrame(ROWS * 40), ROWS * 40])
+def test_what_is_kept_is_what_would_be_found(data):
+    """Many questions, in many threads, answered as a new table answers."""
+    app = FastAPI()
+    table_route(app, "/api/orders", data, columns=["order", "customer"], size=7, download=0)
+    choose = random.Random(4)
+    asked = [
+        {
+            "sort": choose.choice(["", "order", "customer"]),
+            "dir": choose.choice(["", "asc", "desc"]),
+            "search": choose.choice(["", "a", "Z", "nobody"]),
+            "filters": choose.choice(["", '{"order": {"min": 2}}', '{"customer": ["Lin", null]}']),
+            "page": str(choose.randint(1, 20)),
+        }
+        for _ in range(400)
+    ]
+    with ThreadPoolExecutor(8) as threads:
+        answers = threads.map(lambda params: get(app, "/api/orders?" + urlencode(params)), asked)
+        for params, answer in zip(asked, answers):
+            assert answer == (200, table_page(data, params, columns=["order", "customer"], size=7)), params

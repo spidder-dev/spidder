@@ -21,6 +21,8 @@ import io
 import json
 import math
 import re
+import threading
+from array import array
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Iterable, Mapping, Sequence, Union
@@ -31,6 +33,9 @@ __all__ = ["TableError", "table_csv", "table_page", "table_route"]
 _EXACT = 2**53 - 1
 _LONGEST_SEARCH = 200
 _LONGEST_FILTERS = 4000
+# How many sorted, searched or filtered orders a table remembers. Each takes
+# eight bytes a row: 64 MB in all for a million rows.
+_KEPT = 8
 
 
 class TableError(ValueError):
@@ -120,8 +125,10 @@ def table_route(
         table_route(app, "/api/sales", df, columns=["order", "total"], dependencies=[Depends(signed_in)])
 
     A DataFrame or a list is read once, now, and a column that isn't in it
-    stops the app as it starts. For data that changes, pass a function: it is
-    called for each request. FastAPI fills in what it asks for, as for any
+    stops the app as it starts. Its last few orders are remembered, so the
+    next page of a sorted or searched table isn't sorted or searched again.
+    For data that changes, pass a function: it is called for each request,
+    and nothing is remembered. FastAPI fills in what it asks for, as for any
     dependency, so it can take the `Request`, or the user who is signed in:
 
         def my_sales(user: User = Depends(signed_in)):
@@ -614,6 +621,8 @@ class _Table:
     """The data, checked, with the type of each listed column."""
 
     def __init__(self, data: Any, columns: Any) -> None:
+        self.kept: dict = {}
+        self.lock = threading.Lock()
         self.framed = type(data).__module__.partition(".")[0] == "pandas" and hasattr(data, "columns")
         if self.framed:
             self._read_frame(data, columns)
@@ -656,6 +665,25 @@ class _Table:
 
     def rows(self, params: Mapping[str, str]) -> Any:
         """Every row that matches, in the order asked, by its position."""
+        asked = tuple(params.get(name) or "" for name in ("search", "sort", "dir", "filters"))
+        if not any(asked):
+            return self._all([])
+        # A table that is read once answers many requests, in many threads,
+        # and page 2 needs the order that page 1 did.
+        with self.lock:
+            rows = self.kept.pop(asked, None)
+            if rows is not None:
+                self.kept[asked] = rows
+                return rows
+        rows = self._find(params)
+        with self.lock:
+            self.kept[asked] = rows
+            while len(self.kept) > _KEPT:
+                # The one asked for longest ago.
+                del self.kept[next(iter(self.kept))]
+        return rows
+
+    def _find(self, params: Mapping[str, str]) -> Any:
         masks = []
         search = (params.get("search") or "").strip()
         if len(search) > _LONGEST_SEARCH:
@@ -678,7 +706,8 @@ class _Table:
 
     def _positions(self, rows: Any) -> Any:
         if not self.framed:
-            return rows
+            # A third of the memory of a list.
+            return array("q", rows)
         import numpy
 
         return numpy.asarray(rows, dtype="int64")
