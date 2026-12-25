@@ -4,7 +4,11 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.23.5
+
+A table can keep its view in the page's link: `DataTable(link=True)`. spidder
+now needs spidder-ui 0.15.2, so `pip install -U spidder` brings it, with fixes
+to the charts. No working code needs to change.
 
 ### Changed
 
