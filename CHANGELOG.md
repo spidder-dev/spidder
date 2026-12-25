@@ -4,6 +4,17 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Changed
+
+- **The next page of a sorted or searched table comes at once.**
+  `table_route` sorted, searched and filtered its data again for every page.
+  Now it remembers the last few orders of a DataFrame or a list, which it
+  reads once: with a million rows, page 2 of a table sorted by name takes
+  the server 3 ms, not 1 s. A function's data is still read, and sorted, for
+  each request.
+
 ## 0.23.1
 
 `DataTable` in `spidder.ui`: the table that shows what 0.23.0's

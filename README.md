@@ -1569,7 +1569,8 @@ DataTable("/api/sales", label="Sales", search=True, download=True)
   `=HYPERLINK(...)`, gets a `'` in front.
 - **Anyone who can open the address gets the data.** Pass your login check as
   for any other route: `table_route(..., dependencies=[Depends(signed_in)])`.
-- `df` is read once, when the app starts. Pass a function for data that
+- `df` is read once, when the app starts, and its last few orders are
+  remembered, so the next page comes at once. Pass a function for data that
   changes, or that differs for each user: it is called for each request, and
   can take what a FastAPI dependency can, such as `user = Depends(signed_in)`.
   It must return its rows in the same order every time, so a database query
