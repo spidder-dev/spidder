@@ -1661,3 +1661,22 @@ def shown_floats(n):
         str(half), str(total), f"{half}|{half:>6}|{half:,}|{half!r}", str(n * 1.0), str(n // 2),
         str(round(half)), str(round(half, 1)), str(mean_of([n, n])), repr(n / 1), str(-(n / 2)),
     ]
+
+
+def cents(amount, sign="$"):
+    return f"{sign}{amount:.2f}"
+
+
+SHOWN = {"money": cents, "share": lambda part, whole: f"{part / whole:.0%}", "plain": "text"}
+
+
+def shown_as(name):
+    return SHOWN[name](3)
+
+
+def held_functions(rows):
+    columns = [{"key": "a", "format": cents}, {"key": "b"}, {"key": "a", "format": lambda value: value * 2}]
+    return [
+        [column["format"](row[column["key"]]) if column.get("format") else row[column["key"]] for column in columns]
+        for row in rows
+    ] + [SHOWN["share"](1, 4), SHOWN["money"](2, "€")]

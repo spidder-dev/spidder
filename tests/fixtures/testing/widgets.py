@@ -306,3 +306,25 @@ def Alerts():
     # spidder.ui's Switch: a button with role "switch", ticked by aria-checked.
     on, set_on = state(False)
     return div(Switch(label="Alerts", checked=on, on_change=set_on), p(f"alerts={on}", className="alerts"))
+
+
+def dollars(amount):
+    return f"${amount:,.2f}"
+
+
+@component
+def Cell(column: dict, value: float):
+    return p(column["format"](value) if column.get("format") else str(value), className="cell")
+
+
+@component
+def Formats():
+    # Functions kept in dicts: a helper by its name, and a lambda that reads
+    # the component's state, called in a row and in a child component.
+    unit, set_unit = state("%")
+    columns = [{"key": "sales", "format": dollars}, {"key": "share", "format": lambda value: f"{value}{unit}"}, {"key": "count"}]
+    return div(
+        ul([li(column["format"](5), key=column["key"], className="row") for column in columns if column.get("format")]),
+        div([Cell(column, 1200) for column in columns]),
+        button("Points", on_click=lambda: set_unit(" pts")),
+    )

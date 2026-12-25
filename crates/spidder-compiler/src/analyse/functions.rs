@@ -50,8 +50,8 @@ impl<'a> Analyser<'a> {
     }
 
     /// Whether a call produces a value rather than a view: a builtin, a
-    /// method, a function imported from Python's library, a helper, or a
-    /// JavaScript function.
+    /// method, a function imported from Python's library, a helper, one a dict
+    /// holds, or a JavaScript function.
     pub(super) fn is_value_call(&self, call: &ast::ExprCall) -> bool {
         (is_python_function(call) && !matches!(call.func.as_ref(), PyExpr::Name(name) if self.builtin_yields(name.id.as_str())))
             || is_method_call(call)
@@ -60,6 +60,7 @@ impl<'a> Analyser<'a> {
             || self.js_of(call).is_some()
             || self.record_of(call).is_some()
             || self.dataclass_function(call).is_some()
+            || self.held_function(call).is_some()
             || matches!(call.func.as_ref(), PyExpr::Name(name) if self.own_fn(name.id.as_str()).is_some())
     }
 

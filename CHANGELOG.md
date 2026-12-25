@@ -4,6 +4,17 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **A dict can hold a function, and you can call it from there** (#299).
+  `COLUMNS = [{"key": "total", "format": money}]`, then
+  `column["format"](row["total"])`, where `money` is a helper of yours or
+  one you import, or a lambda, `lambda value: f"{value}%"`. A lambda a
+  component makes can read its state, and what it shows follows. Before,
+  both were compile errors. Apps that don't use it ship nothing for it.
+
 ## 0.22.2
 
 spidder.ui's dark look, and `ThemeToggle()`. spidder now needs spidder-ui

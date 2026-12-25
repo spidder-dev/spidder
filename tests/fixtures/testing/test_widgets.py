@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats
 
 
 def money(cents):
@@ -407,3 +407,13 @@ def test_reads_a_chart():
     assert screen.find(text="Nov: $15,100")
     click(screen.find(role="button", name="Table"))
     assert screen.find(role="table", name="Revenue").find(text="$12,400")
+
+
+def test_calls_functions_kept_in_dicts():
+    screen = render(Formats())
+    assert [row.text for row in screen.find_all(css=".row")] == ["$5.00", "5%"]
+    assert [cell.text for cell in screen.find_all(css=".cell")] == ["$1,200.00", "1200%", "1200"]
+    # The lambda reads the state, so what it shows follows it.
+    click(screen.find(role="button", name="Points"))
+    assert [row.text for row in screen.find_all(css=".row")] == ["$5.00", "5 pts"]
+    assert [cell.text for cell in screen.find_all(css=".cell")] == ["$1,200.00", "1200 pts", "1200"]

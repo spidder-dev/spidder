@@ -1,5 +1,5 @@
 {
- "python": "3.14.4",
+ "python": "3.13.18",
  "cases": [
   {
    "call": "grade",
@@ -4367,6 +4367,73 @@
     "0.0",
     "-0.0"
    ]
+  },
+  {
+   "call": "held_functions",
+   "args": [
+    [
+     {
+      "a": 1.5,
+      "b": "x"
+     },
+     {
+      "a": 2,
+      "b": null
+     }
+    ]
+   ],
+   "ok": [
+    [
+     "$1.50",
+     "x",
+     3.0
+    ],
+    [
+     "$2.00",
+     null,
+     4
+    ],
+    "25%",
+    "\u20ac2.00"
+   ]
+  },
+  {
+   "call": "held_functions",
+   "args": [
+    []
+   ],
+   "ok": [
+    "25%",
+    "\u20ac2.00"
+   ]
+  },
+  {
+   "call": "shown_as",
+   "args": [
+    "money"
+   ],
+   "ok": "$3.00"
+  },
+  {
+   "call": "shown_as",
+   "args": [
+    "plain"
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "shown_as",
+   "args": [
+    "share"
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "shown_as",
+   "args": [
+    "missing"
+   ],
+   "error": "KeyError"
   }
  ]
 }

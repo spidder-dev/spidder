@@ -140,6 +140,8 @@ CASES = [
     ("ends", [[1, 2, 3]]), ("ends", [[]]), ("ends", ["ab"]), ("ends", [""]), ("ends", [[None]]),
     ("colour", [0]), ("colour", [1]), ("colour", [2]),
     ("shown_floats", [8]), ("shown_floats", [3]), ("shown_floats", [0]),
+    ("held_functions", [[{"a": 1.5, "b": "x"}, {"a": 2, "b": None}]]), ("held_functions", [[]]),
+    ("shown_as", ["money"]), ("shown_as", ["plain"]), ("shown_as", ["share"]), ("shown_as", ["missing"]),
 ]
 
 

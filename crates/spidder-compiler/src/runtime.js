@@ -8033,6 +8033,14 @@ export function pyDictOf(...parts) {
   return dict;
 }
 
+/** `column["format"](value)`: a call of the function a dict holds. */
+export function pyCall(callee, ...args) {
+  if (typeof callee !== "function") {
+    throw pyError("TypeError", `'${typeOf(callee)}' object is not callable`);
+  }
+  return callee(...args);
+}
+
 /** `dict.fromkeys(keys, value)`: each key, with `value`. */
 export function pyDictFromkeys(keys, value = null) {
   const dict = {};

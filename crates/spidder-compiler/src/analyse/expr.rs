@@ -420,7 +420,7 @@ impl<'a> Analyser<'a> {
                 if dict.items.iter().all(|item| matches!(item.key, None | Some(PyExpr::StringLiteral(_)))) {
                     let mut entries = Vec::new();
                     for item in &dict.items {
-                        let value = self.expr(&item.value)?;
+                        let value = self.held(&item.value)?;
                         match &item.key {
                             Some(PyExpr::StringLiteral(key)) => entries.push(DictEntry::Pair(key.value.to_str().to_string(), value)),
                             _ => entries.push(DictEntry::Spread(value)),
@@ -432,7 +432,7 @@ impl<'a> Analyser<'a> {
                 // in order, from `[key, value]` pairs and `[dict]`s to spread.
                 let mut parts = Vec::new();
                 for item in &dict.items {
-                    let value = self.expr(&item.value)?;
+                    let value = self.held(&item.value)?;
                     parts.push(Expr::List(match &item.key {
                         None => vec![value],
                         Some(key) => vec![self.expr(key)?, value],
@@ -839,6 +839,21 @@ impl<'a> Analyser<'a> {
                     return Ok(Expr::Await { value: Box::new(called), name, at: call.range().start().to_u32() });
                 }
                 Ok(called)
+            }
+
+            // `column["format"](value)`: a function a dict holds.
+            PyExpr::Call(call) if self.held_function(call).is_some() => {
+                let held = self.held_function(call).expect("checked");
+                if !call.arguments.keywords.is_empty()
+                    || call.arguments.args.iter().any(|arg| matches!(arg, PyExpr::Starred(_)))
+                {
+                    return Err(CompileError::new(ErrorKind::HeldCallArguments, offset));
+                }
+                let mut args = vec![self.expr(held)?];
+                for arg in &call.arguments.args {
+                    args.push(self.expr(arg)?);
+                }
+                Ok(Expr::Call { function: "pyCall".into(), args })
             }
 
             PyExpr::Call(call) => {
@@ -1404,6 +1419,51 @@ impl<'a> Analyser<'a> {
             }
         }
         Ok(Expr::Call { function: "sorted".to_string(), args: vec![items, key, reverse] })
+    }
+
+    /// A dict's value: anything `expr` takes, or a function for what reads
+    /// the dict to call: a helper by its name, `{"key": "total", "format":
+    /// money}`, or a lambda of what it is given, `lambda value: f"{value}%"`.
+    fn held(&self, value: &PyExpr) -> Result<Expr, CompileError> {
+        if let PyExpr::Lambda(lambda) = value
+            && let Some(params) = lambda.parameters.as_deref()
+            && !params.args.is_empty()
+            && params.args.iter().all(|param| param.default.is_none())
+            && params.vararg.is_none()
+            && params.kwarg.is_none()
+            && params.posonlyargs.is_empty()
+            && params.kwonlyargs.is_empty()
+        {
+            let params: Vec<String> = params.args.iter().map(|param| param.parameter.name.to_string()).collect();
+            let mut scope = self.with_local(&params[0], LocalKind::Value);
+            for param in &params[1..] {
+                scope = scope.with_local(param, LocalKind::Value);
+            }
+            return Ok(Expr::Function { body: Box::new(scope.expr(&lambda.body)?), params });
+        }
+        if let PyExpr::Name(name) = value {
+            let id = name.id.as_str();
+            let hidden = self.local(id).is_some()
+                || self.signals.iter().any(|signal| signal.name == id || signal.setter == id)
+                || self.is_function(id)
+                || self.current.is_some_and(|current| current.param(id).is_some())
+                || self.waiting.iter().any(|waits| waits == id);
+            if !hidden && self.definition(id).is_some_and(|signature| matches!(signature.defines, Defines::Function(_))) {
+                return Ok(Expr::VarRead(id.to_string()));
+            }
+        }
+        self.expr(value)
+    }
+
+    /// The `column["format"]` of `column["format"](value)`. Brackets on an
+    /// element or a component give it classes instead.
+    pub(super) fn held_function<'e>(&self, call: &'e ast::ExprCall) -> Option<&'e PyExpr> {
+        let PyExpr::Subscript(subscript) = call.func.as_ref() else { return None };
+        let builds = matches!(subscript.value.as_ref(), PyExpr::Name(name)
+            if self.local(name.id.as_str()).is_none()
+                && (self.is_element(name.id.as_str())
+                    || self.signature(name.id.as_str()).is_some_and(|signature| signature.is_component())));
+        (!builds && !matches!(subscript.slice.as_ref(), PyExpr::Slice(_))).then_some(call.func.as_ref())
     }
 
     /// The items of a list, tuple or set written out. `*items` spreads

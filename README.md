@@ -508,6 +508,7 @@ up with, `PEOPLE = sorted([...])`. `if __name__ == "__main__":` and
 | Operators | `+ - * / // % **`, unary `-`; `*` repeats strings and lists |
 | Builtins | `len range enumerate zip min max sum abs round str int float bool any all list reversed sorted divmod pow chr ord hex oct bin repr format dict print hash`; `sorted(xs, key=len, reverse=True)`, `max(words, key=len, default="")`, `round(x, ndigits=2)`, `pow(b, e, mod)`, `dict(pairs, extra=1)`; `print(...)` writes to the browser's console. A builtin added since an app could define its own function by that name (`hex`, `format`, `print`, ...) gives way to the app's |
 | Functions as arguments | `map(str, xs)`, `map(str.upper, words)`, `filter(lambda x: x > 0, xs)`, `filter(None, xs)`, with a lambda, a builtin, a `str` method, a helper or a `@js` function; they give lists |
+| Functions in dicts | `{"key": "total", "format": money}`: a helper by its name, or a lambda, called as `column["format"](value)` with its values in order; one a component makes can read its state, and what it shows follows |
 | Types | `isinstance(x, int)`, `isinstance(x, (list, dict))`, for `str int float bool list tuple set dict` and your own classes; `issubclass(Square, Shape)`, `type(x).__name__`, `type(a) == type(b)`, `getattr(obj, "name", default)`, `hasattr(obj, "name")` |
 | Tuples | `(x, y)`, `(item,)`, `return low, high`, `tuple(xs)`; they print, compare and join as Python's do, `enumerate`, `zip` and `.items()` give them, and they cannot change |
 | Sets | `{1, 2}`, `set()`, `set(xs)`, `{t for t in tags}`, `in`, `len`, `| & - ^`, `<=` and `<` as subset, `union intersection difference symmetric_difference issubset issuperset isdisjoint`; a helper's own set can `add discard remove update clear`. `1` and `True`, or two equal tuples, are one item, and a list cannot be one. A set keeps the order items were added in, where Python's order is its own |
@@ -2599,12 +2600,12 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ## Development
 
 ```sh
-cargo test                                        # 642 Rust tests
+cargo test                                        # 653 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 1905 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 1905 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 1907 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 1907 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 874 answers checked against CPython
-node tests/helpers.mjs                            # 335 helper calls checked against CPython, both runtimes
+node tests/helpers.mjs                            # 341 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
 node tests/stdlib.mjs                             # 1068 standard-library calls (math to re) checked against CPython, both runtimes
 python3 tools/stdlib-oracle.py                    # refresh CPython's answers for them
