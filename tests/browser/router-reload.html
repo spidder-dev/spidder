@@ -3,47 +3,80 @@
 <meta name="spidder-base" content="/tests/browser/router-reload.html/" />
 <title>spidder router tests: reloading keeps the scroll position</title>
 <div id="app"></div>
-<div style="height: 5000px"></div>
 <pre id="results">RUNNING</pre>
-<script type="module">
-  // tests/fixtures/router.py, reloaded once. The page is its app's folder, so
+<script>
+  // tests/fixtures/router.py, reloaded twice. The page is its app's folder, so
   // it shows the app's /. First visit: scroll down and reload. Second: the
   // app must return to where the page was, as a browser does for a plain
-  // page. With `?release`, the release bundle.
+  // page. As in a real app, the page is short until the app has built it, so
+  // the browser alone can't. Third: the app comes once the page has loaded,
+  // and must leave it where the visitor has scrolled it since. With
+  // `?release`, the release bundle.
   const release = location.search.includes("release");
   const dir = release ? "../../dist/release/" : "../../dist/";
-  const module = await import(dir + "router.js");
-  const { mount } = release ? module : await import("../../dist/runtime.js");
-  const { App } = module;
   const step = `router-reload${release ? "-release" : ""}`;
 
-  const lines = [];
-  let failed = 0;
-  const check = (ok, message) => {
-    if (!ok) failed++;
-    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
-  };
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const loaded = () => new Promise((resolve) => (document.readyState === "complete" ? resolve() : addEventListener("load", resolve)));
   const app = document.getElementById("app");
-  if (!sessionStorage.getItem(step)) {
-    mount(App, app);
-    scrollTo(0, 1500);
-    sessionStorage.setItem(step, String(scrollY));
-    location.reload();
-  } else {
-    const before = Number(sessionStorage.getItem(step));
-    sessionStorage.removeItem(step);
+  /** What makes the page tall: built by the script, as an app's rows are. */
+  const tall = () => {
+    const spacer = document.createElement("div");
+    spacer.style.height = "5000px";
+    return spacer;
+  };
+
+  async function run(App, mount) {
+    const visit = JSON.parse(sessionStorage.getItem(step) ?? '{"lines": [], "failed": 0, "number": 1}');
+    const check = (ok, message) => {
+      if (!ok) visit.failed++;
+      visit.lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+    };
+    const again = () => {
+      visit.number++;
+      visit.before = scrollY;
+      sessionStorage.setItem(step, JSON.stringify(visit));
+      location.reload();
+    };
     try {
-      mount(App, app);
-      check(app.querySelector(".home") !== null, "the page is the app's /");
+      if (visit.number === 1) {
+        mount(App, app);
+        app.append(tall());
+        scrollTo(0, 1500);
+        return again();
+      }
+      if (visit.number === 2) {
+        check(document.readyState !== "complete", `(the app starts while the page loads: ${document.readyState})`);
+        mount(App, app);
+        app.append(tall());
+        check(app.querySelector(".home") !== null, "the page is the app's /");
+        check(visit.before === 1500, `(the page scrolled before the reload: ${visit.before})`);
+        await settle();
+        check(scrollY === 1500, `a reload returns to where the page was (${scrollY})`);
+        await loaded();
+        await settle();
+        check(scrollY === 1500, `and is still there once the page has loaded (${scrollY})`);
+        return again();
+      }
+      app.before(tall());
+      await loaded();
       await settle();
-      check(before === 1500, `(the page scrolled before the reload: ${before})`);
-      check(scrollY === 1500, `a reload returns to where the page was (${scrollY})`);
+      scrollTo(0, 300);
+      mount(App, app);
+      await settle();
+      check(app.querySelector(".home") !== null && scrollY === 300, `an app that comes later leaves the page where it is (${scrollY})`);
     } catch (error) {
       check(false, `threw: ${error.stack ?? error}`);
     }
-    lines.push(failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${failed} FAILED`);
-    document.getElementById("results").textContent = lines.join("\n");
+    sessionStorage.removeItem(step);
+    visit.lines.push(visit.failed === 0 ? "RESULT: ALL PASSED" : `RESULT: ${visit.failed} FAILED`);
+    document.getElementById("results").textContent = visit.lines.join("\n");
   }
+
+  // A module of the page, as `spidder build` writes one: it runs before the page has loaded.
+  document.write(`<script type="module">
+    import { App } from "${dir}router.js";
+    import { mount } from "${dir}${release ? "router" : "runtime"}.js";
+    run(App, mount);
+  <\/script>`);
 </script>

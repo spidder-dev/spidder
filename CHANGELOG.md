@@ -12,10 +12,9 @@ What changed in each release of spidder on
   component that reads the address, such as `DataTable(link=True)`, switched
   off the browser's memory of where each page was scrolled. In a site made
   with React or Next.js, going back then landed at the top of the site's
-  other pages, even after the component was gone. spidder now leaves back,
-  forward and reload to the browser, which returns to the same places in a
-  spidder app as before. An app that reads the address is 0.4 KB smaller,
-  gzipped.
+  other pages, even after the component was gone. spidder now leaves back and
+  forward to the browser. In a spidder app they return to the same places as
+  before, and so does a reload.
 
 ## 0.23.5
 

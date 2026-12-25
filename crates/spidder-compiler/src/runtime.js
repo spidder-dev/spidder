@@ -544,7 +544,14 @@ function urlSignals() {
   if (!PATH) {
     PATH = signal(appPath());
     QUERY = signal(readQuery());
-    addEventListener("popstate", readLocation);
+    startHistory();
+    addEventListener("popstate", () => {
+      readLocation();
+      // Once the page is built, have the browser lay it out. It scrolls to
+      // where this visit was next, and Firefox does so by the last layout:
+      // from a short page, it couldn't go further down than that one went.
+      queueMicrotask(() => document.documentElement.getBoundingClientRect());
+    });
     document.addEventListener("click", followLink);
   }
   return PATH;
@@ -593,14 +600,62 @@ function readLocation() {
 }
 
 /**
- * Once the new page is built: to its `#section`, else to the top.
+ * Where each visit was scrolled, for when the page loads anew: a reload, or
+ * back from another site. The browser returns to where it was too, but before
+ * the app has built the page, so the app does it after. Each visit the app
+ * makes carries a key in `history.state`, and the positions are kept in
+ * sessionStorage.
  *
- * Only for a visit the app adds. Going back or forward, and a reload, are
- * the browser's: it returns to where each entry of its history was, after
- * `popstate` and so after the page is built. The app must not do it too. It
- * may be one part of a page whose other entries aren't its own, as in a site
- * made with React, and those positions it can't know.
+ * Going back or forward in the page already loaded is the browser's: it
+ * scrolls after `popstate`, and so after the page is built. The app must not.
+ * It may be one part of a page whose other visits aren't its own, as in a
+ * site made with React, and those positions it can't know.
+ *
+ * Only the latest MAX_SCROLLS are kept: browsers keep 50 entries of
+ * history, so one further back can't be returned to, and an app that moves
+ * between pages all day would otherwise keep a position for every visit.
  */
+let SCROLLS = new Map();
+let ENTRIES_MADE = 0;
+const MAX_SCROLLS = 50;
+
+function newEntry() {
+  return `${Date.now().toString(36)}.${ENTRIES_MADE++}`;
+}
+
+function startHistory() {
+  try {
+    SCROLLS = new Map(JSON.parse(sessionStorage.getItem("spidder-scroll") ?? "[]"));
+  } catch {
+    SCROLLS = new Map();
+  }
+  const entry = history.state?.spidder;
+  const position = SCROLLS.get(entry);
+  if (!entry) history.replaceState({ ...history.state, spidder: newEntry() }, "");
+  // Once the first page is built. A component that comes later, to a page
+  // that has loaded, leaves it where the visitor has scrolled it since.
+  else if (position && document.readyState !== "complete") queueMicrotask(() => scrollTo(...position));
+  addEventListener("pagehide", () => {
+    leaveEntry();
+    try {
+      sessionStorage.setItem("spidder-scroll", JSON.stringify([...SCROLLS]));
+    } catch {
+      // Storage full or blocked: positions are lost on reload, nothing else.
+    }
+  });
+}
+
+/** Remember where the current visit is scrolled to, before leaving it, if it is the app's. */
+function leaveEntry() {
+  const entry = history.state?.spidder;
+  if (!entry) return;
+  // Set anew, so the order is the order entries were last left in.
+  SCROLLS.delete(entry);
+  SCROLLS.set(entry, [scrollX, scrollY]);
+  if (SCROLLS.size > MAX_SCROLLS) SCROLLS.delete(SCROLLS.keys().next().value);
+}
+
+/** Once the new page is built: to its `#section`, else to the top. */
 function showTop(hash) {
   queueMicrotask(() => {
     let target = null;
@@ -678,7 +733,8 @@ function goTo(target, replace, scroll = true) {
     readLocation();
     return;
   }
-  history.pushState(null, "", next);
+  leaveEntry();
+  history.pushState({ spidder: newEntry() }, "", next);
   readLocation();
   if (scroll) showTop(target.hash);
 }
