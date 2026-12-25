@@ -8,6 +8,7 @@ import copy
 import csv
 import io
 import json
+import math
 import random
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -20,7 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from spidder.server import TableError, table_csv, table_page  # noqa: E402
+from spidder.server import TableError, table_csv, table_keys, table_page  # noqa: E402
 
 ROWS = [
     {"order": 1, "customer": "Zoë", "status": "Open", "total_sales": 20.5, "paid": True, "day": date(2026, 12, 24), "secret": "a"},
@@ -760,3 +761,95 @@ def test_without_pandas_a_list_of_dicts_works(monkeypatch):
     monkeypatch.setitem(sys.modules, "numpy", None)
     answer = ask(ROWS, sort="total_sales", search="a", filters={"status": ["Open"]})
     assert orders(answer) == [4]
+
+
+# ---- Picked rows ----
+
+
+def test_pick_changes_nothing_when_the_column_tells_the_rows_apart(made):
+    assert ask(made(ROWS), pick="order", sort="customer", size=2) == ask(made(ROWS), sort="customer", size=2)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        ["S-1", "S-2", "s-1", ""],
+        [1, 2, 3, -1],
+        [0.5, 1.5, 2.0, 1e9],
+        [2**60, 2**60 + 1, 1, 2],
+        [date(2026, 12, 24), date(2026, 12, 25), date(2025, 12, 24), date(2026, 1, 1)],
+        [datetime(2026, 12, 24, 18, 0, second) for second in range(4)],
+        pd.Series(["Low", "High", "Mid", "None"], dtype="category").tolist(),
+    ],
+)
+def test_keys_are_the_values_the_rows_are_sent_with(made, values):
+    data = made([{"id": value, "n": n} for n, value in enumerate(values)])
+    sent = [row["id"] for row in table_page(data, {"pick": "id"}, columns="all")["rows"]]
+    assert table_keys(data, {"pick": "id"}, columns="all") == sent
+    assert table_keys(data, {"pick": "id", "sort": "n", "dir": "desc"}, columns="all") == sent[::-1]
+
+
+def test_keys_are_of_every_row_that_matches(made):
+    def keys(**params):
+        return table_keys(made(ROWS), {"pick": "order", **params}, columns=LISTED)
+
+    assert keys(page="2", size="1") == [1, 2, 3, 4, 5]
+    assert keys(filters=json.dumps({"total_sales": {"min": 0}}), sort="total_sales", dir="desc") == [1, 4, 2]
+    assert keys(search="ada") == [3, 4]
+    assert keys(search="nobody") == []
+
+
+def test_keys_have_a_most():
+    rows = [{"order": i} for i in range(10_005)]
+    assert len(table_keys(rows, {"pick": "order"}, columns="all")) == 10_000
+    assert table_keys(rows, {"pick": "order", "sort": "order", "dir": "desc"}, columns="all", max_rows=2) == [10_004, 10_003]
+
+
+@pytest.mark.parametrize(
+    ("values", "said"),
+    [
+        (["S-1", "S-2", "S-1"], 'more than one row has "S-1".'),
+        ([7, 8, 8], 'more than one row has "8".'),
+        ([Decimal("1.10"), Decimal("1.1"), Decimal("2")], 'more than one row has "1.1".'),
+        ([True, False, True], 'more than one row has "true".'),
+        ([date(2026, 12, 24), date(2026, 12, 24), date(2026, 12, 25)], 'more than one row has "2026-12-24".'),
+        # As text, as they are sent, these two are the same.
+        ([1, "1", "x"], 'more than one row has "1".'),
+        (["S-1", None, "S-2"], "a row has no value in it."),
+        ([1.0, math.nan, 2.0], "a row has no value in it."),
+        ([1.0, math.inf, 2.0], "a row has no value in it."),
+    ],
+)
+def test_a_column_that_does_not_tell_the_rows_apart_is_refused(made, values, said):
+    data = made([{"id": value} for value in values])
+    for asked in (table_page, table_keys):
+        with pytest.raises(TableError) as error:
+            asked(data, {"pick": "id"}, columns="all")
+        assert str(error.value) == '"id" can\'t tell the rows apart: ' + said
+
+
+def test_the_rows_are_told_apart_among_all_of_them_not_only_those_that_match(made):
+    data = made([{"id": 1, "open": "yes"}, {"id": 1, "open": "no"}])
+    with pytest.raises(TableError, match="more than one row has"):
+        table_page(data, {"pick": "id", "search": "yes"}, columns="all")
+
+
+def test_other_mistakes_in_pick(made):
+    data = made([{"id": 1, "days": [1, 2], "secret": 3}, {"id": 2, "days": [1, 3], "secret": 4}])
+    for name, said in [
+        ("days", '"days" holds lists of numbers, so it can\'t tell the rows apart.'),
+        ("secret", 'There is no column called "secret".'),
+        ("nope", 'There is no column called "nope".'),
+    ]:
+        for asked in (table_page, table_keys):
+            with pytest.raises(TableError) as error:
+                asked(data, {"pick": name}, columns=["id", "days"])
+            assert str(error.value) == said
+    with pytest.raises(TableError, match="`pick` is missing"):
+        table_keys(data, {}, columns=["id"])
+
+
+def test_no_rows_to_pick(made):
+    assert table_page([], {"pick": "order"}, columns=["order"])["rows"] == []
+    assert table_keys([], {"pick": "order"}, columns=["order"]) == []
+    assert table_keys(made(ROWS)[:0], {"pick": "order"}, columns=["order"]) == []

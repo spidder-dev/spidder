@@ -27,7 +27,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Callable, Iterable, Mapping, Sequence, Union
 
-__all__ = ["TableError", "table_csv", "table_page", "table_route"]
+__all__ = ["TableError", "table_csv", "table_keys", "table_page", "table_route"]
 
 # The largest whole number JavaScript keeps exactly.
 _EXACT = 2**53 - 1
@@ -75,7 +75,11 @@ def table_page(
     - `search`, text to find in the text columns, whatever its case;
     - `filters`, JSON by column: `{"status": ["Open", null]}` for any of
       these (`null` is a missing value), `{"total": {"min": 10, "max": 50}}`
-      for numbers and dates, both included.
+      for numbers and dates, both included;
+    - `pick`, the column that tells the rows apart, when people can pick rows.
+      It changes nothing, but a column with the same value in two rows, or
+      with none in one, is refused: what is done to the picked rows would
+      reach others too.
 
     The answer has the `rows`, the `total` that match, the `page` and `size`
     used, and the `columns`, each with a `key`, a `label` and a `type`:
@@ -95,7 +99,7 @@ def table_page(
     such as a column that isn't in the data, raises `ValueError` or
     `TypeError`."""
     if params.get("format"):
-        raise TableError("There is no download here.")
+        raise TableError("There is no download here." if params["format"] == "csv" else "There are only pages here.")
     return _Table(data() if callable(data) else data, columns, totals).page(params, size, max_size)
 
 
@@ -110,6 +114,14 @@ def table_csv(data: Any, params: Mapping[str, str], *, columns: Union[Sequence[s
     return _Table(data() if callable(data) else data, columns).csv(params, max_rows)
 
 
+def table_keys(data: Any, params: Mapping[str, str], *, columns: Union[Sequence[str], str], max_rows: int = 10_000) -> list:
+    """What tells apart every row of `data` that matches the search and
+    filters in `params`, in the order asked: the values of the column that
+    `params["pick"]` names. It is what a `DataTable` picks for "Pick all 312".
+    At most the first `max_rows`."""
+    return _Table(data() if callable(data) else data, columns).keys(params, max_rows)
+
+
 def table_route(
     app: Any,
     path: str,
@@ -120,6 +132,7 @@ def table_route(
     max_size: int = 500,
     totals: Sequence[str] = (),
     download: int = 100_000,
+    pick_all: int = 10_000,
     **options: Any,
 ) -> None:
     """Adds a GET route to `app`, a FastAPI app or an `APIRouter`, that
@@ -130,6 +143,10 @@ def table_route(
     `?format=csv` downloads every matching row instead of a page, as
     `table_csv` does: the first `download` of them at most, and no totals.
     `download=0` has no download.
+
+    `?format=keys&pick=order` answers with the `order` of every matching row,
+    as `table_keys` does, for a `DataTable` where people pick rows: the first
+    `pick_all` at most, or `pick_all=0` for picking by hand only.
 
     **Anyone who can open the address gets the data.** `options` go to
     `app.get`, so a login check goes there:
@@ -164,13 +181,26 @@ def table_route(
                     media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{file}"'},
                 )
+            if wanted == "keys" and pick_all > 0:
+                return {"keys": table.keys(params, pick_all)}
             if wanted != "json":
-                raise TableError("There is no download here." if wanted == "csv" else f'`format` is "csv", not {_quoted(wanted)}.')
+                raise TableError(
+                    "There is no download here."
+                    if wanted == "csv"
+                    else "Rows are picked by hand here."
+                    if wanted == "keys"
+                    else f'`format` is "csv" or "keys", not {_quoted(wanted)}.'
+                )
             page = table.page(params, size, max_size)
         except TableError as error:
             raise HTTPException(422, str(error)) from None
-        # The table offers a download, and says so if some rows are left out.
-        return {**page, "download": download} if download > 0 else page
+        # The table offers a download, and to pick every row, and says so if
+        # some rows are left out.
+        if download > 0:
+            page["download"] = download
+        if pick_all > 0 and params.get("pick"):
+            page["pick_all"] = pick_all
+        return page
 
     # Plain `def` routes: FastAPI runs them in a worker thread, so nobody
     # else waits while pandas sorts.
@@ -527,6 +557,16 @@ class _Values:
         """The first value that can't be added up, if there is one."""
         return [value for value in self.values if not _missing(value) and not _number(value)][:1]
 
+    def twin(self) -> list:
+        """The first value that a row before it has too, or None for a row
+        without one: [] if the column tells every row apart."""
+        seen = set()
+        for value in self.send(range(len(self.values))):
+            if value is None or value in seen:
+                return [value]
+            seen.add(value)
+        return []
+
     def sum(self, rows: Any) -> Any:
         values = (self.values[row] for row in rows)
         return _sum((value for value in values if not _missing(value)), self.kind)
@@ -598,6 +638,12 @@ class _Series:
 
     def odd(self) -> list:
         return [] if self.kind in ("number", "whole") else self.series[self._there()].head(1).tolist()
+
+    def twin(self) -> list:
+        if not self._there().all():
+            return [None]
+        # Much quicker than `duplicated`, for the usual answer.
+        return [] if self.series.is_unique else self.send(self.series.duplicated().to_numpy().nonzero()[0][:1])
 
     def sum(self, rows: Any) -> Any:
         there = self._there().to_numpy(dtype=bool)[rows]
@@ -706,6 +752,7 @@ class _Table:
     def __init__(self, data: Any, columns: Any, totals: Sequence[str] = ()) -> None:
         self.kept: dict = {}
         self.sums: dict = {}
+        self.apart: set = set()
         self.lock = threading.Lock()
         self.framed = type(data).__module__.partition(".")[0] == "pandas" and hasattr(data, "columns")
         if self.framed:
@@ -751,6 +798,24 @@ class _Table:
         if name not in self.columns:
             raise TableError(f"There is no column called {_quoted(name)}.")
         return self.columns[name]
+
+    def _picked(self, params: Mapping[str, str]) -> Any:
+        """The column that `pick` names, which has to tell every row apart."""
+        name = params.get("pick") or ""
+        if not name:
+            raise TableError("`pick` is missing: it names the column that tells the rows apart.")
+        column = self._asked(name)
+        # Checked once: the data stays as it is.
+        if name not in self.apart:
+            if column.kind == "numbers":
+                raise TableError(f"{_quoted(name)} holds lists of numbers, so it can't tell the rows apart.")
+            for value in column.twin():
+                raise TableError(
+                    f"{_quoted(name)} can't tell the rows apart: "
+                    + ("a row has no value in it." if value is None else f"more than one row has {_quoted(value)}.")
+                )
+            self.apart.add(name)
+        return column
 
     def rows(self, params: Mapping[str, str]) -> Any:
         """Every row that matches, in the order asked, by its position."""
@@ -831,6 +896,8 @@ class _Table:
     def page(self, params: Mapping[str, str], size: int, max_size: int) -> dict:
         size = min(_whole(params, "size", size), max_size)
         page = _whole(params, "page", 1)
+        if params.get("pick"):
+            self._picked(params)
         rows = self.rows(params)
         total = len(rows)
         # Past the last page, the last page.
@@ -848,6 +915,9 @@ class _Table:
             ],
         }
         return {**answer, "totals": self._totals(params, rows)} if self.added else answer
+
+    def keys(self, params: Mapping[str, str], max_rows: int) -> list:
+        return self._picked(params).send(self.rows(params)[:max_rows])
 
     def csv(self, params: Mapping[str, str], max_rows: int) -> bytes:
         rows = self.rows(params)[:max_rows]

@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request  # noqa:
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from spidder.server import _KEPT, _Series, _Table, table_page, table_route  # noqa: E402
+from spidder.server import _KEPT, _Series, _Table, _Values, table_page, table_route  # noqa: E402
 
 ROWS = [{"order": i, "customer": name, "cost": 9} for i, name in enumerate(["Ada", "Zoë", "Lin"], 1)]
 
@@ -132,7 +132,7 @@ def test_a_download_that_goes_wrong_is_a_422():
     app = FastAPI()
     table_route(app, "/api/sales", ROWS, columns=["order"])
     assert get(app, "/api/sales?format=csv&sort=cost") == (422, {"detail": 'There is no column called "cost".'})
-    assert get(app, "/api/sales?format=xlsx") == (422, {"detail": '`format` is "csv", not "xlsx".'})
+    assert get(app, "/api/sales?format=xlsx") == (422, {"detail": '`format` is "csv" or "keys", not "xlsx".'})
 
 
 def test_mistakes_stop_the_app_as_it_starts():
@@ -328,3 +328,48 @@ def test_turning_the_page_doesnt_add_up_again(monkeypatch):
     for i in range(20):
         get(app, f"/api/orders?search=n{i}")
     assert len(summed) == 22
+
+
+@pytest.mark.parametrize("data", [pd.DataFrame(ROWS), ROWS, lambda: ROWS, lambda: pd.DataFrame(ROWS)])
+def test_every_matching_row_can_be_picked(data):
+    app = FastAPI()
+    table_route(app, "/api/orders", data, columns=["order", "customer"], pick_all=2)
+    assert get(app, "/api/orders?format=keys&pick=order&sort=order&dir=desc") == (200, {"keys": [3, 2]})
+    assert get(app, "/api/orders?format=keys&pick=customer&search=ad") == (200, {"keys": ["Ada"]})
+    assert get(app, "/api/orders?format=keys&pick=cost") == (422, {"detail": 'There is no column called "cost".'})
+    assert get(app, "/api/orders?format=keys")[0] == 422
+
+
+def test_the_answer_says_how_many_rows_can_be_picked_at_once():
+    app = FastAPI()
+    table_route(app, "/a", ROWS, columns=["order"])
+    table_route(app, "/b", ROWS, columns=["order"], pick_all=0)
+    assert get(app, "/a?pick=order")[1]["pick_all"] == 10_000
+    # Only a table whose rows are picked asks.
+    assert "pick_all" not in get(app, "/a")[1]
+    assert "pick_all" not in get(app, "/b?pick=order")[1]
+    assert get(app, "/b?format=keys&pick=order") == (422, {"detail": "Rows are picked by hand here."})
+
+
+@pytest.mark.parametrize("data", [pd.DataFrame(ROWS), ROWS])
+def test_a_column_is_checked_once_and_refused_every_time(data, monkeypatch):
+    checked = []
+    for kind in (_Series, _Values):
+        twin = kind.twin
+        monkeypatch.setattr(kind, "twin", lambda column, twin=twin: (checked.append(column.name), twin(column))[1])
+    app = FastAPI()
+    table_route(app, "/api/orders", data, columns=["order", "cost"])
+    for page in (1, 2, 3):
+        assert get(app, f"/api/orders?pick=order&page={page}")[0] == 200
+    assert checked == ["order"]
+    for _ in range(2):
+        assert get(app, "/api/orders?pick=cost") == (422, {"detail": '"cost" can\'t tell the rows apart: more than one row has "9".'})
+
+
+def test_a_functions_rows_are_checked_each_time():
+    rows = [{"order": 1}, {"order": 2}]
+    app = FastAPI()
+    table_route(app, "/api/orders", lambda: rows, columns=["order"])
+    assert get(app, "/api/orders?pick=order")[0] == 200
+    rows.append({"order": 2})
+    assert get(app, "/api/orders?pick=order")[0] == 422
