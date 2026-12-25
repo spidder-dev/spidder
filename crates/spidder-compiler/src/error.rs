@@ -857,11 +857,9 @@ pub enum ErrorKind {
     #[error("`{name}` is not a component this file defines or imports, so it cannot be a page")]
     RoutePageUnknown { name: String },
 
-    #[error(
-        "write `{name}`, not `{name}(...)`: `Router()` builds the page when its path \
-         is visited, and gives it the path's params as props"
-    )]
-    RoutePageCalled { name: String },
+    /// `when` says when `Router()` builds the page, and what it gives it.
+    #[error("write `{name}`, not `{name}(...)`: `Router()` builds it {when}")]
+    RoutePageCalled { name: String, when: &'static str },
 
     #[error("`{page}()` has no prop `{name}` for the path's `<{name}>` (its props: {props})")]
     RouteParamNotProp { page: String, name: String, props: String },
@@ -884,11 +882,12 @@ pub enum ErrorKind {
     #[error("the `not_found` page is given no props, but `{page}()` needs `{name}`. Give it a default")]
     NotFoundProps { page: String, name: String },
 
+    /// `fix` renames the parameter to `message`, or gives another a default.
     #[error(
         "the `error` page is given only `message`, the error's text, but `{page}()` \
-         needs `{name}`. Give it a default"
+         needs `{name}`. {fix}"
     )]
-    ErrorPageProps { page: String, name: String },
+    ErrorPageProps { page: String, name: String, fix: String },
 
     #[error(
         "the `error` page is given `message` as text, such as \"ValueError: ...\", \
