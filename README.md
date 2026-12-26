@@ -1368,9 +1368,10 @@ component, so neither can leak. See `examples/team.py`.
 
 When a request fails, `error` starts with the status, so
 `error.startswith("409")` tells failures apart. When the server said why,
-its words follow: a JSON `detail` (FastAPI's `HTTPException`, or the first
-`msg` of its validation errors), `message` or `error`, or a short plain-text
-answer. So `"413 Content Too Large: Pictures can be up to 5 MB."`. HTML error
+its words follow: a JSON `detail` (FastAPI's `HTTPException`, or the first of
+its validation errors, with its field), `message` or `error`, or a short
+plain-text answer. So `"413 Content Too Large: Pictures can be up to 5 MB."`,
+or `"422 Unprocessable Content: email: Field required"`. HTML error
 pages, and answers that only say the status again, are left out.
 
 `retries=3` tries again when the network fails or the server answers 408,
