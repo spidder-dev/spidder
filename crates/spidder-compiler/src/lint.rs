@@ -26,6 +26,8 @@ pub struct Warning {
     /// A stable name for the kind of warning, as `CompileError::code`.
     pub code: &'static str,
     pub message: String,
+    /// What to write in place of what is at `at`, when that is one word.
+    pub suggestion: Option<String>,
 }
 
 impl Warning {
@@ -72,6 +74,7 @@ fn node(component: &ComponentIR, setters: &[(String, String)], node: &Node, foun
                          `\"bg-green-100\" if ok else \"bg-red-100\"`",
                         component.name
                     ),
+                    suggestion: None,
                 });
             }
             for child in children {
@@ -281,6 +284,7 @@ impl<'a> Late<'a> {
                      before, keep that first: `was = {state}`, before calling `{via}`",
                     self.who, self.component.name
                 ),
+                suggestion: None,
             });
             self.warned.push(name.clone());
         }
@@ -335,6 +339,7 @@ fn media(component: &ComponentIR, at: u32, tag: &str, attrs: &[(String, Expr)], 
                  is only decoration, so a screen reader skips it",
                 component.name
             ),
+            suggestion: None,
         });
     }
     if tag == "area" && named("href") && !named("alt") {
@@ -346,6 +351,7 @@ fn media(component: &ComponentIR, at: u32, tag: &str, attrs: &[(String, Expr)], 
                  where its link goes. Say where, e.g. `alt=\"Contact us\"`",
                 component.name
             ),
+            suggestion: None,
         });
     }
     if matches!(tag, "video" | "audio") && has(attrs, "autoplay") && !has(attrs, "muted") {
@@ -359,6 +365,7 @@ fn media(component: &ComponentIR, at: u32, tag: &str, attrs: &[(String, Expr)], 
                  button",
                 component.name
             ),
+            suggestion: None,
         });
     }
 }
