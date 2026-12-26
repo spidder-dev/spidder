@@ -167,9 +167,11 @@ impl<'a> Analyser<'a> {
         ))
     }
 
-    /// The error for `fetch()`, `read_text()` or a sender called where a
-    /// handler runs: each is declared once, on a line of the body.
-    pub(super) fn request_in_handler(&self, call: &ast::ExprCall) -> Option<CompileError> {
+    /// The error for `fetch()`, `read_text()` or a sender called anywhere but
+    /// on a line of a component's body, where each is declared once: in a
+    /// handler, in a function outside the component, under an `if`, or in
+    /// the middle of a value.
+    pub(super) fn request_misplaced(&self, call: &ast::ExprCall) -> Option<CompileError> {
         let PyExpr::Name(callee) = call.func.as_ref() else { return None };
         let name = callee.id.as_str();
         let request = name == "fetch" || name == "read_text" || SENDERS.iter().any(|(sender, _)| *sender == name);
@@ -180,16 +182,41 @@ impl<'a> Analyser<'a> {
             Some(PyExpr::StringLiteral(url)) => format!("{:?}", url.value.to_str()),
             _ => "...".to_string(),
         };
-        let fix = match name {
-            "fetch" => format!(
-                "`data, loading, error, reload = fetch({url})` loads it, and a handler calls `reload()` to load it again"
-            ),
-            "read_text" => "`text, reading, error = read_text(file)` reads `file`, a state the handler sets".to_string(),
-            _ => format!(
-                "`send, sending, error = {name}({url})` declares the request once, and the handler calls `send(...)` to make it"
-            ),
+        let line = |given: &str| match name {
+            "fetch" => format!("`data, loading, error, reload = fetch({given})`"),
+            "read_text" => format!("`text, reading, error = read_text({given})`"),
+            _ => format!("`send, sending, error = {name}({given})`"),
         };
-        Some(CompileError::new(ErrorKind::RequestInHandler { name: name.to_string(), fix }, call.range().start()))
+        let (place, fix) = if self.own_function.is_some() || self.in_lambda {
+            let fix = match name {
+                "fetch" => format!("{} loads it, and a handler calls `reload()` to load it again", line(&url)),
+                "read_text" => format!("{} reads `file`, a state the handler sets", line("file")),
+                _ => format!("{} declares the request once, and the handler calls `send(...)` to make it", line(&url)),
+            };
+            ("not in a handler", fix)
+        } else if self.in_block {
+            let fix = match name {
+                "fetch" => format!("to load only at times, fetch `None` at the others: {}", line("url if ready else None")),
+                "read_text" => format!("to read only at times, read `None` at the others: {}", line("file if ready else None")),
+                _ => format!("{} declares the request, and nothing is sent until a handler calls `send(...)`", line(&url)),
+            };
+            ("not under an `if` or in a loop", fix)
+        } else if self.in_helper && self.current.is_none() {
+            let call = self.helper_call.as_deref().unwrap_or("address()");
+            let fix = match name {
+                "read_text" => format!("have the function take the text, and read the file in the component: {}", line("file")),
+                _ => format!("have the function return the address, `return {url}`, and use it in the component: {}", line(call)),
+            };
+            ("not in a function outside it", fix)
+        } else {
+            let fix = match name {
+                "fetch" => format!("{} loads it, and `data` is what the view shows", line(&url)),
+                "read_text" => format!("{} reads it, and `text` is what the view shows", line("file")),
+                _ => format!("{} declares the request, and a handler calls `send(...)` to make it", line(&url)),
+            };
+            ("with names for what it gives", fix)
+        };
+        Some(CompileError::new(ErrorKind::RequestMisplaced { name: name.to_string(), place, fix }, call.range().start()))
     }
 
     /// The error for using what an import gave, if `expr` starts with a name
@@ -262,9 +289,9 @@ impl<'a> Analyser<'a> {
             PyExpr::Name(name) if name.id.as_str() == "location" && self.spidders("location") => {
                 CompileError::new(ErrorKind::LocationPlace, offset)
             }
-            // `put(...)` in a handler: a request is declared in the body.
-            PyExpr::Name(_) if self.request_in_handler(call).is_some() => {
-                self.request_in_handler(call).expect("checked")
+            // `put(...)` in a handler or a helper: a request is declared in the body.
+            PyExpr::Name(_) if self.request_misplaced(call).is_some() => {
+                self.request_misplaced(call).expect("checked")
             }
             PyExpr::Name(name) => {
                 CompileError::new(ErrorKind::UnsupportedCall { name: name.id.to_string() }, offset)
