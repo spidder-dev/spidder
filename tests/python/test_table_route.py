@@ -236,6 +236,22 @@ def test_the_next_page_isnt_sorted_or_searched_again(data, monkeypatch):
     assert len(found) == 5
 
 
+@pytest.mark.parametrize("data", [ROWS, pd.DataFrame(ROWS)], ids=["list", "frame"])
+def test_hiding_a_column_sorts_nothing_again_unless_it_changes_a_search(data, monkeypatch):
+    found = count_finds(monkeypatch)
+    app = FastAPI()
+    table_route(app, "/api/orders", data, columns=["order", "customer"])
+    for hide in ("", "customer", "order", "order,customer"):
+        assert [row["order"] for row in get(app, f"/api/orders?sort=customer&hide={hide}")[1]["rows"]] == [1, 3, 2]
+    assert len(found) == 1
+    totals = [get(app, f"/api/orders?search=ada&hide={hide}")[1]["total"] for hide in ("", "customer", "order", "", "customer", "nope")]
+    assert totals == [1, 0, 1, 1, 0, 1]
+    assert len(found) == 4
+    status, headers, body = fetch(app, "/api/orders?format=csv&hide=customer")
+    assert (status, body.decode("utf-8-sig")) == (200, "Order\r\n1\r\n2\r\n3\r\n")
+    assert get(app, "/api/orders?format=csv&hide=customer,order")[0] == 422
+
+
 def test_a_mistake_isnt_remembered_as_an_answer():
     app = FastAPI()
     table_route(app, "/api/orders", ROWS, columns=["order", "customer"])

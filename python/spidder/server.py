@@ -76,6 +76,10 @@ def table_page(
     - `filters`, JSON by column: `{"status": ["Open", null]}` for any of
       these (`null` is a missing value), `{"total": {"min": 10, "max": 50}}`
       for numbers and dates, both included;
+    - `hide`, the columns people have hidden, such as `email,phone`, with
+      `%2C` for a comma in a name. The search skips them, so it finds no row
+      for a reason nobody sees. The rows still have them: to keep a column
+      private, leave it out of `columns`;
     - `pick`, the column that tells the rows apart, when people can pick rows.
       It changes nothing, but a column with the same value in two rows, or
       with none in one, is refused: what is done to the picked rows would
@@ -106,7 +110,8 @@ def table_page(
 def table_csv(data: Any, params: Mapping[str, str], *, columns: Union[Sequence[str], str], max_rows: int = 100_000) -> bytes:
     """Every row of `data` that matches the search and filters in `params`,
     in the order asked, as a CSV file: `table_page` without the pages. At
-    most the first `max_rows`. Answer with it as `text/csv; charset=utf-8`.
+    most the first `max_rows`. The columns in `params["hide"]` aren't in it.
+    Answer with it as `text/csv; charset=utf-8`.
 
     It opens in Excel with every letter right. A text cell that a spreadsheet
     would run as a formula, such as `=HYPERLINK(...)`, gets a `'` in front,
@@ -817,14 +822,27 @@ class _Table:
             self.apart.add(name)
         return column
 
+    def _hidden(self, params: Mapping[str, str]) -> tuple:
+        """The listed columns that people have hidden. Any other name is
+        skipped: a table can have columns of its own, which only it knows."""
+        text = params.get("hide")
+        asked = set(text.split(",")) if text else ()
+        return tuple(name for name in self.columns if name.replace(",", "%2C") in asked)
+
+    def _asks(self, params: Mapping[str, str], *names: str) -> tuple:
+        """What decides the rows. Hidden columns do only in a search, so
+        hiding one doesn't sort a table again."""
+        asked = tuple(params.get(name) or "" for name in ("search", *names))
+        return (*asked, self._hidden(params)) if asked[0] else asked
+
     def rows(self, params: Mapping[str, str]) -> Any:
         """Every row that matches, in the order asked, by its position."""
-        asked = tuple(params.get(name) or "" for name in ("search", "sort", "dir", "filters"))
+        asked = self._asks(params, "sort", "dir", "filters")
         return self._remember(self.kept, asked, lambda: self._find(params)) if any(asked) else self._all([])
 
     def _totals(self, params: Mapping[str, str], rows: Any) -> dict:
         """The sums over `rows`, which are the same in any order."""
-        asked = tuple(params.get(name) or "" for name in ("search", "filters"))
+        asked = self._asks(params, "filters")
         return self._remember(self.sums, asked, lambda: {name: self.columns[name].sum(rows) for name in self.added})
 
     def _remember(self, kept: dict, asked: tuple, find: Callable[[], Any]) -> Any:
@@ -863,8 +881,8 @@ class _Table:
             kind = "text" if column.kind == "whole" else column.kind
             masks.append(column.matches(_condition(asked, name, kind, column.zone)))
         if search:
-            text = search.casefold()
-            found = [column.contains(text) for column in self.columns.values() if column.kind in ("text", "whole")]
+            text, hidden = search.casefold(), self._hidden(params)
+            found = [column.contains(text) for name, column in self.columns.items() if column.kind in ("text", "whole") and name not in hidden]
             masks.append(self._any(found))
         rows = self._all(masks)
         return rows if by is None else self._positions(by.order(rows, direction == "asc"))
@@ -920,10 +938,14 @@ class _Table:
         return self._picked(params).send(self.rows(params)[:max_rows])
 
     def csv(self, params: Mapping[str, str], max_rows: int) -> bytes:
+        hidden = self._hidden(params)
+        columns = {name: column for name, column in self.columns.items() if name not in hidden}
+        if hidden and not columns:
+            raise TableError("`hide` has every column, so there is nothing to download.")
         rows = self.rows(params)[:max_rows]
         file = io.StringIO(newline="")
         writer = csv.writer(file)
-        writer.writerow([_cell(_label(name), "text") for name in self.columns])
-        writer.writerows(zip(*(column.cells(rows) for column in self.columns.values())))
+        writer.writerow([_cell(_label(name), "text") for name in columns])
+        writer.writerows(zip(*(column.cells(rows) for column in columns.values())))
         # Without the mark at the start, Excel reads "Zoë" as "ZoÃ«".
         return file.getvalue().encode("utf-8-sig", errors="replace")

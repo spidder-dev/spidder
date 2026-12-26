@@ -21,7 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from spidder.server import TableError, table_csv, table_keys, table_page  # noqa: E402
+from spidder.server import TableError, _Table, table_csv, table_keys, table_page  # noqa: E402
 
 ROWS = [
     {"order": 1, "customer": "Zoë", "status": "Open", "total_sales": 20.5, "paid": True, "day": date(2026, 12, 24), "secret": "a"},
@@ -853,3 +853,55 @@ def test_no_rows_to_pick(made):
     assert table_page([], {"pick": "order"}, columns=["order"])["rows"] == []
     assert table_keys([], {"pick": "order"}, columns=["order"]) == []
     assert table_keys(made(ROWS)[:0], {"pick": "order"}, columns=["order"]) == []
+
+
+# ---- Hidden columns ----
+
+
+def test_a_search_skips_the_hidden_columns(made):
+    assert ask(made(ROWS), search="ada")["total"] == 2
+    assert ask(made(ROWS), search="ada", hide="customer")["total"] == 0
+    assert ask(made(ROWS), search="ada", hide="status,day")["total"] == 2
+    # With no text column left, there is nothing to find.
+    assert ask(made(ROWS), search="a", hide="customer,status")["total"] == 0
+    assert table_keys(made(ROWS), {"pick": "order", "search": "ada", "hide": "customer"}, columns=LISTED) == []
+
+
+def test_hiding_a_column_changes_nothing_else(made):
+    asked = {"sort": "customer", "dir": "desc", "filters": {"total_sales": {"min": 0}}, "size": 2, "pick": "order"}
+    # The rows still have it: the table's own cells may need its value.
+    assert ask(made(ROWS), hide="customer,total_sales,order", **asked) == ask(made(ROWS), **asked)
+
+
+def test_the_totals_are_of_the_rows_a_search_finds_without_the_hidden_columns(made):
+    table = _Table(made(ROWS), LISTED, ["total_sales"])
+    sums = [table.page({"search": "ada", "hide": hide}, 50, 500)["totals"] for hide in ("", "customer", "status", "")]
+    assert sums == [{"total_sales": 20.5}, {"total_sales": 0}, {"total_sales": 20.5}, {"total_sales": 20.5}]
+
+
+def test_the_csv_leaves_out_the_hidden_columns(made):
+    asked = {"sort": "total_sales", "dir": "desc", "filters": {"total_sales": {"min": 0}}}
+    assert read(made(ROWS), hide="total_sales,customer,paid", **asked) == [
+        ["Order", "Status", "Day"],
+        ["1", "Open", "2026-12-24"],
+        ["4", "Open", "2026-01-02"],
+        ["2", "Paid", "2026-12-23"],
+    ]
+    assert len(read(made(ROWS), hide="customer", search="ada")) == 1
+    with pytest.raises(TableError, match="`hide` has every column"):
+        read(made(ROWS), hide=",".join(LISTED))
+
+
+def test_a_hidden_column_with_a_comma_in_its_name(made):
+    data = made([{"Revenue, USD": "a", "Revenue": "b", " USD": "c"}])
+    assert read(data, "all", hide="Revenue%2C USD")[0] == ["Revenue", "USD"]
+    assert read(data, "all", hide="Revenue, USD")[0] == ["Revenue, USD"]
+
+
+def test_a_hidden_column_that_is_not_there_is_skipped(made):
+    # One the table has but the server doesn't, one that isn't listed, and
+    # none at all. None of them says which is which.
+    for hide in ("actions", "secret", "", ",", ",,actions,"):
+        assert ask(made(ROWS), hide=hide, search="ada") == ask(made(ROWS), search="ada")
+        assert read(made(ROWS), hide=hide) == read(made(ROWS))
+    assert read([], ["order"], hide="actions") == [["Order"]]
