@@ -119,6 +119,41 @@ fn dataclasses_enums_typed_dicts_and_errors() {
 }
 
 #[test]
+fn a_typed_dicts_optional_keys_may_be_left_out() {
+    let movie = |class: &str, call: &str| format!("from typing import NotRequired, Required, TypedDict\n\n\n{class}\n\n\ndef f():\n    return {call}\n\n\n@component\ndef App():\n    return div(str(f()))\n");
+    let missing = |key: &str| format!("is missing the key `{key}`");
+
+    // `total=False`: every key of the class.
+    let loose = "class Movie(TypedDict, total=False):\n    title: str\n    year: int";
+    compiles(&movie(loose, "Movie()"));
+    compiles(&movie(loose, "Movie(year=2009)"));
+    rejects(&movie(loose, "Movie(yeer=2009)"), "`Movie` has no key `yeer`", 10);
+    // But one marked `Required`.
+    let mostly = "class Movie(TypedDict, total=False):\n    title: Required[str]\n    year: int";
+    compiles(&movie(mostly, "Movie(title=\"Up\")"));
+    rejects(&movie(mostly, "Movie(year=2009)"), &missing("title"), 10);
+
+    // `NotRequired`, alone or inside a hint that says more.
+    let marked = "class Movie(TypedDict):\n    title: str\n    year: NotRequired[int | None]";
+    compiles(&movie(marked, "Movie(title=\"Up\")"));
+    rejects(&movie(marked, "Movie(year=2009)"), &missing("title"), 10);
+    compiles(&movie("class Movie(TypedDict):\n    title: str\n    year: Annotated[NotRequired[int], \"released\"]", "Movie(title=\"Up\")"));
+
+    // `total` is a class's own: its base's keys keep theirs, both ways.
+    let base = "class Named(TypedDict):\n    title: str\n\n\nclass Movie(Named, total=False):\n    year: int";
+    compiles(&movie(base, "Movie(title=\"Up\")"));
+    rejects(&movie(base, "Movie(year=2009)"), &missing("title"), 13);
+    let base = "class Dated(TypedDict, total=False):\n    year: int\n\n\nclass Movie(Dated):\n    title: str";
+    compiles(&movie(base, "Movie(title=\"Up\")"));
+    rejects(&movie(base, "Movie(year=2009)"), &missing("title"), 13);
+
+    // Only a TypedDict takes it.
+    for class in ["class Movie(total=False):\n    title = \"Up\"", "class Movie(LookupError, total=False):\n    pass"] {
+        rejects(&movie(class, "1"), "takes `total=False` only as a TypedDict", 4);
+    }
+}
+
+#[test]
 fn with_calls_enter_then_exit_with_the_error() {
     let js = compiles(&with_classes(
         "class Timer:\n    def __enter__(self):\n        return self\n\n    def __exit__(self, exc_type, exc, tb):\n        return False\n\n\ndef f():\n    n = 0\n    with Timer() as t:\n        n += 1\n    return n",
