@@ -4,6 +4,59 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.23.9
+
+Pages for a FastAPI backend, with its own names and types. `spidder api` reads
+the backend's description and writes `api.py`: a type for each model, and a
+function for each route's address. spidder then warns about a field that the
+backend doesn't have. No working code needs to change, but the text of two
+errors did: see Changed.
+
+### Added
+
+- **`spidder api openapi.json --out web/api.py`** writes the types and
+  addresses of a FastAPI backend, for pages to import:
+  `fetch(list_products_url(search="lamp"))`. `spidder api backend.main:app`
+  reads them from the app itself, which runs the backend's code. With
+  `--check` it fails in CI if the file isn't current. A field with a default is
+  always there in what a page reads, `Product`, and can be left out of what it
+  sends, `ProductInput`. The description isn't trusted: only types and
+  addresses on your own server get into the file, never a default's value, a
+  header or a key, and it is read back before it is written.
+- **A warning for a field that a type doesn't have.** After
+  `product: Product | None = data`, a page that reads `product["stock"]` gets
+  "`Product` has no field `stock`, did you mean `in_stock`?" in
+  `spidder check`, `dev`, `build` and the editor. A field that may be missing
+  is never marked, and nor is anything spidder isn't sure of.
+- **`api-path = "/shop"`** in `pyproject.toml`, for a backend at a path other
+  than `/api`. `spidder dev` forwards what is under it, and `spidder api` puts
+  it in the addresses.
+- **`TypedDict` written as a call**, `TypedDict("Order", {"unit-price": int})`,
+  for keys that aren't Python names, and `NotRequired` and `Required` keys.
+
+### Changed
+
+- **An address that raises a `ValueError` is the page's `error`.** With
+  `fetch(f"/api/products/{int(id)}")` at `/products/abc`, `error` says that
+  `abc` isn't a number, and nothing is requested. It went to
+  `Router(error=...)` before. A button that sends to such an address no longer
+  stays "sending" for good.
+- **A refused form says which field it is about**:
+  `422 Unprocessable Content: email: Field required`, where it said
+  `Field required` alone.
+- **A request that finds no backend says what to set.** In `spidder dev`,
+  `error` names the setting that is missing, `api` or `api-path`.
+
+### Fixed
+
+- **Editors no longer mark right code**: `reload` from `fetch`, the server's
+  answer from `post`, `put`, `patch` and `delete`, and `key=` on a component.
+  `loading`, `error` and `reload` have their own types too.
+- **A function that returns `fetch(...)` gets a clear error**, which says to
+  call it in the component.
+- **Control characters in an error or a warning** are shown as their numbers,
+  so a name from somebody else's data can't act in your terminal.
+
 ## 0.23.8
 
 Charts and a `DataTable` that work together: people press a bar to see the
