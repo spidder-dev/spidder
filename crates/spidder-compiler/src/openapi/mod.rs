@@ -414,6 +414,10 @@ mod tests {
         let file = made(json!({"type": "integer", "default": null}), "ProductInput");
         assert!(file.contains("class ProductInput(TypedDict):\n    b:") && file.contains("    shelf: list[ProductInput"), "{file}");
         assert!(!file.contains("list[ProductInput]"), "{file}");
+        // A default of `None`, as FastAPI describes it: there is no `default`.
+        let file = made(json!({"anyOf": [{"type": "integer"}, {"type": "null"}]}), "Other");
+        assert!(file.contains("class Product(TypedDict):\n    note: NotRequired[str]\n    stock: int | None\n"), "{file}");
+        assert!(file.contains("class ProductInput(TypedDict):\n    note: NotRequired[str]\n    stock: NotRequired[int | None]\n"), "{file}");
     }
 
     #[test]
