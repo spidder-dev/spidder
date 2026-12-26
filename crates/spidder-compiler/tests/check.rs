@@ -146,7 +146,7 @@ def App():
     let at = r#""file":"app.py","line":8,"column":29,"end_line":8,"end_column":36,"code":"unknown-field""#;
     assert!(json.contains(at) && json.contains(r#""suggestion":"'in_stock'"}"#), "{json}");
 
-    let built = spidder(&dir, &["build", "--no-prerender"]);
+    let built = spidder(&dir, &["build", "--no-prerender", "--no-css"]);
     assert!(built.status.success());
     assert!(String::from_utf8_lossy(&built.stderr).contains(said));
 }
