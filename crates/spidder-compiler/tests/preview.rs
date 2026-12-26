@@ -161,6 +161,10 @@ fn each_path_of_an_app_with_pages_shows_its_page() {
     // A file a page asks for that isn't there is missing.
     assert!(preview.get("/missing.js", &[]).0.starts_with("HTTP/1.1 404"));
     assert!(preview.get("/data", &["Sec-Fetch-Dest: script"]).0.starts_with("HTTP/1.1 404"));
+    // A page that asks its backend is told there is none.
+    let (head, _, body) = preview.get("/api/data", &["Sec-Fetch-Dest: empty"]);
+    let said = String::from_utf8_lossy(&body);
+    assert!(head.starts_with("HTTP/1.1 404") && said.contains("spidder preview serves the built files only, with no backend"), "{said}");
 
     // A page's own HTML, as a pre-rendering build writes it, at its path.
     std::fs::create_dir_all(dir.join("dist/about")).unwrap();

@@ -20,7 +20,13 @@ impl Drop for Server {
 }
 
 fn start(file: &Path, extra: &[&str]) -> Server {
+    start_in(Path::new("."), file, extra)
+}
+
+/// Started in `folder`, whose `pyproject.toml` it reads.
+fn start_in(folder: &Path, file: &Path, extra: &[&str]) -> Server {
     let mut child = Command::new(env!("CARGO_BIN_EXE_spidder"))
+        .current_dir(folder)
         .arg("dev")
         .arg(file)
         .args(["--port", "0"])
@@ -326,6 +332,65 @@ fn api_requests_are_forwarded_to_the_backend() {
     assert!(status.contains("200") && page.contains("mount(App,"), "{status}");
 }
 
+/// `api-path = "/shop"`: what is under it goes to the backend without it, as
+/// a server that puts the backend at `/shop` sends it. Nothing else does.
+#[test]
+fn a_backend_at_a_path_gets_requests_without_it() {
+    let backend = fake_backend();
+    let file = temp_file("proxy-path", APP);
+    let folder = file.parent().unwrap().join(format!("proxy-path-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let settings = |path: &str, api: &str| {
+        let text = format!("[tool.spidder]\napi-path = \"{path}\"  # behind nginx\napi = \"http://127.0.0.1:{backend}{api}\"\n");
+        std::fs::write(folder.join("pyproject.toml"), text).unwrap();
+    };
+    let asked = |server: &Server, target: &str| {
+        let (status, answer) = get(server, target);
+        if status.contains("201") { answer.split(" HTTP/1.1").next().unwrap().to_string() } else { status }
+    };
+
+    settings("/shop/", "");
+    let server = start_in(&folder, &file, &[]);
+    for (target, expected) in [
+        ("/shop/api/todos?x=/shop/1", "GET /api/todos?x=/shop/1"),
+        ("/shop", "GET /"),
+        ("/shop?x=1", "GET /?x=1"),
+        ("/shop/", "GET /"),
+        ("/shop/shop/a", "GET /shop/a"),
+    ] {
+        assert_eq!(asked(&server, target), expected, "{target}");
+    }
+    for own in ["/", "/shopping", "/api/todos", "/a/shop/b"] {
+        let said = asked(&server, own);
+        assert!(!said.starts_with("GET"), "{own} went to the backend: {said}");
+    }
+
+    // The backend's own folder is in its address.
+    settings("/v1", "/v1");
+    let server = start_in(&folder, &file, &[]);
+    assert_eq!(asked(&server, "/v1/todos"), "GET /v1/todos");
+
+    // A setting that isn't a path here stops it, and says why.
+    settings("//evil.example", "");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_spidder"))
+        .args([Path::new("dev"), &file, Path::new("--port"), Path::new("0")])
+        .current_dir(&folder)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ended = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(50));
+        child.try_wait().unwrap().is_some()
+    });
+    // One that started would run on.
+    let _ = child.kill();
+    let output = child.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(ended, "it started with a bad api-path");
+    assert!(!output.status.success() && said.contains("api-path must be a path on the app's own server"), "{said}");
+}
+
 #[test]
 fn an_unreachable_backend_is_reported() {
     // A port with nothing listening on it.
@@ -335,6 +400,52 @@ fn an_unreachable_backend_is_reported() {
     let (status, body) = get(&server, "/api/todos");
     assert!(status.contains("502"), "{status}");
     assert!(body.contains("could not reach the API") && body.contains("Is the backend running?"), "{body}");
+}
+
+/// What a page asks its backend for, and doesn't reach it: the answer says
+/// which setting is missing, and is never the app's own page.
+#[test]
+fn a_request_that_finds_no_backend_names_the_setting() {
+    let backend = fake_backend();
+    let app = "from spidder import Router, component, p\n\n\n@component\ndef Home():\n    return p(\"hi\")\n\n\n\
+               @component\ndef App():\n    return Router({\"/\": Home})\n";
+    let file = temp_file("no-backend", app);
+    let folder = file.parent().unwrap().join(format!("no-backend-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let start = |settings: &str| {
+        let settings = settings.replace("BACKEND", &format!("http://127.0.0.1:{backend}"));
+        std::fs::write(folder.join("pyproject.toml"), format!("[tool.spidder]\n{settings}\n")).unwrap();
+        start_in(&folder, &file, &[])
+    };
+    let ask = |server: &Server, method: &str, target: &str, from: &str| {
+        request(server, &format!("{method} {target} HTTP/1.1\r\nHost: localhost\r\n{from}Content-Length: 2\r\n\r\n{{}}"))
+    };
+    const CODE: &str = "Sec-Fetch-Dest: empty\r\n";
+    let both = "Name yours: api = \\\"http://127.0.0.1:8000\\\", and api-path = \\\"/backend\\\"";
+    for (settings, target, expected) in [
+        ("", "/api/todos?x=1", "nothing at /api/todos, and it has no backend to ask. Name yours: api = \\\"http://127.0.0.1:8000\\\" (pyproject.toml"),
+        ("", "/products", both),
+        ("", "/apiary", both),
+        ("api-path = \"/shop\"", "/shop/a", "api-path has no backend to go with. Name yours: api = "),
+        ("api = \"BACKEND\"", "/products/7", "only /api/... goes to the backend. Add api-path = "),
+        ("api = \"BACKEND\"\napi-path = \"/shop\"", "/api/todos", "api-path sends only /shop/... to the backend. Run `spidder api` again"),
+    ] {
+        let server = start(settings);
+        for method in ["GET", "POST", "DELETE"] {
+            let (status, body) = ask(&server, method, target, CODE);
+            assert!(status.contains("404"), "{method} {target}: {status}");
+            assert!(body.starts_with("{\"detail\":\"spidder dev has nothing at /") && body.contains(expected), "{method} {target}: {body}");
+        }
+        // A person who opens the same address sees the app.
+        let (status, page) = ask(&server, "GET", target, "Sec-Fetch-Dest: document\r\n");
+        assert!(status.contains("200") && page.contains("mount(App,"), "{target}: {status}");
+    }
+
+    // A page shows up to 300 characters, and only what is JSON.
+    let long = "/shop".repeat(20);
+    let server = start(&format!("api = \"BACKEND\"\napi-path = \"{long}\""));
+    let (_, body) = ask(&server, "GET", &format!("/\"\\<b>{}", "é".repeat(400)), CODE);
+    assert!(body.len() < 330 && body.contains("/\\\"\\\\<b>é") && body.contains("é..., and"), "{} {body}", body.len());
 }
 
 #[test]

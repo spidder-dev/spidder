@@ -80,6 +80,7 @@ spidder test                   # the tests in tests/, in a browser on this machi
 spidder build                  # dist/: index.html, one bundle, Tailwind CSS
 spidder preview                # http://127.0.0.1:8080: dist/ as visitors get it, compressed
 spidder deploy                 # build, then put it online (GitHub Pages by default)
+spidder api openapi.json       # api.py: the types and addresses of your FastAPI backend
 ```
 
 `spidder new` makes a small project (`app.py`, `components/`, `tests/`,
@@ -753,7 +754,10 @@ Also:
   `.name`, `.value`, `for c in Color`, `len(Color)`, and an equal value
   makes an alias;
 - **`TypedDict`** is a dict whose keys are checked when it compiles:
-  `Movie(title="Up")` is missing `year`;
+  `Movie(title="Up")` is missing `year`, unless that key is
+  `NotRequired[int]` or the class has `total=False`. For a key Python can't
+  write as a name, there is the call form:
+  `Line = TypedDict("Line", {"class": str, "unit-price": float})`;
 - **error classes**: `class NotFound(LookupError): pass`, raised and caught
   as Python's are, `except LookupError` included.
 
@@ -1357,14 +1361,17 @@ state it reads.
 function. **There is no dependency list**: when the URL reads live values,
 `fetch(f"/api/users/{user_id}")`, changing them fetches again by itself. A
 slow old answer never overwrites a newer one, leaving the page cancels the
-request, and a URL of `None` fetches nothing yet. Timers stop with their
+request, and a URL of `None` fetches nothing yet. A URL that can't be made,
+because of a `ValueError` such as `int(id)`'s, fetches nothing either, and
+`error` holds what it says; so do the functions below. Timers stop with their
 component, so neither can leak. See `examples/team.py`.
 
 When a request fails, `error` starts with the status, so
 `error.startswith("409")` tells failures apart. When the server said why,
-its words follow: a JSON `detail` (FastAPI's `HTTPException`, or the first
-`msg` of its validation errors), `message` or `error`, or a short plain-text
-answer. So `"413 Content Too Large: Pictures can be up to 5 MB."`. HTML error
+its words follow: a JSON `detail` (FastAPI's `HTTPException`, or the first of
+its validation errors, with its field), `message` or `error`, or a short
+plain-text answer. So `"413 Content Too Large: Pictures can be up to 5 MB."`,
+or `"422 Unprocessable Content: email: Field required"`. HTML error
 pages, and answers that only say the status again, are left out.
 
 `retries=3` tries again when the network fails or the server answers 408,
@@ -1515,12 +1522,128 @@ memory, which is fine for development; uploads in production go straight
 to your server. Put `api = "..."` under
 `[tool.spidder]` in `pyproject.toml` to make it the default.
 
+A backend whose addresses don't start with `/api/`, or that visitors find at
+a path such as `/shop`, needs one more line:
+
+```toml
+[tool.spidder]
+api = "http://127.0.0.1:8000"
+api-path = "/shop"       # /shop/orders here is /orders on the backend
+```
+
+`spidder dev` then forwards every `/shop/...` request, without the `/shop`,
+and no other. That is what a web server in front of the backend does too, so
+your pages ask for the same addresses when they are online. When a page asks
+for something that doesn't go to the backend, its `error` says which of the
+two settings is missing. If the backend itself answers at `/shop/orders`,
+give its address with the path: `api = "http://127.0.0.1:8000/shop"`.
+
 `spidder dev` answers only requests for localhost (`localhost`,
 `127.0.0.1`, `[::1]`), so other websites can't read your app. Opened through
 a forwarded address, such as a Codespace or a tunnel, it says so and names
 the fix: `spidder dev --allow-host abc-8000.app.github.dev`. What spidder
 protects against, and what stays your app's job, is in
 [SECURITY.md](SECURITY.md).
+
+### Types and addresses, from your FastAPI backend
+
+A FastAPI backend describes itself: its routes, what each takes, and what
+each gives. `spidder api` turns that description into one Python file for
+your pages, so nobody types an address or a field's name from memory. Save
+the description from the running backend, then make the file:
+
+```sh
+curl -o openapi.json http://127.0.0.1:8000/openapi.json
+spidder api openapi.json --out web/api.py
+```
+
+Or name the app itself, as you do for uvicorn, from the folder you start the
+backend in. **This runs the backend's code**, in your project's Python, so it
+needs whatever the backend needs to start:
+
+```sh
+spidder api backend.main:app --out web/api.py
+```
+
+Both give the same file. No other command runs the backend.
+
+`web/api.py` (`api.py` if you leave out `--out`) has a type for each model,
+and a function for the address of each route, named after the route's own
+function:
+
+```python
+class Product(TypedDict):
+    id: int
+    name: str
+    price: float
+
+
+def list_products_url(search: str | None = None) -> str:
+    """GET. Gives `list[Product]`."""
+    return "/api/products" + _query([("search", search)])
+```
+
+A page imports what it needs, by name:
+
+```python
+from spidder import component, div, fetch, p
+
+from api import Product, list_products_url
+
+
+@component
+def Products():
+    data, loading, error = fetch(list_products_url(search="lamp"))
+    products: list[Product] | None = data
+    return div([p(f"{one['name']}: {one['price']}", key=one["id"]) for one in products or []])
+```
+
+**Keep the line with the type**, `products: list[Product] | None = data`.
+From it, your editor knows the fields: it completes them, and with type
+checking on it marks one that isn't there. When the backend renames a field,
+make the file again, and each place that still uses the old name is marked.
+Without the line, `data` could be anything, and nothing is marked.
+
+Good to know:
+
+- Don't change the file by hand. It is made again from the backend, and
+  `spidder api` replaces only a file that it made. Commit it, and
+  `openapi.json` with it.
+- In CI, `spidder api openapi.json --out web/api.py --check` fails if the
+  file isn't what the description gives: an old one, or one changed by hand.
+  It compares every line and writes nothing. Use the saved `openapi.json`
+  there, so CI needs none of the backend's packages or passwords.
+- A date, a time, a UUID and a `Decimal` are `str`: that is how JSON carries
+  them. A field that may be `None` is `X | None`, and one that may be missing
+  is `NotRequired[X]`: usually one with a default in the backend. A whole
+  number above 9,007,199,254,740,991 loses its last digits in every browser:
+  send one as text.
+- Each value in a path is made safe for it, so text from a user or a link
+  can't change which route is called. A value that is empty, `.` or `..`, or
+  has a `/` in it, is refused: nothing is requested, and the page's `error`
+  says which it was, `id can't be '' in an address`. (`%2F` doesn't help:
+  most servers read it as a `/` before they choose the route.) So a route
+  that takes a whole path, `{path:path}`, needs its address written by hand.
+- A number in a path is an `int`, so your editor marks `get_product_url(id)`
+  where `id` is text, as one from the page's own address is. Write
+  `get_product_url(int(id))`: for `/products/abc`, `error` then says that
+  `abc` isn't a number.
+- The file has no defaults, headers, keys or descriptions from the backend.
+  The command lists the routes that need a header or a sign-in. Pass those
+  yourself, with `fetch(..., headers=...)`.
+- A model may have the name of one of your components. Give it another as you
+  import it: `from api import SignIn as Credentials`.
+- The addresses are on your app's own server. For a backend at a path there,
+  set `api-path = "/shop"` (see above) in the `pyproject.toml` beside
+  `api.py`, or above it, and make the file again: `list_orders_url()` is then
+  `/shop/orders`. The backend's own `root_path` is only pointed out, because
+  a saved description has it and the app itself doesn't.
+- Two routes with one name (`list` in two routers) get the words of their
+  paths: `list_products_url` and `list_orders_url`. Routes that take or give
+  something other than JSON, such as a file, are left out.
+- The types help you while you write. Your backend still has to check
+  everything it is sent, and who sent it.
+- Python itself can import the file from version 3.11 on.
 
 ### A table's rows, from your server
 
@@ -2106,7 +2229,8 @@ Router({"/people/<id>": Person}, not_found=NotFound, error=Oops)
 with base 10: 'abc'". Without `error=`, nothing is shown in the page's
 place, never a page left half-updated. The next change of path builds its
 page afresh. An error in an event handler isn't the page's: the page stays,
-and the error is reported.
+and the error is reported. Nor is a `ValueError` in the address of a
+`fetch`, as in `fetch(f"/api/people/{int(id)}")`: that is its `error`.
 
 Anywhere in an app, a computed value whose calculation raises raises again
 wherever it is read, so what shows it keeps its last good text, or stays

@@ -28,6 +28,7 @@ pub mod explain;
 pub mod library;
 pub mod lint;
 pub mod minify;
+pub mod openapi;
 pub mod project;
 pub mod sourcemap;
 pub mod ir;

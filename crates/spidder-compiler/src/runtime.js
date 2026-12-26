@@ -1411,7 +1411,9 @@ function lifetime(stop) {
  * `url()` is read inside an effect, so when what it reads changes, the old
  * request is cancelled and a new one made: no dependency list. A response
  * that arrives after a newer request was made is ignored, so a slow old
- * answer can never overwrite a fresh one. A URL of None fetches nothing.
+ * answer can never overwrite a fresh one. A URL of None fetches nothing,
+ * and nor does one that raises a ValueError, `int("abc")` or an address
+ * function's for an empty value: `error` holds what it says.
  * Leaving the page cancels the request. Returns a function that fetches the
  * current URL again (`reload`).
  */
@@ -1419,11 +1421,13 @@ export function fetchJson(url, data, loading, error, options) {
   let controller = null;
   let latest = 0; // which request may still write its answer
   let current = null;
+  let refused = null; // what a ValueError in `url()` said
 
   const load = (target) => {
     const request = ++latest;
     if (controller) controller.abort();
     controller = null;
+    if (refused !== null) error.set(refused);
     if (target === null || target === undefined) {
       loading.set(false);
       return;
@@ -1448,7 +1452,13 @@ export function fetchJson(url, data, loading, error, options) {
   };
 
   effect(() => {
-    current = url();
+    current = refused = null;
+    try {
+      current = url();
+    } catch (failure) {
+      if (failure.name !== "ValueError") throw failure;
+      refused = failure.message;
+    }
     // Headers that read state (a sign-in token) are read here too, so a
     // change fetches again with the new ones.
     if (options && options.headers) options.headers();
@@ -1474,6 +1484,7 @@ export function fetchJson(url, data, loading, error, options) {
  * message and `then` does not run. Leaving the page cancels the request,
  * and so does `fn.cancel()` (`upload.cancel()` in Python): `pending` goes
  * back to False and `progress` to 0, with no error, and `then` does not run.
+ * A URL that raises sends nothing: a ValueError is the `error`, as `fetch`'s is.
  *
  * With a fifth name, `progress` goes from 0 to 100 as the body is sent, and
  * the compiler passes `xhrFetch` as `transport`: `fetch()` can't report
@@ -1500,8 +1511,21 @@ export function send(method, url, pending, error, result, then, options, progres
     pending.set(true);
     error.set(null);
     if (progress) progress.set(0);
+    const failed = (failure) => {
+      controller = null;
+      if (undo) undo();
+      error.set(String(failure.message || failure));
+      pending.set(false);
+    };
     const init = requestInit({ method, body }, options, controller.signal);
-    const address = untrack(url);
+    let address;
+    try {
+      address = untrack(url);
+    } catch (failure) {
+      failed(failure);
+      if (failure.name !== "ValueError") throw failure;
+      return;
+    }
     const attempt = () => (transport ? transport(address, init, progress) : fetch(address, init));
     (options && options.retrying ? options.retrying(attempt, options, init.signal) : attempt())
       .then((options && options.reading) || readResponse)
@@ -1515,11 +1539,7 @@ export function send(method, url, pending, error, result, then, options, progres
         if (then) untrack(() => then(value));
       })
       .catch((failure) => {
-        if (!alive() || request !== latest || failure.name === "AbortError") return;
-        controller = null;
-        if (undo) undo();
-        error.set(String(failure.message || failure));
-        pending.set(false);
+        if (alive() && request === latest && failure.name !== "AbortError") failed(failure);
       });
   };
   fn.cancel = () => {
@@ -1783,7 +1803,7 @@ const SERVER_MESSAGE_LIMIT = 300;
 /**
  * What a server said in a failed answer, or "" when it said nothing an app
  * could show: in JSON, a string `detail` (FastAPI's HTTPException), the
- * `msg` of the first item of a `detail` list (FastAPI's validation errors),
+ * first item of a `detail` list (FastAPI's validation errors, see `invalid`),
  * or a string `message` or `error`; in plain text, the text itself. HTML
  * error pages, and messages longer than SERVER_MESSAGE_LIMIT, are left out.
  */
@@ -1800,7 +1820,7 @@ function serverMessage(text, type) {
     else if (body && typeof body === "object" && !Array.isArray(body)) {
       const detail = body.detail;
       if (typeof detail === "string") said = detail;
-      else if (Array.isArray(detail) && detail[0] && typeof detail[0].msg === "string") said = detail[0].msg;
+      else if (Array.isArray(detail) && detail[0] && typeof detail[0].msg === "string") said = invalid(detail[0]);
       else if (typeof body.message === "string") said = body.message;
       else if (typeof body.error === "string") said = body.error;
     }
@@ -1809,6 +1829,19 @@ function serverMessage(text, type) {
   }
   said = said.trim();
   return said.length <= SERVER_MESSAGE_LIMIT ? said : "";
+}
+
+/**
+ * One of FastAPI's validation errors, with what it is about: "email: Field
+ * required", since "Field required" alone says little. `loc` is where the
+ * value was, `["body", "lines", 0, "price"]`: the first says which part of
+ * the request, which a person can't use.
+ */
+function invalid({ loc, msg }) {
+  const [part, ...rest] = Array.isArray(loc) ? loc : [];
+  const name = ["path", "query", "header", "cookie", "body"].includes(part) ? rest : [];
+  // A number alone is a place in the text of a body that isn't JSON.
+  return name.some((one) => typeof one === "string") ? `${name.join(".")}: ${msg}` : msg;
 }
 
 /**

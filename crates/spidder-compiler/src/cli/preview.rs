@@ -99,7 +99,8 @@ fn handle(mut stream: TcpStream, options: &Options) -> std::io::Result<()> {
         return send(&mut stream, "403 Forbidden", "text/plain; charset=utf-8", message.as_bytes(), false, head);
     }
     if method != "GET" && !head {
-        return send(&mut stream, "405 Method Not Allowed", "text/plain; charset=utf-8", b"", false, false);
+        let message = format!("spidder preview {NO_BACKEND}\n");
+        return send(&mut stream, "405 Method Not Allowed", "text/plain; charset=utf-8", message.as_bytes(), false, false);
     }
 
     // The app lives at its folder: `/docs/` for `--base /docs/`.
@@ -128,7 +129,9 @@ fn handle(mut stream: TcpStream, options: &Options) -> std::io::Result<()> {
         // file the page asked for is missing.
         None if wants_page(&headers, &inside) => (options.dir.join("index.html"), "text/html; charset=utf-8", "200 OK"),
         None => {
-            let message = format!("not found: {inside} is not in {}\n", options.dir.display());
+            let code = header(&headers, "sec-fetch-dest") == Some("empty");
+            let why = if code { format!(". spidder preview {NO_BACKEND}") } else { String::new() };
+            let message = format!("not found: {inside} is not in {}{why}\n", options.dir.display());
             return send(&mut stream, "404 Not Found", "text/plain; charset=utf-8", message.as_bytes(), false, head);
         }
     };
@@ -148,6 +151,9 @@ fn handle(mut stream: TcpStream, options: &Options) -> std::io::Result<()> {
     };
     send(&mut stream, status, kind, &packed, true, head)
 }
+
+/// What a page that asks its backend for something is told.
+const NO_BACKEND: &str = "serves the built files only, with no backend";
 
 /// Whether the request is for a page, which an app with pages shows at any
 /// path: what a browser asks for when it opens an address, not a file its
