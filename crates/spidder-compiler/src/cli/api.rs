@@ -157,6 +157,9 @@ fn app_target(input: &str) -> Option<(&str, &str)> {
 /// Writes the app's description to what was its standard output. The
 /// backend's own prints go to the terminal instead.
 ///
+/// It ends at once, whatever threads the backend started, so what those
+/// prints left to write is written first.
+///
 /// It imports what it needs itself before the folder it runs in can be
 /// imported from, so a `json.py` there isn't used for Python's own.
 const ASK: &str = r#"
@@ -174,6 +177,7 @@ if not callable(getattr(app, "openapi", None)):
     sys.exit(f"{module}:{name} isn't a FastAPI app. Its type is {type(app).__name__}")
 json.dump(app.openapi(), answer)
 answer.flush()
+print(end="", flush=True)
 os._exit(0)
 "#;
 
