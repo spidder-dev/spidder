@@ -15,8 +15,10 @@ is compiled for the browser: a component can't import it. It needs pandas
 only if you give it a DataFrame, and FastAPI only for `table_route`.
 """
 
+import calendar
 import csv
 import difflib
+import heapq
 import io
 import json
 import math
@@ -26,8 +28,9 @@ from array import array
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Callable, Iterable, Mapping, Sequence, Union
+from urllib.parse import parse_qsl
 
-__all__ = ["TableError", "table_csv", "table_keys", "table_page", "table_route"]
+__all__ = ["TableError", "table_chart", "table_csv", "table_keys", "table_page", "table_route"]
 
 # The largest whole number JavaScript keeps exactly.
 _EXACT = 2**53 - 1
@@ -36,6 +39,10 @@ _LONGEST_FILTERS = 4000
 # How many sorted, searched or filtered orders a table remembers. Each takes
 # eight bytes a row: 64 MB in all for a million rows.
 _KEPT = 8
+# How many charts it remembers. Those are small.
+_CHARTS_KEPT = 64
+# The bars a chart gets, if it doesn't say how many.
+_BARS = 50
 
 
 class TableError(ValueError):
@@ -127,6 +134,35 @@ def table_keys(data: Any, params: Mapping[str, str], *, columns: Union[Sequence[
     return _Table(data() if callable(data) else data, columns).keys(params, max_rows)
 
 
+def table_chart(data: Any, params: Mapping[str, str], *, columns: Union[Sequence[str], str], max_size: int = 500) -> dict:
+    """The bars of a chart: the rows of `data` put together by one column,
+    with another added up. `params` is what the address asks:
+
+    - `x`, the column whose values are the bars, such as `status`;
+    - `y`, the column of numbers to add up for each. Without it, the rows are
+      counted;
+    - `by`, for an `x` of dates: `day`, `week` (from Monday), `month` or
+      `year`. It is `month` if not said;
+    - `size`, how many bars: 50 if not said, and never more than `max_size`;
+    - `search`, `filters` and `hide`, as `table_page` takes them, for the rows
+      that match only. Or `view`: what a table's link says, such as
+      `search=kite&status=Open,Late&total=500..`, with its words for `x`
+      itself left out, so that picking one bar leaves the others in sight.
+
+    The answer has the `rows`, one for each bar, such as
+    `{"x": "Open", "y": 1200.5}`, or `{"x": "2026-05-01", "to": "2026-05-31",
+    "y": 1200.5}` for dates. `x` is `null` for the rows without a value, but
+    those without a date are in no bar. `total` is how many bars there are in
+    all.
+
+    The bars keep their places, whatever is searched or filtered: the largest
+    first, or in order for dates, numbers and ordered categories. One with no
+    rows left is zero, and so is a month without any. When there are more than
+    `size`, they are the latest ones of dates, and else the largest of what
+    matches."""
+    return _Table(data() if callable(data) else data, columns).chart(params, max_size)
+
+
 def table_route(
     app: Any,
     path: str,
@@ -152,6 +188,9 @@ def table_route(
     `?format=keys&pick=order` answers with the `order` of every matching row,
     as `table_keys` does, for a `DataTable` where people pick rows: the first
     `pick_all` at most, or `pick_all=0` for picking by hand only.
+
+    `?format=chart&x=status&y=total` adds up the `total` of each `status`, as
+    `table_chart` does, for a `DataChart`: up to `max_size` bars.
 
     **Anyone who can open the address gets the data.** `options` go to
     `app.get`, so a login check goes there:
@@ -188,13 +227,15 @@ def table_route(
                 )
             if wanted == "keys" and pick_all > 0:
                 return {"keys": table.keys(params, pick_all)}
+            if wanted == "chart":
+                return table.chart(params, max_size)
             if wanted != "json":
                 raise TableError(
                     "There is no download here."
                     if wanted == "csv"
                     else "Rows are picked by hand here."
                     if wanted == "keys"
-                    else f'`format` is "csv" or "keys", not {_quoted(wanted)}.'
+                    else f'`format` is "csv", "keys" or "chart", not {_quoted(wanted)}.'
                 )
             page = table.page(params, size, max_size)
         except TableError as error:
@@ -228,6 +269,11 @@ def table_route(
 # ---- What the address asks ----
 
 
+def _listing(values: Any) -> Any:
+    """An array as a list: Python goes through that much quicker."""
+    return values.tolist() if hasattr(values, "tolist") else values
+
+
 def _whole(params: Mapping[str, str], name: str, otherwise: int) -> int:
     text = params.get(name)
     if text is None or text == "":
@@ -259,6 +305,35 @@ def _filters(text: str) -> dict:
     if not isinstance(found, dict):
         raise TableError('`filters` is JSON by column, such as {"status": ["Open"]}.')
     return found
+
+
+def _from_link(text: str, kind: str) -> Any:
+    """A column's filter as a table's link has it, `Open,Late` or `500..`, as
+    `filters` has it: `["Open", "Late"]` or `{"min": 500}`. What makes no
+    sense for the column is left out, since anyone can change a link."""
+
+    def read(word: str) -> Any:
+        if kind == "bool":
+            return {"yes": True, "no": False}.get(word)
+        if kind == "number":
+            try:
+                value = float(word)
+            except ValueError:
+                return None
+            return value if abs(value) < 1e300 else None
+        if kind == "text":
+            return word.replace("%2C", ",")
+        try:
+            datetime.fromisoformat(word[:-1] if word.endswith("Z") else word)
+        except ValueError:
+            return None
+        return word
+
+    if ".." in text and kind in ("number", "date", "datetime"):
+        ends = zip(("min", "max"), map(read, text.split("..")))
+        return {name: value for name, value in ends if value is not None}
+    words = [(word, read(word)) for word in text.split(",")] if text else []
+    return [None if word == "none" else value for word, value in words if word == "none" or value is not None]
 
 
 # ---- The values ----
@@ -386,6 +461,42 @@ def _cell(value: Any, kind: str) -> Any:
     if kind == "numbers":
         return json.dumps(_sent(value, kind))
     return value
+
+
+def _added_up(values: Iterable[Any], at: Iterable[int], count: int) -> list:
+    """The sum of each of `count` groups, where `at` has each value's own."""
+    groups: dict = {}
+    for value, group in zip(values, at):
+        if not _missing(value):
+            groups.setdefault(group, []).append(value)
+    return [(_sum(groups[group], "number") or 0) if group in groups else 0 for group in range(count)]
+
+
+# ---- A chart's dates ----
+
+# Days, weeks, months and years are counted from the year 1, whose first day
+# was a Monday.
+
+
+def _step(day: date, by: str) -> int:
+    """Which one `day` is in."""
+    if by == "year":
+        return day.year
+    if by == "month":
+        return day.year * 12 + day.month - 1
+    return day.toordinal() if by == "day" else (day.toordinal() - 1) // 7
+
+
+def _step_ends(step: int, by: str) -> tuple:
+    """Its first day and its last."""
+    if by == "year":
+        return date(step, 1, 1), date(step, 12, 31)
+    if by == "month":
+        year, month = step // 12, step % 12 + 1
+        return date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
+    if by == "day":
+        return date.fromordinal(step), date.fromordinal(step)
+    return date.fromordinal(step * 7 + 1), date.fromordinal(min(step * 7 + 7, date.max.toordinal()))
 
 
 # ---- What a filter asks of one column ----
@@ -576,6 +687,27 @@ class _Values:
         values = (self.values[row] for row in rows)
         return _sum((value for value in values if not _missing(value)), self.kind)
 
+    def sums(self, rows: Any, at: Any, count: int) -> list:
+        """The sum of each of `count` groups, where `at` has each row's own."""
+        return _added_up((self.values[row] for row in rows), _listing(at), count)
+
+    def groups(self) -> tuple:
+        """Each row's group, and each group's value as it is sent."""
+        found: dict = {}
+        return [found.setdefault(value, len(found)) for value in self.send(range(len(self.values)))], list(found)
+
+    def steps(self, by: str) -> list:
+        """Each row's day, week, month or year; None without a date."""
+        # In the column's one zone, as its filter has it.
+        return [
+            None if _missing(value) else _step(value if self.zone is None else value.astimezone(self.zone), by)
+            for value in self.values
+        ]
+
+    def place(self, value: Any) -> Any:
+        """What puts a group's `value` in order; None if its size does."""
+        return value if self.kind == "number" else not value if self.kind == "bool" else None
+
 
 class _Series:
     """A DataFrame's column of numbers, dates, bools or pandas' own strings,
@@ -587,6 +719,7 @@ class _Series:
         self.series = series.reset_index(drop=True)
         self.kind = kind
         self.zone = getattr(series.dt, "tz", None) if kind == "datetime" else None
+        self.scaled: Any = None
 
     def order(self, rows: Any, ascending: bool) -> Any:
         keys = self.series.iloc[rows]
@@ -654,6 +787,52 @@ class _Series:
         there = self._there().to_numpy(dtype=bool)[rows]
         return _sum(self.series.iloc[rows[there]].tolist(), self.kind)
 
+    def _whole(self) -> tuple:
+        """The numbers as whole ones, and what they were multiplied by: 20.15
+        is 2015, and 100. Whole ones add up exactly, and quickly. Or () for
+        numbers of more than six decimals, or too large for that."""
+        import numpy
+
+        if self.kind == "number":
+            numbers = numpy.where(self._there().to_numpy(dtype=bool), self.series.to_numpy(dtype="float64", na_value=math.nan), 0)
+            for scale in (1, 100, 10_000, 1_000_000):
+                whole = numpy.rint(numbers * scale)
+                if numpy.abs(whole).sum() < _EXACT // 2 and (whole / scale == numbers).all():
+                    return whole, scale
+        return ()
+
+    def sums(self, rows: Any, at: Any, count: int) -> list:
+        import numpy
+
+        if self.scaled is None:
+            self.scaled = self._whole()
+        if not self.scaled:
+            return _added_up(self.series.iloc[rows].tolist(), at.tolist(), count)
+        whole, scale = self.scaled
+        found = numpy.bincount(at, weights=whole[rows], minlength=count)
+        return (found.astype("int64") if scale == 1 else found / scale).tolist()
+
+    def groups(self) -> tuple:
+        import numpy
+        import pandas
+
+        at, values = pandas.factorize(self.series.where(self._there()))
+        names = [_sent(value, self.kind) for value in values.tolist()]
+        # The rows without a value are a group too, the last.
+        return (numpy.where(at < 0, len(names), at), [*names, None]) if (at < 0).any() else (at, names)
+
+    def steps(self, by: str) -> Any:
+        """Each row's day, week, month or year, and -1 without a date."""
+        import numpy
+
+        days = (self.series if self.zone is None else self.series.dt.tz_localize(None)).to_numpy()
+        # Counted from 1970, whose first day is the 719,163rd.
+        unit, before = {"year": ("Y", 1970), "month": ("M", 1970 * 12)}.get(by, ("D", 719_163))
+        steps = days.astype(f"datetime64[{unit}]").astype("int64") + before
+        return numpy.where(numpy.isnat(days), -1, (steps - 1) // 7 if by == "week" else steps)
+
+    place = _Values.place
+
 
 def _column(name: str, series: Any) -> Any:
     """A DataFrame's column, as pandas keeps it where that is one type."""
@@ -699,11 +878,15 @@ class _Ranked(_Values):
     def __init__(self, name: str, series: Any) -> None:
         super().__init__(name, series.tolist())
         self.codes = series.cat.codes.tolist()
+        self.ranks = {str(value): i for i, value in enumerate(series.cat.categories)}
 
     def order(self, rows: Any, ascending: bool) -> list:
         rows = [int(row) for row in rows]
         there = [row for row in rows if self.codes[row] >= 0]
         return sorted(there, key=self.codes.__getitem__, reverse=not ascending) + [row for row in rows if self.codes[row] < 0]
+
+    def place(self, value: Any) -> Any:
+        return self.ranks.get(str(value))
 
 
 # ---- The table ----
@@ -757,6 +940,8 @@ class _Table:
     def __init__(self, data: Any, columns: Any, totals: Sequence[str] = ()) -> None:
         self.kept: dict = {}
         self.sums: dict = {}
+        self.grouped: dict = {}
+        self.charts: dict = {}
         self.apart: set = set()
         self.lock = threading.Lock()
         self.framed = type(data).__module__.partition(".")[0] == "pandas" and hasattr(data, "columns")
@@ -845,7 +1030,7 @@ class _Table:
         asked = self._asks(params, "filters")
         return self._remember(self.sums, asked, lambda: {name: self.columns[name].sum(rows) for name in self.added})
 
-    def _remember(self, kept: dict, asked: tuple, find: Callable[[], Any]) -> Any:
+    def _remember(self, kept: dict, asked: tuple, find: Callable[[], Any], most: int = _KEPT) -> Any:
         """What `find` gives, from the last few times if it was asked then."""
         # A table that is read once answers many requests, in many threads,
         # and page 2 needs the order that page 1 did.
@@ -857,7 +1042,7 @@ class _Table:
         found = find()
         with self.lock:
             kept[asked] = found
-            while len(kept) > _KEPT:
+            while len(kept) > most:
                 # The one asked for longest ago.
                 del kept[next(iter(kept))]
         return found
@@ -949,3 +1134,116 @@ class _Table:
         writer.writerows(zip(*(column.cells(rows) for column in columns.values())))
         # Without the mark at the start, Excel reads "Zoë" as "ZoÃ«".
         return file.getvalue().encode("utf-8-sig", errors="replace")
+
+    def chart(self, params: Mapping[str, str], max_size: int) -> dict:
+        x, y, by = params.get("x") or "", params.get("y") or "", params.get("by") or ""
+        if not x:
+            raise TableError("`x` is missing: it names the column whose values are the bars.")
+        column, added = self._asked(x), self._asked(y) if y else None
+        if column.kind == "numbers":
+            raise TableError(f"{_quoted(x)} holds lists of numbers, so it can't be a chart's bars.")
+        if added is not None and added.odd():
+            raise TableError(f"{_quoted(y)} isn't a column of numbers, so it can't be added up.")
+        if by not in ("", "day", "week", "month", "year"):
+            raise TableError(f'`by` is "day", "week", "month" or "year", not {_quoted(by)}.')
+        dated = column.kind in ("date", "datetime")
+        # A column with no values yet is text, whatever it will hold.
+        if by and not dated and (column.kind != "text" or column.odd()):
+            raise TableError(f"{_quoted(x)} isn't a column of dates, so `by` doesn't go with it.")
+        by = (by or "month") if dated else ""
+        size = min(_whole(params, "size", _BARS), max_size)
+        if params.get("view"):
+            params = {**params, **self._viewed(params["view"], x)}
+        asked = (*self._asks(params, "filters"), x, y, by, size)
+        rows, total = self._remember(self.charts, asked, lambda: self._bars(params, x, y, by, size), _CHARTS_KEPT)
+        types = [(name, self.columns[name].kind) for name in (x, y) if name]
+        return {
+            "rows": rows,
+            "total": total,
+            **({"by": by} if by else {}),
+            "columns": [{"key": name, "label": _label(name), "type": "text" if kind == "whole" else kind} for name, kind in types],
+        }
+
+    def _viewed(self, text: str, x: str) -> dict:
+        """What a table's link says, as the address of a page asks it, but for
+        the filter on `x`. The link has other words too: a page keeps its own
+        there."""
+        if len(text) > _LONGEST_FILTERS:
+            raise TableError(f"The view is too long: {_LONGEST_FILTERS:,} characters at most.")
+        words = dict(parse_qsl(text))
+        filters = {}
+        for name, column in self.columns.items():
+            word = words.get(f"filter.{name}" if name in ("sort", "dir", "search", "page", "hide") else name)
+            if word is None or name == x or column.kind == "numbers":
+                continue
+            asked = _from_link(word, "text" if column.kind == "whole" else column.kind)
+            if column.kind == "text" and None in asked:
+                # The link has the same word for a missing value and for the text "none".
+                asked.append("none")
+            if asked:
+                filters[name] = asked
+        return {
+            "search": words.get("search", ""),
+            "hide": words.get("hide", ""),
+            "filters": json.dumps(filters, ensure_ascii=False) if filters else "",
+        }
+
+    def _groups(self, x: str, by: str) -> tuple:
+        """Which bar each row is in, or -1, and what each bar is: its value, or
+        its place among all days, weeks, months or years."""
+        column = self.columns[x]
+        if not by:
+            at, names = column.groups()
+        else:
+            steps = column.steps(by)
+            there = [step for step in {*_listing(steps)} if step is not None and step >= 0]
+            names = range(min(there), max(there) + 1) if there else range(0)
+            if self.framed and hasattr(steps, "tolist"):
+                return steps - names.start * (steps >= 0), names
+            at = [-1 if step is None else step - names.start for step in steps]
+        if self.framed:
+            import numpy
+
+            at = numpy.asarray(at, dtype="int64")
+        return at, names
+
+    def _amounts(self, rows: Any, at: Any, count: int, y: str) -> tuple:
+        """How many of `rows` each bar has, and what they add up to."""
+        if self.framed:
+            import numpy
+
+            here = at[rows]
+            rows, here = rows[here >= 0], here[here >= 0]
+            many = numpy.bincount(here, minlength=count).tolist()
+        else:
+            rows = [row for row in rows if at[row] >= 0]
+            here, many = [at[row] for row in rows], [0] * count
+            for bar in here:
+                many[bar] += 1
+        return many, self.columns[y].sums(rows, here, count) if y else many
+
+    def _bars(self, params: Mapping[str, str], x: str, y: str, by: str, size: int) -> tuple:
+        """A chart's rows, and how many bars there are in all."""
+        at, names = self._remember(self.grouped, (x, by), lambda: self._groups(x, by))
+        count = len(names)
+        # Not kept: what is asked decides the bars, and those are.
+        rows = self._find({name: params.get(name) or "" for name in ("search", "filters", "hide")})
+        many, amounts = self._amounts(rows, at, count, y)
+        if by:
+            shown = range(max(0, count - size), count)
+            ends = {bar: _step_ends(names[bar], by) for bar in shown}
+            return [{"x": ends[bar][0].isoformat(), "to": ends[bar][1].isoformat(), "y": amounts[bar]} for bar in shown], count
+        shown = range(count)
+        if count > size:
+            shown = [bar for bar in shown if many[bar]]
+            count = len(shown)
+            shown = heapq.nlargest(size, shown, key=amounts.__getitem__)
+            sizes = amounts
+        else:
+            # By their size in the whole table, so that they keep their places.
+            all_of_it = len(rows) == self.count
+            whole = lambda: amounts if all_of_it else self._amounts(self._all([]), at, count, y)[1]  # noqa: E731
+            sizes = self._remember(self.charts, (x, y), whole, _CHARTS_KEPT)
+        places = {bar: self.columns[x].place(names[bar]) for bar in shown}
+        shown = sorted(shown, key=lambda bar: (names[bar] is None, -sizes[bar] if places[bar] is None else places[bar]))
+        return [{"x": names[bar], "y": amounts[bar]} for bar in shown], count
