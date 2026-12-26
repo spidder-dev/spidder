@@ -354,6 +354,68 @@
     "title": "Page[Node]",
     "type": "object"
    },
+   "Settings-Input": {
+    "description": "Read and sent by one route, with a default that is always sent back.",
+    "properties": {
+     "logo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Logo"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "theme": {
+      "default": "light",
+      "title": "Theme",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "Settings",
+    "type": "object"
+   },
+   "Settings-Output": {
+    "description": "Read and sent by one route, with a default that is always sent back.",
+    "properties": {
+     "logo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Logo"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "theme": {
+      "default": "light",
+      "title": "Theme",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "theme",
+     "logo"
+    ],
+    "title": "Settings",
+    "type": "object"
+   },
    "Size": {
     "enum": [
      "s",
@@ -1068,6 +1130,44 @@
      }
     },
     "summary": "Report"
+   }
+  },
+  "/api/settings": {
+   "put": {
+    "operationId": "save_settings_api_settings_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Settings-Input"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Settings-Output"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Save Settings"
    }
   },
   "/api/token": {

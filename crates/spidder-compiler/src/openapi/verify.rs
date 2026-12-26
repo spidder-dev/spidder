@@ -214,9 +214,9 @@ fn address(function: &ast::StmtFunctionDef, classes: &BTreeSet<&str>) -> Check {
         let fits = match part {
             Expr::StringLiteral(_) => true,
             Expr::Call(call) if call.arguments.keywords.is_empty() => match (name(&call.func), &*call.arguments.args) {
-                (Some("_part"), [value]) => {
+                (Some("_part"), [value, said]) => {
                     path.insert(0, 'x');
-                    name(value).is_some_and(|name| takes.contains(name))
+                    name(value).is_some_and(|name| takes.contains(name) && string(said) == Some(name))
                 }
                 // The end of the address: nothing may come after it.
                 (Some("_query"), [Expr::List(options)]) => path.is_empty() && options.elts.iter().all(|option| match option {
@@ -252,7 +252,7 @@ mod tests {
             "class A(TypedDict):\n    pass\n",
             "A = TypedDict(\"A\", {\"a-b\": NotRequired[\"A | None\"], \"c\": str})\n",
             "def a_url() -> str:\n    \"\"\"x\"\"\"\n    return \"/a\"\n",
-            "def a_url(b: int | str, c: list[str] | None = None) -> str:\n    \"\"\"x\"\"\"\n    return \"/a/\" + _part(b) + \"/d\" + _query([(\"c\", c)])\n",
+            "def a_url(b: int, c: list[str] | None = None) -> str:\n    \"\"\"x\"\"\"\n    return \"/a/\" + _part(b, \"b\") + \"/d\" + _query([(\"c\", c)])\n",
         ] {
             assert_eq!(check(good), Ok(()), "{good}");
         }
@@ -304,11 +304,11 @@ mod tests {
             "def a_url(b: str = \"secret\") -> str:\n    \"\"\"x\"\"\"\n    return \"/a\"\n",
             "def a_url(*b: str) -> str:\n    \"\"\"x\"\"\"\n    return \"/a\"\n",
             "def a_url(**b: str) -> str:\n    \"\"\"x\"\"\"\n    return \"/a\"\n",
-            "def a_url(_part: str) -> str:\n    \"\"\"x\"\"\"\n    return \"/a/\" + _part(_part)\n",
+            "def a_url(_part: str) -> str:\n    \"\"\"x\"\"\"\n    return \"/a/\" + _part(_part, \"_part\")\n",
             "def a_url() -> str:\n    print(1)\n    return \"/a\"\n",
             "def a_url() -> str:\n    \"\"\"x\"\"\"\n    print(1)\n    return \"/a\"\n",
             "def a_url() -> str:\n    \"\"\"x\"\"\"\n    return \"/a\"\n\n\ndef a_url() -> str:\n    \"\"\"x\"\"\"\n    return \"/b\"\n",
-            "def _part(value: Any) -> str:\n    return value\n",
+            "def _part(value: Any, name: str) -> str:\n    return value\n",
             // A character that can't be seen, or that turns the line around.
             "class A(TypedDict):\n    a: int  # \u{202e}\n",
             "class A(TypedDict):\n    a: int  # \r\n",
@@ -318,8 +318,9 @@ mod tests {
             assert!(check(bad).is_err(), "passed: {bad}");
         }
         for line in [
-            "b", "_part(b)", "\"/a/\" + b", "\"/a/\" + quote(b)", "\"/a/\" + _part(c)", "\"/a/\" + _part(b.x)", "f\"/a/{b}\"",
-            "\"/a/\" - _part(b)", "\"/a\" + _query([(b, b)])", "\"/a\" + _query(b)", "\"/a\" + _query([(\"b\", quote(b))])",
+            "b", "_part(b, \"b\")", "\"/a/\" + b", "\"/a/\" + quote(b)", "\"/a/\" + _part(c, \"c\")",
+            "\"/a/\" + _part(b)", "\"/a/\" + _part(b, b)", "\"/a/\" + _part(b, \"c\")", "\"/a/\" + _part(b.x, \"b\")", "f\"/a/{b}\"",
+            "\"/a/\" - _part(b, \"b\")", "\"/a\" + _query([(b, b)])", "\"/a\" + _query(b)", "\"/a\" + _query([(\"b\", quote(b))])",
             "\"/a\" + _query([(\"b\", b)]) + \"/c\"", "\"//evil.example\"", "\"/\" + \"/evil.example\"", "\"https://evil.example\"",
             "\"\"", "\"a\"", "\"/\\\\evil.example\"", "\"/a/../b\"", "\"/a/.\" + \"./b\"", "\"/a?b=1\"", "\"/a#b\"", "\"/a%2e\"",
         ] {

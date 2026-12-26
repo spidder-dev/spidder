@@ -63,7 +63,7 @@ def ask(address, method="GET", body=None, headers=()):
 def test_an_address(name, given, address):
     function = getattr(api, name)
     if address is None:
-        with pytest.raises(ValueError, match="can't be part of an address"):
+        with pytest.raises(ValueError, match=r"^\w+ can't be '\.{0,2}' in an address$"):
             function(**given)
     else:
         assert function(**given) == address
@@ -78,6 +78,19 @@ def test_a_value_in_the_path_reaches_the_route_as_it_was(name):
         assert status == 404
     else:
         assert (status, answer) == (200, {"values": {"order_id": "7", "name": name}})
+
+
+def test_a_number_that_is_text_is_the_backends_to_refuse():
+    status, answer = ask(api.get_products_by_id_url("abc"))
+    assert (status, answer["detail"][0]["loc"]) == (422, ["path", "id"])
+
+
+def test_a_default_is_required_only_in_what_the_backend_sends():
+    # FastAPI describes the model twice, each with its own `required`.
+    sent, received = (typing.get_type_hints(one, include_extras=True) for one in (api.SettingsInput, api.SettingsOutput))
+    assert received == {"name": str, "theme": str, "logo": typing.Optional[str]}
+    assert sent == {"name": str, "theme": typing.NotRequired[str], "logo": typing.NotRequired[typing.Optional[str]]}
+    assert ask(api.save_settings_url(), "PUT", {"name": "a"}) == (200, {"name": "a", "theme": "light", "logo": None})
 
 
 def test_a_path_value_with_slashes():

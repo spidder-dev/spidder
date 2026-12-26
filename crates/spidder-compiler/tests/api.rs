@@ -100,10 +100,10 @@ fn a_backend_at_a_path() {
     let args = ["openapi.json", "--out", "web/pages/api.py"];
     settings("", "/here");
     assert_eq!(stdout(&api(&dir, &args)), "Wrote web/pages/api.py: 1 address and 1 type, at /here.\n");
-    assert_eq!(address(), "    return \"/here/api/products/\" + _part(id)");
+    assert_eq!(address(), "    return \"/here/api/products/\" + _part(id, \"id\")");
     settings("web", "/shop/");
     assert!(api(&dir, &args).status.success());
-    assert_eq!(address(), "    return \"/shop/api/products/\" + _part(id)");
+    assert_eq!(address(), "    return \"/shop/api/products/\" + _part(id, \"id\")");
     assert!(api(&dir, &[&args[..], &["--check"]].concat()).status.success());
 
     for bad in ["https://evil.example", "//evil.example", "/a/../b", ""] {
@@ -111,7 +111,7 @@ fn a_backend_at_a_path() {
         let said = error(&api(&dir, &args));
         assert!(said.contains("pyproject.toml: api-path must be a path on the app's own server"), "{said}");
     }
-    assert_eq!(address(), "    return \"/shop/api/products/\" + _part(id)");
+    assert_eq!(address(), "    return \"/shop/api/products/\" + _part(id, \"id\")");
 }
 
 #[test]

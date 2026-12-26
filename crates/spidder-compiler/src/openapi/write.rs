@@ -13,10 +13,10 @@ const WIDTH: usize = 88;
 
 /// A value in a path. `quote` alone would let `..` through, which a browser
 /// takes as "the folder above": `/api/orders/../cancel` is `/api/cancel`.
-pub(super) const PART: &str = r#"def _part(value: Any) -> str:
+pub(super) const PART: &str = r#"def _part(value: Any, name: str) -> str:
     text = str(value)
     if text in ("", ".", ".."):
-        raise ValueError(f"{text!r} can't be part of an address")
+        raise ValueError(f"{name} can't be {text!r} in an address")
     return quote(text, safe="")
 "#;
 
@@ -108,7 +108,7 @@ fn address(address: &Address) -> String {
             Piece::Text(text) => quoted(text),
             Piece::Value(wire) => {
                 let value = address.values.iter().find(|value| value.wire == *wire).expect("a value for each piece");
-                format!("_part({})", value.name)
+                format!("_part({}, {})", value.name, quoted(&value.name))
             }
         })
         .collect();

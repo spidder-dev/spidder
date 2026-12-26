@@ -372,7 +372,7 @@ mod tests {
             all
         };
         let two = paths(&["/", "/api/{id}"], json!([]));
-        assert_eq!(returns(&generate(&two, "/shop").unwrap()), ["shop/\"", "shop/api/\" + _part(id)"]);
+        assert_eq!(returns(&generate(&two, "/shop").unwrap()), ["shop/\"", "shop/api/\" + _part(id, \"id\")"]);
         // One that starts with it is only one of two: both get it.
         let one = paths(&["/shop/a", "/b"], json!([]));
         assert_eq!(returns(&generate(&one, "/shop").unwrap()), ["shop/b\"", "shop/shop/a\""]);
