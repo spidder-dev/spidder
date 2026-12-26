@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, PickedOrders, Customers
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, PickedOrders, Customers
 
 
 def money(cents):
@@ -467,6 +467,30 @@ def test_a_data_table_keeps_its_view_in_the_link():
     click(screen.find(role="button", name="Filters (2)"))
     click(screen.find(role="button", name="Clear filters"))
     assert asked.requests[-1].url == "/api/orders?size=2&sort=status&dir=asc&page=1"
+
+
+def test_a_data_table_hides_columns():
+    columns = [{"key": "order", "label": "Order", "type": "text"}, {"key": "email", "label": "Email", "type": "text"}]
+    asked = mock_fetch("/api/orders", json={"rows": [{"order": "S-1", "email": "ada@x.example"}], "total": 1, "page": 1, "size": 2, "columns": columns})
+    screen = render(HiddenOrders(), url="/orders?search=ada")
+    # A search goes by the columns that show.
+    assert asked.requests[-1].url == "/api/orders?size=2&search=ada&hide=email&page=1"
+    assert not screen.has(text="ada@x.example")
+    click(screen.find(role="button", name="Columns (1 of 2)"))
+    shown = screen.find(role="group", name="Columns that show")
+    # The last one can't be hidden, until another shows.
+    assert shown.find(role="button", name="Order").disabled
+    click(shown.find(role="button", name="Email"))
+    assert asked.requests[-1].url == "/api/orders?size=2&search=ada&page=1"
+    assert screen.has(text="ada@x.example") and screen.has(role="button", name="Columns")
+    click(shown.find(role="button", name="Order"))
+    assert [head.text for head in screen.find_all(css="thead th")] == ["Email"]
+    # Without a search, nothing is asked for.
+    fill(screen.find(role="searchbox"), "")
+    wait(0.3)
+    before = len(asked.requests)
+    click(shown.find(role="button", name="Order"))
+    assert screen.has(text="S-1") and len(asked.requests) == before
 
 
 def test_a_data_table_sends_the_picked_rows():

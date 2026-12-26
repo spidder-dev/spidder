@@ -349,6 +349,12 @@ def OpenOrders():
 
 
 @component
+def HiddenOrders():
+    # A button that hides columns, and one that starts hidden.
+    return DataTable("/api/orders", page_size=2, link=True, search=True, hide_columns=True, columns=[{"key": "email", "hidden": True}])
+
+
+@component
 def PickedOrders():
     # Rows to tick, a button that sends them, and one that asks first.
     return DataTable("/api/orders", page_size=2, pick="order", actions={"Mark as paid": "/api/orders/paid", "Delete": {"url": "/api/orders/delete", "confirm": "Delete these orders?"}})
