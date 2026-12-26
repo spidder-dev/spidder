@@ -80,6 +80,7 @@ spidder test                   # the tests in tests/, in a browser on this machi
 spidder build                  # dist/: index.html, one bundle, Tailwind CSS
 spidder preview                # http://127.0.0.1:8080: dist/ as visitors get it, compressed
 spidder deploy                 # build, then put it online (GitHub Pages by default)
+spidder api openapi.json       # api.py: the types and addresses of your FastAPI backend
 ```
 
 `spidder new` makes a small project (`app.py`, `components/`, `tests/`,
@@ -753,7 +754,10 @@ Also:
   `.name`, `.value`, `for c in Color`, `len(Color)`, and an equal value
   makes an alias;
 - **`TypedDict`** is a dict whose keys are checked when it compiles:
-  `Movie(title="Up")` is missing `year`;
+  `Movie(title="Up")` is missing `year`, unless that key is
+  `NotRequired[int]` or the class has `total=False`. For a key Python can't
+  write as a name, there is the call form:
+  `Line = TypedDict("Line", {"class": str, "unit-price": float})`;
 - **error classes**: `class NotFound(LookupError): pass`, raised and caught
   as Python's are, `except LookupError` included.
 
@@ -1521,6 +1525,82 @@ a forwarded address, such as a Codespace or a tunnel, it says so and names
 the fix: `spidder dev --allow-host abc-8000.app.github.dev`. What spidder
 protects against, and what stays your app's job, is in
 [SECURITY.md](SECURITY.md).
+
+### Types and addresses, from your FastAPI backend
+
+A FastAPI backend describes itself: its routes, what each takes, and what
+each gives. `spidder api` turns that description into one Python file for
+your pages, so nobody types an address or a field's name from memory. Save
+the description from the running backend, then make the file:
+
+```sh
+curl -o openapi.json http://127.0.0.1:8000/openapi.json
+spidder api openapi.json --out web/api.py
+```
+
+`web/api.py` (`api.py` if you leave out `--out`) has a type for each model,
+and a function for the address of each route, named after the route's own
+function:
+
+```python
+class Product(TypedDict):
+    id: int
+    name: str
+    price: float
+
+
+def list_products_url(search: str | None = None) -> str:
+    """GET. Gives `list[Product]`."""
+    return "/api/products" + _query([("search", search)])
+```
+
+A page imports what it needs, by name:
+
+```python
+from spidder import component, div, fetch, p
+
+from api import Product, list_products_url
+
+
+@component
+def Products():
+    data, loading, error = fetch(list_products_url(search="lamp"))
+    products: list[Product] | None = data
+    return div([p(f"{one['name']}: {one['price']}", key=one["id"]) for one in products or []])
+```
+
+**Keep the line with the type**, `products: list[Product] | None = data`.
+From it, your editor knows the fields: it completes them, and with type
+checking on it marks one that isn't there. When the backend renames a field,
+make the file again, and each place that still uses the old name is marked.
+Without the line, `data` could be anything, and nothing is marked.
+
+Good to know:
+
+- Don't change the file by hand. It is made again from the backend, and
+  `spidder api` replaces only a file that it made. Commit it, and
+  `openapi.json` with it.
+- In CI, `spidder api openapi.json --out web/api.py --check` fails if the
+  file isn't what the description gives: an old one, or one changed by hand.
+  It compares every line and writes nothing.
+- A date, a time, a UUID and a `Decimal` are `str`: that is how JSON carries
+  them. A field that may be `None` is `X | None`, and one that may be missing
+  is `NotRequired[X]`. A whole number above 9,007,199,254,740,991 loses its
+  last digits in every browser: send one as text.
+- Each value in a path is made safe for it, so text a user typed can't
+  change which route is called. An empty value, `.` and `..` can't be a part
+  of a path: they raise a `ValueError`, and nothing is requested.
+- The file has no defaults, headers, keys or descriptions from the backend.
+  The command lists the routes that need a header or a sign-in. Pass those
+  yourself, with `fetch(..., headers=...)`.
+- A model may have the name of one of your components. Give it another as you
+  import it: `from api import SignIn as Credentials`.
+- Two routes with one name (`list` in two routers) get the words of their
+  paths: `list_products_url` and `list_orders_url`. Routes that take or give
+  something other than JSON, such as a file, are left out.
+- The types help you while you write. Your backend still has to check
+  everything it is sent, and who sent it.
+- Python itself can import the file from version 3.11 on.
 
 ### A table's rows, from your server
 

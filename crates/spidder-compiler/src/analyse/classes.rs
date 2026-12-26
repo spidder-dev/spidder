@@ -98,8 +98,9 @@ pub(super) struct ClassInfo {
     pub(super) init: Vec<Param>,
     /// Properties with a `@name.setter`.
     pub(super) setters: Vec<String>,
-    /// A TypedDict's `total`: whether every key must be given.
-    pub(super) total: bool,
+    /// The keys of a TypedDict that must be given: every one, but those of a
+    /// class with `total=False` and those marked `NotRequired`.
+    pub(super) required: Vec<String>,
 }
 
 impl ClassInfo {
@@ -151,6 +152,42 @@ impl ClassInfo {
             && !self.order
             && !self.frozen
             && !self.tuple
+    }
+
+    /// A TypedDict with no keys yet.
+    fn typed_dict(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            form: Form::TypedDict,
+            frozen: false,
+            order: false,
+            tuple: false,
+            base: None,
+            parent_error: None,
+            fields: Vec::new(),
+            methods: Vec::new(),
+            class_attrs: Vec::new(),
+            fresh: Vec::new(),
+            shared: Vec::new(),
+            changed: Vec::new(),
+            inherited_changes: Vec::new(),
+            abstracts: Vec::new(),
+            attrs: Vec::new(),
+            init: Vec::new(),
+            setters: Vec::new(),
+            required: Vec::new(),
+        }
+    }
+
+    /// A key of a TypedDict. One its base has too takes the place of the base's.
+    pub(super) fn add_key(&mut self, key: &str, required: bool) {
+        self.required.retain(|other| other != key);
+        if required {
+            self.required.push(key.to_string());
+        }
+        if !self.fields.iter().any(|field| field == key) {
+            self.fields.push(key.to_string());
+        }
     }
 
     /// What a named tuple has beside its fields: `_replace(**changes)`,
@@ -320,6 +357,68 @@ pub(super) fn parse(class: &ast::StmtClassDef) -> Result<ClassTop<'_>, CompileEr
     Ok(top)
 }
 
+/// `Order = TypedDict("Order", {"id": int, "unit-price": int}, total=False)`:
+/// a TypedDict written as a call, for keys a class can't have, such as
+/// `class` or one with a `-`.
+pub(super) fn functional_typed_dict(name: &str, call: &ast::ExprCall) -> Result<Arc<ClassInfo>, CompileError> {
+    let bad = |problem: String, at: TextSize| CompileError::new(ErrorKind::ClassUse { problem }, at);
+    let shape = || format!("`TypedDict()` takes the class's name and a dict of its keys: `{name} = TypedDict(\"{name}\", {{\"id\": int}})`");
+    let [typename, keys] = call.arguments.args.as_ref() else {
+        return Err(bad(shape(), call.range().start()));
+    };
+    if !matches!(typename, PyExpr::StringLiteral(text) if text.value.to_str() == name) {
+        return Err(bad(format!("`TypedDict()`'s first argument is the name it is given here, `\"{name}\"`"), typename.range().start()));
+    }
+    let PyExpr::Dict(keys) = keys else {
+        return Err(bad(shape(), keys.range().start()));
+    };
+    let mut total = true;
+    for keyword in &call.arguments.keywords {
+        match (keyword.arg.as_ref().map(|arg| arg.as_str()), &keyword.value) {
+            (Some("total"), PyExpr::BooleanLiteral(flag)) => total = flag.value,
+            _ => return Err(bad("`TypedDict()` takes no keyword but `total=False`".into(), keyword.range().start())),
+        }
+    }
+    let mut info = ClassInfo::typed_dict(name);
+    for item in &keys.items {
+        let Some(PyExpr::StringLiteral(key)) = &item.key else {
+            let at = item.key.as_ref().map_or(item.value.range().start(), |key| key.range().start());
+            return Err(bad("`TypedDict()` takes its keys as strs written out: `{\"id\": int}`".into(), at));
+        };
+        let (key, at) = (key.value.to_str(), key.range().start());
+        if key == "__proto__" {
+            return Err(bad("a TypedDict cannot have a key named `__proto__`: JavaScript keeps that name".into(), at));
+        }
+        if info.fields.iter().any(|field| field == key) {
+            return Err(bad(format!("`TypedDict()` names the key {key:?} twice"), at));
+        }
+        info.add_key(key, must_be_given(&item.value).unwrap_or(total));
+    }
+    Ok(Arc::new(info))
+}
+
+/// What a TypedDict's key says of itself: `NotRequired[str]` may be left out,
+/// `Required[str]` may not. `None` leaves it to the class's `total`.
+fn must_be_given(annotation: &PyExpr) -> Option<bool> {
+    let PyExpr::Subscript(subscript) = annotation else { return None };
+    let marker = match subscript.value.as_ref() {
+        PyExpr::Name(name) => name.id.as_str(),
+        PyExpr::Attribute(attribute) => attribute.attr.as_str(),
+        _ => return None,
+    };
+    match marker {
+        "NotRequired" => Some(false),
+        "Required" => Some(true),
+        // `Annotated[NotRequired[str], "a note"]`, `ReadOnly[NotRequired[str]]`.
+        "Annotated" => match subscript.slice.as_ref() {
+            PyExpr::Tuple(parts) => parts.elts.first().and_then(must_be_given),
+            _ => None,
+        },
+        "ReadOnly" => must_be_given(&subscript.slice),
+        _ => None,
+    }
+}
+
 fn reserved(name: &str, at: TextSize) -> Result<(), CompileError> {
     if RESERVED.contains(&name) {
         return fail(format!("cannot have an attribute or method named `{name}`: JavaScript keeps that name"), at);
@@ -472,7 +571,7 @@ impl<'a> Analyser<'a> {
             (Base::NamedTuple, Some(_)) => return fail("that is a NamedTuple is not a `@dataclass` too: leave `@dataclass` out", start),
             (_, Some(_)) => return fail("that is a `@dataclass` cannot also inherit from `Enum`, `TypedDict` or an error", start),
         };
-        if top.total != (form == Form::TypedDict) && !top.total {
+        if !top.total && form != Form::TypedDict {
             return fail("takes `total=False` only as a TypedDict", start);
         }
         let mut info = ClassInfo {
@@ -508,7 +607,7 @@ impl<'a> Analyser<'a> {
                 setters.extend(top.methods.iter().filter(|method| method.setter.is_some()).map(|method| method.func.name.to_string()));
                 setters
             },
-            total: top.total && base_info.as_ref().is_none_or(|base| base.total),
+            required: base_info.as_ref().map(|base| base.required.clone()).unwrap_or_default(),
         };
         let mut values = ClassValues::default();
         let mut params: Vec<Param> = Vec::new();
@@ -530,7 +629,7 @@ impl<'a> Analyser<'a> {
                     if field.value.is_some() {
                         return fail("that is a TypedDict cannot give a key a default", field.at);
                     }
-                    info.fields.push(field.name.clone());
+                    info.add_key(&field.name, must_be_given(field.annotation).unwrap_or(top.total));
                 }
                 return Ok((Arc::new(info), Vec::new(), values));
             }
@@ -781,7 +880,7 @@ impl<'a> Analyser<'a> {
             attrs: Vec::new(),
             init: params.clone(),
             setters: Vec::new(),
-            total: true,
+            required: Vec::new(),
         };
         info.add_tuple_parts();
         Ok((Arc::new(info), params, values))
@@ -1583,8 +1682,7 @@ impl<'a> Analyser<'a> {
         }
         if class.form == Form::TypedDict
             && !spread
-            && class.total
-            && let Some(missing) = class.fields.iter().find(|field| !given.contains(field))
+            && let Some(missing) = class.required.iter().find(|key| !given.contains(key))
         {
             return class_use(format!("`{}(...)` is missing the key `{missing}`", class.name), at);
         }
