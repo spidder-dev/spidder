@@ -58,14 +58,31 @@ impl CompileError {
         let pad = " ".repeat(gutter.len());
         let mut report = format!(
             "error: {kind}\n  --> {filename}:{line}:{column}\n{pad} |\n{gutter} | {text}\n{pad} | {caret}^",
-            kind = self.kind,
+            kind = plain(&self.kind.to_string()),
             caret = " ".repeat(column.saturating_sub(1)),
         );
         if let Some(suggestion) = &self.suggestion {
-            report.push_str(&format!("\n{pad} = help: did you mean `{suggestion}`?"));
+            report.push_str(&format!("\n{pad} = help: did you mean `{}`?", plain(suggestion)));
         }
         report
     }
+}
+
+/// `text` as it is safe to print. A message can hold a name that isn't the
+/// developer's own: a field in the file `spidder api` makes comes from the
+/// backend's description. A character that moves the cursor, renames the
+/// window or turns the line around is written as its number, `\u{1b}`. No
+/// message has a line break of its own.
+pub fn plain(text: &str) -> String {
+    let acts = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+    };
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if acts(c) { out.extend(c.escape_unicode()) } else { out.push(c) }
+    }
+    out
 }
 
 /// The candidate `name` is most likely a misspelling of, if one is close
