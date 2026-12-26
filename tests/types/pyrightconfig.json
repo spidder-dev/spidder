@@ -1,0 +1,7 @@
+{
+  "include": ["."],
+  "extraPaths": ["../../python"],
+  "typeCheckingMode": "standard",
+  "enableTypeIgnoreComments": true,
+  "reportUnnecessaryTypeIgnoreComment": "error"
+}
