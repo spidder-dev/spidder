@@ -244,6 +244,16 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     {
         return proxy(&mut stream, &mut reader, api, &method, &target, &headers);
     }
+    let mut missing = |stream: &mut TcpStream| {
+        // An unread body would end the connection before the answer is read.
+        let length = header(&headers, "content-length").and_then(|value| value.parse().ok()).unwrap_or(0);
+        std::io::copy(&mut std::io::Read::take(&mut reader, length), &mut std::io::sink())?;
+        let detail = crate::check::json_string(&no_backend(path, shared.api.as_deref(), shared.api_path.as_deref()));
+        respond(stream, "404 Not Found", "application/json", &format!("{{\"detail\":{detail}}}"))
+    };
+    if !matches!(method.as_str(), "GET" | "HEAD") {
+        return missing(&mut stream);
+    }
 
     match path {
         "/" | "/index.html" => {
@@ -284,6 +294,10 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             // is one of them: the app is served, and its `Router` shows the
             // page. While the app does not compile, the error is served, so
             // reloading any page shows it.
+            //
+            // But not to code that asked for it, `fetch("/products")`,
+            // which would take the page for its data.
+            None if from_code(&headers) => missing(&mut stream),
             None if !other.rsplit('/').next().unwrap_or("").contains('.') => {
                 let build = shared.build.lock().expect("build lock");
                 if build.outcome.as_ref().map_or(true, |compiled| compiled.router) {
@@ -342,6 +356,33 @@ fn for_backend(target: &str, api_path: Option<&str>) -> Option<String> {
     })
 }
 
+/// Whether code on a page asked, with `fetch()`, and not the browser for a
+/// page, a picture or a script. Every browser says which.
+fn from_code(headers: &[String]) -> bool {
+    header(headers, "sec-fetch-dest") == Some("empty")
+}
+
+/// Why a request for `path` didn't go to a backend, and the setting that
+/// sends it there. A page shows it as its `error`, up to 300 characters.
+fn no_backend(path: &str, api: Option<&str>, api_path: Option<&str>) -> String {
+    let shown: String = path.chars().take(60).collect();
+    let more = if shown.len() < path.len() { "..." } else { "" };
+    let under = path.strip_prefix("/api").is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    let why = match (api, api_path) {
+        (None, None) if under => "it has no backend to ask. Name yours: api = \"http://127.0.0.1:8000\"".to_string(),
+        (None, None) => "it has no backend to ask. Name yours: api = \"http://127.0.0.1:8000\", and api-path = \"/backend\", \
+                         as its addresses don't start with /api"
+            .to_string(),
+        (None, Some(_)) => "api-path has no backend to go with. Name yours: api = \"http://127.0.0.1:8000\"".to_string(),
+        (Some(_), None) => "only /api/... goes to the backend. Add api-path = \"/backend\", and run `spidder api` again".to_string(),
+        (Some(_), Some(at)) => {
+            let at: String = at.chars().take(40).collect();
+            format!("api-path sends only {at}/... to the backend. Run `spidder api` again")
+        }
+    };
+    format!("spidder dev has nothing at {shown}{more}, and {why} (pyproject.toml, [tool.spidder])")
+}
+
 /// Forward one request to the backend at `api` and copy its answer back.
 ///
 /// Plain HTTP only, which is what a backend on the developer's own machine
@@ -379,7 +420,8 @@ fn proxy(
         Ok(upstream) => upstream,
         Err(err) => {
             let message = format!(
-                "spidder dev could not reach the API at {api}: {err}. Is the backend running?"
+                "spidder dev could not reach the API at {api}: {err}. Is the backend running? \
+                 (`api` in pyproject.toml, or --api)"
             );
             return respond(stream, "502 Bad Gateway", "text/plain; charset=utf-8", &message);
         }
