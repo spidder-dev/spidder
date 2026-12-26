@@ -132,7 +132,7 @@ def test_a_download_that_goes_wrong_is_a_422():
     app = FastAPI()
     table_route(app, "/api/sales", ROWS, columns=["order"])
     assert get(app, "/api/sales?format=csv&sort=cost") == (422, {"detail": 'There is no column called "cost".'})
-    assert get(app, "/api/sales?format=xlsx") == (422, {"detail": '`format` is "csv" or "keys", not "xlsx".'})
+    assert get(app, "/api/sales?format=xlsx") == (422, {"detail": '`format` is "csv", "keys" or "chart", not "xlsx".'})
 
 
 def test_mistakes_stop_the_app_as_it_starts():
@@ -389,3 +389,56 @@ def test_a_functions_rows_are_checked_each_time():
     assert get(app, "/api/orders?pick=order")[0] == 200
     rows.append({"order": 2})
     assert get(app, "/api/orders?pick=order")[0] == 422
+
+
+# ---- A chart ----
+
+
+def test_a_chart_of_the_same_rows():
+    app = FastAPI()
+    table_route(app, "/api/orders", ROWS * 2, columns=["customer", "order"], max_size=2)
+    status, answer = get(app, "/api/orders?format=chart&x=customer&y=order")
+    assert (status, answer["rows"], answer["total"]) == (200, [{"x": "Lin", "y": 6}, {"x": "Zoë", "y": 4}], 3)
+    # As a page sends a link's words: names and values coded, then the whole again.
+    view = quote(urlencode({"customer": "Zoë,Ada", "search": "a"}), safe="")
+    assert get(app, f"/api/orders?format=chart&x=order&view={view}")[1]["rows"] == [{"x": 1, "y": 2}]
+    assert get(app, "/api/orders?format=chart&x=cost") == (422, {"detail": 'There is no column called "cost".'})
+    assert get(app, "/api/orders?format=chart&x=customer&y=customer")[0] == 422
+    assert get(app, "/api/orders?format=chart")[0] == 422
+
+
+def test_a_chart_for_whoever_is_signed_in():
+    def mine(request: Request):
+        if "user" not in request.query_params:
+            raise HTTPException(401, "Sign in")
+        return [row for row in ROWS if row["customer"] == request.query_params["user"]]
+
+    app = FastAPI()
+    table_route(app, "/api/mine", mine, columns=["customer", "order"])
+    assert get(app, "/api/mine?format=chart&x=customer&user=Ada")[1]["rows"] == [{"x": "Ada", "y": 1}]
+    assert get(app, "/api/mine?format=chart&x=customer&user=Zo%C3%AB")[1]["rows"] == [{"x": "Zoë", "y": 1}]
+    assert get(app, "/api/mine?format=chart&x=customer&user=nobody")[1]["rows"] == []
+    assert get(app, "/api/mine?format=chart&x=customer") == (401, {"detail": "Sign in"})
+
+
+def test_a_chart_is_remembered(monkeypatch):
+    app = FastAPI()
+    table_route(app, "/api/orders", ROWS, columns=["customer", "order", "cost"])
+    found = count_finds(monkeypatch)
+    first = get(app, "/api/orders?format=chart&x=customer&y=order&view=cost%3D9")
+    assert (get(app, "/api/orders?format=chart&x=customer&y=order&view=cost%3D9"), len(found)) == (first, 1)
+    # A sort or a page of the table changes nothing in a chart.
+    assert (get(app, "/api/orders?format=chart&x=customer&y=order&view=cost%3D9%26sort%3Dorder%26page%3D2"), len(found)) == (first, 1)
+    for i in range(200):
+        assert get(app, f"/api/orders?format=chart&x=customer&y=order&view=cost%3D{i}")[0] == 200
+    assert len(found) == 200
+
+
+def test_charts_asked_for_at_once():
+    rows = [{"shop": f"Shop {i % 7}", "day": f"{i % 5}", "cost": i / 100} for i in range(700)]
+    for data in (rows, pd.DataFrame(rows)):
+        table = _Table(data, "all")
+        asks = [{"x": x, "y": y, "view": view} for x in ("shop", "day") for y in ("cost", "") for view in ("", "shop=Shop 1", "day=2", "search=3")]
+        alone = [_Table(data, "all").chart(ask, 500) for ask in asks]
+        with ThreadPoolExecutor(8) as pool:
+            assert list(pool.map(lambda i: table.chart(asks[i % len(asks)], 500) == alone[i % len(asks)], range(320))) == [True] * 320

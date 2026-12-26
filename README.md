@@ -1658,6 +1658,14 @@ in the browser.
   matching row, for "Pick all": the first 10,000 at most, or
   `table_route(..., pick_all=500)`, or none with `pick_all=0`. A page asked
   for with `pick` says how many in its answer, as `"pick_all": 10000`.
+- `format=chart&x=status&y=total` adds up the `total` of each `status`, for a
+  chart: `{"rows": [{"x": "Open", "y": 1200.5}, ...], "total": 3}`, the largest
+  first. Without `y` it counts the rows. When `x` is a column of dates,
+  `by=month` puts them together by month, or by `day`, `week` or `year`, and a
+  month without rows is a zero, not a gap. `search`, `filters` and `hide`
+  narrow the rows as they do for a page, and so does `view`, what the page's
+  link says: `view=status%3DOpen%2CLate`. The first 50 bars, or `size=10` of
+  them. Only the columns you list can be `x` or `y`.
 - A column can hold a list of numbers in each row, such as a customer's sales
   month by month. It is sent as numbers, with `null` for a missing one, and
   its `type` is `numbers`. It can't be sorted, filtered or added up. Each list
@@ -1673,8 +1681,9 @@ in the browser.
   needs an `ORDER BY`: otherwise a row can be on two pages, or on none.
 
 With another web framework, or in a route of your own, call `table_page`,
-`table_csv` for the download, and `table_keys` for "Pick all". A request they can't answer raises `TableError`,
-whose text says why:
+`table_csv` for the download, `table_keys` for "Pick all" and `table_chart`
+for a chart. A request they can't answer raises `TableError`, whose text says
+why:
 
 ```python
 from fastapi import HTTPException, Request

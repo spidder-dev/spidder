@@ -4,6 +4,16 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## Unreleased
+
+### Added
+
+- **`table_route` adds up the bars of a chart.** `?format=chart&x=status&y=total`
+  answers with the `total` of each `status`, over every row that matches the
+  search and the filters, and dates go together by day, week, month or year.
+  Only the columns you list can be asked for. `table_chart` does that for
+  another web framework.
+
 ## 0.23.7
 
 People can hide the columns of a `DataTable` that they don't need. A search

@@ -14,6 +14,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -21,7 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from spidder.server import TableError, _Table, table_csv, table_keys, table_page  # noqa: E402
+from spidder.server import TableError, _Table, table_chart, table_csv, table_keys, table_page  # noqa: E402
 
 ROWS = [
     {"order": 1, "customer": "Zoë", "status": "Open", "total_sales": 20.5, "paid": True, "day": date(2026, 12, 24), "secret": "a"},
@@ -905,3 +906,261 @@ def test_a_hidden_column_that_is_not_there_is_skipped(made):
         assert ask(made(ROWS), hide=hide, search="ada") == ask(made(ROWS), search="ada")
         assert read(made(ROWS), hide=hide) == read(made(ROWS))
     assert read([], ["order"], hide="actions") == [["Order"]]
+
+
+# ---- A chart's bars ----
+
+
+def bars(data, columns=LISTED, **params):
+    """What a chart is answered with, as FastAPI sends it."""
+    params = {name: json.dumps(value) if name == "filters" else str(value) for name, value in params.items()}
+    return json.loads(json.dumps(table_chart(data, params, columns=columns), allow_nan=False))
+
+
+def pairs(data, columns=LISTED, **params):
+    return [(row["x"], row["y"]) for row in bars(data, columns, **params)["rows"]]
+
+
+def test_a_bar_for_each_value_the_largest_first(made):
+    assert bars(made(ROWS), x="status", y="total_sales") == {
+        "rows": [{"x": "Open", "y": 41}, {"x": "Paid", "y": 5}, {"x": "open", "y": -3}, {"x": None, "y": 0}],
+        "total": 4,
+        "columns": [{"key": "status", "label": "Status", "type": "text"}, {"key": "total_sales", "label": "Total sales", "type": "number"}],
+    }
+
+
+def test_without_a_y_it_counts_the_rows(made):
+    answer = bars(made(ROWS), x="status")
+    assert [(row["x"], row["y"]) for row in answer["rows"]] == [("Open", 2), ("Paid", 1), ("open", 1), (None, 1)]
+    assert [column["key"] for column in answer["columns"]] == ["status"]
+
+
+def test_numbers_and_bools_go_in_order(made):
+    rows = [{"stars": stars, "paid": paid} for stars, paid in [(5, False), (3, False), (5, True), (None, None), (1, False)]]
+    assert pairs(made(rows), ["stars"], x="stars") == [(1, 1), (3, 1), (5, 2), (None, 1)]
+    assert pairs(made(rows), ["paid"], x="paid") == [(True, 1), (False, 3), (None, 1)]
+
+
+def test_an_ordered_category_goes_in_its_order():
+    size = pd.Categorical(["High", "Low", "High", None], categories=["Low", "Medium", "High"], ordered=True)
+    assert pairs(pd.DataFrame({"size": size}), ["size"], x="size") == [("Low", 1), ("High", 2), (None, 1)]
+    plain = pd.Categorical(["High", "Low", "High", None])
+    assert pairs(pd.DataFrame({"size": plain}), ["size"], x="size") == [("High", 2), ("Low", 1), (None, 1)]
+
+
+def test_months_without_rows_are_zero(made):
+    rows = [{"day": day, "cost": 0.1} for day in (date(2025, 11, 30), date(2026, 2, 28), date(2026, 2, 1), None)]
+    answer = bars(made(rows), ["day", "cost"], x="day", y="cost")
+    assert answer["rows"] == [
+        {"x": "2025-11-01", "to": "2025-11-30", "y": 0.1},
+        {"x": "2025-12-01", "to": "2025-12-31", "y": 0},
+        {"x": "2026-01-01", "to": "2026-01-31", "y": 0},
+        {"x": "2026-02-01", "to": "2026-02-28", "y": 0.2},
+    ]
+    assert (answer["by"], answer["total"]) == ("month", 4)
+
+
+@pytest.mark.parametrize(
+    "by, first, last, many",
+    [
+        ("day", ("2024-02-28", "2024-02-28"), ("2024-03-04", "2024-03-04"), 6),
+        # From Monday to Sunday.
+        ("week", ("2024-02-26", "2024-03-03"), ("2024-03-04", "2024-03-10"), 2),
+        ("month", ("2024-02-01", "2024-02-29"), ("2024-03-01", "2024-03-31"), 2),
+        ("year", ("2024-01-01", "2024-12-31"), ("2024-01-01", "2024-12-31"), 1),
+    ],
+)
+def test_days_weeks_months_and_years(made, by, first, last, many):
+    rows = bars(made([{"day": date(2024, 3, 4)}, {"day": date(2024, 2, 28)}, {"day": date(2024, 3, 3)}]), ["day"], x="day", by=by)["rows"]
+    assert [(rows[i]["x"], rows[i]["to"]) for i in (0, -1)] == [first, last]
+    assert (len(rows), sum(row["y"] for row in rows)) == (many, 3)
+
+
+def test_the_first_day_there_is_and_the_last():
+    rows = [{"day": date.min}, {"day": date.max}]
+    for by in ("week", "month", "year"):
+        answer = table_chart(rows, {"x": "day", "by": by, "size": "500"}, columns=["day"])
+        assert (answer["rows"][-1]["to"], answer["rows"][-1]["y"], len(answer["rows"])) == ("9999-12-31", 1, 500)
+    assert pairs(rows[:1], ["day"], x="day", by="week") == [("0001-01-01", 1)]
+
+
+def test_a_time_is_in_the_day_of_its_own_zone(made):
+    zone = ZoneInfo("America/New_York")
+    rows = [{"at": datetime(2026, 1, 31, 23, 30, tzinfo=zone)}, {"at": datetime(2026, 7, 1, 0, 0, tzinfo=zone)}]
+    data = made(rows)
+    if made is frame:
+        data["at"] = pd.to_datetime(data["at"], utc=True).dt.tz_convert("America/New_York")
+    found = pairs(data, ["at"], x="at")
+    assert (found[0], found[-1], len(found)) == (("2026-01-01", 1), ("2026-07-01", 1), 7)
+
+
+def test_times_from_several_zones_are_in_the_days_of_the_first():
+    # As a filter on those days has them.
+    zone = ZoneInfo("America/New_York")
+    rows = [{"at": datetime(2026, 1, 5, tzinfo=zone)}, {"at": datetime(2026, 2, 1, 3, tzinfo=timezone.utc)}]
+    assert pairs(rows, ["at"], x="at") == [("2026-01-01", 2)]
+    assert ask(rows, ["at"], filters={"at": {"min": "2026-01-01", "max": "2026-01-31"}})["total"] == 2
+
+
+def test_prices_add_up_as_they_are_written(made):
+    rows = [{"kind": "a", "cost": 20.15}] * 101 + [{"kind": "b", "cost": 0.1}] * 3 + [{"kind": "c", "cost": None}]
+    assert pairs(made(rows), ["kind", "cost"], x="kind", y="cost") == [("a", 2035.15), ("b", 0.3), ("c", 0)]
+    # More decimals than prices have, numbers too large for them, and Decimals.
+    rows = [{"kind": "a", "cost": cost} for cost in (0.00000001, 0.00000002, 0.1)]
+    assert pairs(made(rows), ["kind", "cost"], x="kind", y="cost") == [("a", 0.10000003)]
+    rows = [{"kind": "a", "cost": cost} for cost in (1e300, 1.5)] + [{"kind": "b", "cost": math.inf}]
+    assert pairs(made(rows), ["kind", "cost"], x="kind", y="cost") == [("a", 1e300), ("b", 0)]
+    rows = [{"kind": "a", "cost": Decimal("1.10")}, {"kind": "a", "cost": Decimal("2.20")}]
+    assert pairs(made(rows), ["kind", "cost"], x="kind", y="cost") == [("a", 3.3)]
+
+
+def test_the_bars_keep_their_places(made):
+    asked = {"x": "status", "y": "total_sales"}
+    assert pairs(made(ROWS), filters={"customer": ["Straße 7"]}, **asked) == [("Open", 0), ("Paid", 5), ("open", 0), (None, 0)]
+    assert pairs(made(ROWS), search="nobody", **asked) == [("Open", 0), ("Paid", 0), ("open", 0), (None, 0)]
+
+
+def test_more_bars_than_fit(made):
+    rows = [{"shop": f"Shop {i}", "cost": i, "day": date(2026, 1, 1) + timedelta(days=i)} for i in range(80)]
+    answer = bars(made(rows), "all", x="shop", y="cost", size=2)
+    assert ([row["x"] for row in answer["rows"]], answer["total"]) == (["Shop 79", "Shop 78"], 80)
+    # The largest of those that match, with none that has no rows.
+    answer = bars(made(rows), "all", x="shop", y="cost", size=3, filters={"cost": {"max": 1}})
+    assert ([(row["x"], row["y"]) for row in answer["rows"]], answer["total"]) == ([("Shop 1", 1), ("Shop 0", 0)], 2)
+    # Of days, the latest.
+    answer = bars(made(rows), "all", x="day", by="day", size=2)
+    assert ([row["x"] for row in answer["rows"]], answer["total"]) == (["2026-03-20", "2026-03-21"], 80)
+    assert len(bars(made(rows), "all", x="shop")["rows"]) == 50
+    assert len(table_chart(made(rows), {"x": "shop", "size": "400"}, columns="all", max_size=60)["rows"]) == 60
+
+
+@pytest.mark.parametrize(
+    "view, matching",
+    [
+        ("", [1, 2, 3, 4, 5]),
+        ("status=Open", [1, 4]),
+        ("status=Open,none", [1, 3, 4]),
+        ("status=none", [3]),
+        ("total_sales=5..", [1, 2, 4]),
+        ("total_sales=..5", [2, 5]),
+        ("total_sales=20.5", [1, 4]),
+        ("total_sales=5,-3,none", [2, 3, 5]),
+        ("paid=yes", [1, 4]),
+        ("paid=no,none", [2, 3, 5]),
+        ("day=2026-01-01..2026-12-23", [2, 4]),
+        ("day=2026-12-24", [1]),
+        ("search=ADA", [3, 4]),
+        ("search=ada&hide=customer", []),
+        ("search=ada&hide=none", [3, 4]),
+        ("search=ada&status=none", [3]),
+        # The table's other words, and the page's own.
+        ("sort=total_sales&dir=desc&page=4&tab=2&secret=a", [1, 2, 3, 4, 5]),
+        # What makes no sense is left out, as the table leaves it out.
+        ("total_sales=lots", [1, 2, 3, 4, 5]),
+        ("total_sales=a..b", [1, 2, 3, 4, 5]),
+        ("total_sales=..", [1, 2, 3, 4, 5]),
+        ("total_sales=nan,inf", [1, 2, 3, 4, 5]),
+        ("day=soon", [1, 2, 3, 4, 5]),
+        ("paid=maybe", [1, 2, 3, 4, 5]),
+        ("status=", [1, 2, 3, 4, 5]),
+    ],
+)
+def test_a_view_is_what_a_tables_link_says(made, view, matching):
+    assert [x for x, y in pairs(made(ROWS), x="order", view=view) if y] == matching
+
+
+def test_a_view_has_no_word_for_the_bars_themselves(made):
+    alone = pairs(made(ROWS), x="status")
+    assert pairs(made(ROWS), x="status", view="status=Paid") == alone
+    assert pairs(made(ROWS), x="day", view="day=2026-01-01..2026-01-31") == pairs(made(ROWS), x="day")
+    # A filter that is asked for as itself counts, as everywhere.
+    assert pairs(made(ROWS), x="status", filters={"status": ["Paid"]}) == [("Open", 0), ("Paid", 1), ("open", 0), (None, 0)]
+
+
+def test_odd_names_and_values_in_a_view(made):
+    rows = [{"sort": "a,b", "page": "none", "n": 1}, {"sort": "a", "page": None, "n": 2}, {"sort": "c&d", "page": "x..y", "n": 3}]
+    for view, matching in [
+        ("filter.sort=a%252Cb", [1]),
+        ("filter.sort=a", [2]),
+        ("filter.sort=c%26d", [3]),
+        ("sort=a", [1, 2, 3]),
+        # The link has one word for both.
+        ("filter.page=none", [1, 2]),
+        ("filter.page=x..y", [3]),
+    ]:
+        assert [x for x, y in pairs(made(rows), "all", x="n", view=view) if y] == matching, view
+
+
+@pytest.mark.parametrize(
+    "params, said",
+    [
+        ({}, "`x` is missing"),
+        ({"x": "secret"}, 'There is no column called "secret".'),
+        ({"x": "nothing"}, 'There is no column called "nothing".'),
+        ({"x": "status", "y": "secret"}, 'There is no column called "secret".'),
+        ({"x": "status", "y": "customer"}, '"customer" isn\'t a column of numbers'),
+        ({"x": "status", "y": "paid"}, '"paid" isn\'t a column of numbers'),
+        ({"x": "status", "y": "day"}, '"day" isn\'t a column of numbers'),
+        ({"x": "day", "by": "hour"}, '`by` is "day", "week", "month" or "year", not "hour".'),
+        ({"x": "status", "by": "month"}, '"status" isn\'t a column of dates'),
+        ({"x": "order", "by": "month"}, '"order" isn\'t a column of dates'),
+        ({"x": "status", "size": "0"}, "`size` is a whole number"),
+        ({"x": "status", "view": "status=" + "a" * 4000}, "The view is too long"),
+        ({"x": "status", "view": "search=" + "a" * 201}, "The search is too long"),
+        ({"x": "status", "filters": {"secret": ["a"]}}, 'There is no column called "secret".'),
+    ],
+)
+def test_mistakes_in_a_chart(made, params, said):
+    with pytest.raises(TableError) as error:
+        bars(made(ROWS), **params)
+    assert said in str(error.value)
+
+
+def test_a_list_of_numbers_is_no_bar(made):
+    with pytest.raises(TableError, match="lists of numbers"):
+        bars(made([{"a": [1, 2]}]), ["a"], x="a")
+
+
+def test_no_rows_no_bars(made):
+    # A user with no orders yet: nothing says which column holds what.
+    for data in ([], made(ROWS)[:0]):
+        for asked in ({"x": "status", "y": "total_sales"}, {"x": "day", "by": "month", "y": "total_sales"}, {"x": "order"}):
+            answer = bars(data, **asked)
+            assert (answer["rows"], answer["total"]) == ([], 0)
+    assert pairs(made([{"day": None, "cost": 1}]), ["day", "cost"], x="cost", y="cost") == [(1, 1)]
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_a_bar_says_what_the_table_adds_up_to_when_it_is_pressed(seed):
+    """And a frame and a list say the same, whatever else narrows the rows."""
+    chance = random.Random(seed)
+    some = lambda values: chance.choice([None, *values])  # noqa: E731
+    rows = [
+        {
+            "shop": some(["Kite", "Straße, 7", "none", "ada", "Zoë"]),
+            "stars": some([1, 2, 5]),
+            "paid": some([True, False]),
+            "day": some([date(2025, 12, 1) + timedelta(days=chance.randrange(200)) for _ in range(3)]),
+            "cost": some([round(chance.uniform(-20, 900), 2), 20.15]),
+        }
+        for _ in range(chance.choice([1, 40, 400]))
+    ]
+    for name in rows[0]:
+        # Each column with something in it, so a frame and a list have one type.
+        rows[0][name] = {"shop": "Kite", "stars": 2, "paid": True, "day": date(2026, 2, 3), "cost": 1.1}[name]
+    tables = [_Table(data, "all", ["cost"]) for data in (frame(rows), rows)]
+    views = {"shop": ["Kite", "Straße%2C 7,ada"], "stars": ["2", "1,5", "2.."], "paid": ["yes", "no"], "day": ["2026-01-01..2026-02-15", "..2026-03-01"], "search": ["a"]}
+    for _ in range(25):
+        x = chance.choice(["shop", "stars", "paid", "day"])
+        by = chance.choice(["day", "week", "month", "year"]) if x == "day" else ""
+        view = {name: chance.choice(views[name]) for name in chance.sample(sorted(views), 2) if name != x}
+        asked = {"x": x, "y": "cost", "by": by, "view": urlencode(view), "size": "500"}
+        answers = [table.chart(asked, 500) for table in tables]
+        assert answers[0] == answers[1]
+        counted = tables[0].chart({**asked, "y": ""}, 500)["rows"]
+        narrowed = tables[1]._viewed(asked["view"], x)
+        filters = json.loads(narrowed["filters"] or "{}")
+        for row, many in zip(answers[0]["rows"], counted if by else sorted(counted, key=lambda one: [r["x"] for r in answers[0]["rows"]].index(one["x"]))):
+            pressed = {"min": row["x"], "max": row["to"]} if by else [row["x"]]
+            page = tables[1].page({**narrowed, "filters": json.dumps({**filters, x: pressed})}, 50, 500)
+            assert (page["totals"]["cost"], page["total"]) == (row["y"], many["y"])
