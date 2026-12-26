@@ -167,7 +167,7 @@ def App():
 "#;
     for (i, wrong) in [r#"Odd(zzz="")"#, "Odd()", r#"{"zzz": ""}"#].iter().enumerate() {
         let dir = project(&format!("plain{i}"), &[("app.py", &app.replace("ODD", wrong))]);
-        for args in [&["check", "app.py"][..], &["build", "app.py", "--no-prerender"]] {
+        for args in [&["check", "app.py"][..], &["build", "app.py", "--no-prerender", "--no-css"]] {
             let output = spidder(&dir, args);
             let said = stdout(&output) + &String::from_utf8_lossy(&output.stderr);
             assert!(said.contains(r"`a\u{1b}]0;title\u{7}b`"), "{wrong}: {said:?}");
