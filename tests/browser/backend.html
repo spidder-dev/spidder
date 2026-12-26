@@ -1,0 +1,98 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder api</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // tests/fixtures/backend.py, on the file `spidder api` made from a FastAPI
+  // backend (parts/backend.py). tests/python/test_api_file.py checks that
+  // CPython gives the same addresses, and that each reaches its route.
+  // With `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const module = await import((release ? "../../dist/release/" : "../../dist/") + "backend.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  // The functions by name: a release bundle doesn't export them.
+  const api = await import("../../dist/parts/backend.js");
+  const addresses = await (await fetch("../fixtures/data/addresses.json")).json();
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  const requests = [];
+  window.fetch = async (url, options) => {
+    requests.push({ url: new URL(url, location.href), ...options });
+    return new Response(JSON.stringify({ values: { name: "ok" } }), { headers: { "content-type": "application/json" } });
+  };
+  // The page shows an error of its own for a value that is refused.
+  let errors = 0;
+  window.addEventListener("error", (event) => { errors++; event.preventDefault(); });
+  window.addEventListener("unhandledrejection", (event) => { errors++; event.preventDefault(); });
+
+  try {
+    // Each argument in its place: a compiled function takes them in order.
+    const names = {
+      order_note_url: ["order_id", "name"], order_file_url: ["order_id", "path"], get_products_by_id_url: ["id"],
+      list_products_url: ["q", "size", "tags", "from_", "limit"], pets_batch_url: ["dry"], list_orders_url: [],
+    };
+    const wrong = [];
+    for (const [name, given, expected] of addresses) {
+      let got;
+      try {
+        got = api[name](...names[name].map((one) => given[one] ?? null));
+      } catch (error) {
+        got = null;
+      }
+      if (got !== expected) wrong.push(`${name}(${JSON.stringify(given)}) is ${got}, not ${expected}`);
+    }
+    check(wrong.length === 0, `${addresses.length} addresses are CPython's ${wrong.join("; ")}`);
+
+    const app = document.getElementById("app");
+    mount(module.Backend, app);
+    await settle();
+    const $ = (selector) => app.querySelector(selector);
+    const type = async (text) => {
+      requests.length = 0;
+      $(".name").value = text;
+      $(".name").dispatchEvent(new Event("input", { bubbles: true }));
+      await settle();
+      await settle();
+    };
+    check(requests.map((one) => one.url.pathname).join() === "/api/orders/7/notes/start.txt", "a page asks the address the function gives");
+    check($(".address").textContent === "/api/products?q=start&tags=start&tags=b&from=2026-01-01", "options are left out when None");
+    check($(".line").textContent === "a 2.5 None", "a model with keys Python can't name");
+
+    for (const text of ["", ".", ".."]) {
+      await type(text);
+      check(requests.length === 0, `no request for ${JSON.stringify(text)}`);
+    }
+    for (const text of ["../../admin", "/", "//evil.example", "\\\\evil.example", "%2e%2e", "..%2F..", "?x=1", "#x", "\t..", "javascript:1"]) {
+      await type(text);
+      const [asked, ...more] = requests;
+      const path = asked?.url.pathname ?? "";
+      const kept = asked?.url.origin === location.origin && !asked.url.search && !asked.url.hash
+        && path.startsWith("/api/orders/7/notes/") && path.split("/").length === 6 && path.endsWith(".txt")
+        && decodeURIComponent(path.slice("/api/orders/7/notes/".length, -4)) === text;
+      check(kept && more.length === 0, `${JSON.stringify(text)} stays in its place: ${asked?.url}`);
+    }
+    await type("after");
+    check($(".address").textContent.includes("q=after"), "the page still works");
+
+    requests.length = 0;
+    $(".line").click();
+    await settle();
+    const [sent] = requests;
+    check(sent?.url.pathname === "/api/orders" && sent.method === "POST" && sent.body === '{"class":"a","unit-price":2.5}',
+      `a model is sent as it is (${sent?.method} ${sent?.url.pathname} ${sent?.body})`);
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

@@ -108,8 +108,9 @@ Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
 | `lint.rs` | Warnings for code that runs but probably not as meant (class names Tailwind cannot see) |
 | `check.rs` | `Problem`: an error or warning with its file, span and code, as text or JSON, for `spidder check` and editors |
 | `error.rs` | Every compile error, its message and its hint |
-| `cli/` | The `spidder` command: `new`, `dev` (live-reload server), `build`, `deploy`, `explain`, `check`, `test`, and Tailwind |
+| `cli/` | The `spidder` command: `new`, `dev` (live-reload server), `build`, `deploy`, `explain`, `check`, `test`, `api`, and Tailwind |
 | `cli/test.rs`, `cli/test.html`, `cli/test-frame.html`, `cli/browser.rs` | `spidder test`: finding test files, compiling them in memory, serving them on 127.0.0.1 to a page that runs each test in a fresh iframe (`test-frame.html`, at a real address so the router works) and posts its result back, and the installed browser it runs in, headless |
+| `openapi/` | `spidder api`: a FastAPI backend's description, turned into a Python file of types and addresses. The description is not trusted: `mod.rs` says how each part keeps its text out of the code, and `verify.rs` reads the finished file back |
 | `../vendor/` | Files from other projects shipped as they are: Tailwind's in-browser compiler, which `spidder dev` serves (see its README for where each comes from) |
 | `bin/` | The two programs, `spidder` and `spidderc`, both one line into `cli/` |
 | `runtime.js` | The JavaScript the compiled code calls: signals, effects, lists, Python's rules |
@@ -156,6 +157,7 @@ commented, which is easiest to read in DevTools.
 | Change what `spidder check` reports, or its JSON | `cli/check.rs`; a problem's span and JSON in `check.rs`; which errors stop a file in `analyse_module_partly` (`analyse/mod.rs`) |
 | Change how pages are matched, links followed or scroll kept | `router`, `matchRoute`, `followLink`, `goTo`, `showTop` and, for a page loaded anew, `startHistory` in `runtime.js` (back and forward are the browser's), and `tests/browser/embedded.html`; the checks on the table are in `analyse/router.rs`; `--base` and `--host` in `cli/build.rs` |
 | Change how `spidder test` finds tests, reports or picks a browser | `cli/test.rs` (`discover`, `Report`, `Keyword` for `-k`); the page that runs the tests is `cli/test.html`, and each test's frame `cli/test-frame.html`; browsers and their flags in `cli/browser.rs` |
+| Change what `spidder api` reads or writes | `openapi/`: `read.rs` (routes), `types.rs` (schemas), `names.rs`, `write.rs` (the file's text) and `verify.rs`, which must allow any new shape; the command is `cli/api.rs`. Then `python3 tools/backend-description.py` writes the test backend's files again (`tests/fixtures/backend/main.py`), which `tests/api.rs`, `tests/python/test_api_file.py` and `tests/browser/backend.html` use |
 | Change what a test can do (`spidder.testing`) | `TESTING`, `TEST_METHODS` and `FIND_OPTIONS` in `analyse/testing.rs`, the function in `testing.js`, its declaration in `python/spidder/testing.py`, and cases in `tests/fixtures/testing/` (checked by `tests/browser/testing.html`) |
 | Change a component in `spidder.ui` | Not here: [spidder-dev/components](https://github.com/spidder-dev/components), then `tools/sync-components.sh` |
 
