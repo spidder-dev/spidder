@@ -203,6 +203,124 @@ fn a_file_it_cannot_read_says_why() {
     assert!(api(&dir, &["marked.json"]).status.success());
 }
 
+/// A folder with a backend in `backend/main.py`. It leaves `ran.txt` when it
+/// is run. FastAPI isn't needed: what is asked of an app is `openapi()`.
+fn backend(name: &str) -> PathBuf {
+    let dir = folder(name);
+    fs::create_dir(dir.join("backend")).unwrap();
+    fs::write(
+        dir.join("backend/main.py"),
+        "import pathlib\n\npathlib.Path('ran.txt').write_text('')\nprint('{\"a print\": \"of the backend\"}')\n\n\n\
+         class App:\n    def openapi(self):\n        import json\n        \
+         return json.JSONDecoder().decode(open('openapi.json').read())\n\n\napp = App()\nnumber = 1\n",
+    )
+    .unwrap();
+    dir
+}
+
+fn ask(dir: &Path, target: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_spidder"))
+        .args(["api", target, "--out", "web/api.py"])
+        .current_dir(dir)
+        .env_remove("VIRTUAL_ENV")
+        .output()
+        .expect("run spidder")
+}
+
+#[test]
+fn an_app_gives_the_file_its_saved_description_gives() {
+    let dir = backend("app");
+    let output = ask(&dir, "backend.main:app");
+    assert!(output.status.success(), "{output:?}");
+    // What it runs is said, and the backend's own print isn't in the way.
+    let said = stdout(&output);
+    assert!(said.starts_with("Running backend.main in "), "{said}");
+    assert!(said.ends_with("Wrote web/api.py: 1 address and 1 type.\n"), "{said}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("a print"));
+    assert!(dir.join("ran.txt").exists());
+    assert!(api(&dir, &["openapi.json"]).status.success());
+    let file = |path: &str| fs::read_to_string(dir.join(path)).unwrap();
+    assert_eq!(file("web/api.py"), file("api.py"));
+}
+
+/// Only `module:app`, in plain names. Anything else is a file's name, and
+/// nothing runs.
+#[test]
+fn nothing_else_runs_a_backend() {
+    let dir = backend("harmful");
+    for target in [
+        "backend.main:app;touch x", "backend.main:app ", " backend.main:app", "backend.main:app()", "backend.main:app\nimport os",
+        "backend.main:app.openapi", "backend/main:app", "../harmful/backend.main:app", "backend..main:app", ".backend.main:app",
+        "backend.main:", ":app", "backend.main:app:app", "backend.main", "backend.main:$(id)", "backend.main:`id`", "b\u{e4}ckend:app",
+        "1backend:app",
+    ] {
+        let said = error(&ask(&dir, target));
+        assert!(said.contains("cannot find"), "{target:?}: {said}");
+        assert!(!dir.join("ran.txt").exists(), "{target:?} ran the backend");
+    }
+    // An option is never a target.
+    assert_eq!(ask(&dir, "-c:app").status.code(), Some(2));
+    // Nor does it run for a file that can't be written.
+    fs::write(dir.join("web/api.py"), "import secrets\n").unwrap();
+    assert!(error(&ask(&dir, "backend.main:app")).contains("wasn't made by spidder api"));
+    // Nor for any other command.
+    fs::write(dir.join("web/api.py"), "").unwrap();
+    fs::write(dir.join("app.py"), "from spidder import component, p\n\n@component\ndef App():\n    return p(\"a\")\n").unwrap();
+    for args in [&["check"][..], &["build", "--no-css", "--no-prerender"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_spidder")).args(args).current_dir(&dir).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    assert!(!dir.join("ran.txt").exists());
+}
+
+#[test]
+fn a_backend_that_fails_changes_nothing() {
+    let dir = backend("fails");
+    assert!(ask(&dir, "backend.main:app").status.success());
+    let good = fs::read_to_string(dir.join("web/api.py")).unwrap();
+    for (target, expected) in [
+        ("backend.main:nope", "backend.main has no `nope`"),
+        ("backend.main:number", "backend.main:number isn't a FastAPI app. Its type is int"),
+        ("backend.nope:app", "No module named 'backend.nope'"),
+    ] {
+        let said = error(&ask(&dir, target));
+        assert!(said.contains(expected) && said.contains("Python said why, above"), "{said}");
+    }
+    // It answers, but not with a description.
+    fs::write(dir.join("openapi.json"), "[]").unwrap();
+    assert!(error(&ask(&dir, "backend.main:app")).contains("isn't an OpenAPI 3 description"));
+    assert_eq!(fs::read_to_string(dir.join("web/api.py")).unwrap(), good);
+}
+
+/// A `json.py` in the project is the project's. What asks the app uses
+/// Python's own.
+#[test]
+fn a_file_in_the_project_is_not_used_for_pythons_own() {
+    let dir = backend("shadow");
+    for name in ["json.py", "importlib.py", "os.py"] {
+        fs::write(dir.join(name), "raise SystemExit('the project was used')\n").unwrap();
+    }
+    let output = ask(&dir, "backend.main:app");
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn the_active_environments_python_is_asked() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = backend("env");
+    let python = dir.join("env/bin/python");
+    fs::create_dir_all(python.parent().unwrap()).unwrap();
+    fs::write(&python, "#!/bin/sh\ntouch env.txt\nexec python3 \"$@\"\n").unwrap();
+    fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_spidder"))
+        .args(["api", "backend.main:app"])
+        .current_dir(&dir)
+        .env("VIRTUAL_ENV", dir.join("env"))
+        .output()
+        .unwrap();
+    assert!(output.status.success() && dir.join("env.txt").exists(), "{output:?}");
+}
+
 #[test]
 fn it_takes_one_description_and_one_file() {
     let dir = folder("usage");

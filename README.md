@@ -1538,6 +1538,16 @@ curl -o openapi.json http://127.0.0.1:8000/openapi.json
 spidder api openapi.json --out web/api.py
 ```
 
+Or name the app itself, as you do for uvicorn, from the folder you start the
+backend in. **This runs the backend's code**, in your project's Python, so it
+needs whatever the backend needs to start:
+
+```sh
+spidder api backend.main:app --out web/api.py
+```
+
+Both give the same file. No other command runs the backend.
+
 `web/api.py` (`api.py` if you leave out `--out`) has a type for each model,
 and a function for the address of each route, named after the route's own
 function:
@@ -1582,7 +1592,8 @@ Good to know:
   `openapi.json` with it.
 - In CI, `spidder api openapi.json --out web/api.py --check` fails if the
   file isn't what the description gives: an old one, or one changed by hand.
-  It compares every line and writes nothing.
+  It compares every line and writes nothing. Use the saved `openapi.json`
+  there, so CI needs none of the backend's packages or passwords.
 - A date, a time, a UUID and a `Decimal` are `str`: that is how JSON carries
   them. A field that may be `None` is `X | None`, and one that may be missing
   is `NotRequired[X]`. A whole number above 9,007,199,254,740,991 loses its

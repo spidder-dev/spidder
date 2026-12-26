@@ -100,11 +100,13 @@ const USAGE: &str = "usage:
                                                 Chromium, Edge or Firefox, headless;
                                                 -k picks tests by name, --open runs
                                                 them in your own browser
-  spidder api <openapi.json> [--out FILE] [--check]
+  spidder api <openapi.json | module:app> [--out FILE] [--check]
                                                 write api.py: a type for each model of
                                                 your FastAPI backend, and a function
                                                 for the address of each route; with
-                                                --check, only say if it is current
+                                                --check, only say if it is current;
+                                                module:app, as for uvicorn, runs the
+                                                backend's code to read it
   spidder <app.py> [--out-dir DIR] [--release]  compile one file (the original form)
   spidder runtime [--out-dir DIR] [--release]   write the runtime alone
   spidder --version";
