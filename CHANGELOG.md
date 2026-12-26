@@ -17,10 +17,12 @@ errors did: see Changed.
 - **`spidder api openapi.json --out web/api.py`** writes the types and
   addresses of a FastAPI backend, for pages to import:
   `fetch(list_products_url(search="lamp"))`. `spidder api backend.main:app`
-  reads them from the app itself, which runs the backend's code. `--check`
-  fails in CI if the file isn't current. The description isn't trusted: only
-  types and addresses on your own server get into the file, never a default,
-  a header or a key, and it is read back before it is written.
+  reads them from the app itself, which runs the backend's code. With
+  `--check` it fails in CI if the file isn't current. A field with a default is
+  always there in what a page reads, `Product`, and can be left out of what it
+  sends, `ProductInput`. The description isn't trusted: only types and
+  addresses on your own server get into the file, never a default's value, a
+  header or a key, and it is read back before it is written.
 - **A warning for a field that a type doesn't have.** After
   `product: Product | None = data`, a page that reads `product["stock"]` gets
   "`Product` has no field `stock`, did you mean `in_stock`?" in
