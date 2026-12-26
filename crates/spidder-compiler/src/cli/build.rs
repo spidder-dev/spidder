@@ -403,10 +403,8 @@ fn files_under(out: &Path) -> std::collections::BTreeSet<PathBuf> {
 
 /// Print every warning in the project's own files (not the library's).
 pub fn print_warnings(project: &Project) {
-    for module in project.modules.iter().filter(|module| !module.library) {
-        for warning in crate::lint::warnings(&module.analysis.ir) {
-            eprintln!("{}", warning.report(&module.source, &module.path.display().to_string()));
-        }
+    for (module, warning) in crate::project::warnings(&project.modules) {
+        eprintln!("{}", warning.report(&module.source, &module.path.display().to_string()));
     }
 }
 

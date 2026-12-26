@@ -1599,10 +1599,19 @@ def Products():
 ```
 
 **Keep the line with the type**, `products: list[Product] | None = data`.
-From it, your editor knows the fields: it completes them, and with type
-checking on it marks one that isn't there. When the backend renames a field,
-make the file again, and each place that still uses the old name is marked.
-Without the line, `data` could be anything, and nothing is marked.
+From it, your editor knows the fields and completes them, and `spidder check`,
+`spidder dev`, a build and the editor warn about one that isn't there. When
+the backend renames a field, make the file again, and each place that still
+uses the old name is marked, with the name it probably has now:
+
+```text
+warning: products.py:11: `Product` has no field `stock`, did you mean `in_stock`?
+```
+
+Without the line, `data` could be anything, and nothing is marked. The same
+goes for a dict written straight into a call that sends it,
+`save({"nmae": name})`: give it its type first, `new: NewProduct = {"name": name}`,
+and then `save(new)`.
 
 Good to know:
 
@@ -2386,7 +2395,8 @@ the app is built. A file that nothing imports is not built, and is checked
 only if you name it.
 
 A warning is code that builds and runs, but probably not as you meant. A
-build prints warnings too, and still builds. There are three:
+build prints warnings too, and still builds. Besides the one for state read
+after its setter (in [Forms](#forms)), there are four:
 
 - **A class name put together from pieces**, `f"bg-{tone}-100"`: Tailwind
   never sees it whole, so a production build has no CSS for it.
@@ -2397,6 +2407,13 @@ build prints warnings too, and still builds. There are three:
 - **`autoplay=True` on a video or an audio with sound**: browsers don't start
   one before someone has clicked on the page. Add `muted=True` to a video, or
   start it from a button.
+- **A field that a `TypedDict` doesn't have**, `product["stok"]`: reading it
+  raises a `KeyError` when the page runs. It follows a value from where its
+  type is written, through loops, functions, state and props, to the columns
+  of a `Table` and the fields a chart is given. It says nothing about a value
+  whose type isn't written or isn't certain, about a field that may be missing
+  (`NotRequired`), or where the code looks first: `if "note" in order`, or
+  a `try` with `except KeyError`.
 
 Some errors stop a file's check: a syntax error, an import or signature that
 is wrong, or a constant at the top of the file. What comes after them would
@@ -2447,7 +2464,7 @@ scripts. Each problem has a `severity` (`error` or `warning`), a `file`, a
 it ends, a `code` that names the kind of problem and stays the same when its
 message is reworded (`unknown-name`), the `message`, and a `suggestion`:
 for a name that looks misspelled, the one it is closest to, to write in
-place of the span (`null` otherwise). Lines and columns count from 1, and
+place of the span, quotes included for a field (`null` otherwise). Lines and columns count from 1, and
 columns count characters.
 
 ```json

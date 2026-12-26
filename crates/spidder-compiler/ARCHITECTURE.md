@@ -106,6 +106,7 @@ Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
 | `sourcemap.rs` | Source maps: the code generator marks lines with `/*@offset*/`, and this takes the markers out and builds the map |
 | `explain.rs` | `spidder explain`: prints which page writes each value causes, read off the IR |
 | `lint.rs` | Warnings for code that runs but probably not as meant (class names Tailwind cannot see) |
+| `fields.rs` | The warning for a field a `TypedDict` doesn't have. It reads the Python again, not the IR, across the project's files, and says nothing where it isn't certain |
 | `check.rs` | `Problem`: an error or warning with its file, span and code, as text or JSON, for `spidder check` and editors |
 | `error.rs` | Every compile error, its message and its hint |
 | `cli/` | The `spidder` command: `new`, `dev` (live-reload server), `build`, `deploy`, `explain`, `check`, `test`, `api`, and Tailwind |

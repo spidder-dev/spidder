@@ -122,6 +122,35 @@ def App(tone: str = "red"):
     assert!(json.contains(r#""code":"assembled-class-name""#), "{json}");
 }
 
+/// A field that isn't in a type of another file, as after a rename in the
+/// backend and `spidder api`.
+#[test]
+fn an_unknown_field_is_a_warning_with_the_name_that_was_meant() {
+    let api = "from typing import TypedDict\n\nclass Product(TypedDict):\n    id: int\n    in_stock: int\n";
+    let app = r#"from spidder import component, div, fetch, p
+from api import Product
+
+@component
+def App():
+    data, loading, error = fetch("/api/product")
+    product: Product | None = data
+    return div(p(f"{product['stock']} left") if product else None)
+"#;
+    let dir = project("fields", &[("pyproject.toml", PYPROJECT), ("app.py", app), ("api.py", api)]);
+    let output = spidder(&dir, &["check"]);
+    let said = "warning: app.py:8: `Product` has no field `stock`, did you mean `in_stock`?";
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(stdout(&output), format!("{said}\n\nChecked 2 files: 1 warning.\n"));
+
+    let json = stdout(&spidder(&dir, &["check", "--json"]));
+    let at = r#""file":"app.py","line":8,"column":29,"end_line":8,"end_column":36,"code":"unknown-field""#;
+    assert!(json.contains(at) && json.contains(r#""suggestion":"'in_stock'"}"#), "{json}");
+
+    let built = spidder(&dir, &["build", "--no-prerender"]);
+    assert!(built.status.success());
+    assert!(String::from_utf8_lossy(&built.stderr).contains(said));
+}
+
 #[test]
 fn media_warnings_are_reported_and_do_not_fail() {
     let warned = r#"from spidder import component, div, img, video
