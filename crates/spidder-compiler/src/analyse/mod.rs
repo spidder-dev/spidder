@@ -383,6 +383,11 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 class_values.push(Some(made));
                 (None, vec![Signature { name: name.clone(), params, returns: None, single: false, defines: Defines::Record, class: Some(info) }])
             }
+            Top::TypedDict { name, call, .. } => {
+                let info = classes::functional_typed_dict(name, call)?;
+                class_values.push(Some(classes::ClassValues::default()));
+                (None, vec![Signature { name: name.clone(), params: Vec::new(), returns: None, single: false, defines: Defines::Class, class: Some(info) }])
+            }
             Top::Js { func, .. } => {
                 let mut params = helper_params(func, &analyser).map_err(above)?;
                 // `report: Callable[[int], None]` takes a handler, as an event does.
@@ -616,6 +621,8 @@ impl FirstPass<'_> {
                         },
                     }
                 }
+                // Nothing at run time: a dict.
+                (Top::TypedDict { .. }, _) => {}
                 (Top::NamedTuple { name, at: offset, .. }, _) => {
                     let info = signatures[at].class.clone().expect("a named tuple's signature");
                     let made = class_values[index].clone().expect("a named tuple's values");
