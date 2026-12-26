@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (698c0fd)
+# Generated from https://github.com/spidder-dev/components (4fcc3e6)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -322,6 +322,16 @@ _CELL_CHART_HEIGHT = 28
 
 # The boxes are 44 px to tap, without making the rows taller.
 _PICK_CELL = "w-px py-0 pr-0 pl-2"
+
+# A choice to turn on and off, in the panels above the rows.
+_CHOICE = "h-8 cursor-pointer rounded-full px-3 text-sm ring-1 ring-inset transition motion-reduce:transition-none " + ACCENT_RING
+
+_CHOICE_ON = " bg-accent text-accent-contrast ring-accent-strong forced-colors:border-4"
+
+_CHOICE_OFF = (
+    " bg-white text-zinc-700 ring-zinc-950/12 hover:ring-zinc-950/25 forced-colors:border "
+    "dark:bg-zinc-900 dark:text-zinc-300 dark:ring-white/[0.17] dark:hover:ring-white/[0.28]"
+)
 
 # Each series' colour, by its place: the first in the accent, the second in grey behind it, as a
 # period before is drawn, then orange and aqua. That order is colour-blind safe, and a series keeps
@@ -3437,6 +3447,7 @@ def DataTable(
     page_size: int = 50,
     headers: dict = None,
     link: bool | str = False,
+    hide_columns: bool = False,
     pick: str = "",
     actions: dict = None,
     on_pick: Callable[[list], None] = None,
@@ -3504,9 +3515,22 @@ def DataTable(
     sums over every row that matches the search and the filters, not only the
     page, each with its column's `format`.
 
+    `hide_columns=True` puts a Columns button there, for people to show only
+    the columns they need. A column's `"hidden"` starts it hidden::
+
+        DataTable("/api/sales", hide_columns=True, columns=[
+            {"key": "email", "hidden": True},
+        ])
+
+    Without the button such a column never shows, but `cell` still has its
+    value. The search skips hidden columns, and the downloaded file leaves
+    them out. A filter on one goes on. The rows still have the values, so for
+    what someone must not see, leave the column out of `table_route`.
+
     `link=True` keeps what is showing in the page's link: the sorting, the
-    search, the filters and the page. A refresh and the Back button return to
-    it, and someone who opens a copied link sees the same::
+    search, the filters, the hidden columns and the page. A refresh and the
+    Back button return to it, and someone who opens a copied link sees the
+    same::
 
         DataTable("/api/orders", search=True, link=True)
         # /orders?search=kite&status=Open,Late&total=500..&sort=total&dir=desc&page=2
@@ -3565,6 +3589,7 @@ def DataTable(
             download=download,
             page_size=page_size,
             headers=headers,
+            hide_columns=hide_columns,
             pick=pick,
             actions=actions,
             on_pick=on_pick,
@@ -3585,6 +3610,7 @@ def DataTable(
             download=download,
             page_size=page_size,
             headers=headers,
+            hide_columns=hide_columns,
             pick=pick,
             actions=actions,
             on_pick=on_pick,
@@ -3606,6 +3632,7 @@ def _TableInLink(
     download: bool,
     page_size: int,
     headers: dict,
+    hide_columns: bool,
     pick: str,
     actions: dict,
     on_pick: Callable[[list], None],
@@ -3645,6 +3672,7 @@ def _TableInLink(
         download=download,
         page_size=page_size,
         headers=headers,
+        hide_columns=hide_columns,
         pick=pick,
         actions=actions,
         on_pick=on_pick,
@@ -3667,6 +3695,7 @@ def _TableShown(
     download: bool,
     page_size: int,
     headers: dict,
+    hide_columns: bool,
     pick: str,
     actions: dict,
     on_pick: Callable[[list], None],
@@ -3690,8 +3719,15 @@ def _TableShown(
     turned = showing.get("page", "")
     page = max(1, int(turned)) if turned.isdecimal() and (linked or turned_in == source) else 1
     route = url + ("&" if "?" in url else "?")
+    # Names as a link has them: what it says, or else what starts hidden.
+    starts = [_choice_text(column["key"]) for column in columns or [] if column.get("hidden")]
+    said = showing.get("hide", "") if hide_columns else ""
+    hidden = [] if said == "none" else said.split(",") if said else starts
+    without = f"&hide={quote(','.join(hidden), safe='')}" if hidden else ""
+    choosing, set_choosing = state(False)
+    chooser = unique_id("table-columns")
     view = (f"&sort={quote(sort_by, safe='')}&dir={'desc' if descending else 'asc'}" if sort_by else "") + (
-        f"&search={quote(sought, safe='')}" if sought else ""
+        f"&search={quote(sought, safe='')}{without}" if sought else ""
     ) + (f"&filters={quote(dumps(filters, ensure_ascii=False), safe='')}" if filters else "")
     by = f"&pick={quote(pick, safe='')}" if pick else ""
     answer, loading, error, reload = fetch(f"{route}size={page_size}{view}&page={page}{by}", headers=headers)
@@ -3699,12 +3735,17 @@ def _TableShown(
     own = {column["key"]: column for column in columns or []}
     narrows = any(column.get("filter") for column in columns or [])
     sent = [column["key"] for column in answer["columns"]] if answer else []
-    shown = [
+    every = [
         {**column, **_sent_as(column["type"]), **({"align": "left"} if own.get(column["key"], {}).get("chart") else {}), **own.get(column["key"], {})}
         for column in answer["columns"]
     ] + [column for column in columns or [] if column["key"] not in sent] if answer else []
-    by_key = {column["key"]: column for column in shown}
-    filterable = [column for column in shown if column.get("filter") and column["key"] in sent]
+    by_key = {column["key"]: column for column in every}
+    # A link can say to hide them all: then none is.
+    shown = [column for column in every if _choice_text(column["key"]) not in hidden] or every
+    # A column of buttons has no name to count, or to press.
+    named = len([column for column in every if column["label"]])
+    seen = len([column for column in shown if column["label"]])
+    filterable = [column for column in every if column.get("filter") and column["key"] in sent]
     # The first row's number; the server's page, which past the end is the last.
     first = (answer["page"] - 1) * answer["size"] + 1 if answer else 1
     total = answer["total"] if answer else 0
@@ -3722,7 +3763,7 @@ def _TableShown(
     here = [row[pick] for row in answer["rows"]] if answer and pick else []
     picked_here = len([key for key in here if key in is_picked])
     whole = picked_here > 0 and picked_here == len(here)
-    narrowed = f"{sought} {dumps(filters)}" if sought or filters else ""
+    narrowed = f"{sought}{without if sought else ''} {dumps(filters)}" if sought or filters else ""
     # The first few that match, when there are more than the server gives.
     at_once = min(total, answer.get("pick_all", 0)) if answer else 0
 
@@ -3737,6 +3778,20 @@ def _TableShown(
         again = sort_by == key
         stop = again and descending
         show({"sort": "" if stop else key, "dir": "desc" if again and not stop else ""}, False)
+
+    def hide(keys: list):
+        names = [_choice_text(key) for key in keys]
+        now = "" if set(names) == set(starts) else ",".join(names) or "none"
+        if sought:
+            # Other rows can match now.
+            show({"hide": now}, True)
+        else:
+            on_show({"hide": now}, now != "" and said != "")
+
+    def show_all():
+        hide([])
+        # The button that did this goes, as nothing is hidden.
+        focus(chooser)
 
     def clear():
         show(unfiltered, False)
@@ -3799,10 +3854,21 @@ def _TableShown(
                     )
                     if narrows
                     else None,
-                    _TableDownload(f"{route}format=csv{view}", headers, most, total, loading) if most else None,
+                    Button(
+                        f"Columns ({seen} of {named})" if seen < named else "Columns",
+                        on_click=lambda: set_choosing(not choosing),
+                        variant="secondary",
+                        end_icon="chevron-up" if choosing else "chevron-down",
+                        expanded=choosing,
+                        disabled=not answer,
+                        id=chooser,
+                    )
+                    if hide_columns
+                    else None,
+                    _TableDownload(f"{route}format=csv{view}{'' if sought else without}", headers, most, total, loading) if most else None,
                 ],
             )
-            if (search or narrows or most) and not refused
+            if (search or narrows or hide_columns or most) and not refused
             else None,
             div(
                 # Hidden, not gone: what is typed in its boxes stays.
@@ -3829,6 +3895,7 @@ def _TableShown(
             )
             if filterable and not refused
             else None,
+            _TableColumns(every, [column["key"] for column in shown], hide, show_all) if choosing and answer and not refused else None,
             div(
                 className="p-4",
                 children=[
@@ -3929,7 +3996,9 @@ def _TableShown(
                                     for row in answer["rows"]
                                 ],
                             ),
-                            _TableTotals(shown, answer["totals"], 2 if pick else 1) if total and answer.get("totals") else None,
+                            _TableTotals(shown, answer["totals"], 2 if pick else 1)
+                            if total and any(column["key"] in answer.get("totals", {}) for column in shown)
+                            else None,
                         ],
                     ),
                     _TableEmpty(nothing) if not total else None,
@@ -4269,14 +4338,46 @@ def _TableSearchWait(on_pause: Callable[[], None]):
     return span()
 
 
+@component
+def _TableColumns(columns: list, showing: list, on_hide: Callable[[list], None], on_all: Callable[[], None]):
+    """A button for each column, on while it shows. `on_hide` is given the
+    keys of those that don't. The last one can't be hidden, nor can one
+    with no label, such as a column of buttons."""
+    named = [column for column in columns if column["label"]]
+    last = len([column for column in named if column["key"] in showing]) == 1
+    return div(
+        role="group",
+        aria_label="Columns that show",
+        className="flex flex-wrap items-center gap-2 border-b border-zinc-950/[0.06] dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] p-4",
+        children=[
+            [
+                button(
+                    Icon("check", size="sm") if column["key"] in showing else None,
+                    column["label"],
+                    key=column["key"],
+                    type="button",
+                    aria_pressed="true" if column["key"] in showing else "false",
+                    disabled=last and column["key"] in showing,
+                    on_click=lambda: on_hide([one["key"] for one in columns if (one["key"] in showing) == (one["key"] == column["key"])]),
+                    className="inline-flex items-center gap-1.5 disabled:cursor-default disabled:opacity-60 "
+                    + _CHOICE
+                    + (_CHOICE_ON if column["key"] in showing else _CHOICE_OFF),
+                )
+                for column in named
+            ],
+            Button("Show all", on_click=on_all, variant="ghost", size="sm") if len(showing) < len(columns) else None,
+        ],
+    )
+
+
 def _link_name(key: str) -> str:
-    """What a column's filter is called in a link, where these four words are
+    """What a column's filter is called in a link, where these five words are
     the table's own."""
-    return f"filter.{key}" if key in ["sort", "dir", "search", "page"] else key
+    return f"filter.{key}" if key in ["sort", "dir", "search", "page", "hide"] else key
 
 
 def _choice_text(choice) -> str:
-    """A choice as a link has it. Commas go between choices."""
+    """A choice, or a column's name, as a link has it. Commas go between them."""
     return "none" if choice is None else "yes" if choice is True else "no" if choice is False else str(choice).replace(",", "%2C")
 
 
@@ -4340,14 +4441,7 @@ def _TableFilter(column: dict, value, text: str, on_change: Callable[[str, bool]
                                     type="button",
                                     aria_pressed="true" if choice in chosen else "false",
                                     on_click=lambda: on_change(",".join([_choice_text(one) for one in choices if (one in chosen) != (one == choice)]), False),
-                                    className="h-8 cursor-pointer rounded-full px-3 text-sm ring-1 ring-inset transition motion-reduce:transition-none "
-                                    + ACCENT_RING
-                                    + (
-                                        " bg-accent text-accent-contrast ring-accent-strong forced-colors:border-4"
-                                        if choice in chosen
-                                        else " bg-white text-zinc-700 ring-zinc-950/12 hover:ring-zinc-950/25 forced-colors:border "
-                                        "dark:bg-zinc-900 dark:text-zinc-300 dark:ring-white/[0.17] dark:hover:ring-white/[0.28]"
-                                    ),
+                                    className=_CHOICE + (_CHOICE_ON if choice in chosen else _CHOICE_OFF),
                                 )
                                 for choice in choices
                             ],

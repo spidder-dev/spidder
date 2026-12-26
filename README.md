@@ -1575,9 +1575,20 @@ table_route(app, "/api/customers", customers, columns=["customer", "sales"])
 DataTable("/api/customers", columns=[{"key": "sales", "chart": "line", "label": "By month"}])
 ```
 
+`hide_columns=True` puts a Columns button there, for people to show only the
+columns they need, and `hidden` starts one hidden:
+
+```python
+DataTable("/api/sales", hide_columns=True, columns=[{"key": "customer", "hidden": True}])
+```
+
+Showing or hiding a column asks your server for nothing. A search skips the
+hidden ones, and a downloaded file leaves them out.
+
 `link=True` keeps what the table is showing in the page's link: the sorting,
-the search, the filters and the page. A refresh keeps it, the back button
-undoes one change at a time, and a copied link opens the same view.
+the search, the filters, the hidden columns and the page. A refresh keeps it,
+the back button undoes one change at a time, and a copied link opens the same
+view.
 
 ```python
 DataTable("/api/sales", search=True, link=True)
@@ -2837,8 +2848,8 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ```sh
 cargo test                                        # 677 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 2075 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 2075 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 2077 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 2077 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 874 answers checked against CPython
 node tests/helpers.mjs                            # 341 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them
