@@ -112,6 +112,14 @@ impl Hint {
         }
     }
 
+    fn may_be_nothing(&self) -> bool {
+        match self {
+            Hint::Nothing => true,
+            Hint::Either(all) => all.contains(&Hint::Nothing),
+            _ => false,
+        }
+    }
+
     /// Each model in it.
     fn each_model(&self, found: &mut impl FnMut(&str)) {
         match self {
@@ -281,7 +289,8 @@ impl<'a> Types<'a> {
     /// sends it: what may be missing there is what a page may leave out. So
     /// in what a page receives, having a default is as good as being
     /// required. Only that there is one is looked at. Its value may be a
-    /// secret, and goes nowhere.
+    /// secret, and goes nowhere. FastAPI leaves a default of `None` out, so
+    /// a field that isn't required and may be `None` has that one.
     fn work(&mut self) -> Result<(), String> {
         while let Some(model) = self.waiting.pop() {
             let schema = self.schemas[model];
@@ -304,7 +313,7 @@ impl<'a> Types<'a> {
                     continue;
                 }
                 let hint = self.hint(schema)?;
-                let always_sent = !self.sending && schema.get("default").is_some();
+                let always_sent = !self.sending && (schema.get("default").is_some() || hint.may_be_nothing());
                 fields.push(Field { name: name.clone(), hint, required: always_sent || required.contains_key(name.as_str()) });
             }
             // `required` has them in the order the backend wrote them, which

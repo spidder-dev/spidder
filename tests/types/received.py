@@ -24,8 +24,8 @@ def Orders() -> Any:
         new: LineInput = {"class": "a", "unit-price": 2.5}
         add(new)
 
-    # What has a default is always there in what arrives.
-    return div([p(f"{line['class']} x{line['count']}", key=str(i)) for i, line in enumerate(lines or [])], on_click=again)
+    # What has a default is always there in what arrives, `None` or not.
+    return div([p(f"{line['class']} x{line['count']}", line["note"], key=str(i)) for i, line in enumerate(lines or [])], on_click=again)
 
 
 def sizes(node: Node) -> list[str]:
@@ -34,7 +34,5 @@ def sizes(node: Node) -> list[str]:
 
 def wrong(line: Line, node: Node) -> Any:
     line["amount"]  # type: ignore
-    # It may be missing, as far as the backend's description says.
-    line["note"]  # type: ignore
     partly: Line = {"class": "a", "unit-price": 2.5}  # type: ignore
     return partly, node["size"] + 1  # type: ignore
