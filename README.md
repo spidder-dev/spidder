@@ -1630,10 +1630,14 @@ Good to know:
 - Don't change the file by hand. It is made again from the backend, and
   `spidder api` replaces only a file that it made. Commit it, and
   `openapi.json` with it.
-- In CI, `spidder api openapi.json --out web/api.py --check` fails if the
-  file isn't what the description gives: an old one, or one changed by hand.
-  It compares every line and writes nothing. Use the saved `openapi.json`
-  there, so CI needs none of the backend's packages or passwords.
+- In CI, `spidder api backend.main:app --out web/api.py --check` fails if the
+  file isn't what the backend gives now: an old one, or one changed by hand.
+  It compares every line and writes nothing. It imports the backend, so run it
+  where the backend's own tests run.
+- With a saved `openapi.json` in place of the app, `--check` only says that
+  `api.py` matches *that file*. A backend that changed after it was saved
+  still passes. Use it only if another step checks that `openapi.json` is
+  current.
 - A date, a time, a UUID and a `Decimal` are `str`: that is how JSON carries
   them. A field that may be `None` is `X | None`, and one that may be missing
   is `NotRequired[X]`. A whole number above 9,007,199,254,740,991 loses its
