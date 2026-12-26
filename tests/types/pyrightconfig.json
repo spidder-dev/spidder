@@ -1,6 +1,6 @@
 {
   "include": ["."],
-  "extraPaths": ["../../python"],
+  "extraPaths": ["../../python", "../fixtures/parts"],
   "typeCheckingMode": "standard",
   "enableTypeIgnoreComments": true,
   "reportUnnecessaryTypeIgnoreComment": "error"
