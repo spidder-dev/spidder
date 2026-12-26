@@ -391,3 +391,29 @@ fn timing_of_a_check_of_41_files() {
     );
     assert!(log.contains("checked 41 files"), "{log}");
 }
+
+#[test]
+fn an_unknown_field_is_underlined_with_its_quotes_and_fixed() {
+    let api = "from typing import TypedDict\n\nclass Product(TypedDict):\n    in_stock: int\n";
+    let source = r#"from spidder import component, div
+from api import Product
+
+@component
+def App(product: Product):
+    return div(str(product["stock"]))
+"#;
+    let dir = app("fields", &[("app.py", source), ("api.py", api)]);
+    let file = dir.join("app.py");
+    let (mut editor, _) = Editor::start(json!({}));
+    editor.open(&file, source);
+    let shown = editor.diagnostics(&file);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!((&shown[0]["code"], &shown[0]["severity"]), (&json!("unknown-field"), &json!(2)));
+    assert_eq!(shown[0]["data"], json!({ "suggestion": "\"in_stock\"", "word": "\"stock\"" }));
+    let actions = editor.request(
+        "textDocument/codeAction",
+        json!({ "textDocument": { "uri": uri(&file) }, "range": shown[0]["range"], "context": { "diagnostics": [shown[0]] } }),
+    );
+    let edit = &actions["result"][0]["edit"]["changes"][uri(&file)];
+    assert_eq!(*edit, json!([{ "range": shown[0]["range"], "newText": "\"in_stock\"" }]));
+}

@@ -25,6 +25,7 @@ pub mod cli;
 pub mod codegen;
 pub mod error;
 pub mod explain;
+pub mod fields;
 pub mod library;
 pub mod lint;
 pub mod minify;

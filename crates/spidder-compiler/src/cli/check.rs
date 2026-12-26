@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn the_summary_counts_both_kinds() {
         let error = Problem::error(&CompileError::new(ErrorKind::NoComponent, 0.into()), "x = 1\n", "app.py");
-        let warning = Problem::warning(&Warning { at: 0, code: "c", message: "m".into() }, "x = 1\n", "app.py");
+        let warning = Problem::warning(&Warning { at: 0, code: "c", message: "m".into(), suggestion: None }, "x = 1\n", "app.py");
         assert_eq!(summary(1, &[]), "Checked 1 file: no problems.");
         assert_eq!(summary(2, std::slice::from_ref(&error)), "Checked 2 files: 1 error.");
         assert_eq!(summary(2, &[warning.clone(), warning.clone()]), "Checked 2 files: 2 warnings.");

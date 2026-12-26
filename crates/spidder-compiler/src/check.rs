@@ -78,7 +78,7 @@ impl Problem {
             span: Some(span(source, warning.at as usize)),
             code: warning.code.to_string(),
             message: warning.message.clone(),
-            suggestion: None,
+            suggestion: warning.suggestion.clone(),
             report: warning.report(source, file),
         }
     }

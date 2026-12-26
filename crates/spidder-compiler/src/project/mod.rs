@@ -116,6 +116,22 @@ pub struct Module {
     pub library: bool,
 }
 
+/// Every warning in the project's own files (not the library's), with the
+/// file it is in, in the order of the files and then of their lines.
+pub fn warnings(modules: &[Module]) -> Vec<(&Module, crate::lint::Warning)> {
+    let sources: Vec<crate::fields::Source> = modules
+        .iter()
+        .map(|module| crate::fields::Source { text: &module.source, deps: &module.deps, library: module.library })
+        .collect();
+    let mut found = Vec::new();
+    for (module, fields) in modules.iter().zip(crate::fields::warnings(&sources)).filter(|(module, _)| !module.library) {
+        let mut all = crate::lint::warnings(&module.analysis.ir);
+        all.extend(fields);
+        found.extend(all.into_iter().map(|warning| (module, warning)));
+    }
+    found
+}
+
 impl Project {
     /// Load `entry` and, recursively, every file it imports components from.
     /// An error is returned as a report naming the file and line.
@@ -194,11 +210,8 @@ impl Project {
             }
             Err(stopped) => stopped,
         });
-        for module in loader.modules.iter().filter(|module| !module.library) {
-            let shown = module.path.display().to_string();
-            for warning in crate::lint::warnings(&module.analysis.ir) {
-                problems.push(Problem::warning(&warning, &module.source, &shown));
-            }
+        for (module, warning) in warnings(&loader.modules) {
+            problems.push(Problem::warning(&warning, &module.source, &module.path.display().to_string()));
         }
         Checked { files: loader.read, problems }
     }
