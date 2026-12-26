@@ -31,6 +31,13 @@ Line = TypedDict(
 )
 
 
+class Money(TypedDict):
+    amount: str
+    at: str
+    day: str
+    id: str
+
+
 class MoneyInput(TypedDict):
     amount: str
     at: str
@@ -38,11 +45,14 @@ class MoneyInput(TypedDict):
     id: str
 
 
-class MoneyOutput(TypedDict):
-    amount: str
-    at: str
-    day: str
-    id: str
+class Node(TypedDict):
+    name: str
+    pair: list[int | str]
+    kind: str | int
+    money: Money | None
+    children: NotRequired[list[Node]]
+    meta: NotRequired[dict[str, Any]]
+    size: NotRequired[str]
 
 
 class NodeInput(TypedDict):
@@ -55,16 +65,6 @@ class NodeInput(TypedDict):
     size: NotRequired[str]
 
 
-class NodeOutput(TypedDict):
-    name: str
-    pair: list[int | str]
-    kind: str | int
-    money: MoneyOutput | None
-    children: NotRequired[list[NodeOutput]]
-    meta: NotRequired[dict[str, Any]]
-    size: NotRequired[str]
-
-
 class PageLine(TypedDict):
     items: list[Line]
     total: int
@@ -72,21 +72,21 @@ class PageLine(TypedDict):
 
 
 class PageNode(TypedDict):
-    items: list[NodeOutput]
+    items: list[Node]
     total: int
     next: NotRequired[int | None]
+
+
+class Settings(TypedDict):
+    name: str
+    theme: str
+    logo: str | None
 
 
 class SettingsInput(TypedDict):
     name: str
     logo: NotRequired[str | None]
     theme: NotRequired[str]
-
-
-class SettingsOutput(TypedDict):
-    name: str
-    theme: str
-    logo: str | None
 
 
 def _part(value: Any, name: str) -> str:
@@ -181,12 +181,12 @@ def report_url() -> str:
 
 
 def save_settings_url() -> str:
-    """PUT. Takes `SettingsInput`, gives `SettingsOutput`."""
+    """PUT. Takes `SettingsInput`, gives `Settings`."""
     return "/api/settings"
 
 
 def update_products_by_id_url(id: int) -> str:
-    """PUT. Takes `NodeInput`, gives `NodeOutput`."""
+    """PUT. Takes `NodeInput`, gives `Node`."""
     return "/api/products/" + _part(id, "id")
 
 

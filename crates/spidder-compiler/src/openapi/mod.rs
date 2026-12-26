@@ -329,7 +329,7 @@ mod tests {
     fn names_are_plain_and_each_is_its_own() {
         let words = [
             "class", "from", "None", "str", "list", "Any", "quote", "_part", "_query", "TypedDict", "a-b", "a_b", "a b", "2x",
-            "__x", "\u{e9}", "", "a_url", "Item-Input", "ItemInput", "x\nimport os",
+            "__x", "\u{e9}", "", "a_url", "Item-Input", "ItemInput", "x\nimport os", "Item", "Item-Output", "ItemOutput", "-Output",
         ];
         let schemas: serde_json::Map<String, Value> =
             words.iter().map(|word| (word.to_string(), json!({"type": "object", "properties": {"a": {"type": "string"}}}))).collect();
@@ -351,6 +351,25 @@ mod tests {
         for name in ["class ItemInput(TypedDict)", "from_: str | None = None", "(\"from\", from_)", "(\"a-b\", a_b)"] {
             assert!(made.file.contains(name), "no {name}");
         }
+    }
+
+    /// FastAPI names both, for a model that isn't the same in and out.
+    #[test]
+    fn a_page_reads_the_plain_name() {
+        let model = |field: &str| json!({"type": "object", "properties": {field: {"type": "string"}}});
+        let of = |name: &str| json!({"content": {"application/json": {"schema": {"$ref": format!("#/components/schemas/{name}")}}}});
+        let made = |schemas: Value| {
+            file(&json!({"openapi": "3.1.0", "components": {"schemas": schemas}, "paths": {"/a": {"put": {
+                "operationId": "save_a_put", "requestBody": of("Item-Input"), "responses": {"200": of("Item-Output")},
+            }, "get": {"operationId": "other_a_get", "responses": {"200": of("Item")}}}}}))
+        };
+        let split = |other: Value| json!({"Item-Input": model("sent"), "Item-Output": model("received"), "Item": other});
+        // `Item` alone stands for something else here, so it needs no class.
+        let file = made(split(json!({"type": "string"})));
+        assert!(file.contains("PUT. Takes `ItemInput`, gives `Item`."), "{file}");
+        assert!(file.contains("class Item(TypedDict):\n    received:") && file.contains("class ItemInput(TypedDict):\n    sent:"), "{file}");
+        let file = made(split(model("another")));
+        assert!(file.contains("PUT. Takes `ItemInput`, gives `ItemOutput`.") && file.contains("GET. Gives `Item`."), "{file}");
     }
 
     #[test]
