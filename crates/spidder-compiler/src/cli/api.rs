@@ -60,12 +60,13 @@ fn run(input: &str, out: &Path, check: bool) -> Result<(), String> {
         return Err(format!("{} isn't a Python file. Name one, e.g. --out web/api.py", out.display()));
     }
     // Before anything runs: is there a file to replace, and may it be?
+    let base = api_path(out)?;
     let before = own_file(out)?;
     let text = match app_target(input) {
         Some((module, app)) => ask_app(module, app)?,
         None => description(input)?,
     };
-    let made = openapi::generate(&text).map_err(|why| format!("cannot use {input}: {why}"))?;
+    let made = openapi::generate(&text, &base).map_err(|why| format!("cannot use {input}: {why}"))?;
     if check {
         return compare(input, out, before.as_deref(), &made.file);
     }
@@ -76,7 +77,8 @@ fn run(input: &str, out: &Path, check: bool) -> Result<(), String> {
         replace(out, &made.file).map_err(|err| format!("cannot write {}: {err}", out.display()))?;
         let types = if made.types == 0 { String::new() } else { format!(" and {}", count(made.types, "type")) };
         let addresses = if made.addresses == 1 { "1 address".to_string() } else { format!("{} addresses", made.addresses) };
-        println!("Wrote {}: {addresses}{types}.", out.display());
+        let at = if base.is_empty() { String::new() } else { format!(", at {base}") };
+        println!("Wrote {}: {addresses}{types}{at}.", out.display());
     }
     print_notes(&made);
     Ok(())
@@ -94,6 +96,23 @@ fn compare(input: &str, out: &Path, before: Option<&str>, made: &str) -> Result<
         None => format!("there is no {}", out.display()),
     };
     Err(format!("{why}. To make it, run: spidder api {input} --out {}", out.display()))
+}
+
+/// `api-path` in the app's `pyproject.toml`: the one beside the file, or the
+/// nearest above it, up to the folder this runs in. A backend and its pages
+/// are often two folders of one project, and the setting is the pages'.
+fn api_path(out: &Path) -> Result<String, String> {
+    let here = std::env::current_dir().map_err(|err| err.to_string())?;
+    let beside = here.join(out.parent().unwrap_or(Path::new("")));
+    for (i, folder) in beside.ancestors().enumerate() {
+        if i > 0 && !folder.starts_with(&here) {
+            break;
+        }
+        if let Some(path) = super::api_path_in(&folder.join("pyproject.toml"))? {
+            return Ok(path);
+        }
+    }
+    Ok(String::new())
 }
 
 /// The description's text.

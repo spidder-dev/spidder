@@ -156,6 +156,15 @@ fn setting(key: &str) -> Option<String> {
     setting_in(Path::new("pyproject.toml"), key)
 }
 
+/// `api-path = "/shop"` in the `pyproject` file: the path the app's backend
+/// is at in the browser. `spidder api` puts it before each address, and
+/// `spidder dev` forwards what is under it.
+fn api_path_in(pyproject: &Path) -> Result<Option<String>, String> {
+    let Some(given) = setting_list_in(pyproject, "api-path") else { return Ok(None) };
+    let given = given.first().map(String::as_str).unwrap_or_default();
+    crate::openapi::base(given).map(Some).map_err(|err| format!("{}: {err}", pyproject.display()))
+}
+
 /// A list of strings under `[tool.spidder]` in the `pyproject` file, as
 /// `paths = ["../shared", "../lib"]`, on one line or several. A single
 /// string counts as a list of one.
@@ -325,7 +334,14 @@ fn dev_command(args: &[String]) -> ExitCode {
     if let Err(err) = head::theme() {
         eprintln!("warning: {err}. Starting light.");
     }
-    match dev::serve(dev::Options { input, port, component, api, allow_hosts }) {
+    let api_path = match api_path_in(Path::new("pyproject.toml")) {
+        Ok(path) => path,
+        Err(err) => {
+            eprintln!("error: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match dev::serve(dev::Options { input, port, component, api, api_path, allow_hosts }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");

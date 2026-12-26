@@ -1519,6 +1519,21 @@ memory, which is fine for development; uploads in production go straight
 to your server. Put `api = "..."` under
 `[tool.spidder]` in `pyproject.toml` to make it the default.
 
+A backend whose addresses don't start with `/api/`, or that visitors find at
+a path such as `/shop`, needs one more line:
+
+```toml
+[tool.spidder]
+api = "http://127.0.0.1:8000"
+api-path = "/shop"       # /shop/orders here is /orders on the backend
+```
+
+`spidder dev` then forwards every `/shop/...` request, without the `/shop`,
+and no other. That is what a web server in front of the backend does too, so
+your pages ask for the same addresses when they are online. If the backend
+itself answers at `/shop/orders`, give its address with the path:
+`api = "http://127.0.0.1:8000/shop"`.
+
 `spidder dev` answers only requests for localhost (`localhost`,
 `127.0.0.1`, `[::1]`), so other websites can't read your app. Opened through
 a forwarded address, such as a Codespace or a tunnel, it says so and names
@@ -1606,6 +1621,11 @@ Good to know:
   yourself, with `fetch(..., headers=...)`.
 - A model may have the name of one of your components. Give it another as you
   import it: `from api import SignIn as Credentials`.
+- The addresses are on your app's own server. For a backend at a path there,
+  set `api-path = "/shop"` (see above) in the `pyproject.toml` beside
+  `api.py`, or above it, and make the file again: `list_orders_url()` is then
+  `/shop/orders`. The backend's own `root_path` is only pointed out, because
+  a saved description has it and the app itself doesn't.
 - Two routes with one name (`list` in two routers) get the words of their
   paths: `list_products_url` and `list_orders_url`. Routes that take or give
   something other than JSON, such as a file, are left out.

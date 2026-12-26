@@ -52,6 +52,8 @@ struct Shared {
     public: PathBuf,
     /// The backend that `/api/` requests go to.
     api: Option<String>,
+    /// See `Options`.
+    api_path: Option<String>,
     /// Host names answered besides localhost's (`--allow-host`).
     allow_hosts: Vec<String>,
 }
@@ -65,6 +67,10 @@ pub struct Options {
     /// `http://127.0.0.1:5000`, so the app can call its own API without the
     /// browser's cross-origin rules getting in the way.
     pub api: Option<String>,
+    /// Forward requests under this path instead of `/api/`, without it:
+    /// `/shop/orders` is the backend's `/orders`, as behind a server that
+    /// puts the backend at `/shop`.
+    pub api_path: Option<String>,
     /// More host names to answer, for a forwarded address (a Codespace, a
     /// tunnel). Localhost's are always answered.
     pub allow_hosts: Vec<String>,
@@ -84,6 +90,7 @@ pub fn serve(options: Options) -> Result<(), String> {
         changed: Condvar::new(),
         public: options.input.parent().unwrap_or(Path::new("")).join("public"),
         api: options.api.clone(),
+        api_path: options.api_path.clone(),
         allow_hosts: options.allow_hosts.clone(),
     });
 
@@ -233,9 +240,9 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
 
     // The app's own API, on the developer's backend.
     if let Some(api) = &shared.api
-        && (path == "/api" || path.starts_with("/api/"))
+        && let Some(target) = for_backend(target, shared.api_path.as_deref())
     {
-        return proxy(&mut stream, &mut reader, api, &method, target, &headers);
+        return proxy(&mut stream, &mut reader, api, &method, &target, &headers);
     }
 
     match path {
@@ -320,6 +327,19 @@ pub(super) fn host_allowed(host: &str, allowed: &[String]) -> bool {
         || name == "127.0.0.1"
         || name == "[::1]"
         || allowed.iter().any(|allowed| allowed.eq_ignore_ascii_case(name))
+}
+
+/// What to ask the backend for, if a request is the backend's to answer:
+/// one under `/api`, as it is, or one under the path in `api-path`, without
+/// that path.
+fn for_backend(target: &str, api_path: Option<&str>) -> Option<String> {
+    let rest = target.strip_prefix(api_path.unwrap_or("/api"))?;
+    let ours = rest.is_empty() || rest.starts_with(['/', '?']);
+    ours.then(|| match api_path {
+        None => target.to_string(),
+        Some(_) if rest.starts_with('/') => rest.to_string(),
+        Some(_) => format!("/{rest}"),
+    })
 }
 
 /// Forward one request to the backend at `api` and copy its answer back.

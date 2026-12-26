@@ -38,6 +38,20 @@ pub struct Address {
     pub about: String,
 }
 
+impl Address {
+    /// Whether it is at `base`, or in it.
+    pub fn is_at(&self, base: &str) -> bool {
+        let Some(Piece::Text(start)) = self.path.first() else { return false };
+        start.strip_prefix(base).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    }
+
+    pub fn put_at(&mut self, base: &str) {
+        if let Some(Piece::Text(start)) = self.path.first_mut() {
+            start.insert_str(0, base);
+        }
+    }
+}
+
 /// Something to tell the developer, with the routes it is about.
 #[derive(Default)]
 pub struct Notes(pub BTreeMap<String, BTreeSet<String>>);
@@ -45,6 +59,11 @@ pub struct Notes(pub BTreeMap<String, BTreeSet<String>>);
 impl Notes {
     fn add(&mut self, note: String, route: &str) {
         self.0.entry(note).or_default().insert(route.to_string());
+    }
+
+    /// A note about the whole backend.
+    pub fn say(&mut self, note: String) {
+        self.0.entry(note).or_default();
     }
 }
 
