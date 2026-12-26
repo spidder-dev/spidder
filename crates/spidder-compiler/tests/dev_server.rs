@@ -372,8 +372,22 @@ fn a_backend_at_a_path_gets_requests_without_it() {
 
     // A setting that isn't a path here stops it, and says why.
     settings("//evil.example", "");
-    let output = Command::new(env!("CARGO_BIN_EXE_spidder")).arg("dev").arg(&file).current_dir(&folder).output().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_spidder"))
+        .args([Path::new("dev"), &file, Path::new("--port"), Path::new("0")])
+        .current_dir(&folder)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ended = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(50));
+        child.try_wait().unwrap().is_some()
+    });
+    // One that started would run on.
+    let _ = child.kill();
+    let output = child.wait_with_output().unwrap();
     let said = String::from_utf8_lossy(&output.stderr);
+    assert!(ended, "it started with a bad api-path");
     assert!(!output.status.success() && said.contains("api-path must be a path on the app's own server"), "{said}");
 }
 
