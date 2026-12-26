@@ -27,7 +27,7 @@ Line = TypedDict(
         "class": str,
         "unit-price": float,
         "count": int,
-        "note": NotRequired[str | None],
+        "note": str | None,
     },
 )
 
@@ -80,13 +80,13 @@ class NodeInput(TypedDict):
 class PageLine(TypedDict):
     items: list[Line]
     total: int
-    next: NotRequired[int | None]
+    next: int | None
 
 
 class PageNode(TypedDict):
     items: list[Node]
     total: int
-    next: NotRequired[int | None]
+    next: int | None
 
 
 class Settings(TypedDict):

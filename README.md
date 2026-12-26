@@ -1646,10 +1646,10 @@ Good to know:
   sends it, and can be left out of what a page sends. Only a route with
   `response_model_exclude_unset=True`, or another `response_model_exclude_...`,
   leaves fields out: read them with `product.get("in_stock")` there.
-- FastAPI's description doesn't mention a default of `None`, or a
-  `default_factory`. So `supplier: str | None = None` is
-  `NotRequired[str | None]`, and is read with `product.get("supplier")`. To
-  have it described as always sent, give the model
+- FastAPI's description doesn't mention a `default_factory`. So
+  `tags: list[str] = Field(default_factory=list)` is `NotRequired[list[str]]`,
+  and is read with `product.get("tags")`. To have it described as always sent,
+  give the model
   `model_config = ConfigDict(json_schema_serialization_defaults_required=True)`.
 - Each value in a path is made safe for it, so text from a user or a link
   can't change which route is called. A value that is empty, `.` or `..`, or
