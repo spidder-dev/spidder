@@ -710,8 +710,8 @@ impl<'a> Analyser<'a> {
         if let Some(error) = self.import_error(&call.func) {
             return Err(error);
         }
-        // `put("/api/x")` on a line of its own in a handler.
-        if let Some(error) = self.request_in_handler(call) {
+        // `put("/api/x")` on a line of its own in a handler or a helper.
+        if let Some(error) = self.request_misplaced(call) {
             return Err(error);
         }
         // `set_account(...)` in a helper: only a component sets shared state.

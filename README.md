@@ -339,7 +339,7 @@ from spidder import Element
 
 
 @component
-def Grid(rows: list, cell: Callable[[dict, str], Element] = None):
+def Grid(rows: list, cell: Callable[[dict, str], Element] | None = None):
     return table(children=[
         tr(children=[
             td(cell(row, key) or span(str(row[key])) if cell else span(str(row[key])), key=key)
@@ -1365,6 +1365,18 @@ request, and a URL of `None` fetches nothing yet. A URL that can't be made,
 because of a `ValueError` such as `int(id)`'s, fetches nothing either, and
 `error` holds what it says; so do the functions below. Timers stop with their
 component, so neither can leak. See `examples/team.py`.
+
+Pages that ask for the same data share a function that returns the address,
+not the `fetch` itself, which belongs to the component that shows it:
+
+```python
+def users_url(team: str) -> str:
+    return "/api/users?" + urlencode({"team": team})
+
+@component
+def Users(team: str):
+    users, loading, error, reload = fetch(users_url(team))
+```
 
 When a request fails, `error` starts with the status, so
 `error.startswith("409")` tells failures apart. When the server said why,

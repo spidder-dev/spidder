@@ -108,6 +108,10 @@ jobs:
         with:
           persist-credentials: false
       - run: pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
+      # What an editor says of right and wrong uses of `fetch`, the senders
+      # and `key=`.
+      - run: pipx run pyright==1.1.414 -p tests/types
+      - run: pipx run mypy==1.18.2 --config-file tests/types/mypy.ini tests/types/uses.py
 
   # spidder.server runs in CPython, on the server: on the oldest Python and
   # pandas it supports, and on the newest.
