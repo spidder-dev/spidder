@@ -10,12 +10,14 @@
 //! spidder check            every error and warning, without building
 //! spidder lsp              errors as you type, for any editor
 //! spidder test             the tests, in a browser on this machine
+//! spidder api              a FastAPI backend's types and addresses
 //! ```
 //!
 //! `dev`, `build`, `explain` and `check` start from the file named by `entry` under
 //! `[tool.spidder]` in `pyproject.toml`, else `app.py`, unless given one.
 //! `spidder app.py [--release]`, the original form, still compiles one file.
 
+mod api;
 mod browser;
 mod build;
 mod check;
@@ -98,6 +100,13 @@ const USAGE: &str = "usage:
                                                 Chromium, Edge or Firefox, headless;
                                                 -k picks tests by name, --open runs
                                                 them in your own browser
+  spidder api <openapi.json | module:app> [--out FILE] [--check]
+                                                write api.py: a type for each model of
+                                                your FastAPI backend, and a function
+                                                for the address of each route; with
+                                                --check, only say if it is current;
+                                                module:app, as for uvicorn, runs the
+                                                backend's code to read it
   spidder <app.py> [--out-dir DIR] [--release]  compile one file (the original form)
   spidder runtime [--out-dir DIR] [--release]   write the runtime alone
   spidder --version";
@@ -130,6 +139,7 @@ pub fn main() -> ExitCode {
         Some("check") => check::command(&args[1..]),
         Some("lsp") => lsp::command(&args[1..]),
         Some("test") => test::command(&args[1..]),
+        Some("api") => api::command(&args[1..]),
         Some("runtime") => runtime_command(&args[1..]),
         Some(_) => build_command(&args),
     }
@@ -144,6 +154,15 @@ fn default_entry() -> PathBuf {
 /// A string setting under `[tool.spidder]` in the `pyproject.toml` here.
 fn setting(key: &str) -> Option<String> {
     setting_in(Path::new("pyproject.toml"), key)
+}
+
+/// `api-path = "/shop"` in the `pyproject` file: the path the app's backend
+/// is at in the browser. `spidder api` puts it before each address, and
+/// `spidder dev` forwards what is under it.
+fn api_path_in(pyproject: &Path) -> Result<Option<String>, String> {
+    let Some(given) = setting_list_in(pyproject, "api-path") else { return Ok(None) };
+    let given = given.first().map(String::as_str).unwrap_or_default();
+    crate::openapi::base(given).map(Some).map_err(|err| format!("{}: {err}", pyproject.display()))
 }
 
 /// A list of strings under `[tool.spidder]` in the `pyproject` file, as
@@ -315,7 +334,14 @@ fn dev_command(args: &[String]) -> ExitCode {
     if let Err(err) = head::theme() {
         eprintln!("warning: {err}. Starting light.");
     }
-    match dev::serve(dev::Options { input, port, component, api, allow_hosts }) {
+    let api_path = match api_path_in(Path::new("pyproject.toml")) {
+        Ok(path) => path,
+        Err(err) => {
+            eprintln!("error: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match dev::serve(dev::Options { input, port, component, api, api_path, allow_hosts }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");

@@ -1,0 +1,95 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder refused addresses</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/refused.py: addresses that raise as they are made.
+  // With `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "refused.js");
+  const { mount } = release ? module : await import("../../dist/runtime.js");
+  const { Refused } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const applied = () => new Promise((resolve) => queueMicrotask(resolve));
+  const until = async (test, ms = 3000) => {
+    for (let waited = 0; waited < ms; waited += 10) {
+      if (test()) return true;
+      await wait(10);
+    }
+    return test();
+  };
+  const requests = [];
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (url, options) => {
+    requests.push(`${options?.method || "GET"} ${url}`);
+    return realFetch(url, options);
+  };
+  const raised = [];
+  window.addEventListener("error", (event) => {
+    raised.push(event.error?.name);
+    event.preventDefault();
+  });
+
+  try {
+    const app = document.querySelector("#app");
+    mount(Refused, app);
+    const text = (of) => app.querySelector(of).textContent;
+    const pick = async (n) => {
+      app.querySelectorAll(".pick")[n].click();
+      await applied();
+    };
+    const says = (value) => `${value} can't be part of an address`;
+
+    check(text(".got") === `None|False|${says("''")}`, `a refused address is the error, and nothing loads (${text(".got")})`);
+    check(await until(() => text(".number") === "None"), "the fetch beside it is as it was");
+    check(requests.join() === "GET /api/echo?value=1", `and nothing is sent for it (${requests})`);
+
+    await pick(1);
+    check(text(".got") === `None|False|${says("'..'")}`, `a new refusal has its own words (${text(".got")})`);
+    app.querySelector(".again").click();
+    await applied();
+    check(text(".got") === `None|False|${says("'..'")}`, "reload says it again");
+    check(text(".number") === "invalid literal for int() with base 10: '..'", `int() of text is an error too (${text(".number")})`);
+
+    app.querySelector(".send").click();
+    await applied();
+    check(text(".sent") === `False|${says("'..'")}|before|None`,
+      `a sending function says it too, is not left pending, and puts back optimistic= (${text(".sent")})`);
+    check(requests.length === 1, `still nothing was sent (${requests})`);
+
+    await pick(2);
+    check(await until(() => text(".got") === "one|False|None"), `a good address loads, and the error goes (${text(".got")})`);
+    app.querySelector(".send").click();
+    check(await until(() => text(".sent") === "False|None|then ran|one"), `and sends (${text(".sent")})`);
+
+    await pick(0);
+    check(text(".got") === `one|False|${says("''")}`, `what had loaded stays, as when a request fails (${text(".got")})`);
+    const before = requests.length;
+    app.querySelector(".again").click();
+    await wait(50);
+    check(requests.length === before, "reload does not ask the last good address again");
+    await pick(3);
+    check(await until(() => text(".got") === "two|False|None"), "and it loads again after");
+
+    check(raised.length === 0, `none of them was raised (${raised})`);
+    app.querySelector(".broken").click();
+    await wait(20);
+    check(raised.join() === "KeyError", `a mistake that isn't a ValueError still is (${raised})`);
+    check(text(".broke").startsWith("False|"), `and the function can be called again (${text(".broke")})`);
+  } catch (error) {
+    failed++;
+    lines.push(`FAIL  threw: ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>
