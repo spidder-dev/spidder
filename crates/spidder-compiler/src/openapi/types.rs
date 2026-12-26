@@ -18,6 +18,11 @@ const DEEPEST: usize = 50;
 /// The most parts one type may have. Past it, `Any`: a few short schemas
 /// that use each other can describe a type too long to write.
 const LARGEST: usize = 40;
+/// The most fields a model may have, and the most models there may be. Far
+/// past any real backend's, and few enough that the file made from a
+/// description somebody made to be slow still compiles in a moment.
+pub const MOST_FIELDS: usize = 2000;
+const MOST_MODELS: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hint {
@@ -59,7 +64,9 @@ impl Hint {
         let mut all: Vec<Hint> = Vec::new();
         for hint in of {
             for one in if let Hint::Either(more) = hint { more } else { vec![hint] } {
-                if !all.contains(&one) {
+                // Past the most parts a type may have, `at` makes it `Any`,
+                // so the rest needn't be compared.
+                if all.len() < LARGEST + 10 && !all.contains(&one) || one == Hint::Any {
                     all.push(one);
                 }
             }
@@ -188,8 +195,18 @@ impl<'a> Types<'a> {
     pub fn finish(&mut self) -> Result<(), String> {
         while let Some(model) = self.waiting.pop() {
             let schema = self.schemas[model];
-            let required: Vec<&str> =
-                schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            if schema["properties"].as_object().is_some_and(|fields| fields.len() > MOST_FIELDS) {
+                return Err(format!("the model {} has more than {MOST_FIELDS} fields", shown(model)));
+            }
+            if self.models.len() >= MOST_MODELS && !self.models.contains_key(&self.classes[model]) {
+                return Err(format!("its routes use more than {MOST_MODELS} models"));
+            }
+            // Each with its place. Looked up, not searched for: a model may
+            // have any number of fields.
+            let mut required: HashMap<&str, usize> = HashMap::new();
+            for (i, name) in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str).enumerate() {
+                required.entry(name).or_insert(i);
+            }
             let mut fields = Vec::new();
             for (name, schema) in schema["properties"].as_object().into_iter().flatten() {
                 if name == "__proto__" {
@@ -197,12 +214,12 @@ impl<'a> Types<'a> {
                     continue;
                 }
                 let hint = self.hint(schema)?;
-                fields.push(Field { name: name.clone(), hint, required: required.contains(&name.as_str()) });
+                fields.push(Field { name: name.clone(), hint, required: required.contains_key(name.as_str()) });
             }
             // `required` has them in the order the backend wrote them, which
             // a saved file with sorted keys has lost everywhere else.
-            fields.sort_by_key(|field| {
-                (required.iter().position(|name| *name == field.name).unwrap_or(usize::MAX), field.name.clone())
+            fields.sort_by_cached_key(|field| {
+                (required.get(field.name.as_str()).copied().unwrap_or(usize::MAX), field.name.clone())
             });
             self.models.insert(self.classes[model].clone(), fields);
         }
