@@ -2229,7 +2229,8 @@ Router({"/people/<id>": Person}, not_found=NotFound, error=Oops)
 with base 10: 'abc'". Without `error=`, nothing is shown in the page's
 place, never a page left half-updated. The next change of path builds its
 page afresh. An error in an event handler isn't the page's: the page stays,
-and the error is reported.
+and the error is reported. Nor is a `ValueError` in the address of a
+`fetch`, as in `fetch(f"/api/people/{int(id)}")`: that is its `error`.
 
 Anywhere in an app, a computed value whose calculation raises raises again
 wherever it is read, so what shows it keeps its last good text, or stays
