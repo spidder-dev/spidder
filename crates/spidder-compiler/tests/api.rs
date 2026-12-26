@@ -223,6 +223,8 @@ fn ask(dir: &Path, target: &str) -> Output {
         .args(["api", target, "--out", "web/api.py"])
         .current_dir(dir)
         .env_remove("VIRTUAL_ENV")
+        // It would hide a print that is lost at the end.
+        .env_remove("PYTHONUNBUFFERED")
         .output()
         .expect("run spidder")
 }
