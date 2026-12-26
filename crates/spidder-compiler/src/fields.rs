@@ -1404,15 +1404,9 @@ fn in_common(a: &str, b: &str) -> f64 {
     2.0 * row[b.len()] as f64 / (a.len() + b.len()).max(1) as f64
 }
 
-/// A field's name for a message. A backend's description may hold any text,
-/// and this is printed in a terminal: nothing in it may act there.
+/// A field's name for a message, which `error::plain` makes safe to print.
 fn shown(name: &str) -> String {
     const MOST: usize = 60;
-    let plain = |c: char| !c.is_control() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}');
-    let mut out: String =
-        name.chars().take(MOST).map(|c| if plain(c) { c.to_string() } else { c.escape_unicode().to_string() }).collect();
-    if name.chars().count() > MOST {
-        out.push_str("...");
-    }
-    out
+    let cut: String = name.chars().take(MOST).collect();
+    if cut.len() < name.len() { cut + "..." } else { cut }
 }

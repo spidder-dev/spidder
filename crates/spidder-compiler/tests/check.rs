@@ -151,6 +151,34 @@ def App():
     assert!(String::from_utf8_lossy(&built.stderr).contains(said));
 }
 
+/// The names of a type's fields can come from a backend's description, by
+/// `spidder api`, and a message is printed in a terminal.
+#[test]
+fn a_name_in_a_message_cannot_act_in_the_terminal() {
+    let app = r#"from typing import TypedDict
+from spidder import component, div
+
+Odd = TypedDict("Odd", {"a\x1b]0;title\x07b": str, "c\u202ed\nerror: e": str, "👩‍💻 नाम": str})
+
+@component
+def App():
+    odd: Odd = ODD
+    return div(odd["zzz"])
+"#;
+    for (i, wrong) in [r#"Odd(zzz="")"#, "Odd()", r#"{"zzz": ""}"#].iter().enumerate() {
+        let dir = project(&format!("plain{i}"), &[("app.py", &app.replace("ODD", wrong))]);
+        for args in [&["check", "app.py"][..], &["build", "app.py", "--no-prerender"]] {
+            let output = spidder(&dir, args);
+            let said = stdout(&output) + &String::from_utf8_lossy(&output.stderr);
+            assert!(said.contains(r"`a\u{1b}]0;title\u{7}b`"), "{wrong}: {said:?}");
+            assert!(!said.contains(|c: char| c.is_control() && c != '\n' || c == '\u{202e}'), "{wrong}: {said:?}");
+            assert!(!said.contains("\nerror: e"), "{wrong}: {said:?}");
+            // Letters of every language, and joined emoji, are shown as they are.
+            assert!(!said.contains("नाम") || said.contains("👩‍💻 नाम"), "{wrong}: {said:?}");
+        }
+    }
+}
+
 #[test]
 fn media_warnings_are_reported_and_do_not_fail() {
     let warned = r#"from spidder import component, div, img, video

@@ -35,7 +35,7 @@ impl Warning {
     pub fn report(&self, source: &str, filename: &str) -> String {
         let at = (self.at as usize).min(source.len());
         let line = source[..at].matches('\n').count() + 1;
-        format!("warning: {filename}:{line}: {}", self.message)
+        format!("warning: {filename}:{line}: {}", crate::error::plain(&self.message))
     }
 }
 
