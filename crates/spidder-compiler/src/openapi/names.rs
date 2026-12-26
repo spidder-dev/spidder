@@ -84,10 +84,15 @@ pub fn mark(of: &str) -> String {
     Sha256::digest(of.as_bytes()).iter().take(3).map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// What FastAPI adds to the name of a model it gives, if it takes a different
+/// one: `Item-Output`, beside `Item-Input`.
+pub const OUTPUT: &str = "-Output";
+
 /// The class for a model, before two of the same name are told apart.
-/// `Item-Input` is `ItemInput`, and `Page_Item_`, what FastAPI calls
-/// `Page[Item]`, is `PageItem`.
+/// `Page_Item_`, what FastAPI calls `Page[Item]`, is `PageItem`. A page
+/// mostly reads, so `Item-Output` is `Item`, and `Item-Input` is `ItemInput`.
 pub fn class(model: &str) -> String {
+    let model = model.strip_suffix(OUTPUT).filter(|model| !model.is_empty()).unwrap_or(model);
     let fits = |name: &str| {
         is_identifier(name) && !name.starts_with('_') && !name.ends_with("_url") && !TAKEN.contains(&name)
     };

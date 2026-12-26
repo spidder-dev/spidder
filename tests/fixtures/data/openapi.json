@@ -68,6 +68,11 @@
       "title": "Class",
       "type": "string"
      },
+     "count": {
+      "default": 1,
+      "title": "Count",
+      "type": "integer"
+     },
      "note": {
       "anyOf": [
        {

@@ -48,6 +48,7 @@ class Page(BaseModel, Generic[T]):
 class Line(BaseModel):
     kind: str = Field(alias="class")
     price: float = Field(alias="unit-price")
+    count: int = 1
     note: Optional[str] = None
 
 

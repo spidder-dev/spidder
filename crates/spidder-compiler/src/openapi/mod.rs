@@ -329,7 +329,7 @@ mod tests {
     fn names_are_plain_and_each_is_its_own() {
         let words = [
             "class", "from", "None", "str", "list", "Any", "quote", "_part", "_query", "TypedDict", "a-b", "a_b", "a b", "2x",
-            "__x", "\u{e9}", "", "a_url", "Item-Input", "ItemInput", "x\nimport os",
+            "__x", "\u{e9}", "", "a_url", "Item-Input", "ItemInput", "x\nimport os", "Item", "Item-Output", "ItemOutput", "-Output",
         ];
         let schemas: serde_json::Map<String, Value> =
             words.iter().map(|word| (word.to_string(), json!({"type": "object", "properties": {"a": {"type": "string"}}}))).collect();
@@ -351,6 +351,69 @@ mod tests {
         for name in ["class ItemInput(TypedDict)", "from_: str | None = None", "(\"from\", from_)", "(\"a-b\", a_b)"] {
             assert!(made.file.contains(name), "no {name}");
         }
+    }
+
+    /// FastAPI names both, for a model that isn't the same in and out.
+    #[test]
+    fn a_page_reads_the_plain_name() {
+        let model = |field: &str| json!({"type": "object", "properties": {field: {"type": "string"}}});
+        let of = |name: &str| json!({"content": {"application/json": {"schema": {"$ref": format!("#/components/schemas/{name}")}}}});
+        let made = |schemas: Value| {
+            file(&json!({"openapi": "3.1.0", "components": {"schemas": schemas}, "paths": {"/a": {"put": {
+                "operationId": "save_a_put", "requestBody": of("Item-Input"), "responses": {"200": of("Item-Output")},
+            }, "get": {"operationId": "other_a_get", "responses": {"200": of("Item")}}}}}))
+        };
+        let split = |other: Value| json!({"Item-Input": model("sent"), "Item-Output": model("received"), "Item": other});
+        // `Item` alone stands for something else here, so it needs no class.
+        let file = made(split(json!({"type": "string"})));
+        assert!(file.contains("PUT. Takes `ItemInput`, gives `Item`."), "{file}");
+        assert!(file.contains("class Item(TypedDict):\n    received:") && file.contains("class ItemInput(TypedDict):\n    sent:"), "{file}");
+        let file = made(split(model("another")));
+        assert!(file.contains("PUT. Takes `ItemInput`, gives `ItemOutput`.") && file.contains("GET. Gives `Item`."), "{file}");
+    }
+
+    /// A backend sends what has a default, whatever the page left out, though
+    /// FastAPI doesn't list it as required.
+    #[test]
+    fn a_default_is_always_there_in_what_a_page_receives() {
+        let of = |name: &str| json!({"content": {"application/json": {"schema": {"$ref": format!("#/components/schemas/{name}")}}}});
+        let made = |stock: Value, taken: &str| {
+            let model = |fields: Value, required: Value| json!({"type": "object", "properties": fields, "required": required});
+            let schemas = json!({
+                "Shop": model(json!({"shelf": {"type": "array", "items": {"$ref": "#/components/schemas/Product"}}}), json!(["shelf"])),
+                "Product": model(json!({"stock": stock, "note": {"type": "string"}}), json!([])),
+                "Same": model(json!({"a": {"type": "string"}}), json!(["a"])),
+                "Order": model(json!({"product": {"$ref": "#/components/schemas/Product"}, "same": {"$ref": "#/components/schemas/Same"}}), json!([])),
+                taken: model(json!({"b": {"type": "string"}}), json!([])),
+            });
+            file(&json!({"openapi": "3.1.0", "components": {"schemas": schemas}, "paths": {
+                "/shop": {"put": {"operationId": "save_shop_put", "requestBody": of("Shop"), "responses": {"200": of("Shop")}}},
+                "/order": {"post": {"operationId": "add_order_post", "requestBody": of("Order"), "responses": {"201": of("Same")}}},
+                "/other": {"get": {"operationId": "other_other_get", "responses": {"200": of(taken)}}},
+            }}))
+        };
+        let file = made(json!({"type": "integer", "default": 41_953}), "Other");
+        for part in [
+            "class Product(TypedDict):\n    note: NotRequired[str]\n    stock: int\n",
+            "class ProductInput(TypedDict):\n    note: NotRequired[str]\n    stock: NotRequired[int]\n",
+            // What holds one that differs has two forms as well.
+            "class Shop(TypedDict):\n    shelf: list[Product]\n",
+            "class ShopInput(TypedDict):\n    shelf: list[ProductInput]\n",
+            // Only sent, so it keeps its name.
+            "class Order(TypedDict):\n    product: NotRequired[ProductInput]\n    same: NotRequired[Same]\n",
+            "PUT. Takes `ShopInput`, gives `Shop`.",
+            "POST. Takes `Order`, gives `Same`.",
+        ] {
+            assert!(file.contains(part), "no {part} in {file}");
+        }
+        assert!(!file.contains("SameInput") && !file.contains("OrderInput") && !file.contains("41"), "{file}");
+        // The same both ways, so there is one of each.
+        let file = made(json!({"type": "integer"}), "Other");
+        assert!(file.contains("PUT. Takes `Shop`, gives `Shop`.") && !file.contains("Input"), "{file}");
+        // The backend's own `ProductInput` keeps its name.
+        let file = made(json!({"type": "integer", "default": null}), "ProductInput");
+        assert!(file.contains("class ProductInput(TypedDict):\n    b:") && file.contains("    shelf: list[ProductInput"), "{file}");
+        assert!(!file.contains("list[ProductInput]"), "{file}");
     }
 
     #[test]
@@ -384,6 +447,18 @@ mod tests {
         for note in ["needs the header", "needs sign-in", "takes a key in the address", "isn't in the file", "doesn't say what it gives"] {
             assert!(notes.contains(note), "no note that a route {note}: {notes}");
         }
+    }
+
+    #[test]
+    fn a_get_that_takes_a_body_gets_a_note() {
+        let route = |id: &str| json!({
+            "operationId": id, "responses": {},
+            "requestBody": {"content": {"application/json": {"schema": {"type": "array", "items": {"type": "integer"}}}}},
+        });
+        let paths = json!({"/api/a": {"get": route("a"), "post": route("b")}, "/api/c": {"get": {"operationId": "c", "responses": {}}}});
+        let made = generate(&json!({"openapi": "3.1.0", "paths": paths}).to_string(), "").unwrap();
+        let about: Vec<_> = made.notes.iter().filter(|(note, _)| note.starts_with("takes a body, which a browser can't send with GET")).collect();
+        assert!(matches!(&about[..], [(note, routes)] if note.contains("`Query()`") && routes[..] == ["GET /api/a"]), "{:?}", made.notes);
     }
 
     #[test]

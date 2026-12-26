@@ -112,6 +112,27 @@ impl Hint {
         }
     }
 
+    /// Each model in it.
+    fn each_model(&self, found: &mut impl FnMut(&str)) {
+        match self {
+            Hint::Model(name) => found(name),
+            Hint::List(of) | Hint::Dict(of) => of.each_model(found),
+            Hint::Either(all) => all.iter().for_each(|one| one.each_model(found)),
+            _ => {}
+        }
+    }
+
+    /// The same, with the models that have another name in `names` by that.
+    pub fn renamed(self, names: &HashMap<String, String>) -> Hint {
+        match self {
+            Hint::Model(name) => Hint::Model(names.get(&name).cloned().unwrap_or(name)),
+            Hint::List(of) => Hint::List(Box::new(of.renamed(names))),
+            Hint::Dict(of) => Hint::Dict(Box::new(of.renamed(names))),
+            Hint::Either(all) => Hint::Either(all.into_iter().map(|one| one.renamed(names)).collect()),
+            other => other,
+        }
+    }
+
     /// The type of a value in an address, which can't be a model or a dict.
     pub fn in_address(self) -> Hint {
         match self {
@@ -123,6 +144,7 @@ impl Hint {
     }
 }
 
+#[derive(PartialEq)]
 pub struct Field {
     pub name: String,
     pub hint: Hint,
@@ -133,16 +155,21 @@ pub struct Field {
 pub struct Types<'a> {
     schemas: BTreeMap<&'a str, &'a Value>,
     classes: HashMap<&'a str, String>,
+    /// Every class name in use.
+    taken: BTreeSet<String>,
     /// What a schema that isn't a model stands for: an enum, a list. None
     /// while it is being worked out.
     known: HashMap<(&'a str, bool), Option<Hint>>,
     waiting: Vec<&'a str>,
     seen: BTreeSet<&'a str>,
-    /// Class name to fields.
+    /// Class name to fields: what a page receives until `send`, then what it
+    /// sends, and after `finish` both.
     pub models: BTreeMap<String, Vec<Field>>,
+    /// What a page receives, while `models` is what it sends.
+    received: BTreeMap<String, Vec<Field>>,
     pub notes: BTreeSet<String>,
-    /// Whether this is what a page sends. See `union`.
-    pub sending: bool,
+    /// Whether this is what a page sends. See `union` and `work`.
+    sending: bool,
 }
 
 /// An object with named fields.
@@ -165,6 +192,10 @@ impl<'a> Types<'a> {
         for keeps in [true, false] {
             for model in models().filter(|model| (names::class(model) == *model) == keeps) {
                 let mut class = names::class(model);
+                // `Item-Output` beside another model called `Item`.
+                if taken.contains(&class) && model.ends_with(names::OUTPUT) {
+                    class.push_str("Output");
+                }
                 if taken.contains(&class) {
                     class = format!("{class}{}", names::mark(model));
                 }
@@ -177,22 +208,81 @@ impl<'a> Types<'a> {
         Ok(Types {
             schemas,
             classes,
+            taken,
             known: HashMap::new(),
             waiting: Vec::new(),
             seen: BTreeSet::new(),
             models: BTreeMap::new(),
+            received: BTreeMap::new(),
             notes: BTreeSet::new(),
             sending: false,
         })
     }
 
-    /// The type a schema describes. A model it uses waits for `finish`.
+    /// The types so far are of what a page receives. Those from here on are
+    /// of what it sends.
+    pub fn send(&mut self) -> Result<(), String> {
+        self.work()?;
+        self.received = std::mem::take(&mut self.models);
+        self.seen.clear();
+        self.sending = true;
+        Ok(())
+    }
+
+    /// Every type is known. One that a page both receives and sends, and
+    /// that isn't the same each way, becomes two. Gives the names of the
+    /// second ones: `Product` to `ProductInput`.
+    pub fn finish(&mut self) -> Result<HashMap<String, String>, String> {
+        self.work()?;
+        let mut waiting: Vec<&str> = Vec::new();
+        let mut users: HashMap<String, Vec<&str>> = HashMap::new();
+        for (name, sent) in &self.models {
+            let Some(received) = self.received.get(name) else { continue };
+            if sent != received {
+                waiting.push(name);
+            }
+            for field in sent {
+                field.hint.each_model(&mut |model| users.entry(model.to_string()).or_default().push(name));
+            }
+        }
+        // One that holds such a model isn't the same each way either.
+        let mut differ: BTreeSet<&str> = BTreeSet::new();
+        while let Some(name) = waiting.pop() {
+            if differ.insert(name) {
+                waiting.extend(users.get(name).into_iter().flatten());
+            }
+        }
+        let mut names = HashMap::new();
+        for name in differ {
+            let mut input = format!("{name}Input");
+            if self.taken.contains(&input) {
+                input = format!("{input}{}", names::mark(name));
+            }
+            if !self.taken.insert(input.clone()) {
+                return Err(format!("two models would have the name `{input}`: rename {} in the backend", shown(name)));
+            }
+            names.insert(name.to_string(), input);
+        }
+        for (name, fields) in std::mem::replace(&mut self.models, std::mem::take(&mut self.received)) {
+            let fields = fields.into_iter().map(|field| Field { hint: field.hint.renamed(&names), ..field }).collect();
+            self.models.insert(names.get(&name).cloned().unwrap_or(name), fields);
+        }
+        Ok(names)
+    }
+
+    /// The type a schema describes. A model it uses waits for `work`.
     pub fn hint(&mut self, schema: &'a Value) -> Result<Hint, String> {
         self.at(schema, 0)
     }
 
     /// Work out the fields of the models used so far, and of those they use.
-    pub fn finish(&mut self) -> Result<(), String> {
+    ///
+    /// A field with a default isn't in `required`, though the backend always
+    /// sends it: what may be missing there is what a page may leave out. So
+    /// in what a page receives, having a default is as good as being
+    /// required. Only that there is one is looked at. Its value may be a
+    /// secret, and goes nowhere.
+    fn work(&mut self) -> Result<(), String> {
         while let Some(model) = self.waiting.pop() {
             let schema = self.schemas[model];
             if schema["properties"].as_object().is_some_and(|fields| fields.len() > MOST_FIELDS) {
@@ -214,7 +304,8 @@ impl<'a> Types<'a> {
                     continue;
                 }
                 let hint = self.hint(schema)?;
-                fields.push(Field { name: name.clone(), hint, required: required.contains_key(name.as_str()) });
+                let always_sent = !self.sending && schema.get("default").is_some();
+                fields.push(Field { name: name.clone(), hint, required: always_sent || required.contains_key(name.as_str()) });
             }
             // `required` has them in the order the backend wrote them, which
             // a saved file with sorted keys has lost everywhere else.

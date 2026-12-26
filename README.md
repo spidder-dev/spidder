@@ -1630,15 +1630,27 @@ Good to know:
 - Don't change the file by hand. It is made again from the backend, and
   `spidder api` replaces only a file that it made. Commit it, and
   `openapi.json` with it.
-- In CI, `spidder api openapi.json --out web/api.py --check` fails if the
-  file isn't what the description gives: an old one, or one changed by hand.
-  It compares every line and writes nothing. Use the saved `openapi.json`
-  there, so CI needs none of the backend's packages or passwords.
+- In CI, `spidder api backend.main:app --out web/api.py --check` fails if the
+  file isn't what the backend gives now: an old one, or one changed by hand.
+  It compares every line and writes nothing. It imports the backend, so run it
+  where the backend's own tests run.
+- With a saved `openapi.json` in place of the app, `--check` only says that
+  `api.py` matches *that file*. A backend that changed after it was saved
+  still passes. Use it only if another step checks that `openapi.json` is
+  current.
 - A date, a time, a UUID and a `Decimal` are `str`: that is how JSON carries
   them. A field that may be `None` is `X | None`, and one that may be missing
-  is `NotRequired[X]`: usually one with a default in the backend. A whole
-  number above 9,007,199,254,740,991 loses its last digits in every browser:
-  send one as text.
+  is `NotRequired[X]`. A whole number above 9,007,199,254,740,991 loses its
+  last digits in every browser: send one as text.
+- A field with a default is always there in what a page reads, because FastAPI
+  sends it, and can be left out of what a page sends. Only a route with
+  `response_model_exclude_unset=True`, or another `response_model_exclude_...`,
+  leaves fields out: read them with `product.get("in_stock")` there.
+- FastAPI's description doesn't mention a default of `None`, or a
+  `default_factory`. So `supplier: str | None = None` is
+  `NotRequired[str | None]`, and is read with `product.get("supplier")`. To
+  have it described as always sent, give the model
+  `model_config = ConfigDict(json_schema_serialization_defaults_required=True)`.
 - Each value in a path is made safe for it, so text from a user or a link
   can't change which route is called. A value that is empty, `.` or `..`, or
   has a `/` in it, is refused: nothing is requested, and the page's `error`
@@ -1649,6 +1661,9 @@ Good to know:
   where `id` is text, as one from the page's own address is. Write
   `get_product_url(int(id))`: for `/products/abc`, `error` then says that
   `abc` isn't a number.
+- A model that a page both reads and sends is two types if the two aren't the
+  same, as with a default: `Product` is what it reads, and `ProductInput` what
+  it sends.
 - The file has no defaults, headers, keys or descriptions from the backend.
   The command lists the routes that need a header or a sign-in. Pass those
   yourself, with `fetch(..., headers=...)`.

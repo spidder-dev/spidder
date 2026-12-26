@@ -17,11 +17,17 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use crate::openapi::{self, Generated};
 
 /// The largest description read. The largest public ones are about 12 MB.
 const LARGEST: u64 = 50_000_000;
+
+/// How long a backend may take to import before spidder says that it waits.
+/// It is never stopped: one that loads a model can need a minute.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 pub fn command(args: &[String]) -> ExitCode {
     let mut input = None;
@@ -194,6 +200,18 @@ fn ask_app(module: &str, app: &str) -> Result<String, String> {
         .map_err(|err| {
             format!("cannot run {}: {err}. Or save the description, and use `spidder api openapi.json`", python.display())
         })?;
+    // Tells the developer while this thread reads. It ends when `answered` is
+    // dropped, on any way out of here.
+    let (answered, waiting) = mpsc::channel::<()>();
+    let slow = format!(
+        "Still waiting for {module} to be imported. If it never ends, something in it runs on import, such as \
+         uvicorn.run(...) outside `if __name__ == \"__main__\":`. Ctrl+C stops it."
+    );
+    std::thread::spawn(move || {
+        if waiting.recv_timeout(PATIENCE) == Err(mpsc::RecvTimeoutError::Timeout) {
+            eprintln!("{slow}");
+        }
+    });
     let mut text = Vec::new();
     let read = child.stdout.take().expect("a pipe").take(LARGEST + 1).read_to_end(&mut text);
     if text.len() as u64 > LARGEST {
@@ -202,6 +220,7 @@ fn ask_app(module: &str, app: &str) -> Result<String, String> {
         return Err(format!("the description of {module}:{app} is over {} MB", LARGEST / 1_000_000));
     }
     let status = child.wait().map_err(|err| err.to_string())?;
+    drop(answered);
     if !status.success() || read.is_err() {
         return Err(format!(
             "cannot read the description of {module}:{app}: Python said why, above. Run this from the folder you \
