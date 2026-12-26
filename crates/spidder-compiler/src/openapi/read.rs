@@ -137,6 +137,11 @@ fn answer(operation: &Value) -> Answer<'_> {
     }
 }
 
+/// The most values one address may take. Real routes take a few dozen, and
+/// they are compared with each other, so a description with tens of
+/// thousands would never be done.
+const MOST_VALUES: usize = 500;
+
 /// Parts of a name that say its value is a secret.
 const SECRET: &[&str] = &["token", "secret", "password", "api_key", "apikey", "access_key"];
 
@@ -199,6 +204,10 @@ pub fn addresses<'a>(description: &'a Value, types: &mut Types<'a>) -> Result<(V
             if body.is_object() && takes.is_none() || matches!(answer, Answer::OtherThanJson) {
                 notes.add("isn't in the file: it takes or gives something other than JSON".to_string(), &route);
                 continue;
+            }
+            let given = [operation, item].iter().filter_map(|of| of["parameters"].as_array()).map(Vec::len).sum::<usize>();
+            if given.max(path.matches('{').count()) > MOST_VALUES {
+                return Err(format!("{route} takes more than {MOST_VALUES} values"));
             }
             // An option for the whole path, unless the route has its own.
             let mut parameters: Vec<&Value> = Vec::new();

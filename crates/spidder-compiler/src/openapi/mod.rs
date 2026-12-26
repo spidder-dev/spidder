@@ -248,6 +248,40 @@ mod tests {
         assert!(file(&gives(json!({"$ref": "#/components/schemas/A"}), ring)).contains("GET. Gives `Any`."));
     }
 
+    /// Each would take minutes if every part of it were compared with every
+    /// other.
+    #[test]
+    fn a_description_made_to_be_slow_is_not() {
+        let started = std::time::Instant::now();
+        let model = |n: usize| {
+            let fields: Vec<String> = (0..n).map(|i| format!("field_{i}")).collect();
+            let all: serde_json::Map<String, Value> = fields.iter().map(|name| (name.clone(), json!({"type": "string"}))).collect();
+            gives(json!({"$ref": "#/components/schemas/M"}), json!({"M": {"type": "object", "properties": all, "required": fields}}))
+        };
+        assert!(file(&model(2000)).contains("    field_1999: str\n"));
+        assert_eq!(refused(&model(2001)), "the model \"M\" has more than 2000 fields");
+
+        let any_of = |n: usize| {
+            let names: Vec<String> = (0..n).map(|i| format!("M{i}")).collect();
+            let all: serde_json::Map<String, Value> =
+                names.iter().map(|name| (name.clone(), json!({"type": "object", "properties": {"a": {}}}))).collect();
+            let each: Vec<Value> = names.iter().map(|name| json!({"$ref": format!("#/components/schemas/{name}")})).collect();
+            gives(json!({"anyOf": each}), all.into())
+        };
+        assert!(file(&any_of(10_000)).contains("GET. Gives `Any`."));
+        assert_eq!(refused(&any_of(10_001)), "its routes use more than 10000 models");
+
+        let option = |i: usize| json!({"name": format!("option_{i}"), "in": "query", "schema": {"type": "string"}});
+        let mut many = gives(json!({}), json!({}));
+        many["paths"]["/a"]["get"]["parameters"] = (0..500).map(option).collect();
+        assert!(file(&many).contains("option_499: str | None = None"));
+        many["paths"]["/a"]["parameters"] = json!([option(500)]);
+        assert_eq!(refused(&many), "GET /a takes more than 500 values");
+        many["paths"] = json!({"/{a}".repeat(501): {"get": {"responses": {}}}});
+        assert!(refused(&many).ends_with("takes more than 500 values"));
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    }
+
     #[test]
     fn a_reference_stays_in_the_description() {
         for target in [
