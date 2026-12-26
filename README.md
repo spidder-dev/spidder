@@ -754,7 +754,9 @@ Also:
   makes an alias;
 - **`TypedDict`** is a dict whose keys are checked when it compiles:
   `Movie(title="Up")` is missing `year`, unless that key is
-  `NotRequired[int]` or the class has `total=False`;
+  `NotRequired[int]` or the class has `total=False`. For a key Python can't
+  write as a name, there is the call form:
+  `Line = TypedDict("Line", {"class": str, "unit-price": float})`;
 - **error classes**: `class NotFound(LookupError): pass`, raised and caught
   as Python's are, `except LookupError` included.
 
