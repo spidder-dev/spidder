@@ -1617,10 +1617,12 @@ Good to know:
   is `NotRequired[X]`: usually one with a default in the backend. A whole
   number above 9,007,199,254,740,991 loses its last digits in every browser:
   send one as text.
-- Each value in a path is made safe for it, a `/` too, so text a user typed
-  can't change which route is called. An empty value, `.` and `..` can't be a
-  part of a path: nothing is requested, and the page's `error` says which
-  value it was, `id can't be '' in an address`.
+- Each value in a path is made safe for it, so text from a user or a link
+  can't change which route is called. A value that is empty, `.` or `..`, or
+  has a `/` in it, is refused: nothing is requested, and the page's `error`
+  says which it was, `id can't be '' in an address`. (`%2F` doesn't help:
+  most servers read it as a `/` before they choose the route.) So a route
+  that takes a whole path, `{path:path}`, needs its address written by hand.
 - A number in a path is an `int`, so your editor marks `get_product_url(id)`
   where `id` is text, as one from the page's own address is. Write
   `get_product_url(int(id))`: for `/products/abc`, `error` then says that
