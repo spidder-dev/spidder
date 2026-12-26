@@ -1357,7 +1357,9 @@ state it reads.
 function. **There is no dependency list**: when the URL reads live values,
 `fetch(f"/api/users/{user_id}")`, changing them fetches again by itself. A
 slow old answer never overwrites a newer one, leaving the page cancels the
-request, and a URL of `None` fetches nothing yet. Timers stop with their
+request, and a URL of `None` fetches nothing yet. A URL that can't be made,
+because of a `ValueError` such as `int(id)`'s, fetches nothing either, and
+`error` holds what it says; so do the functions below. Timers stop with their
 component, so neither can leak. See `examples/team.py`.
 
 When a request fails, `error` starts with the status, so
