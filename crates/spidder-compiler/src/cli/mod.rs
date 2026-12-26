@@ -10,12 +10,14 @@
 //! spidder check            every error and warning, without building
 //! spidder lsp              errors as you type, for any editor
 //! spidder test             the tests, in a browser on this machine
+//! spidder api              a FastAPI backend's types and addresses
 //! ```
 //!
 //! `dev`, `build`, `explain` and `check` start from the file named by `entry` under
 //! `[tool.spidder]` in `pyproject.toml`, else `app.py`, unless given one.
 //! `spidder app.py [--release]`, the original form, still compiles one file.
 
+mod api;
 mod browser;
 mod build;
 mod check;
@@ -98,6 +100,13 @@ const USAGE: &str = "usage:
                                                 Chromium, Edge or Firefox, headless;
                                                 -k picks tests by name, --open runs
                                                 them in your own browser
+  spidder api <openapi.json | module:app> [--out FILE] [--check]
+                                                write api.py: a type for each model of
+                                                your FastAPI backend, and a function
+                                                for the address of each route; with
+                                                --check, only say if it is current;
+                                                module:app, as for uvicorn, runs the
+                                                backend's code to read it
   spidder <app.py> [--out-dir DIR] [--release]  compile one file (the original form)
   spidder runtime [--out-dir DIR] [--release]   write the runtime alone
   spidder --version";
@@ -130,6 +139,7 @@ pub fn main() -> ExitCode {
         Some("check") => check::command(&args[1..]),
         Some("lsp") => lsp::command(&args[1..]),
         Some("test") => test::command(&args[1..]),
+        Some("api") => api::command(&args[1..]),
         Some("runtime") => runtime_command(&args[1..]),
         Some(_) => build_command(&args),
     }

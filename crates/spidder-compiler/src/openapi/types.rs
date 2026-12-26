@@ -1,0 +1,328 @@
+//! Types, from the description's schemas.
+//!
+//! Only what a page can use: `str`, numbers, `bool`, lists, dicts, and a
+//! class for each model. What a schema says beyond that (formats, limits,
+//! allowed values) is the backend's to check. A schema that says nothing is
+//! `Any`.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt;
+
+use serde_json::Value;
+
+use super::names;
+use super::shown;
+
+/// How far schemas may refer to one another without a model between them.
+const DEEPEST: usize = 50;
+/// The most parts one type may have. Past it, `Any`: a few short schemas
+/// that use each other can describe a type too long to write.
+const LARGEST: usize = 40;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hint {
+    Any,
+    Nothing,
+    Str,
+    Int,
+    Float,
+    Bool,
+    List(Box<Hint>),
+    Dict(Box<Hint>),
+    /// One of the file's own classes.
+    Model(String),
+    Either(Vec<Hint>),
+}
+
+impl fmt::Display for Hint {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Hint::Any => f.write_str("Any"),
+            Hint::Nothing => f.write_str("None"),
+            Hint::Str => f.write_str("str"),
+            Hint::Int => f.write_str("int"),
+            Hint::Float => f.write_str("float"),
+            Hint::Bool => f.write_str("bool"),
+            Hint::List(of) => write!(f, "list[{of}]"),
+            Hint::Dict(of) => write!(f, "dict[str, {of}]"),
+            Hint::Model(name) => f.write_str(name),
+            Hint::Either(all) => {
+                f.write_str(&all.iter().map(Hint::to_string).collect::<Vec<_>>().join(" | "))
+            }
+        }
+    }
+}
+
+impl Hint {
+    /// Any of these: each once, `None` last, and `Any` if one of them is.
+    pub fn either(of: impl IntoIterator<Item = Hint>) -> Hint {
+        let mut all: Vec<Hint> = Vec::new();
+        for hint in of {
+            for one in if let Hint::Either(more) = hint { more } else { vec![hint] } {
+                if !all.contains(&one) {
+                    all.push(one);
+                }
+            }
+        }
+        if all.contains(&Hint::Any) || all.is_empty() {
+            return Hint::Any;
+        }
+        // Python's `float` takes a whole number.
+        if all.contains(&Hint::Float) {
+            all.retain(|one| *one != Hint::Int);
+        }
+        all.sort_by_key(|one| *one == Hint::Nothing);
+        if all.len() == 1 { all.remove(0) } else { Hint::Either(all) }
+    }
+
+    pub fn or_nothing(self) -> Hint {
+        Hint::either([self, Hint::Nothing])
+    }
+
+    fn parts(&self) -> usize {
+        match self {
+            Hint::List(of) | Hint::Dict(of) => 1 + of.parts(),
+            Hint::Either(all) => all.iter().map(Hint::parts).sum(),
+            _ => 1,
+        }
+    }
+
+    pub fn has_model(&self) -> bool {
+        match self {
+            Hint::Model(_) => true,
+            Hint::List(of) | Hint::Dict(of) => of.has_model(),
+            Hint::Either(all) => all.iter().any(Hint::has_model),
+            _ => false,
+        }
+    }
+
+    pub fn has_any(&self) -> bool {
+        match self {
+            Hint::Any => true,
+            Hint::List(of) | Hint::Dict(of) => of.has_any(),
+            Hint::Either(all) => all.iter().any(Hint::has_any),
+            _ => false,
+        }
+    }
+
+    /// The type of a value in an address, which can't be a model or a dict.
+    pub fn in_address(self) -> Hint {
+        match self {
+            Hint::Model(_) | Hint::Dict(_) => Hint::Any,
+            Hint::List(of) => Hint::List(Box::new(of.in_address())),
+            Hint::Either(all) => Hint::either(all.into_iter().map(Hint::in_address)),
+            other => other,
+        }
+    }
+}
+
+pub struct Field {
+    pub name: String,
+    pub hint: Hint,
+    pub required: bool,
+}
+
+/// The description's schemas, and the classes for those the routes use.
+pub struct Types<'a> {
+    schemas: BTreeMap<&'a str, &'a Value>,
+    classes: HashMap<&'a str, String>,
+    /// What a schema that isn't a model stands for: an enum, a list. None
+    /// while it is being worked out.
+    known: HashMap<(&'a str, bool), Option<Hint>>,
+    waiting: Vec<&'a str>,
+    seen: BTreeSet<&'a str>,
+    /// Class name to fields.
+    pub models: BTreeMap<String, Vec<Field>>,
+    pub notes: BTreeSet<String>,
+    /// Whether this is what a page sends. See `union`.
+    pub sending: bool,
+}
+
+/// An object with named fields.
+fn is_model(schema: &Value) -> bool {
+    schema["properties"].as_object().is_some_and(|fields| !fields.is_empty())
+        && (schema["type"].is_null() || schema["type"] == "object")
+}
+
+impl<'a> Types<'a> {
+    pub fn new(description: &'a Value) -> Result<Types<'a>, String> {
+        let schemas: BTreeMap<&str, &Value> = description["components"]["schemas"]
+            .as_object()
+            .map(|all| all.iter().map(|(name, schema)| (name.as_str(), schema)).collect())
+            .unwrap_or_default();
+        let mut classes: HashMap<&str, String> = HashMap::new();
+        let mut taken: BTreeSet<String> = BTreeSet::new();
+        // A model that keeps its own name goes first, so a new one beside it
+        // that comes out the same doesn't take it.
+        let models = || schemas.iter().filter(|(_, schema)| is_model(schema)).map(|(name, _)| *name);
+        for keeps in [true, false] {
+            for model in models().filter(|model| (names::class(model) == *model) == keeps) {
+                let mut class = names::class(model);
+                if taken.contains(&class) {
+                    class = format!("{class}{}", names::mark(model));
+                }
+                if !taken.insert(class.clone()) {
+                    return Err(format!("two models would have the name `{class}`: rename {} in the backend", shown(model)));
+                }
+                classes.insert(model, class);
+            }
+        }
+        Ok(Types {
+            schemas,
+            classes,
+            known: HashMap::new(),
+            waiting: Vec::new(),
+            seen: BTreeSet::new(),
+            models: BTreeMap::new(),
+            notes: BTreeSet::new(),
+            sending: false,
+        })
+    }
+
+    /// The type a schema describes. A model it uses waits for `finish`.
+    pub fn hint(&mut self, schema: &'a Value) -> Result<Hint, String> {
+        self.at(schema, 0)
+    }
+
+    /// Work out the fields of the models used so far, and of those they use.
+    pub fn finish(&mut self) -> Result<(), String> {
+        while let Some(model) = self.waiting.pop() {
+            let schema = self.schemas[model];
+            let required: Vec<&str> =
+                schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let mut fields = Vec::new();
+            for (name, schema) in schema["properties"].as_object().into_iter().flatten() {
+                if name == "__proto__" {
+                    self.notes.insert(format!("{} has a field `__proto__`, which a page can't use", shown(model)));
+                    continue;
+                }
+                let hint = self.hint(schema)?;
+                fields.push(Field { name: name.clone(), hint, required: required.contains(&name.as_str()) });
+            }
+            // `required` has them in the order the backend wrote them, which
+            // a saved file with sorted keys has lost everywhere else.
+            fields.sort_by_key(|field| {
+                (required.iter().position(|name| *name == field.name).unwrap_or(usize::MAX), field.name.clone())
+            });
+            self.models.insert(self.classes[model].clone(), fields);
+        }
+        Ok(())
+    }
+
+    fn at(&mut self, schema: &'a Value, depth: usize) -> Result<Hint, String> {
+        if depth > DEEPEST {
+            return Err(format!("its types are nested more than {DEEPEST} deep"));
+        }
+        let hint = self.whole(schema, depth)?;
+        if hint.parts() > LARGEST {
+            self.notes.insert("a type was too long to write, so it is `Any`".to_string());
+            return Ok(Hint::Any);
+        }
+        Ok(hint)
+    }
+
+    fn whole(&mut self, schema: &'a Value, depth: usize) -> Result<Hint, String> {
+        if let Some(target) = schema.get("$ref") {
+            return self.referred(target, depth);
+        }
+        for key in ["anyOf", "oneOf"] {
+            if let Some(all) = schema[key].as_array() {
+                return self.union(all, depth);
+            }
+        }
+        if let Some([one]) = schema["allOf"].as_array().map(Vec::as_slice) {
+            return self.at(one, depth + 1);
+        }
+        let hint = match &schema["type"] {
+            Value::String(kind) => self.typed(kind, schema, depth)?,
+            Value::Array(kinds) => {
+                let mut all = Vec::new();
+                for kind in kinds.iter().filter_map(Value::as_str) {
+                    all.push(self.typed(kind, schema, depth)?);
+                }
+                Hint::either(all)
+            }
+            _ => {
+                let values = schema["enum"].as_array().map(Vec::as_slice);
+                let one = schema.get("const").map(std::slice::from_ref);
+                Hint::either(values.or(one).into_iter().flatten().map(|value| match value {
+                    Value::Null => Hint::Nothing,
+                    Value::Bool(_) => Hint::Bool,
+                    Value::Number(n) if n.is_f64() => Hint::Float,
+                    Value::Number(_) => Hint::Int,
+                    Value::String(_) => Hint::Str,
+                    _ => Hint::Any,
+                }))
+            }
+        };
+        Ok(if schema["nullable"] == true { hint.or_nothing() } else { hint })
+    }
+
+    fn typed(&mut self, kind: &str, schema: &'a Value, depth: usize) -> Result<Hint, String> {
+        Ok(match kind {
+            "string" => Hint::Str,
+            "integer" => Hint::Int,
+            "number" => Hint::Float,
+            "boolean" => Hint::Bool,
+            "null" => Hint::Nothing,
+            "array" => {
+                let of = match (schema["prefixItems"].as_array(), schema.get("items")) {
+                    (Some(each), _) => self.union(each, depth)?,
+                    (None, Some(items)) => self.at(items, depth + 1)?,
+                    (None, None) => Hint::Any,
+                };
+                Hint::List(Box::new(of))
+            }
+            "object" => Hint::Dict(Box::new(match schema.get("additionalProperties") {
+                Some(of @ Value::Object(_)) if schema["properties"].is_null() => self.at(of, depth + 1)?,
+                _ => Hint::Any,
+            })),
+            _ => Hint::Any,
+        })
+    }
+
+    /// A `Decimal` comes back as text, and FastAPI says it takes a number or
+    /// text. A page should send text: a number would lose digits.
+    fn union(&mut self, all: &'a [Value], depth: usize) -> Result<Hint, String> {
+        let mut hints = Vec::new();
+        for one in all {
+            hints.push(self.at(one, depth + 1)?);
+        }
+        if self.sending && hints.contains(&Hint::Float) && hints.contains(&Hint::Str) {
+            hints.retain(|hint| *hint != Hint::Float);
+        }
+        Ok(Hint::either(hints))
+    }
+
+    /// `#/components/schemas/Name`, and nothing else: never another file,
+    /// never an address.
+    fn referred(&mut self, target: &Value, depth: usize) -> Result<Hint, String> {
+        let text = target.as_str().unwrap_or_default();
+        let name = text
+            .strip_prefix("#/components/schemas/")
+            .ok_or_else(|| {
+                format!("it refers to {}. Only a model in the same description can be used", shown(text))
+            })?
+            .replace("~1", "/")
+            .replace("~0", "~");
+        let Some((&name, &schema)) = self.schemas.get_key_value(name.as_str()) else {
+            return Err(format!("it refers to the model {}, which isn't in it", shown(&name)));
+        };
+        if let Some(class) = self.classes.get(name) {
+            if self.seen.insert(name) {
+                self.waiting.push(name);
+            }
+            return Ok(Hint::Model(class.clone()));
+        }
+        match self.known.get(&(name, self.sending)) {
+            Some(Some(hint)) => return Ok(hint.clone()),
+            // It contains itself with no model between, as JSON's own type does.
+            Some(None) => return Ok(Hint::Any),
+            None => {}
+        }
+        self.known.insert((name, self.sending), None);
+        let hint = self.at(schema, depth + 1)?;
+        self.known.insert((name, self.sending), Some(hint.clone()));
+        Ok(hint)
+    }
+}
