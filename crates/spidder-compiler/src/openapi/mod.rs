@@ -450,6 +450,18 @@ mod tests {
     }
 
     #[test]
+    fn a_get_that_takes_a_body_gets_a_note() {
+        let route = |id: &str| json!({
+            "operationId": id, "responses": {},
+            "requestBody": {"content": {"application/json": {"schema": {"type": "array", "items": {"type": "integer"}}}}},
+        });
+        let paths = json!({"/api/a": {"get": route("a"), "post": route("b")}, "/api/c": {"get": {"operationId": "c", "responses": {}}}});
+        let made = generate(&json!({"openapi": "3.1.0", "paths": paths}).to_string(), "").unwrap();
+        let about: Vec<_> = made.notes.iter().filter(|(note, _)| note.starts_with("takes a body, which a browser can't send with GET")).collect();
+        assert!(matches!(&about[..], [(note, routes)] if note.contains("`Query()`") && routes[..] == ["GET /api/a"]), "{:?}", made.notes);
+    }
+
+    #[test]
     fn the_path_a_backend_is_at_is_a_plain_one() {
         for (given, expected) in [("/shop", "/shop"), ("/shop/", "/shop"), ("/a/b-c_1.0~", "/a/b-c_1.0~")] {
             assert_eq!(base(given).as_deref(), Ok(expected));
