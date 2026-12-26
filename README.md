@@ -753,7 +753,8 @@ Also:
   `.name`, `.value`, `for c in Color`, `len(Color)`, and an equal value
   makes an alias;
 - **`TypedDict`** is a dict whose keys are checked when it compiles:
-  `Movie(title="Up")` is missing `year`;
+  `Movie(title="Up")` is missing `year`, unless that key is
+  `NotRequired[int]` or the class has `total=False`;
 - **error classes**: `class NotFound(LookupError): pass`, raised and caught
   as Python's are, `except LookupError` included.
 
