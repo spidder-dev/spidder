@@ -119,6 +119,76 @@ fn dataclasses_enums_typed_dicts_and_errors() {
 }
 
 #[test]
+fn a_typed_dicts_optional_keys_may_be_left_out() {
+    let movie = |class: &str, call: &str| format!("from typing import NotRequired, Required, TypedDict\n\n\n{class}\n\n\ndef f():\n    return {call}\n\n\n@component\ndef App():\n    return div(str(f()))\n");
+    let missing = |key: &str| format!("is missing the key `{key}`");
+
+    // `total=False`: every key of the class.
+    let loose = "class Movie(TypedDict, total=False):\n    title: str\n    year: int";
+    compiles(&movie(loose, "Movie()"));
+    compiles(&movie(loose, "Movie(year=2009)"));
+    rejects(&movie(loose, "Movie(yeer=2009)"), "`Movie` has no key `yeer`", 10);
+    // But one marked `Required`.
+    let mostly = "class Movie(TypedDict, total=False):\n    title: Required[str]\n    year: int";
+    compiles(&movie(mostly, "Movie(title=\"Up\")"));
+    rejects(&movie(mostly, "Movie(year=2009)"), &missing("title"), 10);
+
+    // `NotRequired`, alone or inside a hint that says more.
+    let marked = "class Movie(TypedDict):\n    title: str\n    year: NotRequired[int | None]";
+    compiles(&movie(marked, "Movie(title=\"Up\")"));
+    rejects(&movie(marked, "Movie(year=2009)"), &missing("title"), 10);
+    compiles(&movie("class Movie(TypedDict):\n    title: str\n    year: Annotated[NotRequired[int], \"released\"]", "Movie(title=\"Up\")"));
+
+    // `total` is a class's own: its base's keys keep theirs, both ways.
+    let base = "class Named(TypedDict):\n    title: str\n\n\nclass Movie(Named, total=False):\n    year: int";
+    compiles(&movie(base, "Movie(title=\"Up\")"));
+    rejects(&movie(base, "Movie(year=2009)"), &missing("title"), 13);
+    let base = "class Dated(TypedDict, total=False):\n    year: int\n\n\nclass Movie(Dated):\n    title: str";
+    compiles(&movie(base, "Movie(title=\"Up\")"));
+    rejects(&movie(base, "Movie(year=2009)"), &missing("title"), 13);
+
+    // Only a TypedDict takes it.
+    for class in ["class Movie(total=False):\n    title = \"Up\"", "class Movie(LookupError, total=False):\n    pass"] {
+        rejects(&movie(class, "1"), "takes `total=False` only as a TypedDict", 4);
+    }
+}
+
+#[test]
+fn a_typed_dict_written_as_a_call_takes_any_key() {
+    let order = |top: &str, body: &str| format!("from typing import NotRequired, Required, TypedDict\n\n{top}\n\n\ndef f(row: Order):\n    return {body}\n\n\n@component\ndef App():\n    return div(str(f({{}})))\n");
+    let top = r#"Order = TypedDict("Order", {"id": int, "class": str, "unit-price": NotRequired[float]})"#;
+    // A name a class can't have is a key like any other, and the TypedDict
+    // itself is not in the output.
+    let js = compiles(&order(top, "[row[\"class\"], row.get(\"unit-price\"), Order({\"id\": 1, \"unit-price\": 2.5})]"));
+    let tight = tight(&js);
+    assert!(tight.contains(r#"__rt.pyKey(row,"class")"#), "{js}");
+    assert!(tight.contains(r#""unit-price":2.5"#), "{js}");
+    assert!(!js.contains("Order ="), "{js}");
+
+    // Its keys are checked as a class's are.
+    let top = r#"Order = TypedDict("Order", {"id": int, "note": NotRequired[str]})"#;
+    compiles(&order(top, "Order(id=1)"));
+    rejects(&order(top, "Order(note=\"x\")"), "`Order(...)` is missing the key `id`", 7);
+    rejects(&order(top, "Order(id=1, nope=2)"), "`Order` has no key `nope`: its keys are `id`, `note`", 7);
+    let top = r#"Order = TypedDict("Order", {"id": Required[int], "note": str}, total=False)"#;
+    compiles(&order(top, "Order(id=1)"));
+    rejects(&order(top, "Order(note=\"x\")"), "`Order(...)` is missing the key `id`", 7);
+    // A class may inherit from it.
+    compiles(&order("Base = TypedDict(\"Base\", {\"unit-price\": float}, total=False)\n\n\nclass Order(Base):\n    id: int", "Order(id=1)"));
+
+    // What it may not be.
+    let line = |call: &str| order(&format!("Order = {call}"), "1");
+    rejects(&line("TypedDict(\"Order\")"), "takes the class's name and a dict of its keys: `Order = TypedDict(\"Order\", {\"id\": int})`", 3);
+    rejects(&line("TypedDict(\"Order\", id=int)"), "takes the class's name and a dict of its keys", 3);
+    rejects(&line("TypedDict(\"Order\", [\"id\"])"), "takes the class's name and a dict of its keys", 3);
+    rejects(&line("TypedDict(\"Odrer\", {\"id\": int})"), "first argument is the name it is given here, `\"Order\"`", 3);
+    rejects(&line("TypedDict(\"Order\", {\"id\": int}, extra=1)"), "takes no keyword but `total=False`", 3);
+    rejects(&line("TypedDict(\"Order\", {\"id\": int, \"id\": str})"), "names the key \"id\" twice", 3);
+    rejects(&line("TypedDict(\"Order\", {\"id\": int, **more})"), "takes its keys as strs written out", 3);
+    rejects(&line("TypedDict(\"Order\", {\"__proto__\": int})"), "cannot have a key named `__proto__`: JavaScript keeps that name", 3);
+}
+
+#[test]
 fn with_calls_enter_then_exit_with_the_error() {
     let js = compiles(&with_classes(
         "class Timer:\n    def __enter__(self):\n        return self\n\n    def __exit__(self, exc_type, exc, tb):\n        return False\n\n\ndef f():\n    n = 0\n    with Timer() as t:\n        n += 1\n    return n",
