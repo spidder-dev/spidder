@@ -182,6 +182,50 @@ fn a_request_in_a_handler_says_where_it_goes() {
 }
 
 #[test]
+fn a_request_outside_a_component_says_to_return_the_address() {
+    let app = |helper: &str| format!("{helper}\n\n@component\ndef App():\n    rows, loading, error = load()\n    return div(p(str(rows)))\n");
+    let place = "goes on a line of the component's body, not in a function outside it";
+    let load = app("def load():\n    return fetch(\"/api/rows\")");
+    rejects(&load, &format!("`fetch()` {place}"), 2);
+    rejects(
+        &load,
+        "have the function return the address, `return \"/api/rows\"`, and use it in the component: `data, loading, error, reload = fetch(load())`",
+        2,
+    );
+    // It takes something, so the call in the message does too.
+    rejects(&app("def load(page=1):\n    return fetch(f\"/api/rows?page={page}\")"), "`return ...`, and use it in the component: `data, loading, error, reload = fetch(load(...))`", 2);
+    // Unpacked, or on a line of its own, in the function.
+    rejects(&app("def load():\n    rows, loading, error = fetch(\"/api/rows\")\n    return rows"), place, 2);
+    rejects(&app("def load():\n    post(\"/api/rows\")\n    return 1"), &format!("`post()` {place}"), 2);
+    for sender in ["post", "put", "patch", "delete", "download"] {
+        rejects(&app(&format!("def load():\n    return {sender}(\"/api/rows\")")), &format!("`send, sending, error = {sender}(load())`"), 2);
+    }
+    rejects(&app("def load(file=None):\n    return read_text(file)"), "have the function take the text, and read the file in the component: `text, reading, error = read_text(file)`", 2);
+    // A method is outside a component too.
+    rejects(
+        &app("class Api:\n    def rows(self):\n        return fetch(\"/api/rows\")\n\ndef load():\n    return 1"),
+        place,
+        3,
+    );
+    // What the message says to write compiles.
+    let fixed = "def load(page=1):\n    return f\"/api/rows?page={page}\"\n\n@component\ndef App():\n    data, loading, error, reload = fetch(load(2))\n    return div(p(str(data)))\n";
+    compile(fixed).expect("a function that returns the address");
+}
+
+#[test]
+fn a_request_in_a_block_or_a_value_says_where_it_goes() {
+    let under_if = |line: &str| format!("@component\ndef App(on: bool = True):\n    data = None\n    if on:\n        {line}\n    return div(p(str(data)))\n");
+    let block = "goes on a line of the component's body, not under an `if` or in a loop";
+    rejects(&under_if("data, loading, error = fetch(\"/api/x\")"), &format!("`fetch()` {block}"), 5);
+    rejects(&under_if("data, loading, error = fetch(\"/api/x\")"), "fetch `None` at the others: `data, loading, error, reload = fetch(url if ready else None)`", 5);
+    rejects(&under_if("send, sending, error = post(\"/api/x\")"), "nothing is sent until a handler calls `send(...)`", 5);
+    compile("@component\ndef App(on: bool = True):\n    data, loading, error, reload = fetch(\"/api/x\" if on else None)\n    return div(p(str(data)))\n")
+        .expect("a fetch of None at times");
+    let in_view = "@component\ndef App():\n    return div(p(str(fetch(\"/api/x\"))))\n";
+    rejects(in_view, "`fetch()` goes on a line of the component's body, with names for what it gives: `data, loading, error, reload = fetch(\"/api/x\")` loads it", 3);
+}
+
+#[test]
 fn a_handler_that_is_called_says_to_pass_the_function() {
     let body = "@component\ndef E():\n    text, set_text = state(\"\")\n    send, sending, error = post(\"/api\")\n\n    def save():\n        set_text(\"\")\n\n";
     rejects(&format!("{body}    return form(on_submit=send({{}}))\n"), "`on_submit=send(...)` calls `send` once, while the page is being built", 9);
