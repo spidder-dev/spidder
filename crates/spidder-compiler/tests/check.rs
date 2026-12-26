@@ -146,7 +146,7 @@ def App():
     let at = r#""file":"app.py","line":8,"column":29,"end_line":8,"end_column":36,"code":"unknown-field""#;
     assert!(json.contains(at) && json.contains(r#""suggestion":"'in_stock'"}"#), "{json}");
 
-    let built = spidder(&dir, &["build", "--no-prerender"]);
+    let built = spidder(&dir, &["build", "--no-prerender", "--no-css"]);
     assert!(built.status.success());
     assert!(String::from_utf8_lossy(&built.stderr).contains(said));
 }
@@ -167,7 +167,7 @@ def App():
 "#;
     for (i, wrong) in [r#"Odd(zzz="")"#, "Odd()", r#"{"zzz": ""}"#].iter().enumerate() {
         let dir = project(&format!("plain{i}"), &[("app.py", &app.replace("ODD", wrong))]);
-        for args in [&["check", "app.py"][..], &["build", "app.py", "--no-prerender"]] {
+        for args in [&["check", "app.py"][..], &["build", "app.py", "--no-prerender", "--no-css"]] {
             let output = spidder(&dir, args);
             let said = stdout(&output) + &String::from_utf8_lossy(&output.stderr);
             assert!(said.contains(r"`a\u{1b}]0;title\u{7}b`"), "{wrong}: {said:?}");
