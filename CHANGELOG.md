@@ -4,7 +4,12 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
-## Unreleased
+## 0.23.8
+
+Charts and a `DataTable` that work together: people press a bar to see the
+rows behind it, and your server adds up the bars. spidder now needs spidder-ui
+0.15.5, so `pip install -U spidder` brings it. No working code needs to
+change.
 
 ### Added
 
