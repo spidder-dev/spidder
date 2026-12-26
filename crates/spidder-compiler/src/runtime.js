@@ -1783,7 +1783,7 @@ const SERVER_MESSAGE_LIMIT = 300;
 /**
  * What a server said in a failed answer, or "" when it said nothing an app
  * could show: in JSON, a string `detail` (FastAPI's HTTPException), the
- * `msg` of the first item of a `detail` list (FastAPI's validation errors),
+ * first item of a `detail` list (FastAPI's validation errors, see `invalid`),
  * or a string `message` or `error`; in plain text, the text itself. HTML
  * error pages, and messages longer than SERVER_MESSAGE_LIMIT, are left out.
  */
@@ -1800,7 +1800,7 @@ function serverMessage(text, type) {
     else if (body && typeof body === "object" && !Array.isArray(body)) {
       const detail = body.detail;
       if (typeof detail === "string") said = detail;
-      else if (Array.isArray(detail) && detail[0] && typeof detail[0].msg === "string") said = detail[0].msg;
+      else if (Array.isArray(detail) && detail[0] && typeof detail[0].msg === "string") said = invalid(detail[0]);
       else if (typeof body.message === "string") said = body.message;
       else if (typeof body.error === "string") said = body.error;
     }
@@ -1809,6 +1809,19 @@ function serverMessage(text, type) {
   }
   said = said.trim();
   return said.length <= SERVER_MESSAGE_LIMIT ? said : "";
+}
+
+/**
+ * One of FastAPI's validation errors, with what it is about: "email: Field
+ * required", since "Field required" alone says little. `loc` is where the
+ * value was, `["body", "lines", 0, "price"]`: the first says which part of
+ * the request, which a person can't use.
+ */
+function invalid({ loc, msg }) {
+  const [part, ...rest] = Array.isArray(loc) ? loc : [];
+  const name = ["path", "query", "header", "cookie", "body"].includes(part) ? rest : [];
+  // A number alone is a place in the text of a body that isn't JSON.
+  return name.some((one) => typeof one === "string") ? `${name.join(".")}: ${msg}` : msg;
 }
 
 /**
