@@ -266,16 +266,16 @@ pub fn addresses<'a>(description: &'a Value, types: &mut Types<'a>) -> Result<(V
             }
         }
     }
-    // What a page receives is done first: a model it both receives and sends
-    // must describe what arrives.
-    types.finish()?;
-    types.sending = true;
+    types.send()?;
     for one in &mut found {
         if let Some(schema) = json(&one.operation["requestBody"]["content"]) {
             one.takes = Some(types.hint(schema)?);
         }
     }
-    types.finish()?;
+    let names = types.finish()?;
+    for one in &mut found {
+        one.takes = one.takes.take().map(|hint| hint.renamed(&names));
+    }
     Ok((named(found), notes))
 }
 

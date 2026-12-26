@@ -372,6 +372,50 @@ mod tests {
         assert!(file.contains("PUT. Takes `ItemInput`, gives `ItemOutput`.") && file.contains("GET. Gives `Item`."), "{file}");
     }
 
+    /// A backend sends what has a default, whatever the page left out, though
+    /// FastAPI doesn't list it as required.
+    #[test]
+    fn a_default_is_always_there_in_what_a_page_receives() {
+        let of = |name: &str| json!({"content": {"application/json": {"schema": {"$ref": format!("#/components/schemas/{name}")}}}});
+        let made = |stock: Value, taken: &str| {
+            let model = |fields: Value, required: Value| json!({"type": "object", "properties": fields, "required": required});
+            let schemas = json!({
+                "Shop": model(json!({"shelf": {"type": "array", "items": {"$ref": "#/components/schemas/Product"}}}), json!(["shelf"])),
+                "Product": model(json!({"stock": stock, "note": {"type": "string"}}), json!([])),
+                "Same": model(json!({"a": {"type": "string"}}), json!(["a"])),
+                "Order": model(json!({"product": {"$ref": "#/components/schemas/Product"}, "same": {"$ref": "#/components/schemas/Same"}}), json!([])),
+                taken: model(json!({"b": {"type": "string"}}), json!([])),
+            });
+            file(&json!({"openapi": "3.1.0", "components": {"schemas": schemas}, "paths": {
+                "/shop": {"put": {"operationId": "save_shop_put", "requestBody": of("Shop"), "responses": {"200": of("Shop")}}},
+                "/order": {"post": {"operationId": "add_order_post", "requestBody": of("Order"), "responses": {"201": of("Same")}}},
+                "/other": {"get": {"operationId": "other_other_get", "responses": {"200": of(taken)}}},
+            }}))
+        };
+        let file = made(json!({"type": "integer", "default": 41_953}), "Other");
+        for part in [
+            "class Product(TypedDict):\n    note: NotRequired[str]\n    stock: int\n",
+            "class ProductInput(TypedDict):\n    note: NotRequired[str]\n    stock: NotRequired[int]\n",
+            // What holds one that differs has two forms as well.
+            "class Shop(TypedDict):\n    shelf: list[Product]\n",
+            "class ShopInput(TypedDict):\n    shelf: list[ProductInput]\n",
+            // Only sent, so it keeps its name.
+            "class Order(TypedDict):\n    product: NotRequired[ProductInput]\n    same: NotRequired[Same]\n",
+            "PUT. Takes `ShopInput`, gives `Shop`.",
+            "POST. Takes `Order`, gives `Same`.",
+        ] {
+            assert!(file.contains(part), "no {part} in {file}");
+        }
+        assert!(!file.contains("SameInput") && !file.contains("OrderInput") && !file.contains("41"), "{file}");
+        // The same both ways, so there is one of each.
+        let file = made(json!({"type": "integer"}), "Other");
+        assert!(file.contains("PUT. Takes `Shop`, gives `Shop`.") && !file.contains("Input"), "{file}");
+        // The backend's own `ProductInput` keeps its name.
+        let file = made(json!({"type": "integer", "default": null}), "ProductInput");
+        assert!(file.contains("class ProductInput(TypedDict):\n    b:") && file.contains("    shelf: list[ProductInput"), "{file}");
+        assert!(!file.contains("list[ProductInput]"), "{file}");
+    }
+
     #[test]
     fn a_name_that_says_nothing_gets_the_words_of_its_path() {
         let route = |id: &str| json!({"operationId": id, "responses": {}});

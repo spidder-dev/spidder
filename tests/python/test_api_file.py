@@ -108,9 +108,11 @@ def test_true_and_false_reach_the_route():
 
 
 def test_a_body_with_the_files_type():
-    line: api.Line = {"class": "a", "unit-price": 2.5}
+    line: api.LineInput = {"class": "a", "unit-price": 2.5}
     status, answer = ask(api.add_order_url(), "POST", line, [(b"x-token", b"t")])
-    assert (status, answer) == (200, {"class": "a", "unit-price": 2.5, "note": None})
+    assert (status, answer) == (200, {"class": "a", "unit-price": 2.5, "count": 1, "note": None})
+    # What the page left out, the backend sends: so the type it reads has it.
+    assert api.Line.__required_keys__ - api.LineInput.__required_keys__ == {"count"}
     money = {"amount": "1.10", "at": "2026-01-02T03:04:05", "day": "2026-01-02", "id": ORDER}
     node: api.NodeInput = {"name": "n", "pair": [1, "b"], "kind": 1, "money": money}
     status, answer = ask(api.update_products_by_id_url(1), "PUT", node)
@@ -119,6 +121,8 @@ def test_a_body_with_the_files_type():
 
 
 def test_the_types_say_which_keys_may_be_missing():
-    assert api.Line.__required_keys__ == {"class", "unit-price"}
+    assert api.LineInput.__required_keys__ == {"class", "unit-price"}
+    assert api.LineInput.__optional_keys__ == {"count", "note"}
+    # FastAPI leaves a default of `None` out of its description.
     assert api.Line.__optional_keys__ == {"note"}
     assert typing.get_type_hints(api.NodeInput)["money"] == typing.Optional[api.MoneyInput]
