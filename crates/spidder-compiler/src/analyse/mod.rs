@@ -797,6 +797,11 @@ struct Analyser<'a> {
     own_function: Option<String>,
     /// While reading a block of a component's body, which works out values.
     in_block: bool,
+    /// While reading what a handler's `lambda` does.
+    in_lambda: bool,
+    /// In a function outside every component: a call to it, for errors:
+    /// `load()`, or `load(...)` when it takes something.
+    helper_call: Option<String>,
     /// The body's values set to a constant, `groups = {}`, by JavaScript
     /// name, with the line that sets them: a block that changes or sets one
     /// again starts from that line, as a function of its own would.
@@ -840,6 +845,8 @@ impl<'a> Analyser<'a> {
             own_made: Vec::new(),
             own_function: None,
             in_block: false,
+            in_lambda: false,
+            helper_call: None,
             constants_set: Vec::new(),
         }
     }

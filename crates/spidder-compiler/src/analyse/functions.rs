@@ -228,6 +228,7 @@ impl<'a> Analyser<'a> {
         // In a test file, a helper is test code: it may find, act and
         // `assert`, and is async if it waits.
         self.in_test = self.test_file;
+        self.helper_call = Some(format!("{}({})", signature.name, if signature.params.is_empty() { "" } else { "..." }));
         let waits = self.waiting.contains(&signature.name);
         let names: Vec<String> = signature.params.iter().map(|param| param.name.clone()).collect();
         let (locals, body) = self.helper_body(func, &names)?;

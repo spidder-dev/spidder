@@ -1360,6 +1360,18 @@ slow old answer never overwrites a newer one, leaving the page cancels the
 request, and a URL of `None` fetches nothing yet. Timers stop with their
 component, so neither can leak. See `examples/team.py`.
 
+Pages that ask for the same data share a function that returns the address,
+not the `fetch` itself, which belongs to the component that shows it:
+
+```python
+def users_url(team: str) -> str:
+    return "/api/users?" + urlencode({"team": team})
+
+@component
+def Users(team: str):
+    users, loading, error, reload = fetch(users_url(team))
+```
+
 When a request fails, `error` starts with the status, so
 `error.startswith("409")` tells failures apart. When the server said why,
 its words follow: a JSON `detail` (FastAPI's `HTTPException`, or the first

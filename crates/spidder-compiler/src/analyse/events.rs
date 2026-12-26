@@ -185,6 +185,7 @@ impl<'a> Analyser<'a> {
 
         let mut params = Vec::new();
         let mut scope = self.clone();
+        scope.in_lambda = true;
         if let Some(parameters) = &lambda.parameters {
             if parameters.vararg.is_some()
                 || parameters.kwarg.is_some()
@@ -257,7 +258,7 @@ impl<'a> Analyser<'a> {
             return Err(unsupported());
         };
         // `lambda: delete("/api/x")`: a request is declared in the body.
-        if let Some(error) = scope.request_in_handler(call) {
+        if let Some(error) = scope.request_misplaced(call) {
             return Err(error);
         }
         // `navigate("/users/" + id)`, `navigate(url, replace=True)`.
