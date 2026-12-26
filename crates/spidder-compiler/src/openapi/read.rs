@@ -205,6 +205,15 @@ pub fn addresses<'a>(description: &'a Value, types: &mut Types<'a>) -> Result<(V
                 notes.add("isn't in the file: it takes or gives something other than JSON".to_string(), &route);
                 continue;
             }
+            // What FastAPI makes of a `list[int]` or a model with no `Query()`.
+            if method == "get" && takes.is_some() {
+                notes.add(
+                    "takes a body, which a browser can't send with GET. To take it from the address, use `Query()` in \
+                     the backend: `ids: list[int] = Query()`"
+                        .to_string(),
+                    &route,
+                );
+            }
             let given = [operation, item].iter().filter_map(|of| of["parameters"].as_array()).map(Vec::len).sum::<usize>();
             if given.max(path.matches('{').count()) > MOST_VALUES {
                 return Err(format!("{route} takes more than {MOST_VALUES} values"));
