@@ -2,13 +2,50 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Optional, TypeVar
 
 T = TypeVar("T")
 F = TypeVar("F", bound=Callable[..., Any])
 
+if TYPE_CHECKING:
+    # For editors and type checkers only, which know `typing_extensions`
+    # whether or not it is installed. `tests/types` checks these.
+    from typing import ParamSpec, Protocol, TypeAlias, overload
 
-def component(func: F) -> F:
+    from typing_extensions import Unpack
+
+    P = ParamSpec("P")
+    R_co = TypeVar("R_co", covariant=True)
+
+    class Component(Protocol[P, R_co]):
+        """A component, called with its props, and with ``key=`` in a list."""
+
+        __name__: str
+
+        # Its own props, checked.
+        @overload
+        def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R_co: ...
+
+        # A row of a list also takes `key=`, which is spidder's, not a prop.
+        # Python's types can't add a name to `P`, so these props are checked
+        # by `spidder check`, not by the editor.
+        @overload
+        def __call__(self, *args: Any, key: Any, **kwargs: Any) -> R_co: ...
+
+    # What each gives, unpacked into three names, or more for the optional
+    # ones: `reload`, or the server's answer and an upload's progress. mypy,
+    # the one checker that reads `MYPY` as True, can't unpack a tuple of
+    # either length into names, so it gets a tuple of any length.
+    MYPY = False
+    if not MYPY:
+        Fetched: TypeAlias = "tuple[Any, bool, Optional[str], Unpack[tuple[Callable[[], None], ...]]]"
+        Sent: TypeAlias = "tuple[Sending, bool, Optional[str], Unpack[tuple[Any, ...]]]"
+    else:
+        Fetched: TypeAlias = "tuple[Any, ...]"  # type: ignore[no-redef]
+        Sent: TypeAlias = "tuple[Any, ...]"  # type: ignore[no-redef]
+
+
+def component(func: Callable[P, R_co]) -> Component[P, R_co]:
     """Mark a function as a UI component.
 
     The compiler looks for this decorator to find components. A component is
@@ -155,7 +192,7 @@ def fetch(
     headers: Optional[dict] = None,
     credentials: Optional[str] = None,
     retries: int = 0,
-) -> tuple[Any, bool, Optional[str]]:
+) -> Fetched:
     """Fetch ``url`` and unpack what comes back::
 
         users, loading, error = fetch("/api/users")
@@ -249,7 +286,7 @@ def _sender(name: str):
         credentials: Optional[str] = None,
         retries: int = 0,
         optimistic: Optional[Callable[..., Any]] = None,
-    ) -> tuple[Sending, bool, Optional[str]]:
+    ) -> Sent:
         raise _declaration_only(name)
 
     send.__name__ = name
@@ -271,7 +308,7 @@ def download(
     headers: Optional[dict] = None,
     credentials: Optional[str] = None,
     retries: int = 0,
-) -> tuple[Sending, bool, Optional[str]]:
+) -> Sent:
     """Declare a file to save from the server, and unpack what follows it::
 
         save, saving, error = download("/api/sales.csv")
