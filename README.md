@@ -1595,6 +1595,15 @@ DataTable("/api/sales", search=True, link=True)
 # /sales?search=ada&total=500..&sort=total&dir=desc&page=2
 ```
 
+A `DataChart` of the same address goes with such a table. Pressing a bar shows
+its rows, and the bars follow the search and the filters. Your server adds
+them up, with nothing to change in the route.
+
+```python
+DataChart("/api/sales", x="date", by="month", y="total", label="Sales by month", prefix="$")
+DataTable("/api/sales", link=True, columns=[{"key": "date", "filter": True}])
+```
+
 `pick` puts a box to tick in each row, and `actions` the buttons for the
 picked rows, each with the address it calls. `confirm` asks before it does.
 
@@ -2857,8 +2866,8 @@ version number promises, now and from 1.0, is in [STABILITY.md](STABILITY.md).
 ```sh
 cargo test                                        # 677 Rust tests
 cargo clippy --all-targets -- -D warnings         # CI fails on any warning
-./tests/run-browser.sh                            # 2077 checks in Chrome, both builds, and the lines below
-./tests/run-browser.sh firefox                    # the same 2077 in Firefox (and `webkit`: Safari's engine)
+./tests/run-browser.sh                            # 2079 checks in Chrome, both builds, and the lines below
+./tests/run-browser.sh firefox                    # the same 2079 in Firefox (and `webkit`: Safari's engine)
 node tests/python-semantics.mjs                   # 874 answers checked against CPython
 node tests/helpers.mjs                            # 341 helper calls checked against CPython, both runtimes
 python3 tools/helpers-oracle.py                   # refresh CPython's answers for them

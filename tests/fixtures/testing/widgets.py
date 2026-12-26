@@ -5,7 +5,7 @@ from typing import Callable
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
 from spidder import a, fetch, location, nav, navigate, page_title, post, Router, set_theme, theme
 from spidder import audio, img, video
-from spidder.ui import BarChart, DataTable, Switch, ThemeToggle, VirtualList
+from spidder.ui import BarChart, DataChart, DataTable, Switch, ThemeToggle, VirtualList
 
 # Shared state: each test must start with it fresh.
 visits, set_visits = state(0)
@@ -352,6 +352,15 @@ def OpenOrders():
 def HiddenOrders():
     # A button that hides columns, and one that starts hidden.
     return DataTable("/api/orders", page_size=2, link=True, search=True, hide_columns=True, columns=[{"key": "email", "hidden": True}])
+
+
+@component
+def ChartedOrders():
+    # A bar that is pressed shows its rows in the table.
+    return div(
+        DataChart("/api/orders", x="status", y="total", label="By status", horizontal=True),
+        DataTable("/api/orders", page_size=2, link=True, search=True, columns=[{"key": "status", "filter": ["Open", "Paid"]}]),
+    )
 
 
 @component
