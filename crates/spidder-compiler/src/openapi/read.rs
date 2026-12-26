@@ -232,9 +232,6 @@ pub fn addresses<'a>(description: &'a Value, types: &mut Types<'a>) -> Result<(V
                     Some(schema) => types.hint(schema)?.in_address(),
                     None => Hint::Str,
                 };
-                // A page has it from its own address, as text. The backend
-                // reads the number, and says so when it isn't one.
-                let hint = Hint::either([hint, Hint::Str]);
                 values.push(Parameter { wire: wire.clone(), name: name(wire), hint, required: true });
             }
             let mut options: Vec<Parameter> = Vec::new();

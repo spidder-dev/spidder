@@ -9,7 +9,7 @@ from parts.backend import Got, Line, add_order_url, list_products_url, order_not
 def Note(name: str):
     data, loading, error = fetch(order_note_url("7", name))
     got: Got | None = data
-    return p(f"{got['values'] if got else ''}", className="note")
+    return p(error or f"{got['values'] if got else ''}", className="note")
 
 
 @component

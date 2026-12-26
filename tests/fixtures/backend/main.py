@@ -21,7 +21,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, FastAPI, Header, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import APIKeyQuery, OAuth2PasswordBearer
-from pydantic import BaseModel, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 app = FastAPI(title='Shop """\nimport os', description="Desk staff only")
 T = TypeVar("T")
@@ -72,6 +72,16 @@ class Cat(BaseModel):
 
 class Dog(BaseModel):
     kind: Literal["dog"]
+
+
+class Settings(BaseModel):
+    """Read and sent by one route, with a default that is always sent back."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    name: str
+    theme: str = "light"
+    logo: Optional[str] = None
 
 
 class Got(BaseModel):
@@ -156,6 +166,11 @@ def pets() -> List[Union[Cat, Dog]]:
 @app.post("/api/pets")
 def pets_batch(pets: List[Cat], dry: bool = False):
     return {"values": {"pets": len(pets), "dry": dry}}
+
+
+@app.put("/api/settings")
+def save_settings(settings: Settings) -> Settings:
+    return settings
 
 
 # Not JSON, so not in the file. Written by hand here: FastAPI's own `Form`

@@ -1611,11 +1611,17 @@ Good to know:
   there, so CI needs none of the backend's packages or passwords.
 - A date, a time, a UUID and a `Decimal` are `str`: that is how JSON carries
   them. A field that may be `None` is `X | None`, and one that may be missing
-  is `NotRequired[X]`. A whole number above 9,007,199,254,740,991 loses its
-  last digits in every browser: send one as text.
-- Each value in a path is made safe for it, so text a user typed can't
-  change which route is called. An empty value, `.` and `..` can't be a part
-  of a path: they raise a `ValueError`, and nothing is requested.
+  is `NotRequired[X]`: usually one with a default in the backend. A whole
+  number above 9,007,199,254,740,991 loses its last digits in every browser:
+  send one as text.
+- Each value in a path is made safe for it, a `/` too, so text a user typed
+  can't change which route is called. An empty value, `.` and `..` can't be a
+  part of a path: nothing is requested, and the page's `error` says which
+  value it was, `id can't be '' in an address`.
+- A number in a path is an `int`, so your editor marks `get_product_url(id)`
+  where `id` is text, as one from the page's own address is. Write
+  `get_product_url(int(id))`: for `/products/abc`, `error` then says that
+  `abc` isn't a number.
 - The file has no defaults, headers, keys or descriptions from the backend.
   The command lists the routes that need a header or a sign-in. Pass those
   yourself, with `fetch(..., headers=...)`.
