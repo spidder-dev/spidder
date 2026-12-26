@@ -91,7 +91,7 @@ class SettingsOutput(TypedDict):
 
 def _part(value: Any, name: str) -> str:
     text = str(value)
-    if text in ("", ".", ".."):
+    if text in ("", ".", "..") or "/" in text:
         raise ValueError(f"{name} can't be {text!r} in an address")
     return quote(text, safe="")
 

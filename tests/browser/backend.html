@@ -66,13 +66,13 @@
     check($(".address").textContent === "/api/products?q=start&tags=start&tags=b&from=2026-01-01", "options are left out when None");
     check($(".line").textContent === "a 2.5 None", "a model with keys Python can't name");
 
-    for (const text of ["", ".", ".."]) {
+    for (const text of ["", ".", "..", "../../admin", "/", "//evil.example"]) {
       await type(text);
       check(requests.length === 0, `no request for ${JSON.stringify(text)}`);
       const said = $(".note").textContent;
       check(said === `name can't be '${text}' in an address`, `and the page's error says why (${said})`);
     }
-    for (const text of ["../../admin", "/", "//evil.example", "\\\\evil.example", "%2e%2e", "..%2F..", "?x=1", "#x", "\t..", "javascript:1"]) {
+    for (const text of ["\\\\evil.example", "%2e%2e", "..%2F..", "?x=1", "#x", "\t..", "javascript:1"]) {
       await type(text);
       const [asked, ...more] = requests;
       const path = asked?.url.pathname ?? "";

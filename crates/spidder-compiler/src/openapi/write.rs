@@ -12,10 +12,12 @@ use super::types::{Field, Hint};
 const WIDTH: usize = 88;
 
 /// A value in a path. `quote` alone would let `..` through, which a browser
-/// takes as "the folder above": `/api/orders/../cancel` is `/api/cancel`.
+/// takes as "the folder above": `/api/orders/../cancel` is `/api/cancel`. And
+/// most servers read `%2F` as `/` before they look for the route, so for
+/// `/items/{id}`, the value `7/secret` would reach `/items/{id}/secret`.
 pub(super) const PART: &str = r#"def _part(value: Any, name: str) -> str:
     text = str(value)
-    if text in ("", ".", ".."):
+    if text in ("", ".", "..") or "/" in text:
         raise ValueError(f"{name} can't be {text!r} in an address")
     return quote(text, safe="")
 "#;

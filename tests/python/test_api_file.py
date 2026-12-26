@@ -63,7 +63,7 @@ def ask(address, method="GET", body=None, headers=()):
 def test_an_address(name, given, address):
     function = getattr(api, name)
     if address is None:
-        with pytest.raises(ValueError, match=r"^\w+ can't be '\.{0,2}' in an address$"):
+        with pytest.raises(ValueError, match=r"^\w+ can't be '.*' in an address$"):
             function(**given)
     else:
         assert function(**given) == address
@@ -71,13 +71,14 @@ def test_an_address(name, given, address):
 
 @pytest.mark.parametrize("name", [given["name"] for _, given, address in ADDRESSES if address and "name" in given])
 def test_a_value_in_the_path_reaches_the_route_as_it_was(name):
-    status, answer = ask(api.order_note_url("7", name))
-    if "/" in name:
-        # FastAPI takes one only where the route says `{name:path}`: no
-        # route is found, and never another one.
-        assert status == 404
-    else:
-        assert (status, answer) == (200, {"values": {"order_id": "7", "name": name}})
+    assert ask(api.order_note_url("7", name)) == (200, {"values": {"order_id": "7", "name": name}})
+
+
+def test_a_slash_in_a_value_is_refused_because_a_server_takes_it_for_its_own():
+    # Encoded, `7/notes/a.txt` in place of an order's id is another route.
+    assert ask("/api/orders/7%2Fnotes%2Fa.txt") == (200, {"values": {"order_id": "7", "name": "a"}})
+    with pytest.raises(ValueError, match="^order_id can't be '7/notes/a' in an address$"):
+        api.order_note_url("7/notes/a", "b")
 
 
 def test_a_number_that_is_text_is_the_backends_to_refuse():
@@ -91,11 +92,6 @@ def test_a_default_is_required_only_in_what_the_backend_sends():
     assert received == {"name": str, "theme": str, "logo": typing.Optional[str]}
     assert sent == {"name": str, "theme": typing.NotRequired[str], "logo": typing.NotRequired[typing.Optional[str]]}
     assert ask(api.save_settings_url(), "PUT", {"name": "a"}) == (200, {"name": "a", "theme": "light", "logo": None})
-
-
-def test_a_path_value_with_slashes():
-    status, answer = ask(api.order_file_url(ORDER, "a/../b.txt"))
-    assert (status, answer["values"]) == (200, {"order_id": ORDER, "path": "a/../b.txt"})
 
 
 @pytest.mark.parametrize("q", ["a", "a b", "a&limit=9", "a#b", "é€😀", "a+b", "%41", "=?/\\"])

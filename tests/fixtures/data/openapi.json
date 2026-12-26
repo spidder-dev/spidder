@@ -498,7 +498,7 @@
  "paths": {
   "/api/both/{key}": {
    "get": {
-    "operationId": "both_api_both__key__get",
+    "operationId": "both_api_both__key__post",
     "parameters": [
      {
       "in": "path",
@@ -535,7 +535,7 @@
     "summary": "Both"
    },
    "post": {
-    "operationId": "both_api_both__key__get",
+    "operationId": "both_api_both__key__post",
     "parameters": [
      {
       "in": "path",
