@@ -155,7 +155,7 @@ Element = Any
 elements from arguments, such as a table's cells::
 
     @component
-    def Table(rows: list, cell: Callable[[dict, str], Element] = None):
+    def Table(rows: list, cell: Callable[[dict, str], Element] | None = None):
         ...
 
 The caller passes a lambda that returns elements, or `None` for the

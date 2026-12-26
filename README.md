@@ -338,7 +338,7 @@ from spidder import Element
 
 
 @component
-def Grid(rows: list, cell: Callable[[dict, str], Element] = None):
+def Grid(rows: list, cell: Callable[[dict, str], Element] | None = None):
     return table(children=[
         tr(children=[
             td(cell(row, key) or span(str(row[key])) if cell else span(str(row[key])), key=key)
