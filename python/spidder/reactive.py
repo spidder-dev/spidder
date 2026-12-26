@@ -68,7 +68,7 @@ def component(func: Callable[P, R_co]) -> Component[P, R_co]:
     caller's lambda means the component's own::
 
         @component
-        def List(items: list, item: Callable[[str], Element] = None):
+        def List(items: list, item: Callable[[str], Element] | None = None):
             return ul([li(item(name) or span(name), key=name) for name in items])
     """
     func.__spidder_component__ = True  # type: ignore[attr-defined]
