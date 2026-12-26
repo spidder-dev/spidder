@@ -165,6 +165,10 @@ impl<'a> Types<'a> {
         for keeps in [true, false] {
             for model in models().filter(|model| (names::class(model) == *model) == keeps) {
                 let mut class = names::class(model);
+                // `Item-Output` beside another model called `Item`.
+                if taken.contains(&class) && model.ends_with(names::OUTPUT) {
+                    class.push_str("Output");
+                }
                 if taken.contains(&class) {
                     class = format!("{class}{}", names::mark(model));
                 }

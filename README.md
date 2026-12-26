@@ -1637,6 +1637,8 @@ Good to know:
   where `id` is text, as one from the page's own address is. Write
   `get_product_url(int(id))`: for `/products/abc`, `error` then says that
   `abc` isn't a number.
+- A model that the backend gives in one form and takes in another is two
+  types: `Product` is what a page reads, and `ProductInput` what it sends.
 - The file has no defaults, headers, keys or descriptions from the backend.
   The command lists the routes that need a header or a sign-in. Pass those
   yourself, with `fetch(..., headers=...)`.
