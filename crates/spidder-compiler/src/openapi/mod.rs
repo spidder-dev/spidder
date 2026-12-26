@@ -40,16 +40,48 @@ pub struct Generated {
     pub notes: Vec<(String, Vec<String>)>,
 }
 
-/// The file for the description in `text`, as JSON.
-pub fn generate(text: &str) -> Result<Generated, String> {
+/// The path a backend is at, as a developer writes it: `/shop`, without a
+/// `/` at its end. Plain folders only, so it can't be another server.
+pub fn base(given: &str) -> Result<String, String> {
+    let path = given.trim_end_matches('/');
+    let plain = |folder: &str| {
+        !matches!(folder, "" | "." | "..") && folder.chars().all(|c| c.is_ascii_alphanumeric() || "-_.~".contains(c))
+    };
+    if path.strip_prefix('/').is_some_and(|rest| rest.split('/').all(plain)) {
+        Ok(path.to_string())
+    } else {
+        Err(format!("api-path must be a path on the app's own server, e.g. \"/shop\", not {}", shown(given)))
+    }
+}
+
+/// The file for the description in `text`, as JSON. `base` is the path the
+/// backend is at in the browser, from `base()`, or nothing. It is the
+/// developer's setting: what the description says of it is only shown.
+pub fn generate(text: &str, base: &str) -> Result<Generated, String> {
     let description: Value = serde_json::from_str(text).map_err(|err| format!("it isn't JSON: {err}"))?;
     if !description["openapi"].as_str().is_some_and(|version| version.starts_with("3.")) {
         return Err("it isn't an OpenAPI 3 description, such as FastAPI's /openapi.json".to_string());
     }
     let mut types = types::Types::new(&description)?;
-    let (addresses, notes) = read::addresses(&description, &mut types)?;
+    let (mut addresses, mut notes) = read::addresses(&description, &mut types)?;
     if addresses.is_empty() {
         return Err("it has no route that takes and gives JSON".to_string());
+    }
+    if base.is_empty() {
+        let said = description["servers"][0]["url"].as_str().and_then(|url| self::base(url).ok());
+        if let Some(path) = said {
+            notes.say(format!(
+                "the backend says it is at {path}. If browsers find it there, write api-path = \"{path}\" under \
+                 [tool.spidder] in the app's pyproject.toml, and run this again"
+            ));
+        }
+    } else if addresses.iter().all(|address| address.is_at(base)) {
+        notes.say(format!(
+            "every route starts with {base} already, so it isn't added again. `spidder dev` takes it off, so the \
+             backend's address needs it too: api = \"http://127.0.0.1:8000{base}\""
+        ));
+    } else {
+        addresses.iter_mut().for_each(|address| address.put_at(base));
     }
     let file = write::file(&hash(&description), &types.models, &addresses);
     verify::verify(&file).map_err(|why| {
@@ -159,11 +191,11 @@ mod tests {
     }
 
     fn file(description: &Value) -> String {
-        generate(&description.to_string()).unwrap().file
+        generate(&description.to_string(), "").unwrap().file
     }
 
     fn refused(description: &Value) -> String {
-        generate(&description.to_string()).unwrap_err()
+        generate(&description.to_string(), "").unwrap_err()
     }
 
     /// What the one route of `gives` says it gives.
@@ -239,7 +271,7 @@ mod tests {
         doubling.insert("A12".to_string(), json!({"type": "string"}));
         assert!(file(&gives(of(0), doubling.into())).len() < 2000);
 
-        assert!(generate(&"[".repeat(100_000)).unwrap_err().contains("recursion limit"));
+        assert!(generate(&"[".repeat(100_000), "").unwrap_err().contains("recursion limit"));
         let paths: serde_json::Map<String, Value> =
             (0..5001).map(|i| (format!("/{i}"), json!({"get": {"operationId": format!("a{i}"), "responses": {}}}))).collect();
         assert!(refused(&json!({"openapi": "3.1.0", "paths": paths})).contains("more than 5000 routes"));
@@ -248,7 +280,7 @@ mod tests {
     #[test]
     fn only_an_openapi_3_description_is_read() {
         for text in ["", "{", "[]", "{}", r#"{"openapi": "2.0"}"#, r#"{"openapi": 3}"#, r#"{"openapi": "3.1.0", "paths": {}}"#] {
-            assert!(generate(text).is_err(), "{text}");
+            assert!(generate(text, "").is_err(), "{text}");
         }
     }
 
@@ -273,7 +305,7 @@ mod tests {
             .collect();
         // `verify` refuses a file with a name twice, or one that hides
         // another.
-        let made = generate(&json!({"openapi": "3.1.0", "paths": paths, "components": {"schemas": schemas}}).to_string()).unwrap();
+        let made = generate(&json!({"openapi": "3.1.0", "paths": paths, "components": {"schemas": schemas}}).to_string(), "").unwrap();
         assert_eq!((made.addresses, made.types), (words.len(), words.len()));
         for name in ["class ItemInput(TypedDict)", "from_: str | None = None", "(\"from\", from_)", "(\"a-b\", a_b)"] {
             assert!(made.file.contains(name), "no {name}");
@@ -302,7 +334,7 @@ mod tests {
 
     #[test]
     fn a_default_and_a_description_stay_in_the_backend() {
-        let made = generate(&awkward().to_string()).unwrap();
+        let made = generate(&awkward().to_string(), "").unwrap();
         let notes = format!("{:?}", made.notes);
         for secret in ["sk-live-123", "Desk staff only"] {
             assert!(awkward().to_string().contains(secret), "the fixture lost {secret}");
@@ -314,11 +346,59 @@ mod tests {
     }
 
     #[test]
+    fn the_path_a_backend_is_at_is_a_plain_one() {
+        for (given, expected) in [("/shop", "/shop"), ("/shop/", "/shop"), ("/a/b-c_1.0~", "/a/b-c_1.0~")] {
+            assert_eq!(base(given).as_deref(), Ok(expected));
+        }
+        for bad in [
+            "", "/", "//", "shop", "//evil.example", "/\\evil.example", "\\\\evil.example", "https://evil.example", "/a//b", "/a/../b", "/..",
+            "/.", "/a b", "/a?b", "/a#b", "/a%2e", "/{a}", "/a\"b", "/a\nb", "/caf\u{e9}",
+        ] {
+            assert!(base(bad).is_err(), "{bad:?} was taken");
+        }
+    }
+
+    #[test]
+    fn a_backend_at_a_path_has_it_in_every_address() {
+        let paths = |all: &[&str], servers: Value| {
+            let paths: serde_json::Map<String, Value> =
+                all.iter().map(|path| (path.to_string(), json!({"get": {"responses": {}}}))).collect();
+            json!({"openapi": "3.1.0", "servers": servers, "paths": paths}).to_string()
+        };
+        let returns = |made: &Generated| -> Vec<String> {
+            let mut all: Vec<String> =
+                made.file.lines().filter_map(|line| Some(line.strip_prefix("    return \"/")?.to_string())).collect();
+            all.sort();
+            all
+        };
+        let two = paths(&["/", "/api/{id}"], json!([]));
+        assert_eq!(returns(&generate(&two, "/shop").unwrap()), ["shop/\"", "shop/api/\" + _part(id)"]);
+        // One that starts with it is only one of two: both get it.
+        let one = paths(&["/shop/a", "/b"], json!([]));
+        assert_eq!(returns(&generate(&one, "/shop").unwrap()), ["shop/b\"", "shop/shop/a\""]);
+        // All have it: they are what a browser asks for.
+        let all = generate(&paths(&["/shop/a", "/shop"], json!([])), "/shop").unwrap();
+        assert_eq!(returns(&all), ["shop\"", "shop/a\""]);
+        assert!(all.notes.iter().any(|(note, _)| note.contains("isn't added again")), "{:?}", all.notes);
+        // `/shopping` isn't in `/shop`.
+        assert_eq!(returns(&generate(&paths(&["/shopping"], json!([])), "/shop").unwrap()), ["shop/shopping\""]);
+
+        // What the backend says of it is shown, and never used.
+        let said = generate(&paths(&["/a"], json!([{"url": "/shop"}])), "").unwrap();
+        assert_eq!(returns(&said), ["a\""]);
+        assert!(said.notes.iter().any(|(note, _)| note.starts_with("the backend says it is at /shop.")), "{:?}", said.notes);
+        for url in ["https://evil.example", "//evil.example", "/", "/a\nb", ""] {
+            let made = generate(&paths(&["/a"], json!([{"url": url}])), "").unwrap();
+            assert!(!format!("{:?}{}", made.notes, made.file).contains("evil") && returns(&made) == ["a\""], "{url:?}");
+        }
+    }
+
+    #[test]
     fn a_key_in_the_address_is_said() {
         for name in ["token", "API-Key", "access_key", "user_password"] {
             let option = json!([{"in": "query", "name": name, "schema": {"type": "string"}}]);
             let made = json!({"openapi": "3.1.0", "paths": {"/a": {"get": {"parameters": option, "responses": {}}}}});
-            let notes = generate(&made.to_string()).unwrap().notes;
+            let notes = generate(&made.to_string(), "").unwrap().notes;
             let said = format!("takes {} in the address, which servers and browsers keep in logs", quoted(name));
             assert!(notes.iter().any(|(note, routes)| note.starts_with(&said) && routes == &["GET /a"]), "{notes:?}");
         }
@@ -328,7 +408,7 @@ mod tests {
     #[test]
     fn a_field_a_page_cannot_use_is_left_out() {
         let model = json!({"M": {"type": "object", "properties": {"__proto__": {"type": "string"}, "a": {"type": "string"}}}});
-        let made = generate(&gives(json!({"$ref": "#/components/schemas/M"}), model).to_string()).unwrap();
+        let made = generate(&gives(json!({"$ref": "#/components/schemas/M"}), model).to_string(), "").unwrap();
         assert!(!made.file.contains("__proto__") && made.file.contains("    a: NotRequired[str]\n"), "{}", made.file);
         assert!(made.notes.iter().any(|(note, _)| note.contains("a field `__proto__`")), "{:?}", made.notes);
     }
@@ -339,7 +419,7 @@ mod tests {
         // came in is turned around in the text.
         let text = r#"{"openapi": "3.1.0", "paths": {"/b": {"get": {"responses": {}}}, "/a": {"get": {"responses": {}}}}}"#;
         let turned = r#"{"paths": {"/a": {"get": {"responses": {}}}, "/b": {"get": {"responses": {}}}},   "openapi": "3.1.0"}"#;
-        assert_eq!(generate(text).unwrap().file, generate(turned).unwrap().file);
+        assert_eq!(generate(text, "").unwrap().file, generate(turned, "").unwrap().file);
 
         // The same backend, started again, and behind a proxy.
         let started = |method: &str, servers: Value| {
@@ -407,7 +487,7 @@ mod tests {
             {
                 let mut description = clean.clone();
                 put(&mut description, &mut { place }, text);
-                match generate(&description.to_string()) {
+                match generate(&description.to_string(), "") {
                     Ok(file) => {
                         made += 1;
                         for line in file.file.lines().filter_map(|line| line.strip_prefix("    return \"")) {
