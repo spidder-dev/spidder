@@ -323,6 +323,19 @@ fn a_backend_that_fails_changes_nothing() {
     assert_eq!(fs::read_to_string(dir.join("web/api.py")).unwrap(), good);
 }
 
+/// A backend that starts its server on import would leave the command with
+/// nothing to say.
+#[test]
+fn a_backend_that_takes_long_to_import_is_waited_for_aloud() {
+    let dir = backend("slow");
+    assert!(!String::from_utf8_lossy(&ask(&dir, "backend.main:app").stderr).contains("Still waiting"));
+    let main = dir.join("backend/main.py");
+    fs::write(&main, format!("import time\n\ntime.sleep(5.5)\n{}", fs::read_to_string(&main).unwrap())).unwrap();
+    let output = ask(&dir, "backend.main:app");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Still waiting for backend.main to be imported"), "{output:?}");
+    assert!(output.status.success() && stdout(&output).ends_with("web/api.py is up to date.\n"), "{output:?}");
+}
+
 /// A `json.py` in the project is the project's. What asks the app uses
 /// Python's own.
 #[test]
