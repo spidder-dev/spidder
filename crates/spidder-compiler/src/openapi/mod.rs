@@ -74,6 +74,13 @@ pub fn generate(text: &str, base: &str) -> Result<Generated, String> {
                 "the backend says it is at {path}. If browsers find it there, write api-path = \"{path}\" under \
                  [tool.spidder] in the app's pyproject.toml, and run this again"
             ));
+        } else if !addresses.iter().all(|address| address.is_at("/api")) {
+            notes.say(
+                "`spidder dev` sends only /api/... to the backend, and some of these addresses don't start with it. \
+                 Write api-path = \"/backend\", or another path, under [tool.spidder] in the app's pyproject.toml, and \
+                 run this again"
+                    .to_string(),
+            );
         }
     } else if addresses.iter().all(|address| address.is_at(base)) {
         notes.say(format!(
@@ -390,6 +397,12 @@ mod tests {
         for url in ["https://evil.example", "//evil.example", "/", "/a\nb", ""] {
             let made = generate(&paths(&["/a"], json!([{"url": url}])), "").unwrap();
             assert!(!format!("{:?}{}", made.notes, made.file).contains("evil") && returns(&made) == ["a\""], "{url:?}");
+        }
+
+        // `spidder dev` forwards `/api` by itself: any other needs the setting.
+        for (path, at, noted) in [("/api/a", "", false), ("/apiary", "", true), ("/a", "", true), ("/a", "/shop", false)] {
+            let made = generate(&paths(&["/api", path], json!([])), at).unwrap();
+            assert_eq!(made.notes.iter().any(|(note, _)| note.contains("Write api-path = ")), noted, "{path} {at:?}");
         }
     }
 

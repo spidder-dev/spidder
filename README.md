@@ -1533,9 +1533,10 @@ api-path = "/shop"       # /shop/orders here is /orders on the backend
 
 `spidder dev` then forwards every `/shop/...` request, without the `/shop`,
 and no other. That is what a web server in front of the backend does too, so
-your pages ask for the same addresses when they are online. If the backend
-itself answers at `/shop/orders`, give its address with the path:
-`api = "http://127.0.0.1:8000/shop"`.
+your pages ask for the same addresses when they are online. When a page asks
+for something that doesn't go to the backend, its `error` says which of the
+two settings is missing. If the backend itself answers at `/shop/orders`,
+give its address with the path: `api = "http://127.0.0.1:8000/shop"`.
 
 `spidder dev` answers only requests for localhost (`localhost`,
 `127.0.0.1`, `[::1]`), so other websites can't read your app. Opened through
