@@ -1,4 +1,4 @@
-# Generated from https://github.com/spidder-dev/components (4fcc3e6)
+# Generated from https://github.com/spidder-dev/components (6d20712)
 # by its tools/bundle.py. Change the components there, not here: this
 # file is made from them.
 """spidder.ui — components that look good with no styling of your own.
@@ -15,7 +15,7 @@ each, and contributions are welcome there.
 
 Components: Button, Badge, Avatar, Image, Card, Stack, Page, Icon, TextField, Textarea, Checkbox, RadioGroup,
 Switch, Slider, Select, Combobox, Tabs, Alert, Spinner, Skeleton, Progress, Toast, Tooltip, ThemeToggle, AsyncView,
-Dialog, DatePicker, Drawer and DrawerFooter, Accordion, Menu, Table and TableCell, DataTable, ChartCell, VirtualList, BarChart, LineChart, AreaChart, Stat and Sparkline, SegmentedBar and Donut, Histogram and Waterfall, FunnelChart and GoalBars, ScatterChart, Heatmap, Pagination,
+Dialog, DatePicker, Drawer and DrawerFooter, Accordion, Menu, Table and TableCell, DataTable, DataChart, ChartCell, VirtualList, BarChart, LineChart, AreaChart, Stat and Sparkline, SegmentedBar and Donut, Histogram and Waterfall, FunnelChart and GoalBars, ScatterChart, Heatmap, Pagination,
 FilePicker, MultiFilePicker, FileThumbnail, AudioPlayer and VideoPlayer.
 
 The look: zinc greys with one accent colour (near-black unless you set
@@ -3451,6 +3451,7 @@ def DataTable(
     pick: str = "",
     actions: dict = None,
     on_pick: Callable[[list], None] = None,
+    on_act: Callable[[list], None] = None,
     className: str = "",
 ):
     """A table of rows that stay on your server, however many there are: it
@@ -3497,6 +3498,9 @@ def DataTable(
     A list is the choices to turn on and off: `None` is a missing value, and
     each reads as it does in the table. `True` gives "from" and "to" for
     numbers and dates, both included, and Yes and No for true or false.
+    `"chart"` is for a text column with too many values to list, such as a
+    customer: only a `DataChart` narrows the rows by it, when someone presses
+    a bar.
 
     A column's `"chart"` draws a small chart in each row, from a list of
     numbers the row holds, such as a customer's sales month by month, or from
@@ -3542,6 +3546,10 @@ def DataTable(
     browser's history keeps them. It doesn't have the rows: the server
     decides who sees those, as before.
 
+    With `link=True`, a `DataChart` of the same `url` goes with the table:
+    pressing a bar shows its rows, and the bars follow the search and the
+    filters.
+
     `pick` puts a box to tick in each row, and `actions` the buttons for the
     picked rows, each with the address it calls::
 
@@ -3562,7 +3570,8 @@ def DataTable(
     it sends. Picked rows stay picked on the other pages and through a search
     or a filter, and the table says how many aren't on the page. Another
     `url` starts with none. `on_pick` is given the list each time someone
-    picks, to use it yourself.
+    picks, to use it yourself, and `on_act` the rows a button was for, once it
+    has worked, to load whatever else on the page shows them.
 
     `download=True` puts a Download button there: every row that matches the
     search and the filters, in the order showing, as a CSV that opens in
@@ -3593,6 +3602,7 @@ def DataTable(
             pick=pick,
             actions=actions,
             on_pick=on_pick,
+            on_act=on_act,
             className=className,
         )
         if link
@@ -3614,6 +3624,7 @@ def DataTable(
             pick=pick,
             actions=actions,
             on_pick=on_pick,
+            on_act=on_act,
             className=className,
         )
     )
@@ -3636,6 +3647,7 @@ def _TableInLink(
     pick: str,
     actions: dict,
     on_pick: Callable[[list], None],
+    on_act: Callable[[list], None],
     className: str = "",
 ):
     """The table with what is showing in the page's address. On its own,
@@ -3644,15 +3656,7 @@ def _TableInLink(
     _, query = location()
 
     def show(changes: dict, again: bool):
-        written = {prefix + name: changes[name] for name in changes}
-        after_it = {**query, **written}
-        # A word of the page's own stays, even with nothing after its "=".
-        words = [
-            f"{quote_plus(name)}={quote_plus(after_it[name], safe=',')}"
-            for name in after_it
-            if after_it[name] or name not in written
-        ]
-        to = "?" + "&".join(words)
+        to = _link_with(query, {prefix + name: changes[name] for name in changes})
         if again:
             navigate(to, replace=True, scroll=False)
         else:
@@ -3676,6 +3680,7 @@ def _TableInLink(
         pick=pick,
         actions=actions,
         on_pick=on_pick,
+        on_act=on_act,
         className=className,
     )
 
@@ -3699,6 +3704,7 @@ def _TableShown(
     pick: str,
     actions: dict,
     on_pick: Callable[[list], None],
+    on_act: Callable[[list], None],
     className: str = "",
 ):
     """The table itself. `showing` is what it shows, as a link has it:
@@ -3733,7 +3739,8 @@ def _TableShown(
     answer, loading, error, reload = fetch(f"{route}size={page_size}{view}&page={page}{by}", headers=headers)
 
     own = {column["key"]: column for column in columns or []}
-    narrows = any(column.get("filter") for column in columns or [])
+    # One that a chart picks has nothing to choose here.
+    narrows = any(column.get("filter") and column["filter"] != "chart" for column in columns or [])
     sent = [column["key"] for column in answer["columns"]] if answer else []
     every = [
         {**column, **_sent_as(column["type"]), **({"align": "left"} if own.get(column["key"], {}).get("chart") else {}), **own.get(column["key"], {})}
@@ -3745,7 +3752,7 @@ def _TableShown(
     # A column of buttons has no name to count, or to press.
     named = len([column for column in every if column["label"]])
     seen = len([column for column in shown if column["label"]])
-    filterable = [column for column in every if column.get("filter") and column["key"] in sent]
+    filterable = [column for column in every if column.get("filter") and column["filter"] != "chart" and column["key"] in sent]
     # The first row's number; the server's page, which past the end is the last.
     first = (answer["page"] - 1) * answer["size"] + 1 if answer else 1
     total = answer["total"] if answer else 0
@@ -3779,14 +3786,23 @@ def _TableShown(
         stop = again and descending
         show({"sort": "" if stop else key, "dir": "desc" if again and not stop else ""}, False)
 
+    def told(names: list, text: str) -> str:
+        """What the link says is hidden: nothing, for what starts hidden. But
+        a search skips those columns, so with one it says them too, for a
+        DataChart that reads it."""
+        return "" if set(names) == set(starts) and not (text and starts) else ",".join(names) or "none"
+
+    def seek(text: str):
+        show({"search": text, **({"hide": told(hidden, text)} if starts else {})}, True)
+
     def hide(keys: list):
         names = [_choice_text(key) for key in keys]
-        now = "" if set(names) == set(starts) else ",".join(names) or "none"
+        again = set(names) != set(starts) and set(hidden) != set(starts)
         if sought:
             # Other rows can match now.
-            show({"hide": now}, True)
+            show({"hide": told(names, sought)}, again)
         else:
-            on_show({"hide": now}, now != "" and said != "")
+            on_show({"hide": told(names, "")}, again)
 
     def show_all():
         hide([])
@@ -3799,7 +3815,7 @@ def _TableShown(
         focus(opener)
 
     def start_over():
-        show({"sort": "", "dir": "", "search": "", **unfiltered}, False)
+        show({"sort": "", "dir": "", "search": "", **({"hide": told(hidden, "")} if starts else {}), **unfiltered}, False)
 
     def choose(keys: list, every: str = None):
         set_picks({"url": url, "keys": keys, "all": every})
@@ -3821,6 +3837,8 @@ def _TableShown(
         gone = set(sent)
         choose([key for key in picked if key not in gone])
         reload()
+        if on_act:
+            on_act(sent)
 
     return div(
         aria_busy="true" if loading else "false",
@@ -3842,7 +3860,7 @@ def _TableShown(
             div(
                 className="flex flex-wrap items-center gap-3 border-b border-zinc-950/[0.06] dark:border-white/10 p-3",
                 children=[
-                    _TableSearch(f"Search {label}" if label else "Search", sought, lambda text: show({"search": text}, True)) if search else None,
+                    _TableSearch(f"Search {label}" if label else "Search", sought, seek) if search else None,
                     Button(
                         f"Filters ({len(filters)})" if filters else "Filters",
                         on_click=lambda: set_filtering(not filtering),
@@ -4323,7 +4341,8 @@ def _TableSearch(name: str, sought: str, on_search: Callable[[str], None]):
         set_typed(None)
 
     return div(
-        className="w-full max-w-xs",
+        # It gives way to the buttons beside it, down to 12rem.
+        className="min-w-48 max-w-xs flex-1 basis-48",
         children=[
             TextField(now, set_typed, placeholder=name, type="search", icon="search", autocomplete="off"),
             # Each new text starts its own wait, and ends the one before it.
@@ -4376,6 +4395,14 @@ def _link_name(key: str) -> str:
     return f"filter.{key}" if key in ["sort", "dir", "search", "page", "hide"] else key
 
 
+def _link_with(query: dict, written: dict) -> str:
+    """The page's link with these words in it. One with "" goes, but a word
+    of the page's own stays, even with nothing after its "="."""
+    after_it = {**query, **written}
+    words = [f"{quote_plus(name)}={quote_plus(after_it[name], safe=',')}" for name in after_it if after_it[name] or name not in written]
+    return "?" + "&".join(words)
+
+
 def _choice_text(choice) -> str:
     """A choice, or a column's name, as a link has it. Commas go between them."""
     return "none" if choice is None else "yes" if choice is True else "no" if choice is False else str(choice).replace(",", "%2C")
@@ -4396,11 +4423,17 @@ def _range_end(text: str):
 def _shown_filter(choices, text: str):
     """A column's filter, as the server takes it: ["Open"], or {"min": 500.0}.
     What makes no sense is left out, since anyone can change a link."""
+    if choices == "chart":
+        names = [None if name == "none" else name.replace("%2C", ",") for name in text.split(",") if name]
+        # The link has the same word for a missing value and for the text "none".
+        return names + ["none"] if None in names else names
+    low, high = text.split("..")[:2] if ".." in text else ["", ""]
     if choices is True and ".." in text:
-        low, high = text.split("..")[:2]
         ends = {"min": _range_end(low), "max": _range_end(high)}
         return {name: ends[name] for name in ends if ends[name] is not None}
-    return [choice for choice in ([True, False] if choices is True else choices) if text and _choice_text(choice) in text.split(",")]
+    # A chart's bar can be of the missing values, or of one number: from it to it.
+    names = text.split(",") + ([low] if low == high else [])
+    return [choice for choice in ([True, False, None] if choices is True else choices) if text and _choice_text(choice) in names]
 
 
 def _shown_filters(showing: dict, columns: list) -> dict:
@@ -4775,12 +4808,15 @@ def _ChartXLabels(labels: list, height: int, every: int, fit: bool = False):
 
 
 @component
-def _ChartHeader(names: list, showing_table: bool, on_toggle: Callable[[], None], fills: list = None):
+def _ChartHeader(names: list, showing_table: bool, on_toggle: Callable[[], None], fills: list = None, toggle: str = "", clearable: bool = False, on_clear: Callable[[], None] = None, title: str = ""):
     """A legend, for two series or more, and the button that swaps the chart
-    for a table of its numbers."""
+    for a table of its numbers. `toggle` is that button's id. A chart with
+    something picked is `clearable`: it gets a Clear button too."""
     return div(
-        className="flex min-h-7 items-center justify-between gap-3",
+        # Under a title, the highest bar's value needs some room.
+        className="flex min-h-7 items-center justify-between gap-3" + (" mb-2" if title else ""),
         children=[
+            span(title, className="min-w-0 text-sm font-semibold text-zinc-900 dark:text-zinc-100") if title else None,
             div(
                 className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400",
                 children=[
@@ -4796,8 +4832,10 @@ def _ChartHeader(names: list, showing_table: bool, on_toggle: Callable[[], None]
                     if len(names) > 1
                 ],
             ),
+            # In a div of its own: a className for the button would bring merge_classes to every app with a chart.
+            div(className="ml-auto", children=[Button("Clear", variant="ghost", size="sm", on_click=on_clear)]) if clearable else None,
             # Its label says what it shows next, so it needs no pressed state.
-            Button("Chart" if showing_table else "Table", variant="ghost", size="sm", on_click=on_toggle),
+            Button("Chart" if showing_table else "Table", variant="ghost", size="sm", on_click=on_toggle, id=toggle),
         ],
     )
 
@@ -4940,6 +4978,33 @@ def _chart_bar(i: int, j: int, row: dict, keys: list, stacked: bool, horizontal:
 
 
 @component
+def _ChartPicks(ids: str, said: list, chosen: list, active: int, line: int, on_point: Callable[[int], None], on_press: Callable[[int], None]):
+    """A button over each bar, as wide as its column, or over each row of
+    `line` pixels when the bars go across. Tab comes to one of them, and the
+    arrow keys go on from there."""
+    stop = active if active >= 0 else chosen[0] if chosen else 0
+    return div(
+        children=[
+            button(
+                key=str(i),
+                id=f"{ids}-{i}",
+                type="button",
+                aria_label=words,
+                aria_pressed="true" if i in chosen else "false",
+                tabindex="0" if i == stop else "-1",
+                on_mouseenter=lambda: on_point(i),
+                on_focus=lambda: on_point(i),
+                on_click=lambda: on_press(i),
+                style="position: absolute; "
+                + (f"left: 0; right: 0; top: {i * line}px; height: {line}px" if line else f"left: {i * 100 / len(said)}%; width: {100 / len(said)}%; top: 0; bottom: 0"),
+                className="cursor-pointer rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-accent/50",
+            )
+            for i, words in enumerate(said)
+        ],
+    )
+
+
+@component
 def BarChart(
     rows: list,
     x: str,
@@ -4955,6 +5020,9 @@ def BarChart(
     height: int = 240,
     empty: str = "No data yet",
     className: str = "",
+    picked: list = None,
+    on_pick: Callable[[list], None] = None,
+    title: str = "",
 ):
     """A bar chart: a bar per row, from zero to `row[y]`, named by `row[x]`::
 
@@ -4988,7 +5056,20 @@ def BarChart(
 
     `label` names the chart for screen readers and the table, e.g. "Revenue
     per month". `height` is the plot's height in pixels; the width is the
-    container's. With no rows it shows `empty`.
+    container's. With no rows it shows `empty`. `title` is shown above the
+    bars, in line with the buttons, and names the chart if `label` doesn't.
+
+    `on_pick` lets people press a bar, to show what is behind it. It is given
+    the list of what is picked, by `row[x]`, and `picked` is that list::
+
+        cities, set_cities = state([])
+
+        BarChart(rows, x="city", y="sales", picked=cities, on_pick=set_cities)
+        Table(columns, [one for one in orders if one["city"] in cities or not cities])
+
+    The other bars fade. Pressing the picked bar again, or Clear, gives an
+    empty list. The bars are then buttons: the arrow keys go from one to the
+    next, and Enter or Space presses it.
 
     Hovering or tapping a bar shows its values. The plot takes the focus,
     and the arrow keys, Home and End move from bar to bar, each said by
@@ -5004,7 +5085,32 @@ def BarChart(
     values = totals if stacked else [row[key] for row in ordered for key in keys]
     ticks = _chart_ticks(min(0, min(values, default=0)), max(0, max(values, default=0)))
     low, high = ticks[0], ticks[-1]
-    highest = totals.index(max(totals)) if count else 0
+    pressable = True if on_pick else False
+    # The picked bars, by their place. The value on show is the highest one's, of these if there are any.
+    chosen = [i for i, row in enumerate(ordered) if row[x] in (picked or [])]
+    highest = max(chosen or range(count), key=lambda i: totals[i]) if count else 0
+    ids = unique_id("bars")
+
+    def faded(i: int) -> bool:
+        return active != i and (i not in chosen if chosen else active >= 0)
+
+    def move(key: str):
+        to = _chart_move(key, active, count)
+        if to != active:
+            set_active(to)
+            if pressable:
+                focus(f"{ids}-{to}")
+
+    def press(i: int):
+        # Where a tap doesn't focus the bar, it still shows its values.
+        set_active(i)
+        on_pick([] if chosen == [i] else [ordered[i][x]])
+
+    def clear():
+        on_pick([])
+        # The button that did this goes.
+        focus(f"{ids}-table")
+
     every = 1 if count <= 8 else (count + 5) // 6
     group = 1 if stacked else len(keys)
     marks = [
@@ -5016,8 +5122,16 @@ def BarChart(
     track = _CHART_ACROSS if group == 1 else group * _CHART_ACROSS_GROUPED + (group - 1) * 2
     line = track + 14
     noun = "bars" if group == 1 else "groups of bars"
-    named = f"{label}: {count} {noun}. The arrow keys read each one." if label else f"{count} {noun}. The arrow keys read each one."
-    shown_total = _chart_number(totals[active], prefix, suffix, decimals) if stacked and len(keys) > 1 and active >= 0 else ""
+    keys_do = "The arrow keys go from one to the next, and Enter picks it." if pressable else "The arrow keys read each one."
+    name = label or title
+    named = f"{name}: {count} {noun}. {keys_do}" if name else f"{count} {noun}. {keys_do}"
+    summed = stacked and len(keys) > 1
+    shown_total = _chart_number(totals[active], prefix, suffix, decimals) if summed and active >= 0 else ""
+    # Each bar in words, for screen readers.
+    said = [
+        _chart_said(row, x, keys, titles, prefix, suffix, decimals) + (f", total {_chart_number(totals[i], prefix, suffix, decimals)}" if summed else "")
+        for i, row in enumerate(ordered)
+    ]
     return (
         div(
             className=merge_classes("rounded-2xl px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400 " + SURFACE, className),
@@ -5027,15 +5141,24 @@ def BarChart(
         else div(
             className=merge_classes("@container flex w-full flex-col gap-2", className),
             children=[
-                _ChartHeader(titles, showing_table, lambda: set_showing_table(not showing_table), fills),
-                _ChartTable(ordered, x, keys, titles, label, prefix, suffix, decimals)
+                _ChartHeader(
+                    titles,
+                    showing_table,
+                    lambda: set_showing_table(not showing_table),
+                    fills,
+                    f"{ids}-table" if pressable else "",
+                    pressable and bool(picked),
+                    clear,
+                    title,
+                ),
+                _ChartTable(ordered, x, keys, titles, name, prefix, suffix, decimals)
                 if showing_table
                 # Bars across: a row each, its name, its bars and its value.
                 else div(
                     role="group",
                     aria_label=named,
-                    tabindex="0",
-                    on_keydown=lambda key: set_active(_chart_move(key, active, count)),
+                    tabindex="-1" if pressable else "0",
+                    on_keydown=move,
                     on_focus=lambda: set_active(0) if active < 0 else None,
                     # Not on_mouseleave, here and in the charts below: phones send one right after a
                     # tap, and the value would only flash. A tap gives the plot focus, and one
@@ -5051,11 +5174,13 @@ def BarChart(
                             on_mouseenter=lambda: set_active(i),
                             on_click=lambda: set_active(i),
                             style=f"display: grid; grid-template-columns: minmax(3rem, min(9rem, 30%)) minmax(0, 1fr) auto; align-items: center; column-gap: 12px; height: {line}px",
-                            className="transition-opacity " + ("opacity-45" if active >= 0 and active != i else ""),
+                            className="transition-opacity " + ("opacity-45" if not chosen and faded(i) else ""),
                             children=[
-                                span(str(row[x]), className="truncate text-sm text-zinc-700 dark:text-zinc-300"),
+                                span(str(row[x]), className="truncate text-sm " + ("text-zinc-500 dark:text-zinc-400" if chosen and faded(i) else "text-zinc-700 dark:text-zinc-300")),
                                 div(
                                     style=f"position: relative; height: {track}px",
+                                    # What isn't picked stays easy to read: only its bar fades.
+                                    className="transition-opacity " + ("opacity-45" if chosen and faded(i) else ""),
                                     children=[
                                         div(key=mark["key"], style=mark["style"], className="forced-colors:bg-[CanvasText] " + fills[mark["series"]])
                                         for mark in marks
@@ -5064,12 +5189,13 @@ def BarChart(
                                 ),
                                 span(
                                     _chart_number(totals[i], prefix, suffix, decimals),
-                                    className="text-right text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums",
+                                    className="text-right text-sm font-semibold tabular-nums " + ("text-zinc-500 dark:text-zinc-400" if chosen and faded(i) else "text-zinc-900 dark:text-zinc-100"),
                                 ),
                             ],
                         )
                         for i, row in enumerate(ordered)
                     ]
+                    + [_ChartPicks(ids, said, chosen, active, line, set_active, press) if pressable else None]
                     + [
                         _ChartTooltip(ordered[active], x, keys, titles, 99, active * line + line - 4, prefix, suffix, decimals, fills, shown_total)
                         if active >= 0
@@ -5085,8 +5211,8 @@ def BarChart(
                         div(
                             role="group",
                             aria_label=named,
-                            tabindex="0",
-                            on_keydown=lambda key: set_active(_chart_move(key, active, count)),
+                            tabindex="-1" if pressable else "0",
+                            on_keydown=move,
                             on_focus=lambda: set_active(0) if active < 0 else None,
                             on_pointerleave=lambda: set_active(-1),
                             on_focusout=lambda: set_active(-1),
@@ -5099,7 +5225,7 @@ def BarChart(
                                     style=mark["style"],
                                     className="transition-opacity forced-colors:bg-[CanvasText] "
                                     + fills[mark["series"]]
-                                    + (" opacity-45" if active >= 0 and active != mark["row"] else ""),
+                                    + (" opacity-45" if faded(mark["row"]) else ""),
                                 )
                                 for mark in marks
                             ]
@@ -5130,7 +5256,9 @@ def BarChart(
                                     style=f"position: absolute; left: {i * 100 / count}%; width: {100 / count}%; top: 0; bottom: 0",
                                 )
                                 for i in range(count)
+                                if not pressable
                             ]
+                            + [_ChartPicks(ids, said, chosen, active, 0, set_active, press) if pressable else None]
                             + [
                                 _ChartTooltip(
                                     ordered[active],
@@ -5152,11 +5280,10 @@ def BarChart(
                         _ChartXLabels([str(row[x]) for row in ordered], height, every),
                     ],
                 ),
-                # What the tooltip shows, said by screen readers as the arrow keys move.
+                # What the tooltip shows, said by screen readers as the arrow keys move. A bar
+                # that can be pressed says it itself.
                 div(
-                    _chart_said(ordered[active], x, keys, titles, prefix, suffix, decimals) + (f", total {shown_total}" if shown_total else "")
-                    if active >= 0 and not showing_table
-                    else "",
+                    said[active] if active >= 0 and not showing_table and not pressable else "",
                     aria_live="polite",
                     className="sr-only",
                 ),
@@ -6846,6 +6973,195 @@ def Heatmap(
             ],
         )
     )
+
+
+@component
+def DataChart(
+    url: str,
+    x: str,
+    y: str = "",
+    by: str = "",
+    label: str = "",
+    horizontal: bool = False,
+    most: int = 0,
+    prefix: str = "",
+    suffix: str = "",
+    decimals: Optional[int] = None,
+    link: str = "",
+    height: int = 240,
+    empty: str = "No data yet",
+    headers: dict = None,
+    className: str = "",
+):
+    """A bar chart of the rows a `DataTable` shows, added up on your server.
+    Pressing a bar shows its rows in the table, and the bars follow the
+    table's search and filters. Give both the same `url`, and the table
+    `link=True`::
+
+        DataChart("/api/orders", x="status", y="total", label="Sales by status", prefix="$")
+        DataChart("/api/orders", x="date", by="month", y="total", label="Sales by month", prefix="$")
+        DataTable("/api/orders", link=True, columns=[
+            {"key": "status", "filter": ["Open", "Paid", "Late"]},
+            {"key": "date", "filter": True},
+        ])
+
+    There is nothing to add on the server: the route made with `table_route`
+    adds up the bars, from spidder 0.23.8.
+
+    `x` is the column whose values are the bars, and `y` the column of numbers
+    to add up. Without `y` it counts the rows. The largest bar comes first,
+    but numbers and dates go in order. Dates go together by month, or as `by`
+    says: "day", "week" (named by its Monday), "month" or "year". One without
+    rows is a zero.
+
+    The table narrows its rows by `x`, so that column needs its `"filter"`
+    there: the choices, with `None` if some rows have no value, or `True` for
+    dates and numbers. For a text column with too many values to list, such
+    as a customer, it is `"filter": "chart"`, and `most=10` draws the ten
+    largest only.
+
+    What is picked is a filter in the page's link, so the Back button, a
+    refresh and a copied link keep it. The picked bar's own chart keeps the
+    other bars in sight, and any other chart of that `url` on the page follows
+    too. A table with a name in the link, `link="orders"`, needs the same name
+    here.
+
+    The bars load again when the `url` changes. So when a button of the table's
+    changes the rows, count that in it; the server passes over the word::
+
+        changes, set_changes = state(0)
+
+        DataChart(f"/api/orders?changes={changes}", x="status")
+        DataTable("/api/orders", link=True, pick="order", on_act=lambda rows: set_changes(changes + 1), actions={
+            "Mark as paid": "/api/orders/paid",
+        })
+
+    `label` is shown above the bars; without one it says what they are, such
+    as "Total by month". `horizontal`, `prefix`, `suffix`, `decimals`,
+    `height` and `empty` are as in `BarChart`, and `headers` are sent with
+    each request, as in `DataTable`."""
+    _, query = location()
+    before = f"{link}." if link else ""
+    words = {name[len(before) :]: query[name] for name in query if name.startswith(before)}
+    own = _link_name(x)
+    said = words.get(own, "")
+    # What narrows the rows. Not the picked bars, so that the others stay in sight, and hidden
+    # columns only with a search, which skips them.
+    view = "&".join(
+        [
+            f"{quote_plus(name)}={quote_plus(words[name], safe=',')}"
+            for name in sorted(words)
+            if words[name] and name not in [own, "sort", "dir", "page"] and (name != "hide" or words.get("search"))
+        ]
+    )
+    asked = (
+        f"{url}{'&' if '?' in url else '?'}format=chart&x={quote(x, safe='')}"
+        + (f"&y={quote(y, safe='')}" if y else "")
+        + (f"&by={by}" if by else "")
+        + (f"&size={most}" if most else "")
+        + (f"&view={quote(view, safe='')}" if view else "")
+    )
+    answer, loading, error, reload = fetch(asked, headers=headers)
+    refused = _table_refused(error)
+    rows = answer["rows"] if answer else []
+    step = answer.get("by", "") if answer else ""
+    number = answer["columns"][0]["type"] == "number" if answer else False
+    years = len(set([row["x"][:4] for row in rows])) > 1 if step else False
+    # Each bar: its name, its amount, and what the link says when it is picked.
+    bars = [
+        {
+            x: _bar_name(row["x"], step, years),
+            "_y": row["y"] or 0,
+            "_word": f"{row['x']}..{row['to'] if step else row['x']}" if step or (number and row["x"] is not None) else _choice_text(row["x"]),
+        }
+        for row in rows
+    ]
+    low, high = said.split("..")[:2] if ".." in said else [said, said]
+    chosen = said.split(",")
+    # Days are picked when all of them are in the range.
+    picked = [
+        bar[x]
+        for bar, row in zip(bars, rows)
+        if said and ((not low or row["x"] >= low) and (not high or row["to"] <= high) if step else bar["_word"] in chosen)
+    ]
+    heads = [column["label"] for column in answer["columns"]] if answer else ["", ""]
+    amount = heads[1] if y else "Count"
+    total = answer["total"] if answer else 0
+
+    def pick(names: list):
+        now = ",".join([bar["_word"] for bar in bars if bar[x] in names])
+        navigate(_link_with(query, {before + own: now, before + "page": ""}), scroll=False)
+
+    return div(
+        aria_busy="true" if loading else "false",
+        className=className,
+        children=[
+            Alert(refused, tone="warning")
+            if refused
+            else Alert(
+                "The chart didn't load",
+                tone="error",
+                children=div(
+                    className="flex flex-col items-start gap-3",
+                    children=[p(error), Button("Try again", on_click=reload, variant="secondary", size="sm")],
+                ),
+            )
+            if error
+            else None,
+            div(
+                # The dimming waits, so a quick answer doesn't flicker.
+                className="transition-opacity motion-reduce:transition-none " + ("opacity-50 delay-200" if loading else ""),
+                children=[
+                    BarChart(
+                        bars,
+                        x=x,
+                        y="_y",
+                        names=[amount],
+                        horizontal=horizontal,
+                        prefix=prefix,
+                        suffix=suffix,
+                        decimals=decimals,
+                        height=height,
+                        empty=empty,
+                        # A filter on part of a bar picks none, and can still be cleared here.
+                        picked=picked or ([said] if said else []),
+                        on_pick=pick,
+                        title=label or f"{amount} by {step or heads[0].lower()}",
+                    ),
+                    p(
+                        f"The latest {len(rows):,} of {total:,}" if step else f"The {len(rows):,} largest of {total:,}",
+                        className="mt-1 text-xs text-zinc-500 dark:text-zinc-400",
+                    )
+                    if total > len(rows)
+                    else None,
+                ],
+            )
+            if answer and not refused
+            else div(
+                className="flex items-center justify-center",
+                # As tall as the chart, so that what is below stays where it is.
+                style=f"height: {140 if horizontal else height + 64}px",
+                aria_hidden="true",
+                children=[Spinner("Loading")],
+            )
+            if loading
+            else None,
+        ],
+    )
+
+
+def _bar_name(value, step: str, years: bool) -> str:
+    """What a bar is called: "Open", "May", or "May 2026" when the bars are of
+    several years."""
+    if value is None:
+        return "No value"
+    if not step:
+        return "Yes" if value is True else "No" if value is False else str(value)
+    if step == "year":
+        return value[:4]
+    day, month, year = _calendar_short(value).split(" ")
+    name = month if step == "month" else f"{day} {month}"
+    return f"{name} {year}" if years else name
 
 
 def file_size_label(size):

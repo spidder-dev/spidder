@@ -14,6 +14,14 @@ What changed in each release of spidder on
   Only the columns you list can be asked for. `table_chart` does that for
   another web framework.
 
+### Changed
+
+- **The built-in `spidder.ui` is spidder-ui 0.15.5**, and spidder needs
+  `spidder-ui>=0.15.5`. `DataChart` is a bar chart that goes with a
+  `DataTable`: pressing a bar shows its rows in the table, and the bars follow
+  the table's search and filters. `BarChart` takes `on_pick`, for bars people
+  can press in a chart of your own numbers.
+
 ## 0.23.7
 
 People can hide the columns of a `DataTable` that they don't need. A search

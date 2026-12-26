@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, PickedOrders, Customers
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers
 
 
 def money(cents):
@@ -491,6 +491,29 @@ def test_a_data_table_hides_columns():
     before = len(asked.requests)
     click(shown.find(role="button", name="Order"))
     assert screen.has(text="S-1") and len(asked.requests) == before
+
+
+def test_a_chart_and_a_data_table():
+    columns = [{"key": "status", "label": "Status", "type": "text"}, {"key": "total", "label": "Total", "type": "number"}]
+    bars = {"rows": [{"x": "Paid", "y": 90}, {"x": "Open", "y": 30}], "total": 2, "columns": columns}
+    rows = {"rows": [{"status": "Open", "total": 30}], "total": 1, "page": 1, "size": 2, "columns": columns}
+    # One answer for both, since they share an address.
+    asked = mock_fetch("/api/orders", json={**rows, "rows": [{**bar, **rows["rows"][0]} for bar in bars["rows"]]})
+    screen = render(ChartedOrders(), url="/orders")
+    chart = screen.find(role="group", name="By status: 2 bars. The arrow keys go from one to the next, and Enter picks it.")
+    before = len(asked.requests)
+    click(chart.find(role="button", name="Open: 30"))
+    # Only the table asks again. The chart keeps its other bar.
+    assert [one.url for one in asked.requests[before:]] == ["/api/orders?size=2&filters=%7B%22status%22%3A%20%5B%22Open%22%5D%7D&page=1"]
+    assert chart.find(role="button", name="Open: 30").attr("aria-pressed") == "true"
+    assert chart.find(role="button", name="Paid: 90").attr("aria-pressed") == "false"
+    # A search narrows both.
+    fill(screen.find(role="searchbox"), "ada")
+    wait(0.3)
+    asks = [one.url for one in asked.requests]
+    assert "/api/orders?format=chart&x=status&y=total&view=search%3Dada" in asks
+    click(screen.find(role="button", name="Clear"))
+    assert asked.requests[-1].url == "/api/orders?size=2&search=ada&page=1"
 
 
 def test_a_data_table_sends_the_picked_rows():
