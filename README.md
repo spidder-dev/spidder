@@ -1580,6 +1580,9 @@ Good to know:
 - Don't change the file by hand. It is made again from the backend, and
   `spidder api` replaces only a file that it made. Commit it, and
   `openapi.json` with it.
+- In CI, `spidder api openapi.json --out web/api.py --check` fails if the
+  file isn't what the description gives: an old one, or one changed by hand.
+  It compares every line and writes nothing.
 - A date, a time, a UUID and a `Decimal` are `str`: that is how JSON carries
   them. A field that may be `None` is `X | None`, and one that may be missing
   is `NotRequired[X]`. A whole number above 9,007,199,254,740,991 loses its

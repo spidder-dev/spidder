@@ -100,9 +100,11 @@ const USAGE: &str = "usage:
                                                 Chromium, Edge or Firefox, headless;
                                                 -k picks tests by name, --open runs
                                                 them in your own browser
-  spidder api <openapi.json> [--out FILE]       write api.py: a type for each model of
+  spidder api <openapi.json> [--out FILE] [--check]
+                                                write api.py: a type for each model of
                                                 your FastAPI backend, and a function
-                                                for the address of each route
+                                                for the address of each route; with
+                                                --check, only say if it is current
   spidder <app.py> [--out-dir DIR] [--release]  compile one file (the original form)
   spidder runtime [--out-dir DIR] [--release]   write the runtime alone
   spidder --version";

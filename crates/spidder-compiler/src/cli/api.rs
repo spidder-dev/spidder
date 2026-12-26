@@ -4,6 +4,8 @@
 //! It reads a saved description and writes one file, `api.py` unless `--out`
 //! names another. It asks no server for anything and runs nothing. It
 //! replaces only a file it made before, and only once the new one is whole.
+//! With `--check` it writes nothing, and fails if the file isn't what the
+//! description gives.
 
 use std::fs;
 use std::io::Write;
@@ -18,6 +20,7 @@ const LARGEST: u64 = 50_000_000;
 pub fn command(args: &[String]) -> ExitCode {
     let mut input = None;
     let mut out = PathBuf::from("api.py");
+    let mut check = false;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -25,6 +28,7 @@ pub fn command(args: &[String]) -> ExitCode {
                 Some(file) => out = PathBuf::from(file),
                 None => return super::usage_error("--out needs a file, e.g. --out web/api.py"),
             },
+            "--check" => check = true,
             other if other.starts_with('-') => return super::usage_error(&format!("unknown argument `{other}`")),
             other if input.is_none() => input = Some(other.to_string()),
             other => return super::usage_error(&format!("unexpected argument `{other}`")),
@@ -33,7 +37,7 @@ pub fn command(args: &[String]) -> ExitCode {
     let Some(input) = input else {
         return super::usage_error("api needs your backend's description, e.g. `spidder api openapi.json`");
     };
-    match run(&input, &out) {
+    match run(&input, &out, check) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");
@@ -42,12 +46,15 @@ pub fn command(args: &[String]) -> ExitCode {
     }
 }
 
-fn run(input: &str, out: &Path) -> Result<(), String> {
+fn run(input: &str, out: &Path, check: bool) -> Result<(), String> {
     if out.extension().is_none_or(|extension| extension != "py") {
         return Err(format!("{} isn't a Python file. Name one, e.g. --out web/api.py", out.display()));
     }
     let made = openapi::generate(&description(input)?).map_err(|why| format!("cannot use {input}: {why}"))?;
     let before = own_file(out)?;
+    if check {
+        return compare(input, out, before.as_deref(), &made.file);
+    }
     let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
     if before.as_deref() == Some(made.file.as_str()) {
         println!("{} is up to date.", out.display());
@@ -59,6 +66,20 @@ fn run(input: &str, out: &Path) -> Result<(), String> {
     }
     print_notes(&made);
     Ok(())
+}
+
+/// Whether the file is what the description gives: all of it, not the hash
+/// in its second line, which stays when somebody changes the rest by hand.
+fn compare(input: &str, out: &Path, before: Option<&str>, made: &str) -> Result<(), String> {
+    let why = match before {
+        Some(before) if before == made => {
+            println!("{} is up to date.", out.display());
+            return Ok(());
+        }
+        Some(_) => format!("{} isn't what {input} gives", out.display()),
+        None => format!("there is no {}", out.display()),
+    };
+    Err(format!("{why}. To make it, run: spidder api {input} --out {}", out.display()))
 }
 
 /// The description's text.

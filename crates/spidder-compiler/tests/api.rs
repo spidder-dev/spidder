@@ -99,6 +99,50 @@ fn an_unchanged_file_is_not_written_again() {
     assert!(fs::read_to_string(dir.join("api.py")).unwrap().contains("title: NotRequired[str]"));
 }
 
+/// `--check` compares the whole file: a line changed by hand is found though
+/// the hash at its top is still right.
+#[test]
+fn check_finds_a_file_that_is_not_current() {
+    let dir = folder("check");
+    let check = || api(&dir, &["openapi.json", "--out", "web/api.py", "--check"]);
+    let made = "run: spidder api openapi.json --out web/api.py\n";
+    let said = error(&check());
+    assert!(said.contains("there is no web/api.py") && said.ends_with(made), "{said}");
+    assert!(names(&dir.join("web")).is_empty(), "a check wrote a file");
+
+    assert!(api(&dir, &["openapi.json", "--out", "web/api.py"]).status.success());
+    let good = fs::read_to_string(dir.join("web/api.py")).unwrap();
+    let output = check();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(stdout(&output), "web/api.py is up to date.\n");
+    // Git on Windows changes the line ends, and nothing else.
+    fs::write(dir.join("web/api.py"), good.replace('\n', "\r\n")).unwrap();
+    assert!(check().status.success());
+
+    for changed in [
+        good.replace("/api/products/", "/api/orders/"),
+        good.replace("return quote(text, safe=\"\")", "return quote(text)"),
+        good.replace("# sha256: ", "# sha256: 0"),
+        format!("{good}\nimport os\n"),
+        format!("{good}\r"),
+        good.lines().take(5).map(|line| format!("{line}\n")).collect(),
+    ] {
+        assert_ne!(changed, good);
+        fs::write(dir.join("web/api.py"), &changed).unwrap();
+        let said = error(&check());
+        assert!(said.contains("web/api.py isn't what openapi.json gives") && said.ends_with(made), "{said}");
+        assert_eq!(fs::read_to_string(dir.join("web/api.py")).unwrap(), changed, "a check changed the file");
+    }
+
+    // A new description, and the old file.
+    fs::write(dir.join("web/api.py"), &good).unwrap();
+    fs::write(dir.join("openapi.json"), SHOP.replace("\"name\"", "\"title\"")).unwrap();
+    error(&check());
+    // Not a file it made: the same answer as without `--check`.
+    fs::write(dir.join("web/api.py"), "import secrets\n").unwrap();
+    assert!(error(&check()).contains("wasn't made by spidder api"));
+}
+
 #[test]
 fn somebodys_own_file_is_left_alone() {
     let dir = folder("own");
