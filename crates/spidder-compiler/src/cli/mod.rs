@@ -24,6 +24,7 @@ mod check;
 mod compress;
 mod deploy;
 mod dev;
+mod docs;
 mod head;
 mod inline;
 mod lsp;
@@ -107,6 +108,9 @@ const USAGE: &str = "usage:
                                                 --check, only say if it is current;
                                                 module:app, as for uvicorn, runs the
                                                 backend's code to read it
+  spidder docs [NAME ...]                       the docs of this version: every page and
+                                                component by name, or print these; any
+                                                other word finds the pages with it
   spidder <app.py> [--out-dir DIR] [--release]  compile one file (the original form)
   spidder runtime [--out-dir DIR] [--release]   write the runtime alone
   spidder --version";
@@ -140,6 +144,7 @@ pub fn main() -> ExitCode {
         Some("lsp") => lsp::command(&args[1..]),
         Some("test") => test::command(&args[1..]),
         Some("api") => api::command(&args[1..]),
+        Some("docs") => docs::command(&args[1..]),
         Some("runtime") => runtime_command(&args[1..]),
         Some(_) => build_command(&args),
     }
