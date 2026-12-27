@@ -127,19 +127,31 @@ impl Module {
 /// Every warning in the project's own files (not the library's), with the
 /// file it is in, in the order of the files and then of their lines.
 pub fn warnings(modules: &[Module]) -> Vec<(&Module, crate::lint::Warning)> {
-    let sources: Vec<crate::fields::Source> = modules
-        .iter()
-        .map(|module| crate::fields::Source { text: &module.source, deps: &module.deps, library: module.library })
-        .collect();
+    let sources = sources(modules);
+    let read_again = crate::fields::warnings(&sources).into_iter().zip(crate::deprecated::warnings(&sources));
     let mut found = Vec::new();
-    for (module, fields) in modules.iter().zip(crate::fields::warnings(&sources)).filter(|(module, _)| !module.library) {
+    for (module, (fields, deprecated)) in modules.iter().zip(read_again).filter(|(module, _)| !module.library) {
         let mut all = crate::lint::warnings(&module.analysis.ir);
         all.extend(module.analysis.warnings.iter().cloned());
         all.extend(fields);
+        all.extend(deprecated);
         all.sort_by_key(|warning| warning.at);
         found.extend(all.into_iter().map(|warning| (module, warning)));
     }
     found
+}
+
+/// Only the warnings for what a later version of spidder will take away.
+pub fn deprecated(modules: &[Module]) -> Vec<(&Module, crate::lint::Warning)> {
+    let found = crate::deprecated::warnings(&sources(modules));
+    modules.iter().zip(found).flat_map(|(module, found)| found.into_iter().map(move |warning| (module, warning))).collect()
+}
+
+fn sources(modules: &[Module]) -> Vec<crate::fields::Source<'_>> {
+    modules
+        .iter()
+        .map(|module| crate::fields::Source { text: &module.source, deps: &module.deps, library: module.library })
+        .collect()
 }
 
 impl Project {

@@ -19,7 +19,7 @@
 //! Exit status, as pytest's: 0 all passed, 1 some failed, 2 the tests could
 //! not run (a compile error, no browser), 5 no tests found.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -341,6 +341,8 @@ impl Suite {
 fn compile(files: &[PathBuf], keyword: Option<&Keyword>) -> Result<Suite, Vec<String>> {
     let mut suite = Suite::default();
     let mut errors = Vec::new();
+    // Nothing else checks a test's own code, and two tests can import a file.
+    let mut warned = HashSet::new();
     for path in files {
         let project = match Project::load_test(path, Path::new(""), super::library()) {
             Ok(project) => project,
@@ -349,6 +351,12 @@ fn compile(files: &[PathBuf], keyword: Option<&Keyword>) -> Result<Suite, Vec<St
                 continue;
             }
         };
+        for (module, warning) in crate::project::deprecated(&project.modules) {
+            let report = warning.report(&module.source, &module.path.display().to_string());
+            if warned.insert(report.clone()) {
+                eprintln!("{report}");
+            }
+        }
         for (out, js) in project.emit() {
             let kind = if out.extension().is_some_and(|extension| extension == "map") { "application/json" } else { JS };
             suite.files.insert(url(&out), (kind, js.into_bytes()));

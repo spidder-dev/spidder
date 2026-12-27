@@ -2539,7 +2539,7 @@ only if you name it.
 
 A warning is code that builds and runs, but probably not as you meant. A
 build prints warnings too, and still builds. Besides the one for state read
-after its setter (in [Forms](#forms)), there are five:
+after its setter (in [Forms](#forms)), there are six:
 
 - **A class name put together from pieces**, `f"bg-{tone}-100"`: Tailwind
   never sees it whole, so a production build has no CSS for it.
@@ -2562,6 +2562,11 @@ after its setter (in [Forms](#forms)), there are five:
   when the page runs, as `DatePicker(value=date(2027, 1, 5))` does. The
   warning says how to give it as text. For a component of your own that takes
   both, write `label: str | int`.
+- **Something a later version of spidder will remove**: a name you import, an
+  argument, a setting or an option. The warning says what to write instead, at
+  each line to change, and an editor strikes it through. Your app works as
+  before until then; [STABILITY.md](STABILITY.md) says how long that is at
+  least. Nothing is on its way out today.
 
 Some errors stop a file's check: a syntax error, an import or signature that
 is wrong, or a constant at the top of the file. What comes after them would
@@ -2611,9 +2616,10 @@ scripts. Each problem has a `severity` (`error` or `warning`), a `file`, a
 `line` and `column` where it starts and an `end_line` and `end_column` where
 it ends, a `code` that names the kind of problem and stays the same when its
 message is reworded (`unknown-name`), the `message`, and a `suggestion`:
-for a name that looks misspelled, the one it is closest to, to write in
-place of the span, quotes included for a field (`null` otherwise). Lines and columns count from 1, and
-columns count characters.
+for a name that looks misspelled, the one it is closest to, and for one that
+will be removed, its new name, to write in place of the span, quotes
+included for a field (`null` otherwise). Lines and columns count from 1,
+and columns count characters.
 
 ```json
 {"version":1,"files":["app.py","parts.py"],"problems":[{"severity":"error","file":"app.py","line":7,"column":22,"end_line":7,"end_column":27,"code":"unknown-name","message":"`coutn` is not defined in this component","suggestion":"count"}, ...]}

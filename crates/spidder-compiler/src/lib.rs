@@ -23,6 +23,7 @@ pub mod bundle;
 pub mod check;
 pub mod cli;
 pub mod codegen;
+pub mod deprecated;
 pub mod error;
 pub mod explain;
 pub mod fields;
