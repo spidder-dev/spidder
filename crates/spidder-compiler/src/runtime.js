@@ -143,22 +143,23 @@ function devJson(value) {
 // --- Where an element is in the Python (spidder dev) ----------------------
 
 /** The place of each element that a module served by `spidder dev` made:
- * `{ file, at, from }`, the file and the byte offset of the Python that
- * makes it, and the call of the component it is in, a place too: null for
- * the component on the page itself. A release build makes none of this. */
+ * `{ file, at, from, now }`, the file and the byte offset of the Python that
+ * makes it; the call of the component it is in, a place too: null for the
+ * component on the page itself; and, by name, a function that gives each
+ * value of that component as it is now. A release build makes none of this. */
 const PLACES = new WeakMap();
 /** The call that is about to be made, until its component asks. */
 let CALLING = null;
 
 /** `element`, which the Python at `at` in `file` makes. */
-export function placed(element, file, at, from) {
-  PLACES.set(element, { file, at, from });
+export function placed(element, file, at, from, now) {
+  PLACES.set(element, { file, at, from, now });
   return element;
 }
 
 /** The Python at `at` in `file` calls a component, which it does next. */
-export function calls(file, at, from) {
-  CALLING = { file, at, from };
+export function calls(file, at, from, now) {
+  CALLING = { file, at, from, now };
 }
 
 /** The call that made the component asking, null if none did. */

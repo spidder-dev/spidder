@@ -14,7 +14,7 @@ fn app() -> PathBuf {
 
 fn places() -> Value {
     let project = Project::load(&app()).unwrap_or_else(|report| panic!("{report}"));
-    serde_json::from_str(&inspect(&project)).expect("JSON")
+    serde_json::from_str(&inspect(&project, "vscode://file")).expect("JSON")
 }
 
 /// The line of `file` that has the comment `# @mark`.
@@ -159,7 +159,7 @@ fn a_place_says_what_it_is_and_when_it_shows() {
 #[test]
 fn a_build_holds_none_of_it() {
     let project = Project::load(&app()).unwrap_or_else(|report| panic!("{report}"));
-    let told = ["placed(", "placeOf", "caller(", "$file", "$from"];
+    let told = ["placed(", "placeOf", "caller(", "$file", "$from", "$now"];
     let served: String = project.emit_inspected().into_iter().map(|(_, code)| code).collect();
     assert!(served.contains("__rt.placed(") && served.contains("$from"));
     let build: String = project.emit().into_iter().map(|(_, code)| code).collect();

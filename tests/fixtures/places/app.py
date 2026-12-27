@@ -92,6 +92,7 @@ def App():
             title=f"Panel {count}",
         ),
         Button("Buy", id="buy", disabled=count == 0, on_click=lambda: set_cart(cart + [count])),  # @buy
+        Button("Send", id="send", disabled=text == "" or count == 0),  # @send
         Card(  # @card
             "Cart",
             p(f"{len(cart)} in the cart", id="in-card"),  # @in-card
