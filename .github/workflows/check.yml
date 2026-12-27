@@ -68,6 +68,9 @@ jobs:
       # Every element on the page spidder dev serves knows the line of
       # Python that makes it, in each example and fixture.
       - run: node tests/places.mjs
+      # Alt+X on that page, then a click, says which line it is and what
+      # changes it; the app doesn't feel the click.
+      - run: node tests/inspect.mjs
       # A dark device's page is dark before it is drawn; set_theme() keeps
       # a choice; theme() follows it.
       - run: node tests/theme.mjs
@@ -102,6 +105,7 @@ jobs:
       - run: npx --prefix tests playwright install --with-deps ${{ matrix.browser }}
       - run: ./tests/run-browser.sh ${{ matrix.browser }}
       - run: node tests/theme.mjs ${{ matrix.browser }}
+      - run: node tests/inspect.mjs ${{ matrix.browser }}
 
   # Python: undefined names, unused imports and syntax errors.
   python:

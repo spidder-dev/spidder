@@ -507,7 +507,7 @@ fn only_requests_for_localhost_are_answered() {
     let backend = fake_backend();
     let file = temp_file("rebinding", APP);
     let server = start(&file, &["--api", &format!("http://127.0.0.1:{backend}")]);
-    for path in ["/", "/rebinding.js", "/runtime.js", "/__spidder/places.json", "/api/todos"] {
+    for path in ["/", "/rebinding.js", "/runtime.js", "/__spidder/places.json", "/__spidder/inspect.js", "/api/todos"] {
         let (status, body) = request(&server, &format!("GET {path} HTTP/1.1\r\nHost: evil.example:8000\r\n\r\n"));
         assert!(status.contains("403"), "{path}: {status}");
         assert!(body.contains("spidder dev --allow-host evil.example"), "{body}");

@@ -25,8 +25,8 @@ use crate::project::{Module, Project};
 /// Every place in the project's own files, as one line of JSON:
 ///
 /// ```text
-/// {"version":1,"files":{"app.py":{
-///   "path",                                as the file was named to spidder
+/// {"version":1,"editor","files":{"app.py":{
+///   "path",                                in full, for the editor
 ///   "places":{"250":{"line","column","component",
 ///     "element":"div"                      or, for a component that is called,
 ///     "calls":{"name","file"}              its file null in spidder.ui, or
@@ -51,7 +51,10 @@ use crate::project::{Module, Project};
 /// `{"file","runs","line","column"}` for `every`, `after`, `mount` and
 /// `cleanup`. What a request sets once it is answered counts as set by what
 /// sends it.
-pub fn inspect(project: &Project) -> String {
+///
+/// `editor` begins a link that opens a file in the developer's editor: the
+/// file's `path` and `:line:column` follow it.
+pub fn inspect(project: &Project, editor: &str) -> String {
     let mut causes = Causes::default();
     let lines: Vec<Lines> = project.modules.iter().map(|module| Lines::new(&module.source)).collect();
     let mut files: Vec<(usize, Map<String, Value>)> = Vec::new();
@@ -64,7 +67,8 @@ pub fn inspect(project: &Project) -> String {
             places.extend(walk.places.into_iter().map(|(at, place)| (at.to_string(), place.json())));
         }
         let mut file = Map::new();
-        file.insert("path".into(), json!(module.path.display().to_string()));
+        let path = std::path::absolute(&module.path).unwrap_or_else(|_| module.path.clone());
+        file.insert("path".into(), json!(path.display().to_string()));
         file.insert("places".into(), Value::Object(places));
         files.push((index, file));
     }
@@ -89,7 +93,7 @@ pub fn inspect(project: &Project) -> String {
         file.insert("shared".into(), Value::Object(shared.collect()));
         out.insert(module.file(), Value::Object(file));
     }
-    json!({"version": 1, "files": out}).to_string()
+    json!({"version": 1, "editor": editor, "files": out}).to_string()
 }
 
 /// Something an event changes or calls: a component's value or callback

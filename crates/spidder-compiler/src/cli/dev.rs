@@ -99,6 +99,8 @@ pub fn serve(options: Options) -> Result<(), String> {
     // Printed before serving, so a test or a script can read the port.
     println!("serving {} at http://{address}/", options.input.display());
     println!("watching for changes; press Ctrl+C to stop");
+    let alt = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
+    println!("press {alt}+X on the page, then click a part of it to see its Python");
     let _ = std::io::stdout().flush();
 
     {
@@ -195,8 +197,17 @@ fn build(
     let component = super::mounted_component(&project.entry().analysis.ir, component, input)?;
     let url = |path: &Path| path.to_string_lossy().replace('\\', "/");
     let modules = project.emit_inspected().into_iter().map(|(path, js)| (url(&path), js)).collect();
-    let places = crate::inspect::inspect(project);
+    let places = crate::inspect::inspect(project, &editor());
     Ok(Compiled { modules, entry: url(&project.entry().out), component, router: project.has_router(), places })
+}
+
+/// How a link that opens a file in the developer's editor begins. In WSL the
+/// editor is Windows's own, which finds the file in the distribution.
+fn editor() -> String {
+    match std::env::var("WSL_DISTRO_NAME") {
+        Ok(name) if !name.is_empty() => format!("vscode://vscode-remote/wsl+{name}"),
+        _ => "vscode://file".to_string(),
+    }
 }
 
 fn report(outcome: &Result<Compiled, String>, input: &Path) {
@@ -276,6 +287,9 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                 .unwrap_or(0);
             events(&mut stream, shared, since)
         }
+        // Click to code: the box that says which Python made a part of the
+        // page.
+        "/__spidder/inspect.js" => respond(&mut stream, "200 OK", JS, INSPECT_JS),
         // What the elements on the page are, and what changes them.
         "/__spidder/places.json" => {
             let build = shared.build.lock().expect("build lock");
@@ -702,6 +716,9 @@ const RUNTIME_ERRORS: &str = r#"
       })();
     "#;
 
+/// Click to code. It shows nothing until its shortcut is pressed.
+const INSPECT_JS: &str = include_str!("inspect.js");
+
 /// The page: the app, or the compile error, plus the reload hook.
 fn page(build: &Build) -> String {
     let head = dev_head(build);
@@ -715,7 +732,8 @@ fn page(build: &Build) -> String {
       mount({name}, document.getElementById("app"));
       // Each state() keeps its value over the reload after a save.
       window.__spidderKeep = saveDevState;
-    </script>"#,
+    </script>
+    <script type="module" src="/__spidder/inspect.js"></script>"#,
             name = compiled.component,
             entry = compiled.entry,
         ),

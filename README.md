@@ -3155,6 +3155,7 @@ node tests/leaks.mjs --plant                      # and a leak planted on purpos
 node tests/breakpoints.mjs                        # breakpoints on Python lines stop where they should
 node tests/keep-state.mjs                         # state() keeps its value over a save in spidder dev
 node tests/places.mjs                             # every element in spidder dev knows its line of Python
+node tests/inspect.mjs                            # Alt+X in spidder dev says which Python makes a part of the page (or `inspect.mjs firefox`, `inspect.mjs webkit`)
 node tests/split-pages.mjs                        # spidder build --split loads each page from its own file
 cargo run --bin spidder -- examples/tasks.py      # compile an example
 cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload

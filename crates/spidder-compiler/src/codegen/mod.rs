@@ -369,14 +369,15 @@ struct Counter {
 
 impl Counter {
     /// `made`, an element the Python at `at` makes, told so. `$from` is the
-    /// call that made the component it is in (see `emit_component`).
+    /// call that made the component it is in, and `$now` reads that
+    /// component's values (see `emit_component`).
     fn placed(&self, made: String, at: u32) -> String {
-        if self.places { format!("__rt.placed({made}, $file, {at}, $from)") } else { made }
+        if self.places { format!("__rt.placed({made}, $file, {at}, $from, $now)") } else { made }
     }
 
     /// Said just before a component is called: where its call is.
     fn calls(&self, at: u32) -> Option<String> {
-        self.places.then(|| format!("__rt.calls($file, {at}, $from)"))
+        self.places.then(|| format!("__rt.calls($file, {at}, $from, $now)"))
     }
 }
 
@@ -409,9 +410,15 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, places: bool, out:
     }
 
     // Which call is running, asked before anything else runs. What this
-    // component builds later, a row or a branch, still knows it.
+    // component builds later, a row or a branch, still knows it. And what
+    // each of its values is, for whoever asks once the page is there.
     if places {
         out.push_str("  const $from = __rt.caller();\n");
+        let props = ir.props.iter().filter(|prop| prop.role == PropRole::Value).map(|prop| (&prop.name, Expr::PropRead(prop.name.clone())));
+        let signals = ir.signals.iter().filter(|signal| signal.origin != Origin::Shared && !signal.name.starts_with('$'));
+        let signals = signals.map(|signal| (&signal.name, Expr::SignalRead(signal.name.clone())));
+        let now: Vec<String> = props.chain(signals).map(|(name, read)| format!("{}: () => {}", js_string(name), js(&read))).collect();
+        out.push_str(&format!("  const $now = {{ {} }};\n", now.join(", ")));
     }
 
     // `field = unique_id("field")`: a plain value, made once, before
