@@ -325,6 +325,23 @@ def test_waits_for_a_slow_server():
     assert screen.has(text="No todos")
 
 
+def test_an_answer_takes_the_time_it_says():
+    mock_fetch("/api/todos", json=[], delay=0.3)
+    screen = render(RemoteTodos())
+    wait(0.2)
+    assert screen.has(text="Loading...")
+    wait(0.1)
+    assert screen.has(text="No todos")
+    # One answer after another: what was sent, then the list again.
+    mock_fetch("/api/todos", method="POST", json={}, delay=0.2)
+    mock_fetch("/api/todos", json=[{"id": 1, "text": "Milk"}], delay=0.2)
+    submit(screen.find(text="Add"))
+    wait(0.3)
+    assert not screen.has(text="Milk")
+    wait(0.1)
+    assert screen.has(text="Milk")
+
+
 def test_a_video_does_what_fire_says():
     screen = render(Player(src="/talk.mp4"))
     talk = screen.find(css="video")
