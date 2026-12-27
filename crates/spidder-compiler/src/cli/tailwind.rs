@@ -14,6 +14,10 @@
 //!
 //! `SPIDDER_TAILWIND=/path/to/tailwindcss` uses a copy you already have, and
 //! `SPIDDER_CACHE_DIR` moves the cache.
+//!
+//! Built with the `tailwind-inside` feature, spidder makes the CSS itself and
+//! downloads nothing (see `tailwind/inside.rs`), unless `SPIDDER_TAILWIND` is set. The
+//! packages people install don't have that feature yet.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -21,6 +25,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+
+#[cfg(feature = "tailwind-inside")]
+mod inside;
 
 /// The Tailwind version every build uses, so builds are repeatable.
 pub const VERSION: &str = "4.3.5";
@@ -148,6 +155,10 @@ fn accent_color(value: &str) -> Result<String, String> {
 
 /// Write `out`, the CSS for every Tailwind class in `bundle`.
 pub fn build_css(bundles: &[PathBuf], out: &Path) -> Result<(), String> {
+    #[cfg(feature = "tailwind-inside")]
+    if std::env::var_os("SPIDDER_TAILWIND").is_none() {
+        return inside::build_css(bundles, out, &theme()?);
+    }
     let tailwind = program()?;
     let mut sources = String::new();
     for bundle in bundles {

@@ -1,0 +1,16 @@
+[package]
+name = "classification-macros"
+description = "A macro that Tailwind CSS's class-name finder is written with, copied from Tailwind's repository."
+version = "4.3.5"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+# Tailwind's own file leaves "full" to a neighbour in its workspace that asks for it.
+syn = { version = "2", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"
+
+[lib]
+proc-macro = true
