@@ -81,6 +81,7 @@ spidder build                  # dist/: index.html, one bundle, Tailwind CSS
 spidder preview                # http://127.0.0.1:8080: dist/ as visitors get it, compressed
 spidder deploy                 # build, then put it online (GitHub Pages by default)
 spidder api openapi.json       # api.py: the types and addresses of your FastAPI backend
+spidder docs                   # these docs, a page at a time: for your version, offline
 ```
 
 `spidder new` makes a small project (`app.py`, `components/`, `tests/`,
@@ -112,6 +113,12 @@ apps, and runs `spidder dev`, `build` and `explain` from the Command
 Palette. The
 [guide to the extension](https://spidder.in/docs/vscode) shows how to use
 each.
+
+`spidder docs` lists the pages of this README and the components by name, and
+`spidder docs forms`, `spidder docs Select` or `spidder docs upload` prints a
+page, a component's parameters, or where a word is mentioned. It is built
+into the program, so it is about the version you have, for you and for an AI
+tool that writes your app.
 
 To build the package from this repository instead:
 
@@ -272,9 +279,12 @@ components can live in one file, in any order.
 from typing import Callable
 
 
+TONES = {"slate": "bg-slate-100 text-slate-700", "green": "bg-green-100 text-green-700"}
+
+
 @component
 def Badge(label: str, tone: str = "slate"):
-    return span(label, className=f"rounded px-2 bg-{tone}-100 text-{tone}-700")
+    return span(label, className="rounded px-2 " + TONES[tone])
 
 
 @component
@@ -333,6 +343,9 @@ A prop annotated `Callable[[...], Element]` builds elements from values the
 component gives it, wherever the component calls it. The caller passes a
 lambda that returns elements, or `None` for the component's own:
 
+<!-- example
+PEOPLE = [{"id": 1, "name": "Ada"}]
+-->
 ```python
 from typing import Callable
 from spidder import Element
@@ -537,6 +550,8 @@ A plain assignment in a component is a **computed value**, recalculated
 once when what it reads changes, with no dependency list:
 
 ```python
+TAX = 0.2
+
 @component
 def Cart():
     items, set_items = state([])
@@ -1316,8 +1331,16 @@ def Team():
     seconds, set_seconds = state(0)
     every(1, lambda: set_seconds(seconds + 1))          # stops by itself
     team, loading, error, reload = fetch("/api/team")    # data from a server
-    on_mount(lambda: ...)                                # once on the page
-    on_cleanup(lambda: ...)                              # when it leaves
+
+    def hello():
+        print("Team is on the page")
+
+    def bye():
+        print("Team has left it")
+
+    on_mount(hello)                                      # once on the page
+    on_cleanup(bye)                                      # when it leaves
+    return p(f"{len(team or [])} people, {seconds} s")
 ```
 
 | Function | Runs |
@@ -1370,12 +1393,15 @@ Pages that ask for the same data share a function that returns the address,
 not the `fetch` itself, which belongs to the component that shows it:
 
 ```python
+from urllib.parse import urlencode
+
 def users_url(team: str) -> str:
     return "/api/users?" + urlencode({"team": team})
 
 @component
 def Users(team: str):
     users, loading, error, reload = fetch(users_url(team))
+    return ul(li(user["name"], key=user["id"]) for user in users or [])
 ```
 
 When a request fails, `error` starts with the status, so
@@ -1597,6 +1623,17 @@ def list_products_url(search: str | None = None) -> str:
 
 A page imports what it needs, by name:
 
+<!-- example api.py
+from typing import TypedDict
+
+class Product(TypedDict):
+    id: int
+    name: str
+    price: float
+
+def list_products_url(search: str) -> str:
+    return "/api/products?search=" + search
+-->
 ```python
 from spidder import component, div, fetch, p
 
@@ -2038,6 +2075,10 @@ from spidder import state
 cart, set_cart = state([])
 ```
 
+<!-- example store.py
+from spidder import state
+cart, set_cart = state([])
+-->
 ```python
 from store import cart, set_cart
 
@@ -2061,6 +2102,13 @@ Only a component reads or sets it. A helper function cannot (it would not
 update what shows it): pass the value in, `total(cart)`, and set it in the
 component's handler, or in a `def` inside the component:
 
+<!-- example store.py
+from spidder import state
+account, set_account = state(None)
+-->
+<!-- example
+from store import set_account
+-->
 ```python
 @component
 def Login():
@@ -2084,6 +2132,9 @@ itself.
 When spidder lacks something, declare the JavaScript function with `@js`
 and call it like a helper:
 
+<!-- example chart.js
+export function drawChart(element, points) {}
+-->
 ```python
 from spidder import js
 
@@ -2158,6 +2209,21 @@ def Sales(points: list):
 `Router` shows the page for the URL's path, from a table of paths and the
 components that draw them:
 
+<!-- example
+from spidder import p
+
+@component
+def Home():
+    return p("Home")
+
+@component
+def People():
+    return p("People")
+
+@component
+def NotFound():
+    return p("No such page")
+-->
 ```python
 from spidder import component, Router, navigate, div, nav, a, h1, button
 
@@ -2252,13 +2318,24 @@ A page can fail while it runs: `int(id)` at `/people/abc` raises
 `ValueError`, as in Python. The router takes that page away, and shows
 `error=` in its place, given the error as `message`:
 
+<!-- example
+@component
+def Person(id: str):
+    return p(id)
+
+@component
+def NotFound():
+    return p("No such page")
+-->
 ```python
 @component
 def Oops(message: str):
     return p(f"Something went wrong: {message}")
 
 
-Router({"/people/<id>": Person}, not_found=NotFound, error=Oops)
+@component
+def App():
+    return Router({"/people/<id>": Person}, not_found=NotFound, error=Oops)
 ```
 
 `Oops` shows "Something went wrong: ValueError: invalid literal for int()
@@ -3016,6 +3093,12 @@ Written for someone joining the project: assumes Python, not Rust.
 - [spidder.in/docs](https://spidder.in/docs) and
   [spidder.in/learn](https://spidder.in/learn) — how to use spidder, for
   people building apps with it.
+
+`spidder docs` prints this README, so a `##` or `###` heading here is a page
+there. Each example with a component is compiled by `cargo test`. Where one
+leaves something out, a comment above it, `<!-- example` and then the
+missing lines, gives it to the test (`<!-- example store.py` gives a second
+file). Neither GitHub nor `spidder docs` shows the comment.
 
 Code listings in `docs/` are quoted from real compiler output. CI fails if
 one is out of date; to refresh it after a change:
