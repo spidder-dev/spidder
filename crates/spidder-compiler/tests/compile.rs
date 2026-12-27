@@ -2869,6 +2869,22 @@ def App():
     // Two effects: a helper that does not read theme() is shown once.
     assert_eq!(js.matches("effect(() =>").count(), 2, "{js}");
     assert!(js.contains("__rt.setTheme(other())"), "{js}");
+
+    // A helper that reads theme_choice() follows it too.
+    let js = compile(
+        r#"
+from spidder import component, p, theme_choice
+
+def picked() -> str:
+    return "Device" if theme_choice() == "auto" else "Yours"
+
+@component
+def App():
+    return p(picked())
+"#,
+    )
+    .expect("should compile");
+    assert!(js.contains("__rt.effect(() => { __txt") && js.contains("__rt.str(picked())"), "{js}");
 }
 
 #[test]
