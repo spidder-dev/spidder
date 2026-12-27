@@ -209,8 +209,9 @@ pub enum Definition {
         waits: bool,
     },
     /// `cart, set_cart = state([])` at the top of a file: `cart`, one live
-    /// value shared by every component that imports it.
-    SharedValue { name: String, initial: Expr },
+    /// value shared by every component that imports it. `at` is the byte
+    /// offset of the line.
+    SharedValue { name: String, initial: Expr, at: u32 },
     /// ... and `set_cart`, which sets it.
     SharedSetter { name: String, value: String },
     /// `@js("./chart.js") def draw_chart(el, points): ...`: the JavaScript

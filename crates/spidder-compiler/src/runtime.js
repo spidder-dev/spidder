@@ -140,6 +140,39 @@ function devJson(value) {
   return plain(value) ? JSON.stringify(value) : undefined;
 }
 
+// --- Where an element is in the Python (spidder dev) ----------------------
+
+/** The place of each element that a module served by `spidder dev` made:
+ * `{ file, at, from }`, the file and the byte offset of the Python that
+ * makes it, and the call of the component it is in, a place too: null for
+ * the component on the page itself. A release build makes none of this. */
+const PLACES = new WeakMap();
+/** The call that is about to be made, until its component asks. */
+let CALLING = null;
+
+/** `element`, which the Python at `at` in `file` makes. */
+export function placed(element, file, at, from) {
+  PLACES.set(element, { file, at, from });
+  return element;
+}
+
+/** The Python at `at` in `file` calls a component, which it does next. */
+export function calls(file, at, from) {
+  CALLING = { file, at, from };
+}
+
+/** The call that made the component asking, null if none did. */
+export function caller() {
+  const call = CALLING;
+  CALLING = null;
+  return call;
+}
+
+/** The place of `element`, undefined for one no Python makes. */
+export function placeOf(element) {
+  return PLACES.get(element);
+}
+
 /**
  * A computed value as its readers see it: a signal that the calculation
  * sets, and that raises the calculation's error, if it failed, when read.

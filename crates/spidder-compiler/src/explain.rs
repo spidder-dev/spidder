@@ -319,38 +319,9 @@ impl<'a> Explainer<'a> {
             .position(|live| live.js == name && matches!(live.kind, Kind::Prop | Kind::State | Kind::Shared))
     }
 
-    /// The values `expr` reads: through the functions the component
-    /// defines (its blocks among them), and what a block works out
-    /// together.
-    fn reads(&self, expr: &Expr) -> Vec<String> {
-        let mut found = Vec::new();
-        self.collect_reads(expr, &mut found, &mut Vec::new());
-        found
-    }
-
-    fn collect_reads(&self, expr: &Expr, found: &mut Vec<String>, seen: &mut Vec<String>) {
-        for name in expr.dependencies() {
-            if seen.contains(&name) {
-                continue;
-            }
-            if let Some(signal) = self.component.signals.iter().find(|signal| signal.name == name && name.starts_with('$')) {
-                seen.push(name);
-                self.collect_reads(&signal.initial, found, seen);
-            } else if let Some(function) = self.component.functions.iter().find(|function| function.name == name) {
-                seen.push(name);
-                let defaults = function.params.iter().filter_map(|(_, default)| default.as_ref());
-                for inner in Statement::exprs(&function.body).into_iter().chain(defaults) {
-                    self.collect_reads(inner, found, seen);
-                }
-            } else if !found.contains(&name) {
-                found.push(name);
-            }
-        }
-    }
-
     /// Record a wire from every live value `expr` reads.
     fn wire(&mut self, expr: &Expr, target: String, (line, column): (usize, usize), context: &Context) {
-        for name in self.reads(expr) {
+        for name in reads(self.component, expr) {
             if let Some(index) = self.resolve(&name, context) {
                 self.live[index].wires.push(Wire {
                     target: target.clone(),
@@ -365,11 +336,11 @@ impl<'a> Explainer<'a> {
     fn handler_reads(&mut self, callback: &Callback, context: &Context) {
         let (params, names) = match callback {
             Callback::Lambda { params, action, .. } => {
-                (params.as_slice(), action.exprs().into_iter().flat_map(|arg| self.reads(arg)).collect::<Vec<_>>())
+                (params.as_slice(), action.exprs().into_iter().flat_map(|arg| reads(self.component, arg)).collect::<Vec<_>>())
             }
             // A function the component defines reads when it is called.
             Callback::Forward(name) if self.component.functions.iter().any(|function| &function.name == name) => {
-                (&[][..], self.reads(&Expr::Own { name: name.clone(), args: Vec::new() }))
+                (&[][..], reads(self.component, &Expr::Own { name: name.clone(), args: Vec::new() }))
             }
             _ => return,
         };
@@ -566,6 +537,34 @@ impl Explainer<'_> {
     }
 }
 
+/// The values `expr` reads: through the functions the component defines (its
+/// blocks among them), and what a block works out together.
+pub(crate) fn reads(component: &ComponentIR, expr: &Expr) -> Vec<String> {
+    let mut found = Vec::new();
+    collect_reads(component, expr, &mut found, &mut Vec::new());
+    found
+}
+
+fn collect_reads(component: &ComponentIR, expr: &Expr, found: &mut Vec<String>, seen: &mut Vec<String>) {
+    for name in expr.dependencies() {
+        if seen.contains(&name) {
+            continue;
+        }
+        if let Some(signal) = component.signals.iter().find(|signal| signal.name == name && name.starts_with('$')) {
+            seen.push(name);
+            collect_reads(component, &signal.initial, found, seen);
+        } else if let Some(function) = component.functions.iter().find(|function| function.name == name) {
+            seen.push(name);
+            let defaults = function.params.iter().filter_map(|(_, default)| default.as_ref());
+            for inner in Statement::exprs(&function.body).into_iter().chain(defaults) {
+                collect_reads(component, inner, found, seen);
+            }
+        } else if !found.contains(&name) {
+            found.push(name);
+        }
+    }
+}
+
 /// A short name for what a branch shows.
 fn describe(node: &Node) -> String {
     match node {
@@ -687,7 +686,7 @@ fn static_summary(elements: usize, texts: usize) -> String {
 }
 
 /// The Python name of a value the body sets again: `total` for `total$2`.
-fn python_name(js: &str) -> &str {
+pub(crate) fn python_name(js: &str) -> &str {
     match js.split_once('$') {
         Some((python, _)) if !python.is_empty() => python,
         _ => js,
@@ -702,7 +701,7 @@ fn plural<'w>(count: usize, one: &'w str, many: &'w str) -> &'w str {
 /// `data, loading, error = fetch(...)` every value is made by the one
 /// statement at `at`, and `loading` is placed at its own name. `at` if the
 /// name is not found before the `=`.
-fn name_in_targets(source: &str, at: u32, name: &str) -> u32 {
+pub(crate) fn name_in_targets(source: &str, at: u32, name: &str) -> u32 {
     let start = (at as usize).min(source.len());
     let rest = &source[start..];
     let targets = &rest[..rest.find('=').unwrap_or(0)];

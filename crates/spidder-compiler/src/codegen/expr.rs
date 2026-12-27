@@ -213,7 +213,7 @@ pub(super) fn js(expr: &Expr) -> String {
         Expr::Test(call) => {
             let mut parts = Vec::new();
             if let Some(view) = &call.view {
-                parts.push(super::view::closure("", Some(view), &mut 0));
+                parts.push(super::view::closure("", Some(view), &mut Counter::default()));
             }
             parts.extend(call.args.iter().map(js));
             if !call.options.is_empty() {
@@ -319,9 +319,9 @@ pub(super) fn pattern(var: &str, unpack: &[String]) -> String {
     format!("[{}]", names.join(", "))
 }
 
-pub(super) fn next_var(counter: &mut usize, prefix: &str) -> String {
-    *counter += 1;
-    format!("__{prefix}{counter}")
+pub(super) fn next_var(counter: &mut Counter, prefix: &str) -> String {
+    counter.next += 1;
+    format!("__{prefix}{}", counter.next)
 }
 
 /// The JavaScript name a Python identifier is emitted as.
