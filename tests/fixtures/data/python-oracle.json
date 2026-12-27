@@ -1,5 +1,5 @@
 {
- "python": "3.14.4",
+ "python": "3.14.6",
  "cases": [
   {
    "call": "pySub",
@@ -4033,7 +4033,15 @@
     ],
     "helpers": "AL · $1,234.50 · $7.00 · kg",
     "clamp": "3 0 6 3",
-    "shout": "ADA_LOVELACE! UI?"
+    "shout": "ADA_LOVELACE! UI?",
+    "plain-before": "n is 7",
+    "plain-between": "7 and 0",
+    "plain-after": "7 in all",
+    "plain-around": "[007] {n} '  ada lovelace ' \\d",
+    "plain-helper": "<7||8> at most 3 kg",
+    "#class-before": "grid h-40 dim",
+    "#class-between": "dim grid at-0",
+    "#class-after": "dim h-40"
    }
   },
   {
@@ -4086,7 +4094,15 @@
     ],
     "helpers": "AL · $1,234.50 · $9.00 · kg",
     "clamp": "3 0 6 3",
-    "shout": "ADA_LOVELACE! UI?"
+    "shout": "ADA_LOVELACE! UI?",
+    "plain-before": "n is 9",
+    "plain-between": "9 and 0",
+    "plain-after": "9 in all",
+    "plain-around": "[009] {n} '  ada lovelace ' \\d",
+    "plain-helper": "<9||10> at most 3 kg",
+    "#class-before": "grid h-40 glow",
+    "#class-between": "glow grid at-0",
+    "#class-after": "glow h-40"
    }
   },
   {
@@ -4139,7 +4155,15 @@
     ],
     "helpers": "AL · $1,234.50 · $9.00 · g",
     "clamp": "3 0 6 3",
-    "shout": "ADA_LOVELACE! PYTHON?"
+    "shout": "ADA_LOVELACE! PYTHON?",
+    "plain-before": "n is 9",
+    "plain-between": "9 and 1",
+    "plain-after": "9 in all",
+    "plain-around": "[009] {n} '  ada lovelace ' \\d",
+    "plain-helper": "<9||10> at most 3 kg",
+    "#class-before": "grid h-40 glow",
+    "#class-between": "glow grid at-1",
+    "#class-after": "glow h-40"
    }
   },
   {
@@ -4197,7 +4221,15 @@
     ],
     "helpers": "AL · $1,234.50 · $9.00 · g",
     "clamp": "3 0 6 3",
-    "shout": "ADA_LOVELACE! PYTHON?"
+    "shout": "ADA_LOVELACE! PYTHON?",
+    "plain-before": "n is 9",
+    "plain-between": "9 and 1",
+    "plain-after": "9 in all",
+    "plain-around": "[009] {n} '  ada lovelace ' \\d",
+    "plain-helper": "<9||10> at most 3 kg",
+    "#class-before": "grid h-40 glow",
+    "#class-between": "glow grid at-1",
+    "#class-after": "glow h-40"
    }
   },
   {
@@ -4255,7 +4287,15 @@
     ],
     "helpers": "AL · $1,234.50 · $9.00 · kg",
     "clamp": "3 0 6 3",
-    "shout": "ADA_LOVELACE! FAST?"
+    "shout": "ADA_LOVELACE! FAST?",
+    "plain-before": "n is 9",
+    "plain-between": "9 and 2",
+    "plain-after": "9 in all",
+    "plain-around": "[009] {n} '  ada lovelace ' \\d",
+    "plain-helper": "<9||10> at most 3 kg",
+    "#class-before": "grid h-40 glow",
+    "#class-between": "glow grid at-2",
+    "#class-after": "glow h-40"
    }
   },
   {
@@ -4313,7 +4353,81 @@
     ],
     "helpers": "AL · $1,234.50 · $9.00 · g",
     "clamp": "3 0 6 3",
-    "shout": "ADA_LOVELACE! NEW?"
+    "shout": "ADA_LOVELACE! NEW?",
+    "plain-before": "n is 9",
+    "plain-between": "9 and 3",
+    "plain-after": "9 in all",
+    "plain-around": "[009] {n} '  ada lovelace ' \\d",
+    "plain-helper": "<9||10> at most 3 kg",
+    "#class-before": "grid h-40 glow",
+    "#class-between": "glow grid at-3",
+    "#class-after": "glow h-40"
+   }
+  },
+  {
+   "click": "rename",
+   "expect": {
+    "arith": "7 27 4.5 4 -5 0 0 81 -9",
+    "repeat": "ababababababababab [0, 0]",
+    "format": "1,234.50|00009|   9|**x**|1.2e+03|0.12|112.5%|'grace 9 b. 3 hopper'",
+    "round": "2 4 176.4 9",
+    "builtins": "fast 10 12 9 True False",
+    "convert": "51 7.5 9! True -3",
+    "strings": "[Grace 9 B. 3 Hopper] [GRACE 9 B. 3 HOPPER] ['grace', '9', 'b.', '3', 'hopper'] ui-python-fast-new",
+    "more": "grAce 9 b. 3 hopper True -1 009",
+    "slices": "['python', 'fast', 'new'] ['new', 'fast', 'python', 'ui'] ne gae9b  opr",
+    "dicts": "3 0 ['ada', 'grace'] [3, 5]",
+    "index": "new fast",
+    "enum": [
+     "1:ui",
+     "2:python",
+     "3:fast",
+     "4:new"
+    ],
+    "items": [
+     "ada=3",
+     "grace=5"
+    ],
+    "zip": [
+     "ui0",
+     "python1",
+     "fast2",
+     "new3"
+    ],
+    "squares": "1, 4, 9",
+    "generators": "15 True UI, PYTHON, FAST, NEW",
+    "comprehensions": "{'ui': 2, 'python': 6, 'fast': 4, 'new': 3} [(0, 'python'), (0, 'fast'), (0, 'new'), (1, 'python'), (1, 'fast')]",
+    "unpacking": "['ui', 'python', 'fast', 'new', 9] ('ui', 9) 6 ui|['python', 'fast', 'new'] long:6",
+    "product": [],
+    "nested": [
+     "0:ui-0",
+     "1:python-1",
+     "2:fast-2",
+     "3:new-3"
+    ],
+    "joined": [
+     "first",
+     "ui",
+     "python",
+     "fast",
+     "new"
+    ],
+    "generated": [
+     "python",
+     "fast",
+     "new"
+    ],
+    "helpers": "G9B3H · $1,234.50 · $9.00 · g",
+    "clamp": "3 0 6 3",
+    "shout": "GRACE_9_B._3_HOPPER! NEW?",
+    "plain-before": "n is 9",
+    "plain-between": "9 and 3",
+    "plain-after": "9 in all",
+    "plain-around": "[009] {n} 'grace 9 b. 3 hopper' \\d",
+    "plain-helper": "<9||10> at most 3 kg",
+    "#class-before": "grid h-40 glow",
+    "#class-between": "glow grid at-3",
+    "#class-after": "glow h-40"
    }
   }
  ],

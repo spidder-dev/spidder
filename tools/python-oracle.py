@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "tests" / "fixtures" / "data" / "python-oracle.json"
 PAGE = ROOT / "tests" / "fixtures" / "python.py"
 # The buttons tests/browser/python.html clicks, in order.
-CLICKS = ["more-n", "next", "add-tag", "next", "next"]
+CLICKS = ["more-n", "next", "add-tag", "next", "next", "rename"]
 
 CASES = [
  ("pySub",[7,2],"7-2"),("pySub",[1.5,True],"1.5-True"),("pySub",["a",1],"'a'-1"),
@@ -170,6 +170,7 @@ def page_answers():
 
     Every `p(...)` and `ul(...)` with a `className` is evaluated as plain
     Python with the component's state, and so is every button's lambda.
+    Of a `p` with an `id`, it is the `className` that is evaluated.
     The result is what each line must read, at the start and after each
     click in CLICKS.
     """
@@ -200,6 +201,9 @@ def page_answers():
             continue
         keywords = {k.arg: k.value for k in call.keywords}
         if "className" not in keywords:
+            continue
+        if "id" in keywords:
+            lines["#" + keywords["id"].value] = ("class", ast.unparse(keywords["className"]))
             continue
         label = keywords["className"].value
         if call.func.id in ("p", "ul"):

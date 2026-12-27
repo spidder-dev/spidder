@@ -32,8 +32,12 @@
       }
       const when = step.click ? `after "${step.click}"` : "at the start";
       for (const [label, want] of Object.entries(step.expect)) {
-        const el = app.querySelector("." + label);
-        const got = Array.isArray(want)
+        // `#id`: the element's classes, not its text.
+        const classes = label.startsWith("#");
+        const el = app.querySelector(classes ? label : "." + label);
+        const got = classes
+          ? el.className
+          : Array.isArray(want)
           ? [...el.querySelectorAll("li")].map((li) => li.textContent)
           : el.textContent;
         const same = JSON.stringify(got) === JSON.stringify(want);

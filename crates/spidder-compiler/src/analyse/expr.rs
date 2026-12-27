@@ -101,6 +101,17 @@ pub(super) fn arith_op(op: ast::Operator) -> Option<ArithOp> {
     })
 }
 
+/// Add text written out to an f-string's parts, as one piece with the text
+/// before it. `"flex gr" f"id {x}"` holds the class `grid`: Tailwind finds
+/// it in the compiled app only if it is whole there.
+fn push_text(parts: &mut Vec<Expr>, text: &str) {
+    match parts.last_mut() {
+        Some(Expr::Str(before)) => before.push_str(text),
+        _ if text.is_empty() => {}
+        _ => parts.push(Expr::Str(text.to_string())),
+    }
+}
+
 /// Whether an f-string format spec is one the runtime understands:
 /// `[[fill]align][sign][0][width][,][.precision][type]`, with type one of
 /// `d f e % s` or none.
@@ -276,59 +287,23 @@ impl<'a> Analyser<'a> {
                 self.addition(parts, offset)
             }
 
+            // `f"{n} items"`, and strings beside each other, which Python joins
+            // into one: `"grid " f"gap-{n}"`.
             PyExpr::FString(fstring) => {
                 let mut parts = Vec::new();
-                for element in fstring.value.elements() {
-                    match element {
-                        ast::InterpolatedStringElement::Literal(literal) => {
-                            parts.push(Expr::Str(literal.value.to_string()));
-                        }
-                        ast::InterpolatedStringElement::Interpolation(interpolation) => {
-                            let value = self.expr(&interpolation.expression)?;
-                            let repr = match interpolation.conversion {
-                                ast::ConversionFlag::None | ast::ConversionFlag::Str => false,
-                                ast::ConversionFlag::Repr => true,
-                                ast::ConversionFlag::Ascii => {
-                                    return Err(CompileError::new(
-                                        ErrorKind::UnsupportedExpr { found: "`!a` in an f-string (use `!r`)" },
-                                        interpolation.range().start(),
-                                    ));
-                                }
-                            };
-                            let spec = match &interpolation.format_spec {
-                                None => String::new(),
-                                Some(spec) => {
-                                    let mut text = String::new();
-                                    for part in spec.elements.iter() {
-                                        match part {
-                                            ast::InterpolatedStringElement::Literal(literal) => {
-                                                text.push_str(&literal.value);
-                                            }
-                                            ast::InterpolatedStringElement::Interpolation(_) => {
-                                                return Err(CompileError::new(
-                                                    ErrorKind::UnsupportedExpr {
-                                                        found: "a computed format spec (write it out, e.g. `{x:.2f}`)",
-                                                    },
-                                                    spec.range().start(),
-                                                ));
-                                            }
-                                        }
+                for part in fstring.value.iter() {
+                    match part {
+                        ast::FStringPartRef::Literal(literal) => push_text(&mut parts, &literal.value),
+                        ast::FStringPartRef::FString(fstring) => {
+                            for element in fstring.elements.iter() {
+                                match element {
+                                    ast::InterpolatedStringElement::Literal(literal) => {
+                                        push_text(&mut parts, &literal.value);
                                     }
-                                    text
+                                    ast::InterpolatedStringElement::Interpolation(interpolation) => {
+                                        parts.push(self.interpolation(interpolation)?);
+                                    }
                                 }
-                            };
-                            if spec.is_empty() && !repr {
-                                parts.push(self.shown(value));
-                            } else {
-                                // `{day:%d %b}`: a date's own format, which the date reads at run time.
-                                if !spec.is_empty() && !valid_format_spec(&spec) && !spec.contains('%') {
-                                    return Err(CompileError::new(
-                                        ErrorKind::FormatSpec { spec },
-                                        interpolation.range().start(),
-                                    ));
-                                }
-                                let float = self.floaty(&value);
-                                parts.push(Expr::Format { value: Box::new(value), spec, repr, float });
                             }
                         }
                     }
@@ -1522,6 +1497,46 @@ impl<'a> Analyser<'a> {
         } else {
             Expr::Call { function: "pyFlat".into(), args: vec![comprehension] }
         })
+    }
+
+    /// `{value}` in an f-string, with its `!r` and its format spec.
+    fn interpolation(&self, interpolation: &ast::InterpolatedElement) -> Result<Expr, CompileError> {
+        let value = self.expr(&interpolation.expression)?;
+        let repr = match interpolation.conversion {
+            ast::ConversionFlag::None | ast::ConversionFlag::Str => false,
+            ast::ConversionFlag::Repr => true,
+            ast::ConversionFlag::Ascii => {
+                return Err(CompileError::new(
+                    ErrorKind::UnsupportedExpr { found: "`!a` in an f-string (use `!r`)" },
+                    interpolation.range().start(),
+                ));
+            }
+        };
+        let mut spec = String::new();
+        if let Some(written) = &interpolation.format_spec {
+            for part in written.elements.iter() {
+                match part {
+                    ast::InterpolatedStringElement::Literal(literal) => spec.push_str(&literal.value),
+                    ast::InterpolatedStringElement::Interpolation(_) => {
+                        return Err(CompileError::new(
+                            ErrorKind::UnsupportedExpr {
+                                found: "a computed format spec (write it out, e.g. `{x:.2f}`)",
+                            },
+                            written.range().start(),
+                        ));
+                    }
+                }
+            }
+        }
+        if spec.is_empty() && !repr {
+            return Ok(self.shown(value));
+        }
+        // `{day:%d %b}`: a date's own format, which the date reads at run time.
+        if !spec.is_empty() && !valid_format_spec(&spec) && !spec.contains('%') {
+            return Err(CompileError::new(ErrorKind::FormatSpec { spec }, interpolation.range().start()));
+        }
+        let float = self.floaty(&value);
+        Ok(Expr::Format { value: Box::new(value), spec, repr, float })
     }
 
     /// Flatten nested `+` so `a + b + c` yields one list of parts, not a tree.

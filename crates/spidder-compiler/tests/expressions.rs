@@ -169,3 +169,47 @@ fn a_generator_of_children_is_a_list_row() {
     assert!(bare.contains("__rt.each("), "{bare}");
     assert_eq!(bare.matches("__rt.each(").count(), bracketed.matches("__rt.each(").count());
 }
+
+/// `line`, if any, in a component with a number, `n`, and some text, `said`, in state.
+fn joined(line: &str, view: &str) -> String {
+    compiles(&format!(
+        "from spidder import button, component, div, p, state\n\n@component\ndef App():\n    n, set_n = state(1)\n    said, set_said = state(\"\")\n    {line}\n    return {view}\n"
+    ))
+}
+
+#[test]
+fn a_plain_string_beside_an_f_string_is_kept() {
+    // Before, between and after, in the order they are written.
+    for (written, js) in [
+        (r#""a " f"{n}""#, r#"("a " + __rt.str(n.get()))"#),
+        (r#"f"{n}" " b " f"{said}""#, r#"(__rt.str(n.get()) + " b " + __rt.str(said.get()))"#),
+        (r#"f"{n} " "c""#, r#"(__rt.str(n.get()) + " c")"#),
+        (r#""a " f"{n}" " b " f"{said}" " c""#, r#"("a " + __rt.str(n.get()) + " b " + __rt.str(said.get()) + " c")"#),
+        // Braces are text in a plain string, and an empty one adds nothing.
+        (r#""{n} " f"{n}" """#, r#"("{n} " + __rt.str(n.get()))"#),
+        (r#""" f"{n}""#, "__rt.str(n.get())"),
+    ] {
+        for (place, line, view) in [
+            ("text", "", format!("p({written})")),
+            ("className", "", format!("div(className={written})")),
+            ("classes in brackets", "", format!("div[{written}](p(\"x\"))")),
+            ("a value of the component", &*format!("note = {written}"), "p(note)".to_string()),
+            ("a handler", "", format!("button(\"go\", on_click=lambda: set_said({written}))")),
+        ] {
+            let out = joined(line, &view);
+            assert!(out.contains(js), "{written} in {place}:\n{out}");
+        }
+    }
+    // A helper's `return`, and a constant at the top of the file.
+    let out = compiles(&helper("MOST = \"at most \" f\"{3}\" \" kg\"\n\ndef f(xs, ys):\n    return \"<\" f\"{len(xs)}\" \">\""));
+    assert!(out.contains(r#"MOST = ("at most " + __rt.str(3) + " kg")"#), "{out}");
+    assert!(out.contains(r#"+ ">")"#) && out.contains(r#"return ("\u003c" + "#), "{out}");
+}
+
+#[test]
+fn a_class_split_between_two_strings_is_whole_in_the_app() {
+    // Tailwind reads the compiled app, and finds a class only where it is
+    // written whole: not in `"flex gr" + "id "`.
+    let js = joined("", r#"div(className="flex gr" f"id {said}" " gap" "-2")"#);
+    assert!(js.contains(r#"("flex grid " + __rt.str(said.get()) + " gap-2")"#), "{js}");
+}
