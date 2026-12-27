@@ -1478,9 +1478,9 @@ def error_repr(which):
     # repr() of a caught error names its class, as Python writes it (#194).
     try:
         if which == "key":
-            n = {"a": 1}["price"]
+            return {"a": 1}["price"]
         elif which == "int":
-            n = int("abc")
+            return int("abc")
         elif which == "raised":
             raise ValueError("bad value")
         elif which == "raised_key":
@@ -1498,22 +1498,20 @@ def error_repr(which):
 
 def error_repr_changed():
     try:
-        n = int("x")
-    except ValueError as e:
+        return int("x")
+    except ValueError as e:  # noqa: F841 - on purpose: `e` set again is no longer the error
         e = "plain"
         return repr(e)
-    return ""
 
 
 def error_repr_nested():
     try:
-        n = {}["outer"]
+        return {}["outer"]
     except KeyError as e:
         try:
-            n = int("y")
+            return int("y")
         except ValueError as inner:
             return [repr(e), repr(inner), [repr(e) for _ in range(1)]]
-    return []
 
 
 def timed(fail):
