@@ -167,6 +167,15 @@ pub(super) fn js(expr: &Expr) -> String {
             _ => format!("__rt.pyFlat({})", args.iter().map(js).collect::<Vec<_>>().join(", ")),
         },
 
+        // `repr(e)` in `except KeyError as e`: `KeyError('price')`, from the
+        // error itself, since `e` holds its message.
+        Expr::Call { function, args } if function == "pyRepr" && args.len() == 1 && caught_error(&args[0]).is_some() => {
+            format!("__rt.pyErrorRepr({}, {})", js(&args[0]), caught_error(&args[0]).expect("checked"))
+        }
+        Expr::Format { value, spec, repr: true, float: false } if caught_error(value).is_some() => {
+            let shown = format!("__rt.pyErrorRepr({}, {})", js(value), caught_error(value).expect("checked"));
+            format!("__rt.pyFormat({shown}, {}, false)", js_string(spec))
+        }
         Expr::Call { function, args } => {
             let args: Vec<String> = args.iter().map(js).collect();
             format!("__rt.{function}({})", args.join(", "))
@@ -377,4 +386,24 @@ pub(super) fn js_string(text: &str) -> String {
     }
     out.push('"');
     out
+}
+
+thread_local! {
+    /// While an `except ... as e` body is emitted: (`e`, the JavaScript name
+    /// of the error it caught), innermost last.
+    static CAUGHT: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Emit `body` with `name` known to hold the message of the error `error`.
+pub(super) fn with_caught(name: &str, error: &str, body: impl FnOnce()) {
+    CAUGHT.with(|caught| caught.borrow_mut().push((name.to_string(), error.to_string())));
+    body();
+    CAUGHT.with(|caught| caught.borrow_mut().pop());
+}
+
+/// The JavaScript name of the error `value` holds the message of: `value`
+/// being the read of an `except ... as e` name, inside that `except`.
+fn caught_error(value: &Expr) -> Option<String> {
+    let Expr::VarRead(name) = value else { return None };
+    CAUGHT.with(|caught| caught.borrow().iter().rev().find(|(caught, _)| caught == name).map(|(_, error)| error.clone()))
 }

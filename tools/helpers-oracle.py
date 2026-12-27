@@ -126,7 +126,10 @@ CASES = [
     # dunders, dataclass methods, Enum, TypedDict, error classes and `with`.
     ("stack_ops", []), ("stack_static", []), ("shapes", []), ("versions", []), ("points", []),
     ("bags", [[1, 2]]), ("colors", ["red"]), ("colors", ["blue"]), ("bad_color", []), ("movie", []),
-    ("finder", ["x"]), ("finder", ["y"]), ("uncaught_custom", []), ("timed", ["none"]), ("timed", ["key"]),
+    ("finder", ["x"]), ("finder", ["y"]), ("uncaught_custom", []),
+    ("error_repr", ["key"]), ("error_repr", ["int"]), ("error_repr", ["raised"]), ("error_repr", ["raised_key"]),
+    ("error_repr", ["bare"]), ("error_repr", ["own"]), ("error_repr", ["quote"]), ("error_repr_changed", []),
+    ("error_repr_nested", []), ("timed", ["none"]), ("timed", ["key"]),
     ("timed_value", []), ("iterate_counter", []), ("attrs", []), ("no_attr", []), ("quiet", [0]), ("quiet", [2]),
     ("sorted_stack", [[3, 1, 2]]), ("sorted_stack", [[3, 1, 2, 0]]),
     # Dict keys that are not strs: ints, floats, bools, None and tuples.

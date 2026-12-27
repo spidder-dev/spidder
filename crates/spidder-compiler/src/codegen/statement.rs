@@ -1,7 +1,7 @@
 //! A helper's statements as JavaScript. The analyser has decided what each
 //! one means; this spells it out.
 
-use super::expr::{js, js_ident, js_string, pattern};
+use super::expr::{js, js_ident, js_string, pattern, with_caught};
 use crate::ir::{Assertion, Change, Except, Statement};
 
 /// Write `statements` at `depth` levels of indentation. `errors` holds the
@@ -212,10 +212,13 @@ fn emit_try(
                 let names: Vec<String> = handler.catches.iter().map(|name| js_string(name)).collect();
                 out.push_str(&format!("{opening}if (__rt.pyCatches({error}, [{}])) {{\n", names.join(", ")));
             }
-            if let Some(name) = &handler.name {
-                out.push_str(&format!("{inner}  {} = __rt.pyMessage({error});\n", js_ident(name)));
+            match &handler.name {
+                Some(name) => {
+                    out.push_str(&format!("{inner}  {} = __rt.pyMessage({error});\n", js_ident(name)));
+                    with_caught(name, &error, || emit_statements(&handler.body, depth + 2, errors, out));
+                }
+                None => emit_statements(&handler.body, depth + 2, errors, out),
             }
-            emit_statements(&handler.body, depth + 2, errors, out);
             out.push_str(&format!("{inner}}}"));
         }
         if !caught_all {

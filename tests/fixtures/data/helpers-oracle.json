@@ -1,5 +1,5 @@
 {
- "python": "3.13.18",
+ "python": "3.14.4",
  "cases": [
   {
    "call": "grade",
@@ -3793,6 +3793,99 @@
    "call": "uncaught_custom",
    "args": [],
    "error": "NotFound"
+  },
+  {
+   "call": "error_repr",
+   "args": [
+    "key"
+   ],
+   "ok": [
+    "KeyError('price')",
+    "'price'",
+    "KeyError('price')"
+   ]
+  },
+  {
+   "call": "error_repr",
+   "args": [
+    "int"
+   ],
+   "ok": [
+    "ValueError(\"invalid literal for int() with base 10: 'abc'\")",
+    "invalid literal for int() with base 10: 'abc'",
+    "ValueError(\"invalid literal for int() with base 10: 'abc'\")"
+   ]
+  },
+  {
+   "call": "error_repr",
+   "args": [
+    "raised"
+   ],
+   "ok": [
+    "ValueError('bad value')",
+    "bad value",
+    "ValueError('bad value')"
+   ]
+  },
+  {
+   "call": "error_repr",
+   "args": [
+    "raised_key"
+   ],
+   "ok": [
+    "KeyError('id')",
+    "'id'",
+    "KeyError('id')"
+   ]
+  },
+  {
+   "call": "error_repr",
+   "args": [
+    "bare"
+   ],
+   "ok": [
+    "ValueError()",
+    "",
+    "ValueError()"
+   ]
+  },
+  {
+   "call": "error_repr",
+   "args": [
+    "own"
+   ],
+   "ok": [
+    "OutOfStock('milk')",
+    "'milk'",
+    "OutOfStock('milk')"
+   ]
+  },
+  {
+   "call": "error_repr",
+   "args": [
+    "quote"
+   ],
+   "ok": [
+    "RuntimeError(\"shop's closed\")",
+    "shop's closed",
+    "RuntimeError(\"shop's closed\")"
+   ]
+  },
+  {
+   "call": "error_repr_changed",
+   "args": [],
+   "ok": "'plain'"
+  },
+  {
+   "call": "error_repr_nested",
+   "args": [],
+   "ok": [
+    "KeyError('outer')",
+    "ValueError(\"invalid literal for int() with base 10: 'y'\")",
+    [
+     "KeyError('outer')"
+    ]
+   ]
   },
   {
    "call": "timed",

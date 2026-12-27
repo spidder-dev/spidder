@@ -1470,6 +1470,52 @@ def uncaught_custom():
     raise NotFound("gone")
 
 
+class OutOfStock(KeyError):
+    pass
+
+
+def error_repr(which):
+    # repr() of a caught error names its class, as Python writes it (#194).
+    try:
+        if which == "key":
+            n = {"a": 1}["price"]
+        elif which == "int":
+            n = int("abc")
+        elif which == "raised":
+            raise ValueError("bad value")
+        elif which == "raised_key":
+            raise KeyError("id")
+        elif which == "bare":
+            raise ValueError
+        elif which == "own":
+            raise OutOfStock("milk")
+        elif which == "quote":
+            raise RuntimeError("shop's closed")
+        return "none"
+    except Exception as e:
+        return [repr(e), str(e), f"{e!r}"]
+
+
+def error_repr_changed():
+    try:
+        n = int("x")
+    except ValueError as e:
+        e = "plain"
+        return repr(e)
+    return ""
+
+
+def error_repr_nested():
+    try:
+        n = {}["outer"]
+    except KeyError as e:
+        try:
+            n = int("y")
+        except ValueError as inner:
+            return [repr(e), repr(inner), [repr(e) for _ in range(1)]]
+    return []
+
+
 def timed(fail):
     timer = Timer()
     with timer as t:
