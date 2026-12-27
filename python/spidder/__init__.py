@@ -1,4 +1,4 @@
-"""spidder — build web UIs in pure Python.
+"""spidder — a Python frontend framework: build web UIs in pure Python.
 
 These names exist so component files import, type-check and autocomplete in an
 editor. They are *declarations*, not an implementation: the compiler reads your

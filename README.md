@@ -8,7 +8,7 @@
 <h3 align="center">Web UIs in Python. Updated surgically.</h3>
 
 <p align="center">
-  Write components in plain Python. spidder compiles them ahead of time into small, readable JavaScript
+  spidder is a Python frontend framework: write components in plain Python, and it compiles them ahead of time into small, readable JavaScript
   that updates exactly the DOM node that changed: no virtual DOM, no Python interpreter in the browser.
 </p>
 
