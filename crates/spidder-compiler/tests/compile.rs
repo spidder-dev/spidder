@@ -2797,29 +2797,6 @@ def App():
 }
 
 #[test]
-fn theme_choice_is_read_where_it_updates() {
-    // #292: what the visitor chose, "auto" too, follows the choice as theme() does.
-    let js = compile(
-        r#"
-from spidder import component, div, p, button, theme_choice, set_theme
-
-@component
-def App():
-    return div(
-        p(f"Chose {theme_choice()}"),
-        button("Device", on_click=lambda: set_theme("auto")),
-    )
-"#,
-    )
-    .expect("should compile");
-    assert_eq!(js.matches("effect(() =>").count(), 1, "{js}");
-    assert!(js.contains("__rt.str(__rt.themeChoice())"), "{js}");
-    let err = compile("from spidder import theme_choice\n\n@component\ndef App():\n    return p(theme_choice(1))\n")
-        .expect_err("takes nothing");
-    assert!(err.to_string().contains("`theme_choice()` takes 0 argument(s), found 1"), "{err}");
-}
-
-#[test]
 fn an_apps_own_theme_comes_before_spidders() {
     // As examples/gallery.py has had since before spidder had theme().
     let js = compile(
@@ -2862,6 +2839,29 @@ fn set_theme_is_given_a_theme() {
     let source = "from spidder import theme\n\n@component\ndef App():\n    return p(theme(\"dark\"))\n";
     let err = compile(source).expect_err("should reject");
     assert!(err.to_string().contains("`theme()` takes 0 argument(s), found 1"), "{err}");
+}
+
+#[test]
+fn theme_choice_is_read_where_it_updates() {
+    // #292: what the visitor chose, "auto" too, follows the choice as theme() does.
+    let js = compile(
+        r#"
+from spidder import component, div, p, button, theme_choice, set_theme
+
+@component
+def App():
+    return div(
+        p(f"Chose {theme_choice()}"),
+        button("Device", on_click=lambda: set_theme("auto")),
+    )
+"#,
+    )
+    .expect("should compile");
+    assert_eq!(js.matches("effect(() =>").count(), 1, "{js}");
+    assert!(js.contains("__rt.str(__rt.themeChoice())"), "{js}");
+    let err = compile("from spidder import theme_choice\n\n@component\ndef App():\n    return p(theme_choice(1))\n")
+        .expect_err("takes nothing");
+    assert!(err.to_string().contains("`theme_choice()` takes 0 argument(s), found 1"), "{err}");
 }
 
 #[test]
