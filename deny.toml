@@ -1,0 +1,31 @@
+# The security check of the Rust packages in spidder, by cargo-deny in
+# .github/workflows/packages.yml: on every change to them, and once a week,
+# because a problem can be found in a package that didn't change.
+#
+#     cargo deny check advisories sources
+
+[graph]
+# The systems spidder is published for, so that a package only another system
+# would use does not count.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+all-features = true
+
+# Known security problems, from https://rustsec.org.
+[advisories]
+version = 2
+# A package its author took back.
+yanked = "deny"
+# A package nobody looks after any more is no danger by itself, and is often
+# deep inside another. It is an error only where spidder names it itself.
+unmaintained = "workspace"
+
+# Everything comes from crates.io, where a version can never change.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
