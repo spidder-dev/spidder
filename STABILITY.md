@@ -7,9 +7,11 @@ release, and what stays the same so an app keeps working when you upgrade.
 
 spidder is pre-alpha. Until 1.0:
 
+- **An app that works gets a warning before anything stops it.** See
+  [Warn first](#warn-first).
 - **A minor release (0.15 → 0.16)** can change what an app means or
-  rejects. Each such change is listed under **Changed** in
-  [CHANGELOG.md](CHANGELOG.md), with what to write instead.
+  rejects, after that warning. Each such change is listed under **Changed**
+  in [CHANGELOG.md](CHANGELOG.md), with what to write instead.
 - **A patch release (0.15.0 → 0.15.1)** fixes bugs and security problems,
   and can add to a feature that is still being built. It does not take
   anything away.
@@ -18,6 +20,36 @@ spidder is pre-alpha. Until 1.0:
 
 Pin a minor version in production (`spidder>=0.15,<0.16`) and read the
 CHANGELOG before moving to the next.
+
+### Warn first
+
+Sometimes a later version has to refuse something that works today, or give
+it another meaning. Then it goes in two steps:
+
+1. **A release warns.** `spidder check`, `dev` and `build`, and your editor,
+   show the line and what to write instead. The app builds and runs as
+   before. The CHANGELOG lists the warning.
+2. **A later minor release changes it,** at least 30 days after the release
+   that warned.
+
+For example, `Stat(label="Orders", value=count)` with a number for `count`
+works, though `value` is a `str`. 0.24.1 could have refused it. It warns
+instead, says to write `str(count)`, and shows the number as before.
+
+A warning does not always mean that something will stop. If it will, the
+warning or the CHANGELOG says so.
+
+Three things can change without a warning first:
+
+- **A security problem.** It is fixed at once.
+- **A bug where spidder does something other than Python does,** or shows
+  something wrong: see [Bugs that change behaviour](#bugs-that-change-behaviour).
+- **Code that builds but can't do what it says.** `on_clik=` on a button
+  built, and its handler never ran. An error only says so sooner.
+
+If spidder can't see from the code that an app relies on something, it can't
+warn. Such a change waits for a minor release, and the CHANGELOG says what to
+look for.
 
 ## From 1.0
 

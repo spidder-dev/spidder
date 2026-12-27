@@ -17,5 +17,6 @@ https://github.com/spidder-dev/spidder/blob/main/CONTRIBUTING.md#the-rules -->
 - [ ] This pull request changes nothing that issue doesn't need
 - [ ] `cargo clippy --all-targets -- -D warnings`, `cargo test` and `./tests/run-browser.sh` pass
 - [ ] Where Python and JavaScript disagree, the app does what Python does
+- [ ] An app that works today still works, or gets a warning first ([the rule](https://github.com/spidder-dev/spidder/blob/main/STABILITY.md#warn-first))
 - [ ] Docs that quote changed output are refreshed (`tools/sync-doc-snippets.py`)
 - [ ] CHANGELOG.md has a line under `Unreleased`, if people using spidder would notice
