@@ -293,6 +293,16 @@ impl Server<'_> {
             }
         }
 
+        // A `pyproject.toml` is seldom open, but an editor lists its problems.
+        for file in self.open.keys() {
+            for problem in super::check::settings(file, Path::to_path_buf) {
+                let place = PathBuf::from(problem.file.as_deref().unwrap_or_default());
+                if !found.iter().any(|(_, known)| *known == problem) {
+                    found.push((place, problem));
+                }
+            }
+        }
+
         let mut by_file: HashMap<PathBuf, (PathBuf, Vec<Problem>)> = HashMap::new();
         for (place, problem) in found {
             by_file.entry(key(&place)).or_insert_with(|| (place, Vec::new())).1.push(problem);
@@ -414,6 +424,10 @@ fn diagnostic(problem: &Problem, lines: &[&str], encoding: Encoding) -> Value {
     if let (Some(fix), Some(word)) = (&problem.suggestion, word.filter(|word| !word.is_empty())) {
         diagnostic["data"] = json!({ "suggestion": fix, "word": word });
     }
+    if problem.code == "deprecated" {
+        // `DiagnosticTag.Deprecated`: an editor strikes it through.
+        diagnostic["tags"] = json!([2]);
+    }
     diagnostic
 }
 
@@ -445,6 +459,20 @@ fn imports_spidder(source: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An editor strikes through what is deprecated, and offers the new name.
+    #[test]
+    fn a_deprecated_name_is_struck_through() {
+        let shown = |code| {
+            let line = "from spidder.ui import Stat";
+            let warning = crate::lint::Warning { at: 23, code, message: "m".into(), suggestion: Some("Metric".into()) };
+            diagnostic(&Problem::warning(&warning, line, "app.py"), &[line], Encoding::Utf16)
+        };
+        let deprecated = shown("deprecated");
+        assert_eq!(deprecated["tags"], json!([2]));
+        assert_eq!(deprecated["data"], json!({ "suggestion": "Metric", "word": "Stat" }));
+        assert_eq!(shown("unknown-field").get("tags"), None);
+    }
 
     #[test]
     fn spidder_imports_are_recognised() {

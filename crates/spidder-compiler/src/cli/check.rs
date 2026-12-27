@@ -65,8 +65,9 @@ pub fn command(args: &[String]) -> ExitCode {
                 read.push((key, path));
             }
         }
+        let settings = std::fs::canonicalize(file).map(|file| settings(&file, shown)).unwrap_or_default();
         // A file two of the named files import is reported once.
-        for problem in checked.problems {
+        for problem in checked.problems.into_iter().chain(settings) {
             if !problems.contains(&problem) {
                 problems.push(problem);
             }
@@ -130,17 +131,27 @@ fn project_of(file: &Path) -> (PathBuf, Option<PathBuf>) {
 /// file, both absolute. `spidder lsp` uses it for a file that may not be
 /// saved yet, so `file` need not exist.
 pub(crate) fn app_of(file: &Path) -> Option<(PathBuf, PathBuf)> {
-    for folder in file.ancestors().skip(1) {
-        let pyproject = folder.join("pyproject.toml");
-        if !super::has_settings(&pyproject) {
-            continue;
-        }
-        let entry = folder.join(super::setting_in(&pyproject, "entry").unwrap_or_else(|| "app.py".into()));
-        let root = entry.parent().map(Path::to_path_buf).unwrap_or_else(|| folder.to_path_buf());
-        let root = std::fs::canonicalize(&root).unwrap_or(root);
-        return file.starts_with(&root).then_some((root, entry));
-    }
-    None
+    let pyproject = pyproject_of(file)?;
+    let folder = pyproject.parent()?;
+    let entry = folder.join(super::setting_in(&pyproject, "entry").unwrap_or_else(|| "app.py".into()));
+    let root = entry.parent().map(Path::to_path_buf).unwrap_or_else(|| folder.to_path_buf());
+    let root = std::fs::canonicalize(&root).unwrap_or(root);
+    file.starts_with(&root).then_some((root, entry))
+}
+
+/// The nearest `pyproject.toml` above `file` with settings for spidder.
+fn pyproject_of(file: &Path) -> Option<PathBuf> {
+    let mut above = file.ancestors().skip(1).map(|folder| folder.join("pyproject.toml"));
+    above.find(|pyproject| super::has_settings(pyproject))
+}
+
+/// The warnings for the settings of the app that the file at the canonical
+/// path `file` belongs to, in a file named as `shown` names it.
+pub(crate) fn settings(file: &Path, shown: impl Fn(&Path) -> PathBuf) -> Vec<Problem> {
+    let Some(pyproject) = app_of(file).and_then(|_| pyproject_of(file)) else { return Vec::new() };
+    let Ok(text) = std::fs::read_to_string(&pyproject) else { return Vec::new() };
+    let name = shown(&pyproject).display().to_string();
+    crate::deprecated::settings(&text).iter().map(|warning| Problem::warning(warning, &text, &name)).collect()
 }
 
 /// `path` from the current folder, so problems name files as you would.

@@ -132,6 +132,16 @@ pub fn main() -> ExitCode {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
+    for warning in crate::deprecated::on_the_command_line(&args, |name| std::env::var_os(name).is_some()) {
+        eprintln!("warning: {warning}");
+    }
+    // `check` and `lsp` show the settings' with the code's.
+    if let Some("dev" | "build" | "preview" | "deploy" | "test") = args.first().map(String::as_str) {
+        let pyproject = std::fs::read_to_string("pyproject.toml").unwrap_or_default();
+        for warning in crate::deprecated::settings(&pyproject) {
+            eprintln!("{}", warning.report(&pyproject, "pyproject.toml"));
+        }
+    }
     match args.first().map(String::as_str) {
         None => {
             eprintln!("{USAGE}");
@@ -209,7 +219,7 @@ pub(crate) fn has_settings(pyproject: &Path) -> bool {
 }
 
 /// A TOML line, trimmed, without its `#` comment.
-fn without_comment(line: &str) -> String {
+pub(crate) fn without_comment(line: &str) -> String {
     let mut quote = None;
     for (at, c) in line.char_indices() {
         match (c, quote) {

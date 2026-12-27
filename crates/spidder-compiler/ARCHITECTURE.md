@@ -108,6 +108,7 @@ Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
 | `explain.rs` | `spidder explain`: prints which page writes each value causes, read off the IR |
 | `lint.rs` | Warnings for code that runs but probably not as meant (class names Tailwind cannot see) |
 | `fields.rs` | The warning for a field a `TypedDict` doesn't have. It reads the Python again, not the IR, across the project's files, and says nothing where it isn't certain |
+| `deprecated.rs` | What a later version will take away, one row each, and the warning at every use: names and arguments in the Python, settings, commands, options and environment variables |
 | `check.rs` | `Problem`: an error or warning with its file, span and code, as text or JSON, for `spidder check` and editors |
 | `error.rs` | Every compile error, its message and its hint |
 | `cli/` | The `spidder` command: `new`, `dev` (live-reload server), `build`, `deploy`, `explain`, `check`, `test`, `api`, `docs`, `agents`, and Tailwind |
@@ -159,6 +160,7 @@ commented, which is easiest to read in DevTools.
 | Change `spidder dev`, `build` or `new` | `cli/dev.rs`, `cli/build.rs` (which also removes the last build's files, listed in `.spidder-files`), `cli/new.rs` |
 | Change how `spidder deploy` puts a build online | `cli/deploy.rs`: the `gh-pages` commit made with git, and each other host's own tool |
 | Change what `spidder check` reports, or its JSON | `cli/check.rs`; a problem's span and JSON in `check.rs`; which errors stop a file in `analyse_module_partly` (`analyse/mod.rs`) |
+| Take something away: a name, an argument, a setting, a command or an option | First a row in `DEPRECATED` in `deprecated.rs`, and the CHANGELOG. The row, and the thing itself, go in a later minor version: STABILITY.md says how much later |
 | Change how pages are matched, links followed or scroll kept | `router`, `matchRoute`, `followLink`, `goTo`, `showTop` and, for a page loaded anew, `startHistory` in `runtime.js` (back and forward are the browser's), and `tests/browser/embedded.html`; the checks on the table are in `analyse/router.rs`; `--base` and `--host` in `cli/build.rs` |
 | Change how `spidder test` finds tests, reports or picks a browser | `cli/test.rs` (`discover`, `Report`, `Keyword` for `-k`); the page that runs the tests is `cli/test.html`, and each test's frame `cli/test-frame.html`; browsers and their flags in `cli/browser.rs` |
 | Change the docs `spidder docs` prints | `README.md`; `tests/docs.rs` compiles its examples, and `cli/docs.rs` names the sections left out (`LEFT_OUT`) |

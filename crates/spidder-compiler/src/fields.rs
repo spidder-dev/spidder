@@ -138,30 +138,17 @@ const CHART_FIELDS: &[&str] = &["x", "y", "name", "value", "goal", "date", "grou
 /// How far a type written with other names is followed.
 const DEEPEST: usize = 16;
 
-/// How deep in one expression this looks. Code goes to about 50.
+/// How deep in one expression this looks. Code goes to about 50. `lint::apart`
+/// has room for that many levels, several times over.
 const DEEPEST_CODE: usize = 1000;
 
-/// Room for that many levels, several times over.
-const STACK: usize = 32 << 20;
-
 /// The warnings for each file, in the order of `sources`.
-///
-/// On a thread of its own, with the stack it needs: code that compiles must
-/// not fail for a warning. That goes for a mistake in here as well, which in
-/// a release is printed, and the build goes on.
 pub fn warnings(sources: &[Source]) -> Vec<Vec<Warning>> {
     let nothing = || sources.iter().map(|_| Vec::new()).collect();
     if !sources.iter().any(|source| !source.library && source.text.contains("TypedDict")) {
         return nothing();
     }
-    std::thread::scope(|scope| {
-        let thread = std::thread::Builder::new().name("fields".into()).stack_size(STACK);
-        match thread.spawn_scoped(scope, || check(sources)).map(|thread| thread.join()) {
-            Ok(Ok(found)) => found,
-            Ok(Err(panic)) if cfg!(debug_assertions) => std::panic::resume_unwind(panic),
-            _ => nothing(),
-        }
-    })
+    crate::lint::apart("fields", nothing, || check(sources))
 }
 
 fn check(sources: &[Source]) -> Vec<Vec<Warning>> {

@@ -17,8 +17,9 @@
 //!   is live, read as it is now. Code that means the old value, such as
 //!   moving the focus by a removed row's index, silently gets the new one.
 //!
-//! Two more need what the IR doesn't hold: a field that a `TypedDict` doesn't
-//! have (`fields`), and a number or a date given for a `str` prop, which the
+//! Three more need what the IR doesn't hold: a field that a `TypedDict`
+//! doesn't have (`fields`), something a later version will take away
+//! (`deprecated`), and a number or a date given for a `str` prop, which the
 //! analyser finds as it checks the call (`analyse::component_call`).
 
 use crate::ir::{Action, Arg, Callback, ComponentIR, Definition, Expr, ModuleIR, Node, Statement};
@@ -41,6 +42,24 @@ impl Warning {
         let line = source[..at].matches('\n').count() + 1;
         format!("warning: {filename}:{line}: {}", crate::error::plain(&self.message))
     }
+}
+
+/// Room for code a thousand levels deep, several times over.
+const STACK: usize = 32 << 20;
+
+/// What `look` finds, on a thread of its own with the stack it needs: code
+/// that compiles must not fail for a warning. That goes for a mistake in
+/// `look` as well, which in a release is printed, and the build goes on
+/// with `nothing`.
+pub(crate) fn apart<T: Send>(name: &str, nothing: impl FnOnce() -> T, look: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().name(name.into()).stack_size(STACK);
+        match thread.spawn_scoped(scope, look).map(|thread| thread.join()) {
+            Ok(Ok(found)) => found,
+            Ok(Err(panic)) if cfg!(debug_assertions) => std::panic::resume_unwind(panic),
+            _ => nothing(),
+        }
+    })
 }
 
 /// Every warning for an analysed file.

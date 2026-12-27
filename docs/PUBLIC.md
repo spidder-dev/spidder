@@ -594,6 +594,7 @@ void-children
 ```text
 assembled-class-name
 autoplay-with-sound
+deprecated
 missing-alt
 prop-not-text
 read-after-set
