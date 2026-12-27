@@ -349,6 +349,25 @@ fn the_entry_comes_from_pyproject() {
     assert!(index.contains(r#"import { mount, Site } from "./site.js";"#), "{index}");
 }
 
+/// A setting is what is before its comment, as in any TOML file. `inline =
+/// false  # why` was not read as false, and nothing said so.
+#[test]
+fn a_comment_after_a_setting_is_no_part_of_it() {
+    let dir = folder("setting-comments");
+    std::fs::write(dir.join("site.py"), "@component\ndef Site():\n    return p(\"hi\")\n").unwrap();
+    let settings = "[tool.spidder]  # what the app needs\nentry = \"site.py\"  # not app.py\ninline = false # two files\n\
+                    prerender = false  # no browser here\nbase = '/site/' # behind nginx\naccent = \"#2563eb\"  # blue\n";
+    std::fs::write(dir.join("pyproject.toml"), settings).unwrap();
+    let built = spidder(&dir, &["build"], Some(&fake_tailwind(&dir)));
+    let (out, err) = (text(&built.stdout), text(&built.stderr));
+    assert!(built.status.success() && err.is_empty(), "{out}{err}");
+    let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+    assert!(index.contains(r#"import { mount, Site } from "/site/site.js";"#), "{index}");
+    // `spidder check` finds the app by the same section.
+    let checked = spidder(&dir, &["check"], None);
+    assert!(checked.status.success(), "{}", text(&checked.stderr));
+}
+
 #[test]
 fn the_accent_is_set_in_pyproject() {
     let dir = folder("accent");

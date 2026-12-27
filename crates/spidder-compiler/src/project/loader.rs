@@ -340,11 +340,8 @@ pub(super) const PATHS_OUT: &str = "_paths";
 fn configured_paths(root: &Path) -> (Vec<(PathBuf, PathBuf)>, Vec<Problem>) {
     let root = if root.as_os_str().is_empty() { Path::new(".") } else { root };
     let Ok(root) = std::fs::canonicalize(root) else { return Default::default() };
-    let Some(pyproject) = root.ancestors().map(|folder| folder.join("pyproject.toml")).find(|pyproject| {
-        std::fs::read_to_string(pyproject).is_ok_and(|text| text.lines().any(|line| line.trim() == "[tool.spidder]"))
-    }) else {
-        return Default::default();
-    };
+    let mut above = root.ancestors().map(|folder| folder.join("pyproject.toml"));
+    let Some(pyproject) = above.find(|pyproject| crate::cli::has_settings(pyproject)) else { return Default::default() };
     let folder = pyproject.parent().unwrap_or(Path::new("/"));
     let shown = pyproject.display().to_string();
     let mut paths: Vec<(PathBuf, PathBuf)> = Vec::new();
