@@ -8,7 +8,9 @@
 //! The first `spidder build` downloads that program for this platform, at
 //! the version pinned below, checks it against the SHA-256 Tailwind
 //! publishes, and keeps it in a cache folder. Later builds reuse it, offline.
-//! A download that does not match the checksum is deleted, never run.
+//! A download that does not match the checksum is deleted, never run. Each
+//! build downloads to a file of its own, so several first builds can run at
+//! once.
 //!
 //! `SPIDDER_TAILWIND=/path/to/tailwindcss` uses a copy you already have, and
 //! `SPIDDER_CACHE_DIR` moves the cache.
@@ -16,11 +18,15 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
 /// The Tailwind version every build uses, so builds are repeatable.
 pub const VERSION: &str = "4.3.5";
+
+/// How long after its last write a partial download counts as left behind.
+const STALE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Tailwind's in-browser compiler at [`VERSION`] (`@tailwindcss/browser`,
 /// MIT), which `spidder dev` serves so its page works offline. See
@@ -189,6 +195,7 @@ fn program() -> Result<PathBuf, String> {
     let (name, sha256) = this_platform()?;
     let cache = cache_dir()?.join(format!("tailwind-{VERSION}"));
     let path = cache.join(name);
+    remove_stale_partials(&cache);
     if path.is_file() {
         return Ok(path);
     }
@@ -235,42 +242,87 @@ fn cache_dir() -> Result<PathBuf, String> {
 fn download(name: &str, expected: &str, path: &Path) -> Result<(), String> {
     let url = format!("https://github.com/tailwindlabs/tailwindcss/releases/download/v{VERSION}/{name}");
     eprintln!("Downloading Tailwind {VERSION} ({name}, about 100 MB). This happens once; later builds reuse it.");
-    let partial = path.with_extension("part");
-    let status = Command::new("curl")
-        .args(["--fail", "--location", "--silent", "--show-error", "--retry", "2", "--output"])
-        .arg(&partial)
-        .arg(&url)
-        .status()
-        .map_err(|err| {
-            format!(
-                "cannot run curl to download Tailwind ({err}). Install curl, or install \
-                 Tailwind yourself and set SPIDDER_TAILWIND to it"
-            )
-        })?;
-    if !status.success() {
-        let _ = std::fs::remove_file(&partial);
-        return Err(format!(
-            "downloading {url} failed. Check the connection; or set SPIDDER_TAILWIND to a Tailwind \
-             program you have (behind a firewall, say); or build with --no-css"
-        ));
-    }
-
-    install(&partial, expected, path)
+    install(path, expected, |partial| {
+        let status = Command::new("curl")
+            .args(["--fail", "--location", "--silent", "--show-error", "--retry", "2", "--output"])
+            .arg(partial)
+            .arg(&url)
+            .status()
+            .map_err(|err| {
+                format!(
+                    "cannot run curl to download Tailwind ({err}). Install curl, or install \
+                     Tailwind yourself and set SPIDDER_TAILWIND to it"
+                )
+            })?;
+        if !status.success() {
+            return Err(format!(
+                "downloading {url} failed. Check the connection; or set SPIDDER_TAILWIND to a Tailwind \
+                 program you have (behind a firewall, say); or build with --no-css"
+            ));
+        }
+        Ok(())
+    })
 }
 
-/// Keep a downloaded file as `path` only if its SHA-256 is `expected`;
-/// otherwise delete it, so it can never be run.
-fn install(partial: &Path, expected: &str, path: &Path) -> Result<(), String> {
+/// Keep what `fetch` writes as `path` only if its SHA-256 is `expected`. It
+/// is written, checked and made executable in a file no other build writes
+/// to, so what is put in place is what was checked. After any failure that
+/// file is deleted, so it can never be run.
+fn install(path: &Path, expected: &str, fetch: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    let partial = new_partial(path)?;
+    let installed = match fetch(&partial).and_then(|()| check(&partial, expected)) {
+        Ok(()) => match std::fs::rename(&partial, path) {
+            Ok(()) => return Ok(()),
+            // Another build was first, and may be running it: Windows does
+            // not replace a program that runs.
+            Err(_) if path.is_file() => Ok(()),
+            Err(err) => Err(format!("cannot save Tailwind: {err}")),
+        },
+        Err(why) => Err(why),
+    };
+    let _ = std::fs::remove_file(&partial);
+    installed
+}
+
+/// A new, empty file beside `path`, for this build alone. The process id is
+/// not enough: builds in two containers that share a cache folder can have
+/// the same one, and so can a build that was stopped and left its file.
+fn new_partial(path: &Path) -> Result<PathBuf, String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut n = 0;
+    loop {
+        let partial = path.with_file_name(format!(".{name}.{}-{n}.part", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&partial) {
+            Ok(_) => return Ok(partial),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(err) => return Err(format!("cannot create {}: {err}", partial.display())),
+        }
+    }
+}
+
+/// Remove the downloads of builds that were stopped before they could, as by
+/// Ctrl+C: those nothing has written to for a day.
+fn remove_stale_partials(cache: &Path) {
+    let Ok(entries) = std::fs::read_dir(cache) else { return };
+    for entry in entries.flatten() {
+        let written = entry.metadata().and_then(|metadata| metadata.modified());
+        let age = written.ok().and_then(|at| at.elapsed().ok()).unwrap_or_default();
+        if entry.file_name().to_string_lossy().ends_with(".part") && age > STALE {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Make a downloaded file executable, if its SHA-256 is `expected`.
+fn check(partial: &Path, expected: &str) -> Result<(), String> {
     let actual = sha256_of(partial)?;
     if actual != expected {
-        let _ = std::fs::remove_file(partial);
         return Err(format!(
             "the downloaded Tailwind does not match its published checksum, so it was deleted \
              and not run (expected {expected}, got {actual})"
         ));
     }
-    make_executable(partial)?;
-    std::fs::rename(partial, path).map_err(|err| format!("cannot save Tailwind: {err}"))
+    make_executable(partial)
 }
 
 fn sha256_of(path: &Path) -> Result<String, String> {
@@ -301,24 +353,111 @@ fn make_executable(_: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{accent_color, install, sha256_of, theme_with, BUILDS};
+    use std::path::{Path, PathBuf};
+    use std::sync::Barrier;
+    use std::time::SystemTime;
+
+    use super::{accent_color, install, new_partial, remove_stale_partials, sha256_of, theme_with, BUILDS, STALE};
 
     const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
-    #[test]
-    fn a_download_with_the_wrong_checksum_is_deleted() {
-        let dir = std::env::temp_dir().join(format!("spidder-install-{}", std::process::id()));
+    /// A new, empty cache folder for one test.
+    fn cache(test: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("spidder-install-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (partial, path) = (dir.join("tw.part"), dir.join("tw"));
+        dir
+    }
 
-        std::fs::write(&partial, b"not tailwind").unwrap();
-        let err = install(&partial, ABC, &path).expect_err("checksum differs");
+    /// The names of the files in a folder, in order.
+    fn files(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> =
+            std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
+    fn write(path: &Path, contents: &str) -> Result<(), String> {
+        std::fs::write(path, contents).map_err(|err| err.to_string())
+    }
+
+    #[test]
+    fn a_download_is_kept_only_with_the_right_checksum() {
+        let dir = cache("checksum");
+        let path = dir.join("tw");
+
+        let err = install(&path, ABC, |partial| write(partial, "not tailwind")).expect_err("checksum differs");
         assert!(err.contains("does not match its published checksum"), "{err}");
-        assert!(!partial.exists() && !path.exists(), "nothing is kept to run");
+        assert!(files(&dir).is_empty(), "nothing is kept to run: {:?}", files(&dir));
 
-        std::fs::write(&partial, b"abc").unwrap();
-        install(&partial, ABC, &path).expect("checksum matches");
-        assert!(path.is_file() && !partial.exists());
+        install(&path, ABC, |partial| write(partial, "abc")).expect("checksum matches");
+        assert_eq!(files(&dir), ["tw"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_download_that_fails_leaves_nothing_behind() {
+        let dir = cache("failure");
+        let path = dir.join("tw");
+
+        // curl stopped half way.
+        let err = install(&path, ABC, |partial| write(partial, "ab").and(Err("no network".to_string())));
+        assert_eq!(err.unwrap_err(), "no network");
+        assert!(files(&dir).is_empty(), "{:?}", files(&dir));
+
+        // The file cannot be put in place: a folder is there.
+        std::fs::create_dir_all(path.join("folder")).unwrap();
+        let err = install(&path, ABC, |partial| write(partial, "abc")).expect_err("a folder is in the way");
+        assert!(err.starts_with("cannot save Tailwind: "), "{err}");
+        assert_eq!(files(&dir), ["tw"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn first_builds_at_the_same_time_all_succeed() {
+        let dir = cache("together");
+        let path = dir.join("tw");
+        // Each has written half before any writes the rest, and all have
+        // written it before any checks it.
+        let together = Barrier::new(4);
+        let download = |partial: &Path| {
+            let half = write(partial, "ab");
+            together.wait();
+            let whole = half.and_then(|()| {
+                let mut file = std::fs::OpenOptions::new().append(true).open(partial).map_err(|err| err.to_string())?;
+                std::io::Write::write_all(&mut file, b"c").map_err(|err| err.to_string())
+            });
+            together.wait();
+            whole
+        };
+        let results: Vec<Result<(), String>> = std::thread::scope(|scope| {
+            let builds: Vec<_> = (0..4).map(|_| scope.spawn(|| install(&path, ABC, download))).collect();
+            builds.into_iter().map(|build| build.join().unwrap()).collect()
+        });
+        assert_eq!(results, [Ok(()), Ok(()), Ok(()), Ok(())]);
+        assert_eq!(files(&dir), ["tw"]);
+        assert_eq!(sha256_of(&path).unwrap(), ABC);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stopped_download_is_not_in_the_way_and_goes_after_a_day() {
+        let dir = cache("stopped");
+        let path = dir.join("tw");
+        let left = new_partial(&path).unwrap();
+        let name = left.file_name().unwrap().to_str().unwrap();
+
+        // It may be another build's, still being written.
+        install(&path, ABC, |partial| write(partial, "abc")).expect("another name is free");
+        remove_stale_partials(&dir);
+        assert_eq!(files(&dir), [name, "tw"]);
+
+        let old = SystemTime::now() - STALE * 2;
+        for file in [&left, &path] {
+            std::fs::OpenOptions::new().write(true).open(file).unwrap().set_modified(old).unwrap();
+        }
+        remove_stale_partials(&dir);
+        assert_eq!(files(&dir), ["tw"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
