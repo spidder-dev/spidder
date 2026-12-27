@@ -10,6 +10,8 @@
 //! ├── tests/
 //! │   └── test_counter.py the counter's tests: `spidder test` runs them
 //! ├── pyproject.toml      the project's name and title, and which file is the app
+//! ├── AGENTS.md           how to write spidder, for AI tools (see `agents.rs`)
+//! ├── CLAUDE.md           one line that reads AGENTS.md in, for Claude Code
 //! └── .gitignore
 //! ```
 //!
@@ -46,6 +48,7 @@ pub fn create(dir: &Path) -> Result<(), String> {
         }
         std::fs::write(&path, contents).map_err(|err| format!("cannot write {}: {err}", path.display()))?;
     }
+    super::agents::write(dir)?;
     Ok(())
 }
 

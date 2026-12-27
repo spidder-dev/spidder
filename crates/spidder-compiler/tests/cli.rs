@@ -49,6 +49,41 @@ fn fake_tailwind(dir: &Path) -> PathBuf {
     path
 }
 
+/// `spidder agents` in a project made before it: the guide goes in, and what
+/// was there stays.
+#[test]
+fn agents_adds_the_guide_and_keeps_the_rest() {
+    let dir = folder("agents");
+    let none = spidder(&dir, &["agents"], None);
+    assert!(!none.status.success() && text(&none.stderr).contains("there is no app here"), "{}", text(&none.stderr));
+    assert!(!dir.join("AGENTS.md").exists());
+
+    std::fs::write(dir.join("app.py"), "").unwrap();
+    std::fs::write(dir.join("AGENTS.md"), "# Our rules\n\nUse tabs.\n").unwrap();
+    let first = spidder(&dir, &["agents"], None);
+    assert_eq!(text(&first.stdout), "Updated AGENTS.md\nWrote CLAUDE.md\n", "{}", text(&first.stderr));
+    let guide = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
+    assert!(guide.starts_with("# Our rules\n\nUse tabs.\n") && guide.contains("spidder docs"), "{guide}");
+    assert_eq!(std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap(), "@AGENTS.md\n");
+
+    let again = spidder(&dir, &["agents"], None);
+    assert_eq!(text(&again.stdout), "AGENTS.md is up to date\nCLAUDE.md is up to date\n");
+    assert_eq!(std::fs::read_to_string(dir.join("AGENTS.md")).unwrap(), guide);
+}
+
+/// People link one file to the other: the guide is then in both already.
+#[cfg(unix)]
+#[test]
+fn agents_leaves_a_claude_md_that_is_agents_md() {
+    let dir = folder("agents-link");
+    std::fs::write(dir.join("app.py"), "").unwrap();
+    std::fs::write(dir.join("AGENTS.md"), "").unwrap();
+    std::os::unix::fs::symlink("AGENTS.md", dir.join("CLAUDE.md")).unwrap();
+    let made = spidder(&dir, &["agents"], None);
+    assert_eq!(text(&made.stdout), "Updated AGENTS.md\n", "{}", text(&made.stderr));
+    assert!(!std::fs::read_to_string(dir.join("AGENTS.md")).unwrap().contains("@AGENTS.md"));
+}
+
 #[test]
 fn new_makes_a_project_that_builds() {
     let dir = folder("new");
@@ -57,10 +92,11 @@ fn new_makes_a_project_that_builds() {
     assert!(text(&made.stdout).contains("cd my app"), "{}", text(&made.stdout));
     let project = dir.join("my app");
     for file in
-        ["app.py", "components/counter.py", "tests/test_counter.py", "pyproject.toml", ".gitignore", "public/spidder-logo.svg"]
+        ["app.py", "components/counter.py", "tests/test_counter.py", "pyproject.toml", ".gitignore", "public/spidder-logo.svg", "AGENTS.md"]
     {
         assert!(project.join(file).is_file(), "{file} is created");
     }
+    assert_eq!(std::fs::read_to_string(project.join("CLAUDE.md")).unwrap(), "@AGENTS.md\n");
     let pyproject = std::fs::read_to_string(project.join("pyproject.toml")).unwrap();
     assert!(pyproject.contains("name = \"my-app\""), "{pyproject}");
     // The build, caches and a virtual environment in the project stay out of git.

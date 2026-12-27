@@ -161,6 +161,17 @@ fn every_example_in_the_readme_compiles() {
     assert!(failed.is_empty(), "{failed}");
 }
 
+/// The example AI tools copy, in the `AGENTS.md` of every project.
+#[test]
+fn the_example_in_agents_md_compiles() {
+    let guide = include_str!("../src/cli/agents.md");
+    let example = guide.split("```python\n").nth(1).and_then(|rest| rest.split("```").next()).unwrap();
+    let dir = folder("agents-example");
+    std::fs::write(dir.join("app.py"), example).unwrap();
+    let output = spidder(&["check"]).current_dir(&dir).output().unwrap();
+    assert!(text(&output).contains("no problems"), "{}", text(&output));
+}
+
 #[test]
 fn docs_lists_pages_and_prints_them() {
     let list = spidder(&["docs"]).output().unwrap();
