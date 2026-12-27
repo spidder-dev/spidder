@@ -37,6 +37,7 @@ mod imports;
 mod kinds;
 mod matching;
 mod names;
+mod newlines;
 mod own;
 mod partial;
 mod records;
@@ -118,6 +119,7 @@ fn analyse_file_partly(source: &str, imported: &[Imported], tests: bool) -> Resu
         CompileError::new(ErrorKind::Syntax(err.error.to_string()), err.location.start())
     })?;
     let mut suite = parsed.into_suite();
+    newlines::rewrite(source, &mut suite);
     class_brackets::rewrite(&mut suite)?;
     partial::rewrite(&mut suite)?;
     Ok(first_pass(source, imported, &suite, tests)?.bodies())
