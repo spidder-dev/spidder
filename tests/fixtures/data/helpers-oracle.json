@@ -3874,7 +3874,10 @@
   {
    "call": "error_repr_changed",
    "args": [],
-   "ok": "'plain'"
+   "ok": [
+    "ValueError(\"invalid literal for int() with base 10: 'x'\")",
+    "'plain'"
+   ]
   },
   {
    "call": "error_repr_nested",
