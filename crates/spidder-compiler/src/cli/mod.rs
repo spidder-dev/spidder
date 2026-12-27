@@ -202,6 +202,12 @@ pub(crate) fn setting_list_in(pyproject: &Path, key: &str) -> Option<Vec<String>
     None
 }
 
+/// Whether the `pyproject` file has settings for spidder, so the folder it
+/// is in is an app's.
+pub(crate) fn has_settings(pyproject: &Path) -> bool {
+    std::fs::read_to_string(pyproject).is_ok_and(|text| text.lines().any(|line| without_comment(line) == "[tool.spidder]"))
+}
+
 /// A TOML line, trimmed, without its `#` comment.
 fn without_comment(line: &str) -> String {
     let mut quote = None;
@@ -232,8 +238,7 @@ fn quoted_strings(value: &str) -> Vec<String> {
 fn setting_in(pyproject: &Path, key: &str) -> Option<String> {
     let text = std::fs::read_to_string(pyproject).ok()?;
     let mut in_section = false;
-    for line in text.lines() {
-        let line = line.trim();
+    for line in text.lines().map(without_comment) {
         if line.starts_with('[') {
             in_section = line == "[tool.spidder]";
         } else if in_section

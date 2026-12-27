@@ -132,9 +132,7 @@ fn project_of(file: &Path) -> (PathBuf, Option<PathBuf>) {
 pub(crate) fn app_of(file: &Path) -> Option<(PathBuf, PathBuf)> {
     for folder in file.ancestors().skip(1) {
         let pyproject = folder.join("pyproject.toml");
-        let is_app = std::fs::read_to_string(&pyproject)
-            .is_ok_and(|text| text.lines().any(|line| line.trim() == "[tool.spidder]"));
-        if !is_app {
+        if !super::has_settings(&pyproject) {
             continue;
         }
         let entry = folder.join(super::setting_in(&pyproject, "entry").unwrap_or_else(|| "app.py".into()));
