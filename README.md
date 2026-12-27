@@ -422,10 +422,10 @@ error: `Badge()` has no parameter `color` (it takes: label, tone)
 ```
 
 So are the values, where the compiler knows them: a list given for
-`label: str` is refused, and so is a number, a bool, a date or an object of
-one of the app's classes, with how to give it as text (`str(count)`,
-`day.isoformat()`). A value it can't be sure of, such as a loop variable,
-is left to the page.
+`label: str` is refused. A number, a bool, a date or an object of one of the
+app's classes is a [warning](#checking-an-app) that says how to give it as
+text (`str(count)`, `day.isoformat()`). A value it can't be sure of, such as
+a loop variable, is left to the page.
 
 ## Forms
 
@@ -2539,7 +2539,7 @@ only if you name it.
 
 A warning is code that builds and runs, but probably not as you meant. A
 build prints warnings too, and still builds. Besides the one for state read
-after its setter (in [Forms](#forms)), there are four:
+after its setter (in [Forms](#forms)), there are five:
 
 - **A class name put together from pieces**, `f"bg-{tone}-100"`: Tailwind
   never sees it whole, so a production build has no CSS for it.
@@ -2557,6 +2557,11 @@ after its setter (in [Forms](#forms)), there are four:
   whose type isn't written or isn't certain, about a field that may be missing
   (`NotRequired`), or where the code looks first: `if "note" in order`, or
   a `try` with `except KeyError`.
+- **A number or a date where a component takes text**, `Badge(count)` for
+  `label: str`: most components show it, but one that uses it as text fails
+  when the page runs, as `DatePicker(value=date(2027, 1, 5))` does. The
+  warning says how to give it as text. For a component of your own that takes
+  both, write `label: str | int`.
 
 Some errors stop a file's check: a syntax error, an import or signature that
 is wrong, or a constant at the top of the file. What comes after them would

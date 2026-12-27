@@ -14,6 +14,8 @@
 //! so a component can use one defined further down, as Python allows, and
 //! every call is checked against the signature it calls.
 
+use std::cell::RefCell;
+
 use ruff_python_ast::{self as ast, Expr as PyExpr, Stmt};
 use ruff_text_size::{Ranged, TextSize};
 
@@ -23,6 +25,7 @@ use crate::ir::{
     Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Origin, PageTitle, Prop, PropRole,
     RequestOptions, Send, Signal, UniqueId, Use,
 };
+use crate::lint::Warning;
 
 mod builtins;
 mod class_brackets;
@@ -77,6 +80,9 @@ pub fn analyse(source: &str) -> Result<ModuleIR, CompileError> {
 pub struct Analysis {
     pub ir: ModuleIR,
     pub signatures: Vec<Signature>,
+    /// The warnings that need what only the analyser knows, in the order of
+    /// the file. `lint` finds the others, from the IR.
+    pub warnings: Vec<Warning>,
 }
 
 /// Analyse `source`, which may call the `imported` components.
@@ -557,8 +563,10 @@ impl FirstPass<'_> {
             packages,
         } = self;
         let mut errors = Vec::new();
+        let warnings = RefCell::new(Vec::new());
         let analyser = || {
             let mut analyser = Analyser::new(&signatures);
+            analyser.warnings = Some(&warnings);
             analyser.unresolved = &unresolved;
             analyser.packages = &packages;
             analyser.library = &library;
@@ -684,8 +692,13 @@ impl FirstPass<'_> {
             }
         }
 
+        // Components are read before helpers, and a piece of the view may be
+        // read more than once: each warning once, in the order of the file.
+        let mut warnings = warnings.into_inner();
+        warnings.sort_by_key(|warning: &Warning| warning.at);
+        warnings.dedup();
         let own = signatures.split_off(imported_count);
-        (Analysis { ir: ModuleIR { imports, definitions, components }, signatures: own }, errors)
+        (Analysis { ir: ModuleIR { imports, definitions, components }, signatures: own, warnings }, errors)
     }
 }
 
@@ -795,6 +808,8 @@ struct Analyser<'a> {
     /// Set while compiling a builtin method's call as the fallback of an
     /// object's: the object's methods are not looked for again.
     plain_methods: bool,
+    /// Where its warnings go. None while a signature is worked out.
+    warnings: Option<&'a RefCell<Vec<Warning>>>,
     /// The functions a helper defines inside itself, and their parameters,
     /// innermost last.
     nested: Vec<(String, std::rc::Rc<Vec<Param>>)>,
@@ -856,6 +871,7 @@ impl<'a> Analyser<'a> {
             typed: Vec::new(),
             nested_def: false,
             plain_methods: false,
+            warnings: None,
             nested: Vec::new(),
             assignable: 0,
             own: Vec::new(),

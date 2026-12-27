@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use spidder_compiler::library::Library;
-use spidder_compiler::project::Project;
+use spidder_compiler::project::{Project, warnings};
 
 fn app(name: &str, source: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("spidder-library-{}-{name}", std::process::id()));
@@ -90,7 +90,8 @@ fn a_release_build_ships_only_the_library_helpers_its_components_use() {
 
 #[test]
 fn a_date_picker_takes_its_date_as_text() {
-    // #191: DatePicker's `value` is ISO text; a date compiled, then failed in the page.
+    // #191: DatePicker's `value` is ISO text, and a date fails in the page:
+    // the warning says so before anyone opens it.
     let source = r#"from datetime import date
 from spidder import component, state, div
 from spidder.ui import DatePicker
@@ -100,10 +101,12 @@ def Booking():
     day, set_day = state("")
     return div(DatePicker(value=date(2027, 1, 5), on_change=set_day, label="Check-in"))
 "#;
-    let err = Project::load(&app("date-picker", source)).err().expect("a date where text goes is refused");
-    assert!(
-        err.contains("`DatePicker()` expects `value: str`, found a date: give it as text, its `.isoformat()` gives it as \"2027-01-05\""),
-        "{err}"
+    let project = Project::load(&app("date-picker", source)).unwrap_or_else(|err| panic!("{err}"));
+    let found: Vec<String> = warnings(&project.modules).into_iter().map(|(module, warning)| warning.report(&module.source, "app.py")).collect();
+    // And none of the library's own calls.
+    assert_eq!(
+        found,
+        ["warning: app.py:8: `DatePicker()` expects `value: str`, found a date: give it as text, its `.isoformat()` gives it as \"2027-01-05\""]
     );
 }
 

@@ -16,6 +16,10 @@
 //!   value, where a Python name would still hold the one from before: state
 //!   is live, read as it is now. Code that means the old value, such as
 //!   moving the focus by a removed row's index, silently gets the new one.
+//!
+//! Two more need what the IR doesn't hold: a field that a `TypedDict` doesn't
+//! have (`fields`), and a number or a date given for a `str` prop, which the
+//! analyser finds as it checks the call (`analyse::component_call`).
 
 use crate::ir::{Action, Arg, Callback, ComponentIR, Definition, Expr, ModuleIR, Node, Statement};
 
