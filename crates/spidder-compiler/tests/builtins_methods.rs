@@ -253,3 +253,74 @@ def App():
     assert!(report.contains("`itmes` is not defined in this function"), "{report}");
     assert!(report.contains("items"), "a suggestion: {report}");
 }
+
+#[test]
+fn a_builtin_called_wrongly_says_what_it_takes() {
+    for (view, says) in [
+        ("div(str(len(words, 2)))", "`len()` takes 1 argument(s), found 2"),
+        ("div(str(len()))", "`len()` takes 1 argument(s), found 0"),
+        ("div(str(len(x=words)))", "`len()` takes no keyword argument `x`"),
+        ("div(str(reversed(words, 1)))", "`reversed()` takes 1 argument(s), found 2"),
+        ("div(str(list(words, 1)))", "`list()` takes 0 to 1 arguments, found 2"),
+        ("div(str(sorted(words, 1, 2)))", "`sorted()` takes a list, and optionally `key=lambda x: ...` and `reverse=`"),
+        ("div(str(sorted()))", "`sorted()` takes a list, and optionally `key=lambda x: ...` and `reverse=`"),
+    ] {
+        let report = error(&app(view));
+        assert!(report.contains(says), "{view}: {report}");
+        assert!(!report.contains("is not supported"), "{view}: {report}");
+    }
+}
+
+#[test]
+fn list_of_nothing_is_an_empty_list() {
+    let js = compiles(&app(r#"div(str(len(list())), on_click=lambda: set_words(list()))"#));
+    assert!(js.replace(' ', "").contains("set_words([])"), "{js}");
+}
+
+/// `pop` takes an item by its place, not by its value. Each fix the error
+/// gives compiles, with the names it leaves to the reader filled in.
+#[test]
+fn pop_on_state_says_how_to_leave_that_item_out() {
+    // `handler` is a line of `change()`, `body` a line of the component's.
+    let source = |handler: &str, body: &str| {
+        format!(
+            r#"from spidder import component, state, button
+
+SIZES = [1, 2]
+PRICES = {{"a": 1}}
+
+@component
+def App():
+    words, set_words = state(["pear", "fig"])
+    totals, set_totals = state({{"a": 1}})
+    index, set_index = state(1)
+    key, set_key = state("a")
+
+    def change():
+        {handler}
+        set_index(0)
+
+    {body}
+    return button("Go", on_click=change)
+"#
+        )
+    };
+    for (line, fix) in [
+        ("words.pop()", "set_words(words[:-1])"),
+        ("words.pop(0)", "set_words(words[1:])"),
+        ("words.pop(index)", "set_words([x for i, x in enumerate(words) if i != index])"),
+        ("totals.pop(key)", "set_totals({k: v for k, v in totals.items() if k != key})"),
+    ] {
+        let report = error(&source(line, ""));
+        assert!(report.contains(&format!("`{fix}`")), "{line}: {report}");
+        compiles(&source(fix, ""));
+    }
+    for (line, fix) in [
+        ("SIZES.pop()", "sizes = SIZES[:-1]"),
+        ("PRICES.pop(key)", "prices = {k: v for k, v in PRICES.items() if k != key}"),
+    ] {
+        let report = error(&source("set_index(1)", line));
+        assert!(report.contains(&format!("`{fix}`")), "{line}: {report}");
+        compiles(&source("set_index(1)", fix));
+    }
+}

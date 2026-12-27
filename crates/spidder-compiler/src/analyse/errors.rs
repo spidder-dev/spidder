@@ -86,7 +86,11 @@ impl<'a> Analyser<'a> {
             "reverse" => format!("`{mine} = list(reversed({name}))`"),
             "append" => format!("`{mine} = {name} + [item]`"),
             "extend" => format!("`{mine} = {name} + more`"),
-            "remove" | "pop" | "discard" => format!("`{mine} = [x for x in {name} if x != item]`"),
+            "pop" => {
+                let is_dict = self.definition(name).is_some_and(|definition| matches!(definition.defines, Defines::Constant(Kind::Dict, _)));
+                format!("`{mine} = {}`", without_popped(name, call, is_dict))
+            }
+            "remove" | "discard" => format!("`{mine} = [x for x in {name} if x != item]`"),
             "add" => format!("`{mine} = {name} | {{item}}`"),
             "update" => format!("`{mine} = {{**{name}, \"key\": value}}`"),
             "clear" => format!("`{mine} = []`"),
@@ -143,7 +147,8 @@ impl<'a> Analyser<'a> {
             .filter(|setter| !setter.is_empty())
             .unwrap_or_else(|| format!("set_{target}"));
         // A set's changes have set operators; a dict's, a dict written out.
-        let is_set = self.signals.iter().rev().find(|signal| signal.name == target).is_some_and(|signal| self.kind(&signal.initial) == Kind::Set);
+        let kind = self.signals.iter().rev().find(|signal| signal.name == target).map(|signal| self.kind(&signal.initial));
+        let is_set = kind == Some(Kind::Set);
         let hint = match method {
             "add" => format!("`{setter}({target} | {{item}})`"),
             "update" if is_set => format!("`{setter}({target} | more)`"),
@@ -151,7 +156,8 @@ impl<'a> Analyser<'a> {
             "clear" if is_set => format!("`{setter}(set())`"),
             "append" => format!("`{setter}({target} + [item])`"),
             "extend" => format!("`{setter}({target} + more)`"),
-            "remove" | "pop" | "discard" => {
+            "pop" => format!("`{setter}({})`", without_popped(&target, call, kind == Some(Kind::Dict))),
+            "remove" | "discard" => {
                 format!("`{setter}([x for x in {target} if x != item])`")
             }
             "sort" => format!("`{setter}(sorted({target}))`"),
@@ -310,5 +316,21 @@ impl<'a> Analyser<'a> {
             }
             _ => CompileError::new(ErrorKind::UnsupportedExpr { found: "a function call" }, offset),
         }
+    }
+}
+
+/// What `target.pop(...)` leaves, as a new value: a list without its last
+/// item, its first or the one at an index, or a dict without a key.
+fn without_popped(target: &str, call: &ast::ExprCall, is_dict: bool) -> String {
+    let first = call.arguments.args.first();
+    if is_dict || matches!(first, Some(PyExpr::StringLiteral(_))) {
+        return format!("{{k: v for k, v in {target}.items() if k != key}}");
+    }
+    match first {
+        None => format!("{target}[:-1]"),
+        Some(PyExpr::NumberLiteral(number)) if matches!(&number.value, ast::Number::Int(int) if *int == 0) => {
+            format!("{target}[1:]")
+        }
+        Some(_) => format!("[x for i, x in enumerate({target}) if i != index]"),
     }
 }

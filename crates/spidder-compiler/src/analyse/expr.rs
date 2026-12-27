@@ -888,9 +888,19 @@ impl<'a> Analyser<'a> {
                 if func == Builtin::Sorted && !call.arguments.keywords.is_empty() {
                     return self.sorted_by(call);
                 }
-                if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
+                // `sorted()` and `sorted(rows, 1)`: `sorted_by` says what it takes.
+                if func == Builtin::Sorted && call.arguments.args.len() != 1 {
+                    return self.sorted_by(call);
+                }
+                let given = self.with_keywords(func.name(), call)?.len();
+                // `list()` is a new, empty list.
+                if func == Builtin::List && given == 0 {
+                    return Ok(Expr::List(Vec::new()));
+                }
+                if given != 1 {
+                    let fewest = if func == Builtin::List { 0 } else { 1 };
                     return Err(CompileError::new(
-                        ErrorKind::UnsupportedCall { name: format!("{} with these arguments", func.name()) },
+                        ErrorKind::CallArguments { name: format!("{}()", func.name()), fewest, most: 1, given },
                         offset,
                     ));
                 }
