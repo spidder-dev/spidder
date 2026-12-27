@@ -184,7 +184,7 @@ from .reactive import (
     unique_id,
 )
 
-__version__ = "0.24.1"
+__version__ = "0.24.2"
 
 __all__ = [
     "component",
