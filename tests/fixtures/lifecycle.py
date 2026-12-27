@@ -49,3 +49,18 @@ def Lifecycle(
             button("drop b", className="drop", on_click=lambda: set_rows([r for r in rows if r != "b"])),
         ],
     )
+
+
+@component
+def Kid(name: str, on_event: Callable[[str], None]):
+    on_mount(lambda: on_event(f"mount {name}"))
+    on_cleanup(lambda: on_event(f"cleanup {name}"))
+    return p(name, className="kid")
+
+
+@component
+def Family(on_event: Callable[[str], None]):
+    # A parent's on_mount runs before its children's, and its on_cleanup too.
+    on_mount(lambda: on_event("mount parent"))
+    on_cleanup(lambda: on_event("cleanup parent"))
+    return div(Kid("a", on_event=on_event), Kid("b", on_event=on_event), className="family")
