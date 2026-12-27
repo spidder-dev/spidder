@@ -173,6 +173,21 @@ def theme() -> str:
     raise _declaration_only("theme")
 
 
+def theme_choice() -> str:
+    """``"light"``, ``"dark"`` or ``"auto"``: what the visitor chose with
+    ``set_theme``, kept for this app, else the ``theme`` setting::
+
+        input(type="radio", name="theme", value="auto",
+              checked=theme_choice() == "auto", on_change=lambda _: set_theme("auto"))
+
+    ``theme()`` says what the page shows, so after ``set_theme("auto")`` it
+    is ``"light"`` or ``"dark"``, as the device is; ``theme_choice()`` stays
+    ``"auto"``, over a reload too. What reads it follows it, a choice made
+    in another tab included. Read it in a component, as ``theme()``.
+    """
+    raise _declaration_only("theme_choice")
+
+
 def set_theme(choice: str) -> None:
     """Show the page ``"light"``, ``"dark"``, or ``"auto"`` (as the device is
     set, following it), in an event handler::

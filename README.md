@@ -2970,6 +2970,12 @@ def App():
   `"auto"`: as the device is set, following it while the page is open. The
   choice is kept in the browser, so the next visit starts in it, and the
   app's other open tabs follow it.
+- **`theme_choice()`** is that choice, `"light"`, `"dark"` or `"auto"`,
+  kept over a reload; before any, the `theme` setting. After
+  `set_theme("auto")`, `theme()` says what the device shows and
+  `theme_choice()` stays `"auto"`, so a picker with a Device option can show
+  it ticked: `checked=theme_choice() == "auto"`. What reads it follows it,
+  in other tabs too.
 - **`dark:` classes apply while the page shows dark**, not whenever the
   device is dark, so a page that never chooses dark stays light.
 - **Until a visitor chooses**, the page shows the `theme` setting, light by

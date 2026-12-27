@@ -58,6 +58,7 @@ impl Theme {
 /// What it shows: the visitor's choice, which `set_theme()` saves for this
 /// app, else the `theme` setting, where `"auto"` follows the device. It
 /// sets `data-theme` on `<html>`, which Tailwind's `dark:` classes read,
+/// `data-theme-choice`, the choice itself, which `theme_choice()` reads,
 /// and CSS `color-scheme`, which the browser draws its own controls and
 /// scrollbars in. Each change is announced as a `spidder-theme` event on
 /// `window`, for the runtime's `theme()`. `window.__spidderTheme(choice)`
@@ -75,6 +76,7 @@ const THEME_SCRIPT: &str = r#"<script>
           const shown = choice === "auto" ? (device.matches ? "dark" : "light") : choice;
           const root = document.documentElement;
           root.dataset.theme = shown;
+          root.dataset.themeChoice = choice;
           root.style.colorScheme = shown;
           dispatchEvent(new Event("spidder-theme"));
         };
@@ -368,6 +370,8 @@ mod tests {
         assert_eq!(script.matches("</script>").count(), 1, "{script}");
         let light = Head { title: "Shop".into(), description: None, theme: Theme::Light }.theme_script();
         assert!(light.contains(r#"const key = "spidder-theme:Shop", setting = "light";"#), "{light}");
+        // The choice itself, beside what shows, for `theme_choice()`.
+        assert!(light.contains("root.dataset.themeChoice = choice;"), "{light}");
     }
 
     #[test]

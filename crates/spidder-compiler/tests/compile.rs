@@ -2917,6 +2917,29 @@ fn set_theme_is_given_a_theme() {
 }
 
 #[test]
+fn theme_choice_is_read_where_it_updates() {
+    // #292: what the visitor chose, "auto" too, follows the choice as theme() does.
+    let js = compile(
+        r#"
+from spidder import component, div, p, button, theme_choice, set_theme
+
+@component
+def App():
+    return div(
+        p(f"Chose {theme_choice()}"),
+        button("Device", on_click=lambda: set_theme("auto")),
+    )
+"#,
+    )
+    .expect("should compile");
+    assert_eq!(js.matches("effect(() =>").count(), 1, "{js}");
+    assert!(js.contains("__rt.str(__rt.themeChoice())"), "{js}");
+    let err = compile("from spidder import theme_choice\n\n@component\ndef App():\n    return p(theme_choice(1))\n")
+        .expect_err("takes nothing");
+    assert!(err.to_string().contains("`theme_choice()` takes 0 argument(s), found 1"), "{err}");
+}
+
+#[test]
 fn theme_at_the_top_of_a_file_is_refused() {
     // Worked out once, as the page loads, it would never follow the theme.
     let top = |line: &str| {
@@ -2924,6 +2947,14 @@ fn theme_at_the_top_of_a_file_is_refused() {
     };
     rejects(&top("DARK = theme() == \"dark\""), "`DARK` is worked out once, as the page loads", 3);
     rejects(&top("LABELS = [theme(), \"x\"]"), "Read `theme()` in the component", 3);
+    let choice = |line: &str| {
+        format!("from spidder import component, p, theme_choice\n\n{line}\n\n@component\ndef App():\n    return p(\"x\")\n")
+    };
+    rejects(
+        &choice("PICKED = theme_choice()"),
+        "`PICKED` is worked out once, as the page loads, so it would not follow `theme_choice()` when the visitor chooses. Read `theme_choice()` in the component: `picked = theme_choice()` in its body updates",
+        3,
+    );
     // In the component it updates, so it is fine there.
     compile(
         "from spidder import component, p, theme\n\n@component\ndef App():\n    dark = theme() == \"dark\"\n    return p(\"Night\" if dark else \"Day\")\n",

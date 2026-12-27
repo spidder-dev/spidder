@@ -180,6 +180,7 @@ from .reactive import (
     set_theme,
     state,
     theme,
+    theme_choice,
     unique_id,
 )
 
@@ -209,6 +210,7 @@ __all__ = [
     "focus",
     "page_title",
     "theme",
+    "theme_choice",
     "set_theme",
     "Element",
     "a",
