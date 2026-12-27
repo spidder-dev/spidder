@@ -89,6 +89,25 @@ fn a_release_build_ships_only_the_library_helpers_its_components_use() {
 }
 
 #[test]
+fn a_date_picker_takes_its_date_as_text() {
+    // #191: DatePicker's `value` is ISO text; a date compiled, then failed in the page.
+    let source = r#"from datetime import date
+from spidder import component, state, div
+from spidder.ui import DatePicker
+
+@component
+def Booking():
+    day, set_day = state("")
+    return div(DatePicker(value=date(2027, 1, 5), on_change=set_day, label="Check-in"))
+"#;
+    let err = Project::load(&app("date-picker", source)).err().expect("a date where text goes is refused");
+    assert!(
+        err.contains("`DatePicker()` expects `value: str`, found a date: give it as text, its `.isoformat()` gives it as \"2027-01-05\""),
+        "{err}"
+    );
+}
+
+#[test]
 fn components_used_only_inside_children_are_kept() {
     let source = r#"from spidder import component, p
 from spidder.ui import Card, Badge

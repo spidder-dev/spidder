@@ -302,6 +302,20 @@ impl<'a> Analyser<'a> {
                         offset,
                     ));
                 }
+                // `label: str` given `5` or `date(2027, 1, 5)`: Python's own
+                // checkers refuse it, and the page would show it wrongly or fail.
+                if param.hint.as_deref().is_some_and(only_text)
+                    && let Some((found, fix)) = self.not_text(&expr, value)
+                {
+                    return Err(CompileError::new(
+                        ErrorKind::PropNotText {
+                            component: component.to_string(),
+                            expected: format!("`{}: {}`", param.name, param.hint.as_deref().unwrap_or("str")),
+                            found: format!("{found}: give it as text, {fix}"),
+                        },
+                        offset,
+                    ));
+                }
                 Ok(Arg::Value(expr))
             }
         }
@@ -404,4 +418,97 @@ impl<'a> Analyser<'a> {
         self.prop(name).is_some_and(|prop| prop.role == PropRole::Children)
     }
 
+}
+
+/// Whether a type hint takes text and nothing else, `None` aside.
+fn only_text(hint: &str) -> bool {
+    let hint: String = hint.chars().filter(|c| !c.is_whitespace()).collect();
+    matches!(hint.as_str(), "str" | "str|None" | "None|str" | "Optional[str]" | "typing.Optional[str]")
+}
+
+/// The runtime names of the `datetime` calls that make each kind of value.
+const DATES: &[&str] = &["pyDtDate", "pyDtToday", "pyDtDateFromisoformat", "pyDtDateFromtimestamp", "pyDtFromordinal"];
+const DATETIMES: &[&str] = &[
+    "pyDtDatetime", "pyDtNow", "pyDtDatetimeToday", "pyDtFromisoformat", "pyDtFromtimestamp", "pyDtStrptime", "pyDtCombine",
+];
+const TIMES: &[&str] = &["pyDtTime", "pyDtTimeFromisoformat"];
+
+impl Analyser<'_> {
+    /// What `expr` surely is when it is surely not text, and how to give it
+    /// as text: a number, a bool, a date or time, or an object of one of the
+    /// app's classes. `None` when it may be text, or nothing is known.
+    fn not_text(&self, expr: &Expr, python: &PyExpr) -> Option<(String, String)> {
+        // `str(count)` for a name, `str(5)` for a literal; `str(...)` otherwise.
+        let shown = match python {
+            PyExpr::Name(name) => name.id.to_string(),
+            PyExpr::NumberLiteral(_) | PyExpr::BooleanLiteral(_) => match expr {
+                Expr::Num(text) => text.clone(),
+                Expr::Bool(value) => if *value { "True" } else { "False" }.to_string(),
+                _ => "...".to_string(),
+            },
+            _ => "...".to_string(),
+        };
+        let as_str = || if shown == "..." { "with `str()` or an f-string".to_string() } else { format!("`str({shown})` or an f-string") };
+        let as_iso = |example: &str| {
+            let call = if shown == "..." { "its `.isoformat()`".to_string() } else { format!("`{shown}.isoformat()`") };
+            format!("{call} gives it as {example}")
+        };
+        // `count` of `count, set_count = state(0)`: of its first value's kind.
+        if let Expr::SignalRead(name) = expr
+            && self.local(name).is_none()
+            && let Some(signal) = self.signals.iter().rev().find(|signal| &signal.name == name)
+        {
+            return match signal.origin {
+                crate::ir::Origin::State | crate::ir::Origin::Computed => self.not_text(&signal.initial, python),
+                _ => None,
+            };
+        }
+        let number = |expr: &Expr| self.number(expr);
+        if let Some(found) = number(expr) {
+            return Some((found.to_string(), as_str()));
+        }
+        match expr {
+            Expr::Bool(_) => Some(("a bool".into(), as_str())),
+            Expr::Call { function, .. } if DATES.contains(&function.as_str()) => Some(("a date".into(), as_iso("\"2027-01-05\""))),
+            Expr::Call { function, .. } if DATETIMES.contains(&function.as_str()) => {
+                Some(("a datetime".into(), as_iso("\"2027-01-05T09:30:00\"")))
+            }
+            Expr::Call { function, .. } if TIMES.contains(&function.as_str()) => Some(("a time".into(), as_iso("\"09:30:00\""))),
+            // `Todo(...)`: an object of one of the app's classes, a
+            // dataclass's (`make`) or another's (`New`).
+            _ if made_class(expr).is_some() => {
+                Some((format!("a `{}`", made_class(expr).expect("checked")), "one of its fields, or an f-string".into()))
+            }
+            _ => None,
+        }
+    }
+
+    /// "an int" or "a float" when `expr` is surely a number.
+    fn number(&self, expr: &Expr) -> Option<&'static str> {
+        if self.floaty(expr) {
+            return Some("a float");
+        }
+        match expr {
+            Expr::Num(_) => Some("an int"),
+            Expr::Builtin { func: Builtin::Len, .. } => Some("an int"),
+            Expr::Neg(inner) => self.number(inner),
+            Expr::Arith { left, right, .. } => self.number(left).and(self.number(right)).map(|_| "an int"),
+            _ => None,
+        }
+    }
+}
+
+/// The class `expr` makes an object of: `Todo` for `Todo("milk")`.
+fn made_class(expr: &Expr) -> Option<&str> {
+    match expr {
+        Expr::New { class, .. } => match class.as_ref() {
+            Expr::VarRead(name) => Some(name),
+            _ => None,
+        },
+        Expr::Call { function, args } if function == "make" => match args.first() {
+            Some(Expr::VarRead(name)) => Some(name),
+            _ => None,
+        },
+        _ => None,
+    }
 }
