@@ -141,6 +141,33 @@ fn walrus_outside_a_helper_is_refused() {
 }
 
 #[test]
+fn a_self_documenting_f_string_shows_its_code() {
+    for (written, js) in [
+        // Alone, the value is its `repr()`. With a conversion or a format spec, it is what that says.
+        (r#"f"{n=}""#, r#"("n=" + __rt.pyFormat(n.get(), "", true))"#),
+        (r#"f"{n=} {n = :>4}""#, r#"("n=" + __rt.pyFormat(n.get(), "", true) + " n = " + __rt.pyFormat(n.get(), ">4", false))"#),
+        (r#"f"{said=!s}""#, r#"("said=" + __rt.str(said.get()))"#),
+        (r#"f"{said=:}""#, r#"("said=" + __rt.str(said.get()))"#),
+        (r#"f"{said=!r:>9}""#, r#"("said=" + __rt.pyFormat(said.get(), ">9", true))"#),
+        // The code as it is written: its spaces, brackets, quotes and escapes.
+        (r#"f"{ (n) = }""#, r#"(" (n) = " + __rt.pyFormat(n.get(), "", true))"#),
+        (r#"f"{'#1\n'=}""#, r##"("'#1\\n'=" + __rt.pyFormat("#1\n", "", true))"##),
+        // CPython leaves out a comment, and only that: not a `#` in a string.
+        ("f\"\"\"{'#1' # it's one\n=}\"\"\"", r##"("'#1' \n=" + __rt.pyFormat("#1", "", true))"##),
+        // Neither of these is one.
+        (r#"f"{{n=}} {n==1}""#, r#"("{n=} " + __rt.str((n.get() === 1)))"#),
+    ] {
+        let out = compiles(&format!(
+            "from spidder import component, p, state\n\n@component\ndef App():\n    n, set_n = state(1)\n    said, set_said = state(\"\")\n    return p({written})\n"
+        ));
+        assert!(out.contains(js), "{written}:\n{out}");
+    }
+    // In a helper, and of a float, whose `repr()` keeps its `.0`.
+    let out = compiles(&helper("def f(xs, ys):\n    return f\"{len(xs) / 2=}\""));
+    assert!(out.contains(r#"return ("len(xs) / 2=" + __rt.pyFormat(__rt.pyDiv(__rt.len(xs), 2), "", true, true))"#), "{out}");
+}
+
+#[test]
 fn children_joined_with_plus_are_children() {
     let joined = compiles(
         "from spidder import component, state, ul, li, h2\n\n@component\ndef App():\n    todos, set_todos = state([\"a\"])\n    return ul([h2(\"Todo\")] + [li(t, key=t) for t in todos] + [li(\"end\")])\n",
