@@ -59,14 +59,17 @@ versions (1.1, 1.2) add things; patch versions (1.0.1) fix bugs.
 
 ### What stays the same within 1.x
 
+[docs/PUBLIC.md](docs/PUBLIC.md) lists every name, command, setting and
+problem code.
+
 - **The Python you write.** Everything the compiler accepts in 1.0 keeps
   compiling, and keeps doing what it did, in every 1.x release. The subset
   only grows.
-- **The names you import:** everything `spidder`, `spidder.ui` and
-  `spidder.testing` export, with their arguments and props. New ones may be
-  added. A new optional argument may be added at the end.
-- **The commands:** `spidder new`, `dev`, `build`, `check`, `test`,
-  `explain` and `lsp`, with their options and exit codes, and the
+- **The names you import:** everything `spidder`, `spidder.ui`,
+  `spidder.testing` and `spidder.server` export, with their arguments and
+  props. New ones may be added. A new optional argument may be added at the
+  end.
+- **The commands,** with their options and exit codes, and the
   `[tool.spidder]` settings in `pyproject.toml`.
 - **Output that tools read:** `spidder check --json` and
   `spidder explain --json` give `"version": 1`. Within it, fields may be
@@ -127,8 +130,6 @@ existing class names mean waits for a spidder major version.
 
 - A deprecation warning in the compiler. It does not exist yet, and the
   promise above needs it.
-- One reference that lists every public name, command, setting and problem
-  code covered above.
 - Tests in the previous major version of each browser named above, so that
   part of the browser promise is checked rather than aimed at.
 - No breaking change planned: the known gaps in the README's

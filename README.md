@@ -3248,6 +3248,7 @@ cargo run --bin spidder -- dev examples/gallery.py    # the component library
 cargo run --bin spidder -- preview                # serve a built dist/ compressed, at localhost:8080
 tools/sync-components.sh                          # a new copy of spidder.ui from spidder-dev/components
 python3 tools/sync-doc-snippets.py docs/CONCEPTS.md --check  # docs quote the real output
+python3 tools/public-names.py                     # list what people can depend on again: docs/PUBLIC.md
 npm ci --prefix bench && node bench/build.mjs && node bench/run.mjs   # benchmarks: bench/README.md
 ```
 
@@ -3263,8 +3264,8 @@ webkit` once. WebKit on Linux is Safari's engine, not Safari on a Mac.
 1. If the components changed, release spidder-ui first (see its
    repository), then refresh the built-in copy with
    `tools/sync-components.sh` (or `tools/sync-components.sh <ref>` for a
-   chosen commit), run the tests, and commit
-   `crates/spidder-compiler/library/spidder_ui.py`. If the release needs a
+   chosen commit), list the names again with `python3 tools/public-names.py`,
+   run the tests, and commit both. If the release needs a
    newer spidder-ui, raise `spidder-ui>=` in `pyproject.toml`.
 2. Set the new version in `pyproject.toml`, `Cargo.toml` (and so
    `Cargo.lock`) and `python/spidder/__init__.py`.
