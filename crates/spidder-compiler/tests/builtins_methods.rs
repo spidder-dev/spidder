@@ -324,3 +324,100 @@ def App():
         compiles(&source("set_index(1)", fix));
     }
 }
+
+/// A page with a list, a dict and a set in each place a value can be: state,
+/// a constant and a function's parameter. `handler`, `body` and `helper` are
+/// a line each.
+fn kinds(handler: &str, body: &str, helper: &str) -> String {
+    format!(
+        r#"from spidder import component, state, button
+
+LIST = [1, 2, 3]
+DICT = {{"a": 1}}
+SET = {{"x", "y"}}
+
+def change_it(rows: list, prices: dict[str, int], tags: set, untyped, key):
+    {helper}
+    return 1
+
+@component
+def App():
+    items, set_items = state([1, 2, 3])
+    totals, set_totals = state({{"a": 1}})
+    marks, set_marks = state({{"x", "y"}})
+    index, set_index = state(1)
+
+    def change():
+        {handler}
+        set_index(0)
+
+    {body}
+    return button("Go", on_click=change)
+"#
+    )
+}
+
+/// What the error says to write leaves what Python's own change leaves: a
+/// dict stays a dict, a set stays a set, and a place counted from the end
+/// is one `enumerate` gives. Each compiles, its blanks filled in.
+#[test]
+fn the_new_value_an_error_suggests_is_of_the_same_kind() {
+    let filled = |fix: &str| fix.replace("item}", "\"x\"}").replace("more", "{\"z\"}").replace("value", "2").replace("!= key", "!= \"a\"");
+    // The change, and the value to write, with `_` for the name.
+    for (change, new) in [
+        ("list.pop(-1)", "_[:-1]"),
+        ("list.pop(-2)", "[x for i, x in enumerate(_) if i != len(_) - 2]"),
+        ("list.clear()", "[]"),
+        ("dict.pop(\"a\")", "{k: v for k, v in _.items() if k != key}"),
+        ("dict.update(b=2)", "{**_, \"key\": value}"),
+        ("dict.setdefault(\"b\", 2)", "{\"key\": value, **_}"),
+        ("dict.clear()", "{}"),
+        ("set.pop()", "_ - {item}"),
+        ("set.remove(\"x\")", "_ - {item}"),
+        ("set.discard(\"x\")", "_ - {item}"),
+        ("set.update({\"z\"})", "_ | more"),
+        ("set.clear()", "set()"),
+    ] {
+        let (kind, method) = change.split_once('.').expect("a kind and a method");
+        let (state, constant, mine) = match kind {
+            "list" => ("items", "LIST", "list"),
+            "dict" => ("totals", "DICT", "dict"),
+            _ => ("marks", "SET", "set"),
+        };
+        let fix = format!("set_{state}({})", new.replace('_', state));
+        let report = error(&kinds(&format!("{state}.{method}"), "", "pass"));
+        assert!(report.contains(&format!("`{fix}`")), "{state}.{method}: {report}");
+        compiles(&kinds(&filled(&fix), "", "pass"));
+
+        let fix = format!("{mine} = {}", new.replace('_', constant));
+        let report = error(&kinds("set_index(1)", &format!("{constant}.{method}"), "pass"));
+        assert!(report.contains(&format!("`{fix}`")), "{constant}.{method}: {report}");
+        compiles(&kinds("set_index(1)", &filled(&fix.replacen(mine, "mine", 1)), "pass"));
+    }
+}
+
+#[test]
+fn the_copy_an_error_suggests_is_of_the_same_kind() {
+    for (line, copy) in [
+        // The type a parameter is given, or a constant's value.
+        ("rows.pop()", "`mine = list(rows)`"),
+        ("prices.pop(\"a\")", "`mine = {**prices}`"),
+        ("prices.clear()", "`mine = {**prices}`"),
+        ("gone = prices.pop(\"a\")", "`mine = {**prices}`"),
+        ("prices[\"a\"] = 2", "`mine = {**prices}`"),
+        ("tags.remove(\"x\")", "`mine = set(tags)`"),
+        ("tags.update({\"z\"})", "`mine = set(tags)`"),
+        ("DICT.setdefault(\"b\", 2)", "`mine = {**DICT}`"),
+        ("SET.clear()", "`mine = set(SET)`"),
+        // A function inside has parameters of its own.
+        ("def inner(rows: dict):\n        rows.clear()\n    inner({})", "`mine = {**rows}`"),
+        // Without a type, what the call says.
+        ("untyped.pop()", "`mine = list(untyped)`"),
+        ("untyped.pop(\"a\")", "`mine = {**untyped}`"),
+        ("untyped.pop(key, None)", "`mine = {**untyped}`"),
+        ("untyped.pop(key)", "`mine = list(untyped)` or `mine = {**untyped}`"),
+    ] {
+        let report = error(&kinds("set_index(1)", "", line));
+        assert!(report.contains(copy), "{line}: {report}");
+    }
+}

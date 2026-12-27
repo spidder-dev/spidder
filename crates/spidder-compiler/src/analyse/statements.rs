@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::errors::copy_of;
 use super::expr::arith_op;
 use super::*;
 use crate::ir::{Assertion, Change, Except, Raised, Statement};
@@ -239,6 +240,10 @@ impl<'a> Analyser<'a> {
         let settable: Vec<String> = locals.iter().filter(|name| !rebound.contains(name)).cloned().collect();
         let scope: Vec<String> = locals.iter().chain(params).cloned().collect();
         self.floats_here = self.float_locals(&func.body, &settable, &scope);
+        self.hinted.extend(func.parameters.iter_non_variadic_params().map(|param| {
+            let hint = param.parameter.annotation.as_deref();
+            (param.parameter.name.to_string(), hint.map_or(Kind::Unknown, signature::annotation_kind))
+        }));
         self.in_helper = true;
         let mut body = Body { locals, made, deep, loops: Vec::new(), labels: 0, excepts: 0, test: self.in_test };
         let mut flow = Flow { reachable: true, assigned: BTreeSet::new() };
@@ -803,6 +808,11 @@ impl<'a> Analyser<'a> {
         {
             return Err(err);
         }
+        if let PyExpr::Name(name) = attribute.value.as_ref()
+            && !body.made.contains_key(name.id.as_str())
+        {
+            return Err(self.changed_outside(name.id.as_str(), call));
+        }
         let what = format!("{}.{method}()", name_of(&attribute.value));
         let hint = match method {
             "add" | "discard" => Made::Set,
@@ -1041,13 +1051,7 @@ impl<'a> Analyser<'a> {
                 Err(CompileError::new(self.state_changed_in_place(id, what), target.range().start()))
             }
             None => {
-                let copy = match hint {
-                    Some(Made::List) => format!("mine = list({id})"),
-                    Some(Made::Dict) => format!("mine = {{**{id}}}"),
-                    Some(Made::Set) => format!("mine = set({id})"),
-                    Some(Made::Deque) => format!("mine = deque({id})"),
-                    Some(Made::Object) | None => format!("mine = list({id})` or `mine = {{**{id}}}"),
-                };
+                let copy = copy_of(id, self.made_like(id).or(hint));
                 Err(CompileError::new(ErrorKind::ChangeOutside { what, target: id.to_string(), copy }, target.range().start()))
             }
         }
