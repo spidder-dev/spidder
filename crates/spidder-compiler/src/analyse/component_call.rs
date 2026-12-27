@@ -303,18 +303,22 @@ impl<'a> Analyser<'a> {
                     ));
                 }
                 // `label: str` given `5` or `date(2027, 1, 5)`: Python's own
-                // checkers refuse it, and the page would show it wrongly or fail.
-                if param.hint.as_deref().is_some_and(only_text)
+                // checkers refuse it. A warning, not an error: a component
+                // that only shows the value shows it right, and only one that
+                // uses it as text (`value[:4]`) fails in the page.
+                if let Some(hint) = param.hint.as_deref().filter(|hint| only_text(hint))
                     && let Some((found, fix)) = self.not_text(&expr, value)
+                    && let Some(warnings) = self.warnings
                 {
-                    return Err(CompileError::new(
-                        ErrorKind::PropNotText {
-                            component: component.to_string(),
-                            expected: format!("`{}: {}`", param.name, param.hint.as_deref().unwrap_or("str")),
-                            found: format!("{found}: give it as text, {fix}"),
-                        },
-                        offset,
-                    ));
+                    warnings.borrow_mut().push(Warning {
+                        at: offset.to_u32(),
+                        code: "prop-not-text",
+                        message: format!(
+                            "`{component}()` expects `{}: {hint}`, found {found}: give it as text, {fix}",
+                            param.name
+                        ),
+                        suggestion: None,
+                    });
                 }
                 Ok(Arg::Value(expr))
             }

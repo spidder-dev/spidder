@@ -835,11 +835,6 @@ pub enum ErrorKind {
     #[error("`{component}()` expects {expected}, found {found}")]
     PropKind { component: String, expected: String, found: &'static str },
 
-    /// A value the compiler knows is not text, given where a `str` goes.
-    /// `found` says what it is, then how to give it as text.
-    #[error("`{component}()` expects {expected}, found {found}")]
-    PropNotText { component: String, expected: String, found: String },
-
     #[error(
         "`{name}` holds elements, so it can only be placed in the view, \
          e.g. `div({name})`"

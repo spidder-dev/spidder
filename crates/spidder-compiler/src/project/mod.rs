@@ -134,7 +134,9 @@ pub fn warnings(modules: &[Module]) -> Vec<(&Module, crate::lint::Warning)> {
     let mut found = Vec::new();
     for (module, fields) in modules.iter().zip(crate::fields::warnings(&sources)).filter(|(module, _)| !module.library) {
         let mut all = crate::lint::warnings(&module.analysis.ir);
+        all.extend(module.analysis.warnings.iter().cloned());
         all.extend(fields);
+        all.sort_by_key(|warning| warning.at);
         found.extend(all.into_iter().map(|warning| (module, warning)));
     }
     found
