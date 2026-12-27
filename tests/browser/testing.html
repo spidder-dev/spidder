@@ -50,7 +50,7 @@
     // Every test in test_widgets.py passes, in a page of its own.
     const widgets = await import(dir + "test_widgets.js");
     const names = Object.keys(widgets).filter((name) => name.startsWith("test_"));
-    check(names.length === 45, `test_widgets.py has its 45 tests (${names.length})`);
+    check(names.length === 46, `test_widgets.py has its 46 tests (${names.length})`);
     for (const name of names) {
       const result = await runInFrame("test_widgets", name);
       check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
@@ -67,6 +67,16 @@
     ]) {
       const result = await runInFrame("../../tests/fixtures/testing/slow_reading", name);
       check(result.passed, `${name} passes when reading is slow${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
+    }
+
+    // On a machine so busy that a delay is over before the test has looked,
+    // the answer still comes only when the test waits for it.
+    for (const name of [
+      "test_shows_loading_then_the_answer",
+      "test_an_answer_takes_the_time_it_says",
+    ]) {
+      const result = await runInFrame("../../tests/fixtures/testing/slow_machine", name);
+      check(result.passed, `${name} passes on a slow machine${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
     }
 
     // And every test in test_files.py, which saves files.

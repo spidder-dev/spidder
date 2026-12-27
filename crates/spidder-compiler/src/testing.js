@@ -460,23 +460,28 @@ function shows(scope, options) {
 export async function find(target, options) {
   const scope = scopeOf(target, "find");
   await settle();
+  let found = matching(scope, options, "find");
+  if (found.length === 1) return foundOne(found[0]);
   const until = performance.now() + FIND_WAIT;
-  for (;;) {
-    const found = matching(scope, options, "find");
-    if (found.length === 1) return foundOne(found[0]);
-    if (performance.now() >= until) {
-      if (found.length === 0) {
-        throw failure("LookupError", `find(${described(options)}) found nothing. ${shows(scope, options)}`);
-      }
-      throw failure(
-        "LookupError",
-        `find(${described(options)}) found ${found.length} elements: ${found.slice(0, 5).map(foundOne).map(repr).join(", ")}${found.length > 5 ? ", ..." : ""}. Say which, or use find_all()`,
-      );
+  startFinding();
+  try {
+    while (found.length !== 1 && performance.now() < until) {
+      // The real clock: a find waits in real time, whatever `wait` does.
+      await new Promise((resolve) => REAL.setTimeout(resolve, 10));
+      await settle();
+      found = matching(scope, options, "find");
     }
-    // The real clock: a find waits in real time, whatever `wait` does.
-    await new Promise((resolve) => REAL.setTimeout(resolve, 10));
-    await settle();
+  } finally {
+    stopFinding();
   }
+  if (found.length === 1) return foundOne(found[0]);
+  if (found.length === 0) {
+    throw failure("LookupError", `find(${described(options)}) found nothing. ${shows(scope, options)}`);
+  }
+  throw failure(
+    "LookupError",
+    `find(${described(options)}) found ${found.length} elements: ${found.slice(0, 5).map(foundOne).map(repr).join(", ")}${found.length > 5 ? ", ..." : ""}. Say which, or use find_all()`,
+  );
 }
 
 const foundOne = (el) => found(el);
@@ -918,8 +923,7 @@ async function mockedFetch(input, init = {}) {
     ACTIVITY++;
     ANSWERING++;
   }
-  // The page's clock, so `wait(delay)` brings the answer.
-  if (delay > 0) await new Promise((resolve) => window.setTimeout(resolve, delay * 1000));
+  if (delay > 0) await new Promise((resolve) => schedule(resolve, delay * 1000, [], false, true));
   if (waited) ANSWERING--;
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const json = "json" in options;
@@ -1039,22 +1043,52 @@ let NEXT_TIMER = 1;
 /** How far `wait()` has moved the clock past the real one, in ms. */
 let SKIPPED = 0;
 const now = () => performance.now() + SKIPPED;
+
+/** How long the test has waited in all, in ms: in `wait`, and in a `find`
+ * that didn't have its element at once. An answer with `delay=` comes when
+ * the test has waited for it, and never while it works: on a busy machine
+ * the delay may be over before the test has looked at the page once. */
+let WAITED = 0;
+/** When the `find` that is waiting began to, by the real clock. */
+let FINDING = null;
+const waited = () => WAITED + (FINDING === null ? 0 : performance.now() - FINDING);
+
+/** In a `find` the answers come in real time, each when its delay is over. */
+function startFinding() {
+  FINDING = performance.now();
+  armAnswers();
+}
+
+function stopFinding() {
+  WAITED = waited();
+  FINDING = null;
+  armAnswers();
+}
+
+function armAnswers() {
+  for (const [id, timer] of TIMERS) if (timer.after !== null) arm(id, timer);
+}
+
 /** Most timers one `wait()` runs: an `every(0, ...)` would never end. */
 const MOST_FIRED = 10_000;
 
-function schedule(fn, ms, args, repeats) {
+function schedule(fn, ms, args, repeats, answer = false) {
   const id = NEXT_TIMER++;
   const delay = Math.max(0, Number(ms) || 0);
   // Browsers run an interval at most every 4 ms, so a wait ends.
-  const timer = { fn, args, every: repeats ? Math.max(delay, 4) : null, due: now() + delay, real: 0 };
+  // An answer's `after` is how long the test must have waited by then.
+  const after = answer ? waited() + delay : null;
+  const timer = { fn, args, every: repeats ? Math.max(delay, 4) : null, due: now() + delay, after, real: 0 };
   TIMERS.set(id, timer);
   arm(id, timer);
   return id;
 }
 
-/** The real timer that runs it when its time comes, if no `wait` does. */
+/** The real timer that runs it when its time comes, if no `wait` does. An
+ * answer has one only during a `find`. */
 function arm(id, timer) {
   REAL.clearTimeout(timer.real);
+  if (timer.after !== null && FINDING === null) return;
   timer.real = REAL.setTimeout(() => fireTimer(id), Math.max(0, timer.due - now()));
 }
 
@@ -1082,27 +1116,35 @@ function clear(id) {
  * due by then runs in turn, and the page settles after each, so a toast
  * that goes after 3 seconds has gone, and `every(1, ...)` has run three
  * times. A `mock_fetch(delay=)` answer is one of those timers, so
- * `wait(2)` brings a two-second answer. */
+ * `wait(2)` brings a two-second answer, and `wait(1)` never does. */
 export async function wait(seconds) {
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
     throw failure("ValueError", `wait() takes a number of seconds, 0 or more, not ${rt.pyFormat(seconds, "", true)}`);
   }
   await settle();
-  const until = now() + seconds * 1000;
+  const from = now();
+  const until = from + seconds * 1000;
+  const before = WAITED;
+  const enough = before + seconds * 1000;
+  // Seconds added up, 0.2 + 0.08, are a hair off 0.28 at times.
+  const comes = (timer) => (timer.after === null ? timer.due <= until : timer.after <= enough + 0.001);
   for (let fired = 0; ; fired++) {
     let next = null;
     for (const [id, timer] of TIMERS) {
-      if (timer.due <= until && (next === null || timer.due < TIMERS.get(next).due)) next = id;
+      if (comes(timer) && (next === null || timer.due < TIMERS.get(next).due)) next = id;
     }
     if (next === null) break;
     if (fired === MOST_FIRED) {
       throw failure("RuntimeError", `wait(${rt.pyFormat(seconds, "", true)}) ran ${MOST_FIRED.toLocaleString("en")} timers and more were due: wait less, or run the every() less often`);
     }
-    SKIPPED += Math.max(0, TIMERS.get(next).due - now());
+    const { due, after } = TIMERS.get(next);
+    SKIPPED += Math.max(0, due - now());
+    WAITED = Math.max(WAITED, after ?? before + due - from);
     fireTimer(next);
     await settle();
   }
   SKIPPED += Math.max(0, until - now());
+  WAITED = enough;
   // What is still to come, from the clock's new time.
   for (const [id, timer] of TIMERS) arm(id, timer);
 }

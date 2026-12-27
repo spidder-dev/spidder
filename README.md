@@ -2727,7 +2727,8 @@ def test_adds_a_todo():
   files) and `headers`.
 - **Loading states:** `delay=0.2` answers after 0.2 seconds, so a test can
   see the page while it waits, then `find` what the answer brings, or
-  `wait(0.2)` for it.
+  `wait(0.2)` for it. The answer comes only in one of these two, so a slow
+  machine doesn't change what the test sees.
 - **Files:** `download` is answered too, and a test saves nothing to the
   disk; `requests` shows that the app asked.
 - **Nothing goes out:** a fetch that no mock answers fails the test, with the

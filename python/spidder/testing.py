@@ -180,7 +180,8 @@ def render(view: Any, *, url: str = "/", theme: str = "light") -> Screen:
 def mock_fetch(url: str, *, json: Any = None, text: str = None, status: int = 200,
                method: str = "GET", delay: float = 0) -> FetchMock:
     """How the server answers ``method`` to ``url``: with ``json=``, ``text=``,
-    or nothing, and ``status=``. ``delay=`` seconds keeps the app loading.
+    or nothing, and ``status=``. ``delay=`` seconds keeps the app loading,
+    until a ``find`` or a ``wait`` has waited that long.
 
     A URL without a query string answers any query. The newest mock that
     matches answers, so mocking again changes the answer. Set it before the
