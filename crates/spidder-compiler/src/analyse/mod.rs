@@ -299,6 +299,11 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
     let packages = package_imports(source)?;
 
     let later: Vec<String> = tops.iter().flat_map(|top| top.names()).map(str::to_string).collect();
+    // Helpers that read `theme()`, here or through an imported one: a view
+    // that shows what one returns follows the theme.
+    let imported_theme: Vec<String> =
+        signatures.iter().filter(|signature| reads_theme(signature)).map(|signature| signature.name.clone()).collect();
+    let themed = theme_helpers(&tops, &imported_theme);
     let waiting = if tests { testing::waiting_helpers(&tops, &testing) } else { Vec::new() };
     // `global COUNT` in a helper: a constant of this file, which it sets.
     let mut globals = Vec::new();
@@ -367,7 +372,8 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 let params = helper_params(func, &analyser).map_err(above)?;
                 let name = func.name.to_string();
                 let float = analyser.float_returns(func);
-                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Function(float), class: None }])
+                let theme = themed.contains(&name);
+                (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Function(float, theme), class: None }])
             }
             // Run by `spidder test`, not called.
             Top::Test(func) => (None, vec![signature(func.name.as_str(), Defines::Test)]),

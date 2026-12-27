@@ -1692,7 +1692,7 @@ impl Analyser<'_> {
                     }
                     // A helper of the file whose every `return` is a float.
                     PyExpr::Name(name) if !locals.iter().any(|local| local == name.id.as_str()) => {
-                        matches!(self.definition(name.id.as_str()), Some(Signature { defines: Defines::Function(true), .. }))
+                        matches!(self.definition(name.id.as_str()), Some(Signature { defines: Defines::Function(true, _), .. }))
                     }
                     _ => self.library_function(call).is_some_and(|function| kinds::FLOAT_FUNCTIONS.contains(&function.runtime)),
                 }

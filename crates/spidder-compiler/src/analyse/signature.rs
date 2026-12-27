@@ -24,9 +24,11 @@ pub struct Signature {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Defines {
     Component,
-    /// A plain `def`: its parameters are the signature's params. `true`
-    /// when every value it returns is surely a float.
-    Function(bool),
+    /// A plain `def`: its parameters are the signature's params. The first
+    /// `true` when every value it returns is surely a float; the second when
+    /// it reads `theme()`, itself or through another such function, so a
+    /// view that shows what it returns follows the theme.
+    Function(bool, bool),
     /// `NAME = value`, of this kind; `true` when the value is surely a float.
     Constant(Kind, bool),
     /// `cart` of `cart, set_cart = state([])` at the top of a file: a live
@@ -789,4 +791,70 @@ pub(super) fn has_component_decorator(decorators: &[ast::Decorator]) -> bool {
             PyExpr::Name(name) if name.id.as_str() == "component"
         )
     })
+}
+
+/// Whether a call to `function` reads `theme()`: it is a helper that does.
+pub(super) fn reads_theme(function: &Signature) -> bool {
+    matches!(function.defines, Defines::Function(_, true))
+}
+
+/// The helpers of a file that read `theme()`, outside a lambda, which runs
+/// later: themselves, or by calling a helper that does, of this file or
+/// imported (`themed`).
+pub(super) fn theme_helpers(tops: &[Top], themed: &[String]) -> Vec<String> {
+    use ruff_python_ast::visitor::{self, Visitor};
+    #[derive(Default)]
+    struct Reads {
+        theme: bool,
+        calls: Vec<String>,
+    }
+    impl<'a> Visitor<'a> for Reads {
+        fn visit_expr(&mut self, expr: &'a PyExpr) {
+            match expr {
+                PyExpr::Lambda(_) => {}
+                PyExpr::Call(call) => {
+                    if let PyExpr::Name(name) = call.func.as_ref() {
+                        if name.id.as_str() == "theme" {
+                            self.theme = true;
+                        } else {
+                            self.calls.push(name.id.to_string());
+                        }
+                    }
+                    visitor::walk_expr(self, expr);
+                }
+                _ => visitor::walk_expr(self, expr),
+            }
+        }
+    }
+    // A file that defines its own `theme` does not call spidder's.
+    let own_theme = tops.iter().any(|top| top.names().contains(&"theme"));
+    let helpers: Vec<(&str, Reads)> = tops
+        .iter()
+        .filter_map(|top| match top {
+            Top::Function(func) => {
+                let mut reads = Reads::default();
+                reads.visit_body(&func.body);
+                reads.theme &= !own_theme;
+                Some((func.name.as_str(), reads))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut found: Vec<String> = themed.to_vec();
+    loop {
+        let more: Vec<String> = helpers
+            .iter()
+            .filter(|(name, reads)| {
+                !found.iter().any(|known| known == name)
+                    && (reads.theme || reads.calls.iter().any(|call| found.contains(call)))
+            })
+            .map(|(name, _)| name.to_string())
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        found.extend(more);
+    }
+    found.retain(|name| helpers.iter().any(|(helper, _)| helper == name));
+    found
 }

@@ -2797,6 +2797,46 @@ def App():
 }
 
 #[test]
+fn a_helper_that_reads_theme_follows_it() {
+    // #297: a helper at the top of the file that reads theme(), itself or
+    // through another, is shown in an effect, as theme() itself is.
+    let js = compile(
+        r#"
+from spidder import component, div, p, button, theme, set_theme
+
+NAMES = {"light": "Day", "dark": "Night"}
+
+def caption() -> str:
+    return "mode " + shown()
+
+def shown() -> str:
+    return NAMES[theme()]
+
+def other() -> str:
+    return "light" if theme() == "dark" else "dark"
+
+def plain(word: str) -> str:
+    return word.upper()
+
+@component
+def App():
+    return div(
+        button("Flip", on_click=lambda: set_theme(other())),
+        p(f"a={shown()}"),
+        p(caption()),
+        p(plain("still")),
+    )
+"#,
+    )
+    .expect("should compile");
+    assert!(js.contains(r#"effect(() => { __txt"#) && js.contains(r#"("a=" + __rt.str(shown()))"#), "{js}");
+    assert!(js.contains("__rt.effect(() => { __txt") && js.contains("__rt.str(caption())"), "{js}");
+    // Two effects: a helper that does not read theme() is shown once.
+    assert_eq!(js.matches("effect(() =>").count(), 2, "{js}");
+    assert!(js.contains("__rt.setTheme(other())"), "{js}");
+}
+
+#[test]
 fn an_apps_own_theme_comes_before_spidders() {
     // As examples/gallery.py has had since before spidder had theme().
     let js = compile(

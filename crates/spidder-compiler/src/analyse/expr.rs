@@ -827,13 +827,13 @@ impl<'a> Analyser<'a> {
             {
                 let PyExpr::Name(name) = call.func.as_ref() else { unreachable!("checked") };
                 let params = self.nested_function(name.id.as_str()).expect("checked");
-                Ok(Expr::Helper { name: name.id.to_string(), args: self.bind_args(call, name.id.as_str(), &params)? })
+                Ok(Expr::Helper { name: name.id.to_string(), args: self.bind_args(call, name.id.as_str(), &params)?, theme: false })
             }
 
             // `money(total)`: a helper defined at the top of a file.
             PyExpr::Call(call) if self.helper_of(call).is_some() => {
                 let helper = self.helper_of(call).expect("checked");
-                let called = Expr::Helper { name: helper.name.clone(), args: self.helper_args(call, helper)? };
+                let called = Expr::Helper { name: helper.name.clone(), args: self.helper_args(call, helper)?, theme: reads_theme(helper) };
                 // In a test file, a helper that waits for the page: awaited.
                 if self.waiting.contains(&helper.name) {
                     let name = format!("{}()", helper.name);
@@ -1037,7 +1037,7 @@ impl<'a> Analyser<'a> {
             // A helper of this app, or a `@js` function.
             PyExpr::Name(name) => {
                 self.local(name.id.as_str()).is_none()
-                    && self.definition(name.id.as_str()).is_some_and(|found| matches!(found.defines, Defines::Function(_) | Defines::Js(..)))
+                    && self.definition(name.id.as_str()).is_some_and(|found| matches!(found.defines, Defines::Function(..) | Defines::Js(..)))
             }
             _ => false,
         };
@@ -1458,7 +1458,7 @@ impl<'a> Analyser<'a> {
                 || self.is_function(id)
                 || self.current.is_some_and(|current| current.param(id).is_some())
                 || self.waiting.iter().any(|waits| waits == id);
-            if !hidden && self.definition(id).is_some_and(|signature| matches!(signature.defines, Defines::Function(_))) {
+            if !hidden && self.definition(id).is_some_and(|signature| matches!(signature.defines, Defines::Function(..))) {
                 return Ok(Expr::VarRead(id.to_string()));
             }
         }

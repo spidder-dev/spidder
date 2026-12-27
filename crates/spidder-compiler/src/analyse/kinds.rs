@@ -219,7 +219,7 @@ impl<'a> Analyser<'a> {
             },
             // A helper of the file whose every `return` is a float.
             Expr::Helper { name, .. } if self.local(name).is_none() => {
-                matches!(self.definition(name), Some(Signature { defines: Defines::Function(true), .. }))
+                matches!(self.definition(name), Some(Signature { defines: Defines::Function(true, _), .. }))
             }
             // A constant set once, to a float.
             Expr::VarRead(name) if self.local(name).is_none() => {
