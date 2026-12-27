@@ -793,14 +793,15 @@ pub(super) fn has_component_decorator(decorators: &[ast::Decorator]) -> bool {
     })
 }
 
-/// Whether a call to `function` reads `theme()`: it is a helper that does.
+/// Whether a call to `function` reads `theme()` or `theme_choice()`: it
+/// is a helper that does.
 pub(super) fn reads_theme(function: &Signature) -> bool {
     matches!(function.defines, Defines::Function(_, true))
 }
 
-/// The helpers of a file that read `theme()`, outside a lambda, which runs
-/// later: themselves, or by calling a helper that does, of this file or
-/// imported (`themed`).
+/// The helpers of a file that read `theme()` or `theme_choice()`, outside a
+/// lambda, which runs later: themselves, or by calling a helper that does,
+/// of this file or imported (`themed`).
 pub(super) fn theme_helpers(tops: &[Top], themed: &[String]) -> Vec<String> {
     use ruff_python_ast::visitor::{self, Visitor};
     #[derive(Default)]
@@ -814,11 +815,7 @@ pub(super) fn theme_helpers(tops: &[Top], themed: &[String]) -> Vec<String> {
                 PyExpr::Lambda(_) => {}
                 PyExpr::Call(call) => {
                     if let PyExpr::Name(name) = call.func.as_ref() {
-                        if name.id.as_str() == "theme" {
-                            self.theme = true;
-                        } else {
-                            self.calls.push(name.id.to_string());
-                        }
+                        self.calls.push(name.id.to_string());
                     }
                     visitor::walk_expr(self, expr);
                 }
@@ -827,14 +824,17 @@ pub(super) fn theme_helpers(tops: &[Top], themed: &[String]) -> Vec<String> {
         }
     }
     // A file that defines its own `theme` does not call spidder's.
-    let own_theme = tops.iter().any(|top| top.names().contains(&"theme"));
+    let spidders = |function: &str| !tops.iter().any(|top| top.names().contains(&function));
+    let reads_one = |calls: &[String]| {
+        ["theme", "theme_choice"].iter().any(|function| calls.iter().any(|call| call == function) && spidders(function))
+    };
     let helpers: Vec<(&str, Reads)> = tops
         .iter()
         .filter_map(|top| match top {
             Top::Function(func) => {
                 let mut reads = Reads::default();
                 reads.visit_body(&func.body);
-                reads.theme &= !own_theme;
+                reads.theme = reads_one(&reads.calls);
                 Some((func.name.as_str(), reads))
             }
             _ => None,
