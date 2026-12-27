@@ -5,9 +5,11 @@
 #   ./tests/run-browser.sh           Chrome, then the Node tests
 #   ./tests/run-browser.sh firefox   the pages in Firefox, through Playwright
 #   ./tests/run-browser.sh webkit    the pages in WebKit, Safari's engine
+#   OLDER=1 ./tests/run-browser.sh webkit    the pages in an older one
 #
 # Firefox and WebKit need `npm ci --prefix tests` and
-# `npx --prefix tests playwright install firefox webkit` once.
+# `npx --prefix tests playwright install firefox webkit` once. The older
+# browsers need the same with tests/older-browsers: see tests/browsers.mjs.
 set -euo pipefail
 
 browser="${1:-chrome}"
@@ -47,9 +49,9 @@ for _ in $(seq 100); do
 done
 base="http://127.0.0.1:$(head -1 "$port_file")"
 
-# Firefox and WebKit: the same pages, through Playwright. The Node tests
-# below don't use a browser, so they run once, in the Chrome run.
-if [ "$browser" != chrome ]; then
+# Firefox, WebKit and older browsers: the same pages, through Playwright. The
+# Node tests below don't use a browser, so they run once, in the Chrome run.
+if [ "$browser" != chrome ] || [ -n "${OLDER:-}" ]; then
   node tests/run-pages.mjs "$base" "$browser"
   exit
 fi

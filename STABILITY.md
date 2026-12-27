@@ -114,10 +114,11 @@ least two minor releases and three months after that warning ships.
   so.
 - **Systems:** wheels for Linux (x86-64, ARM64), macOS (Intel, Apple
   silicon) and Windows (x64).
-- **Browsers:** the tests run in current Chrome, Firefox and WebKit
-  (Safari's engine) on every change. The aim is the current and previous
-  major version of Chrome, Edge, Firefox and Safari; older versions are not
-  tested. Edge is built on Chrome, and every browser on iPhone and iPad
+- **Browsers:** the current and previous major version of Chrome, Edge,
+  Firefox and Safari. On every change the tests run in current Chrome,
+  Firefox and WebKit (Safari's engine), and in ones from a few months
+  before: today Chrome 153, Firefox 155 and WebKit 26.6. Versions older than
+  those are not tested. Edge is built on Chrome, and every browser on iPhone and iPad
   runs on WebKit, so these four engines cover most visitors. Other
   browsers built on Chrome usually work, but are not promised.
 
@@ -130,7 +131,5 @@ existing class names mean waits for a spidder major version.
 
 - A deprecation warning in the compiler. It does not exist yet, and the
   promise above needs it.
-- Tests in the previous major version of each browser named above, so that
-  part of the browser promise is checked rather than aimed at.
 - No breaking change planned: the known gaps in the README's
   [Status](README.md#status) are all additions, not changes to what exists.

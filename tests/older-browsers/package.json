@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "The browsers of September 2026: Chrome 153, Firefox 155 and WebKit 26.6, the engine of the Safari before today's. `OLDER=1` makes the browser tests use them: see tests/browsers.mjs.",
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

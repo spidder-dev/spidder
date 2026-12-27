@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, firefox, webkit } from "playwright";
+import { open } from "./browsers.mjs";
 
 const which = process.argv[2] ?? "chrome";
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -39,15 +39,7 @@ const server = createServer((request, response) => {
 }).listen(0);
 const url = `http://127.0.0.1:${server.address().port}/`;
 
-const browser =
-  which === "firefox"
-    ? await firefox.launch()
-    : which === "webkit"
-      ? await webkit.launch()
-      : await chromium.launch({
-          channel: process.env.BREAKPOINTS_CHROME_PATH ? undefined : "chrome",
-          executablePath: process.env.BREAKPOINTS_CHROME_PATH,
-        });
+const browser = await open(which);
 
 // What <html> says once <body> exists: before the page is first drawn.
 const recordFirst = () => {

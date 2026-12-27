@@ -1,24 +1,23 @@
-// Run every tests/browser page in Firefox or WebKit (Safari's engine), through
-// Playwright. These are the same pages, read the same way, as Chrome runs in
+// Run every tests/browser page in Firefox or WebKit (Safari's engine), or in
+// an older browser, through Playwright. These are the same pages, read the same way, as Chrome runs in
 // tests/run-browser.sh: each page writes its checks into <pre id="results">
 // and ends with "RESULT: ALL PASSED" or "RESULT: N FAILED".
 //
 // Called by tests/run-browser.sh, which compiles the pages' apps and starts
 // the server first:
-//   node tests/run-pages.mjs <server-url> firefox|webkit
+//   node tests/run-pages.mjs <server-url> chrome|firefox|webkit
 //
-// Chrome fast-forwards timers (--virtual-time-budget); these browsers can't,
-// so a page here takes as long as its timers and slow responses really do.
+// run-browser.sh fast-forwards Chrome's timers (--virtual-time-budget); here
+// they can't be, so a page here takes as long as its timers and slow responses really do.
 
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { firefox, webkit } from "playwright";
+import { names, open } from "./browsers.mjs";
 
 const [base, name] = process.argv.slice(2);
-const engines = { firefox, webkit };
-if (!base || !engines[name]) {
-  console.error("usage: node tests/run-pages.mjs <server-url> firefox|webkit");
+if (!base || !names.includes(name)) {
+  console.error(`usage: node tests/run-pages.mjs <server-url> ${names.join("|")}`);
   process.exit(2);
 }
 
@@ -27,7 +26,7 @@ const pages = readdirSync(join(here, "browser"))
   .filter((file) => file.endsWith(".html"))
   .sort();
 
-const browser = await engines[name].launch();
+const browser = await open(name);
 let failed = false;
 
 // Every page runs twice: against the development build, then against the
