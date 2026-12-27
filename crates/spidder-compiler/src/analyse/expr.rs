@@ -112,6 +112,26 @@ fn push_text(parts: &mut Vec<Expr>, text: &str) {
     }
 }
 
+/// What `{n = }` in an f-string shows before the value: the code as it is
+/// written, `n = `, without its comments.
+fn self_documenting(debug: &ast::DebugText) -> String {
+    let code = debug.as_str();
+    let mut text = String::new();
+    let mut from = 0;
+    // A `#` is most likely in a string, `{tags["#1"]=}`: only the lexer tells.
+    if code.contains('#') {
+        let mode = ruff_python_parser::Mode::ParenthesizedExpression;
+        for token in ruff_python_parser::parse_unchecked(code, mode.into()).tokens() {
+            if token.kind() == ast::token::TokenKind::Comment {
+                text.push_str(&code[from..token.range().start().to_usize()]);
+                from = token.range().end().to_usize();
+            }
+        }
+    }
+    text.push_str(&code[from..]);
+    text
+}
+
 /// Whether an f-string format spec is one the runtime understands:
 /// `[[fill]align][sign][0][width][,][.precision][type]`, with type one of
 /// `d f e % s` or none.
@@ -301,6 +321,10 @@ impl<'a> Analyser<'a> {
                                         push_text(&mut parts, &literal.value);
                                     }
                                     ast::InterpolatedStringElement::Interpolation(interpolation) => {
+                                        // `{n=}` shows its own code too: `n=2`.
+                                        if let Some(debug) = &interpolation.debug_text {
+                                            push_text(&mut parts, &self_documenting(debug));
+                                        }
                                         parts.push(self.interpolation(interpolation)?);
                                     }
                                 }
@@ -1503,7 +1527,9 @@ impl<'a> Analyser<'a> {
     fn interpolation(&self, interpolation: &ast::InterpolatedElement) -> Result<Expr, CompileError> {
         let value = self.expr(&interpolation.expression)?;
         let repr = match interpolation.conversion {
-            ast::ConversionFlag::None | ast::ConversionFlag::Str => false,
+            // With neither a conversion nor a format spec, `{n=}` is `{n=!r}`.
+            ast::ConversionFlag::None => interpolation.debug_text.is_some() && interpolation.format_spec.is_none(),
+            ast::ConversionFlag::Str => false,
             ast::ConversionFlag::Repr => true,
             ast::ConversionFlag::Ascii => {
                 return Err(CompileError::new(

@@ -71,6 +71,8 @@ def Python():
         p(f"{n - 2} {n * 3} {n / 2} {n // 2} {-n // 2} {n % 3} {-n % 3} {n ** 2} {-n}", className="arith"),
         p(f"{'ab' * n} {[0] * 2}", className="repeat"),
         p(f"{price:,.2f}|{n:05d}|{n:>4}|{'x':*^5}|{price:.1e}|{0.125:.2f}|{n / 8:.1%}|{name!r}", className="format"),
+        p(f"{n=} {n = :>4} {n - 2=:03d} {(at)=} { tags[at] = }", className="documented"),
+        p(f"{name=} {name=!s} {name=:} {name=!r:>20} {len('ab') = } {n / 2=} {{n=}} {n==7}", className="documented-as"),
         p(str(round(2.5)) + " " + str(round(3.5)) + " " + str(round(price / 7, 1)) + " " + str(abs(-n)), className="round"),
         p(f"{min(tags)} {max(n, 10)} {sum([n, 3])} {len(range(n))} {any([0, n])} {all([n, ''])}", className="builtins"),
         p(f"{int('42') + n} {float('2.5') * 3} {str(n) + '!'} {bool(n)} {int(-3.9)}", className="convert"),
