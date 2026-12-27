@@ -13,6 +13,7 @@ from spidder import button, component, div, li, p, state, ul
 
 UNITS = ["kg", "g"]
 LIMIT: int = 3
+MOST = "at most " f"{LIMIT}" " kg"
 
 
 def initials(name):
@@ -45,6 +46,11 @@ def pairs_total(pairs):
 def split_first(words):
     first, *rest = words
     return f"{first}|{rest}"
+
+
+def bracketed(count):
+    """Strings beside each other are one, with an f-string among them or not."""
+    return "<" f"{count}" "|" "|" f"{count + 1}" ">"
 
 
 def longest(words):
@@ -87,7 +93,17 @@ def Python():
         p(initials(name) + SEP + money(price) + SEP + money(n, 0) + SEP + UNITS[at % 2], className="helpers"),
         p(f"{clamp(n)} {clamp(-n, high=9)} {clamp(n, 5, high=6)} {LIMIT}", className="clamp"),
         p(shout(name) + " " + shout(tags[at], mark="?"), className="shout"),
+        # A plain string before, between and after f-strings, in text and in a class.
+        p("n is " f"{n}", className="plain-before"),
+        p(f"{n}" " and " f"{at}", className="plain-between"),
+        p(f"{n} " "in all", className="plain-after"),
+        p("[" f"{n:03d}" "] " "{n} " f"{name!r}" r" \d" "", className="plain-around"),
+        p(bracketed(n) + " " + MOST, className="plain-helper"),
+        p("classes", id="class-before", className="grid h-40 " f"{'glow' if n > 8 else 'dim'}"),
+        p("classes", id="class-between", className=f"{'glow' if n > 8 else 'dim'}" " grid " f"at-{at}"),
+        p("classes", id="class-after", className=f"{'glow' if n > 8 else 'dim'} " "h-40"),
         button("more", className="more-n", on_click=lambda: set_n(n + 2)),
         button("next", className="next", on_click=lambda: set_at((at + 1) % len(tags))),
         button("tag", className="add-tag", on_click=lambda: set_tags(tags + ["new"])),
+        button("rename", className="rename", on_click=lambda: set_name("grace " f"{n}" " b. " f"{at}" " hopper")),
     )

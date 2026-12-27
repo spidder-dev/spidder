@@ -441,6 +441,10 @@ mod tests {
         assert!(found[0].starts_with("warning: app.py:5: a class name in `App` is put together from pieces (`bg-`...)"), "{found:?}");
         assert_eq!(warn(r#""text-" + tone"#).len(), 1);
         assert_eq!(warn(r#"tone + "-500""#).len(), 1);
+        // Strings beside each other: the plain one is part of the name too.
+        assert_eq!(warn(r#""rounded bg-" f"{tone}""#).len(), 1);
+        assert_eq!(warn(r#"f"{tone}" "-500""#).len(), 1);
+        assert_eq!(warn(r#""rounded " f"{tone}" " p-2""#), Vec::<String>::new());
     }
 
     #[test]
