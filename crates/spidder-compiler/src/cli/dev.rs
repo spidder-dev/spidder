@@ -41,6 +41,8 @@ struct Compiled {
     /// Whether the app shows pages with a `Router`, so a path such as
     /// `/users/42` is one of its pages.
     router: bool,
+    /// What each element on the page is: see `crate::inspect`.
+    places: String,
 }
 
 /// The latest build, and a signal for waiting until it changes.
@@ -192,8 +194,9 @@ fn build(
 ) -> Result<Compiled, String> {
     let component = super::mounted_component(&project.entry().analysis.ir, component, input)?;
     let url = |path: &Path| path.to_string_lossy().replace('\\', "/");
-    let modules = project.emit().into_iter().map(|(path, js)| (url(&path), js)).collect();
-    Ok(Compiled { modules, entry: url(&project.entry().out), component, router: project.has_router() })
+    let modules = project.emit_inspected().into_iter().map(|(path, js)| (url(&path), js)).collect();
+    let places = crate::inspect::inspect(project);
+    Ok(Compiled { modules, entry: url(&project.entry().out), component, router: project.has_router(), places })
 }
 
 fn report(outcome: &Result<Compiled, String>, input: &Path) {
@@ -272,6 +275,14 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(0);
             events(&mut stream, shared, since)
+        }
+        // What the elements on the page are, and what changes them.
+        "/__spidder/places.json" => {
+            let build = shared.build.lock().expect("build lock");
+            match &build.outcome {
+                Ok(compiled) => respond(&mut stream, "200 OK", "application/json", &compiled.places),
+                Err(_) => respond(&mut stream, "503 Service Unavailable", "application/json", "{}"),
+            }
         }
         // A module of the project: the entry, or a file it imports.
         module if module.ends_with(".js") || module.ends_with(".mjs") || module.ends_with(".js.map") => {
@@ -804,7 +815,7 @@ mod tests {
     fn the_dev_page_shows_errors_the_app_raises() {
         let ok = Build {
             version: 1,
-            outcome: Ok(Compiled { modules: Vec::new(), component: "App".into(), entry: "app.js".into(), router: false }),
+            outcome: Ok(Compiled { modules: Vec::new(), component: "App".into(), entry: "app.js".into(), router: false, places: "{}".into() }),
         };
         let html = page(&ok);
         let panel = html.find("spidder-runtime-error").expect("the error panel");

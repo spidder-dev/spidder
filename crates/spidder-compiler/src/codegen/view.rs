@@ -33,22 +33,18 @@ fn dom_tag(tag: &str) -> String {
 pub(super) const NATIVE_KEYS: &[&str] = &["input", "textarea", "select", "button", "a"];
 
 /// Emit construction code for one node, returning the JS variable holding it.
-pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> String {
+pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut Counter) -> String {
     match node {
         Node::Element { at, tag, class_name, attrs, handlers, uses, children } => {
             let var = next_var(counter, "el");
             out.push_str(&crate::sourcemap::marker(*at));
             let svg = SVG_TAGS.contains(&tag.as_str());
             if svg {
-                out.push_str(&format!(
-                    "  const {var} = document.createElementNS(\"http://www.w3.org/2000/svg\", {tag});\n",
-                    tag = js_string(&dom_tag(tag)),
-                ));
+                let made = format!("document.createElementNS(\"http://www.w3.org/2000/svg\", {})", js_string(&dom_tag(tag)));
+                out.push_str(&format!("  const {var} = {};\n", counter.placed(made, *at)));
             } else {
-                out.push_str(&format!(
-                    "  const {var} = document.createElement({tag});\n",
-                    tag = js_string(&dom_tag(tag)),
-                ));
+                let made = format!("document.createElement({})", js_string(&dom_tag(tag)));
+                out.push_str(&format!("  const {var} = {};\n", counter.placed(made, *at)));
             }
 
             match class_name {
@@ -281,7 +277,7 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
             var
         }
 
-        Node::Component { name, args, .. } => {
+        Node::Component { at, name, args } => {
             let var = next_var(counter, "c");
             let fields: Vec<String> = args
                 .iter()
@@ -304,12 +300,16 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
             } else {
                 format!("{{ {} }}", fields.join(", "))
             };
+            if let Some(calls) = counter.calls(*at) {
+                out.push_str(&format!("  {calls};\n"));
+            }
             out.push_str(&format!("  const {var} = {}({props});\n", js_ident(name)));
             var
         }
 
-        Node::Router { routes, not_found, error, .. } => {
+        Node::Router { at, routes, not_found, error } => {
             let var = next_var(counter, "router");
+            let calls = counter.calls(*at);
             // Each page is built with `__p`, which reads one of its params:
             // a getter, like any prop, so a param that changes updates
             // only the nodes that read it.
@@ -317,7 +317,11 @@ pub(super) fn emit_node(node: &Node, out: &mut String, counter: &mut usize) -> S
                 let fields: Vec<String> =
                     params.iter().map(|param| format!("{param}: () => __p({})", js_string(param))).collect();
                 let props = if fields.is_empty() { String::new() } else { format!("{{ {} }}", fields.join(", ")) };
-                format!("(__p) => {}({props})", js_ident(name))
+                let built = format!("{}({props})", js_ident(name));
+                match &calls {
+                    Some(calls) => format!("(__p) => ({calls}, {built})"),
+                    None => format!("(__p) => {built}"),
+                }
             };
             // In a release split by page, a page in a file of its own is
             // loaded the first time it shows.
@@ -531,7 +535,7 @@ pub(super) fn callback_js(callback: &Callback) -> String {
 
 /// A builder for the elements passed as `children`: one node, or a fragment
 /// holding several.
-pub(super) fn children_closure(nodes: &[Node], counter: &mut usize) -> String {
+pub(super) fn children_closure(nodes: &[Node], counter: &mut Counter) -> String {
     if let [node] = nodes {
         return closure("", Some(node), counter);
     }
@@ -562,7 +566,7 @@ fn live_args(args: &[Expr]) -> String {
 /// function of the live values that returns a chooser, which gives the
 /// branch to build, or `null` for `None`. Each branch is one function, made
 /// once per call, so `__rt.pick` can tell when the choice changes.
-fn builder_js(params: &[String], choice: &Choice, counter: &mut usize) -> String {
+fn builder_js(params: &[String], choice: &Choice, counter: &mut Counter) -> String {
     let mut builds = Vec::new();
     let chooser = choice_js(choice, &mut builds, counter);
     let params: Vec<String> = params.iter().map(|param| js_ident(param)).collect();
@@ -576,7 +580,7 @@ fn builder_js(params: &[String], choice: &Choice, counter: &mut usize) -> String
     out
 }
 
-fn choice_js(choice: &Choice, builds: &mut Vec<(String, String)>, counter: &mut usize) -> String {
+fn choice_js(choice: &Choice, builds: &mut Vec<(String, String)>, counter: &mut Counter) -> String {
     match choice {
         Choice::Nothing => "null".into(),
         Choice::Build(node) => {
@@ -605,7 +609,7 @@ fn choice_js(choice: &Choice, builds: &mut Vec<(String, String)>, counter: &mut 
 /// Emit a builder closure for a branch or a list row, or `null` for `None`.
 ///
 /// Builders run only when needed, so a hidden branch is never constructed.
-pub(super) fn closure(param: &str, node: Option<&Node>, counter: &mut usize) -> String {
+pub(super) fn closure(param: &str, node: Option<&Node>, counter: &mut Counter) -> String {
     let Some(node) = node else {
         return "null".into();
     };

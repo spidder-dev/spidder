@@ -164,7 +164,7 @@ pub fn extract(code: &str, file: &str, sources: &[Source]) -> (String, String) {
 }
 
 /// Where each line of `text` starts.
-fn line_starts(text: &str) -> Vec<usize> {
+pub(crate) fn line_starts(text: &str) -> Vec<usize> {
     std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect()
 }
 

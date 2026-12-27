@@ -650,8 +650,8 @@ impl FirstPass<'_> {
                         at: func.range().start().to_u32(),
                     });
                 }
-                (Top::Shared { name, setter, .. }, Some(initial)) => {
-                    definitions.push(Definition::SharedValue { name: name.clone(), initial });
+                (Top::Shared { name, setter, at, .. }, Some(initial)) => {
+                    definitions.push(Definition::SharedValue { name: name.clone(), initial, at: at.to_u32() });
                     definitions.push(Definition::SharedSetter { name: setter.clone(), value: name.clone() });
                 }
                 _ => unreachable!("a constant and shared state always have a value"),

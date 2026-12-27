@@ -65,6 +65,9 @@ jobs:
       - run: node tests/prerender-titles.mjs
       # Each state() keeps its value when spidder dev reloads after a save.
       - run: node tests/keep-state.mjs
+      # Every element on the page spidder dev serves knows the line of
+      # Python that makes it, in each example and fixture.
+      - run: node tests/places.mjs
       # A dark device's page is dark before it is drawn; set_theme() keeps
       # a choice; theme() follows it.
       - run: node tests/theme.mjs

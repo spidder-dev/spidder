@@ -158,6 +158,37 @@ fn serves_recompiles_and_reports_errors() {
     assert!(page.contains("mount(App,"), "{page}");
 }
 
+/// The page can ask what each of its elements is: see tests/inspect.rs.
+#[test]
+fn the_places_on_the_page_are_those_of_the_last_save() {
+    let source = "from spidder import button, component, state\n\n@component\ndef App():\n    n, set_n = state(0)\n    return button(f\"{n}\", on_click=lambda: set_n(n + 1))\n";
+    let file = temp_file("places", source);
+    let server = start(&file, &[]);
+    let line = |server: &Server| {
+        let (status, body) = get(server, "/__spidder/places.json");
+        assert!(status.contains("200"), "{status}");
+        let places: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+        let app = places["files"]["app.py"].clone();
+        let value = &app["components"]["App"]["values"]["n"];
+        assert_eq!(value["set_by"][0]["event"], "click", "{body}");
+        app["places"].as_object().expect("places").values().next().expect("a button")["line"].clone()
+    };
+    assert_eq!(line(&server), 6);
+
+    // Two lines more above it.
+    let before = version(&get(&server, "/").1);
+    save(&file, &format!("# One\n# Two\n{source}"));
+    wait_for_reload(&server, before);
+    assert_eq!(line(&server), 8);
+
+    // While the app doesn't compile, the page shows why: it has no places.
+    let before = version(&get(&server, "/").1);
+    save(&file, "def broken(:\n");
+    wait_for_reload(&server, before);
+    let (status, _) = get(&server, "/__spidder/places.json");
+    assert!(status.contains("503"), "{status}");
+}
+
 #[test]
 fn component_can_be_chosen() {
     let file = temp_file("choose", APP);
@@ -476,7 +507,7 @@ fn only_requests_for_localhost_are_answered() {
     let backend = fake_backend();
     let file = temp_file("rebinding", APP);
     let server = start(&file, &["--api", &format!("http://127.0.0.1:{backend}")]);
-    for path in ["/", "/rebinding.js", "/runtime.js", "/api/todos"] {
+    for path in ["/", "/rebinding.js", "/runtime.js", "/__spidder/places.json", "/api/todos"] {
         let (status, body) = request(&server, &format!("GET {path} HTTP/1.1\r\nHost: evil.example:8000\r\n\r\n"));
         assert!(status.contains("403"), "{path}: {status}");
         assert!(body.contains("spidder dev --allow-host evil.example"), "{body}");

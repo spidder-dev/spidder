@@ -116,6 +116,14 @@ pub struct Module {
     pub library: bool,
 }
 
+impl Module {
+    /// Its name among the project's files, the same on every system:
+    /// `components/ui.py`.
+    pub fn file(&self) -> String {
+        self.out.with_extension("py").to_string_lossy().replace('\\', "/")
+    }
+}
+
 /// Every warning in the project's own files (not the library's), with the
 /// file it is in, in the order of the files and then of their lines.
 pub fn warnings(modules: &[Module]) -> Vec<(&Module, crate::lint::Warning)> {
@@ -259,6 +267,17 @@ impl Project {
     /// A development build: one module per file, importing each other and
     /// the shared runtime at `runtime.js` in the output folder.
     pub fn emit(&self) -> Vec<(PathBuf, String)> {
+        self.emit_modules(false)
+    }
+
+    /// A development build, as `emit` writes, for the page `spidder dev`
+    /// serves: each element on it also knows its place in the Python, which
+    /// `inspect::inspect` describes.
+    pub fn emit_inspected(&self) -> Vec<(PathBuf, String)> {
+        self.emit_modules(true)
+    }
+
+    fn emit_modules(&self, inspected: bool) -> Vec<(PathBuf, String)> {
         self.modules
             .iter()
             .flat_map(|module| {
@@ -268,7 +287,8 @@ impl Project {
                     let (_, index) = module.deps.iter().find(|(dep, _)| dep == spec).expect("resolved");
                     relative(here, &self.modules[*index].out)
                 };
-                let marked = codegen::emit_dev(&module.analysis.ir, &runtime, &path_of);
+                let file = inspected.then(|| module.file());
+                let marked = codegen::emit_dev(&module.analysis.ir, &runtime, &path_of, file.as_deref());
                 // A source map beside each module, back to its own Python.
                 let name = |extension: &str| {
                     module.out.with_extension(extension).file_name().unwrap_or_default().to_string_lossy().to_string()
@@ -301,7 +321,7 @@ impl Project {
         let sources: Vec<Source> = self
             .modules
             .iter()
-            .map(|module| Source { name: module.out.with_extension("py").to_string_lossy().replace('\\', "/"), text: &module.source })
+            .map(|module| Source { name: module.file(), text: &module.source })
             .collect();
         sourcemap::extract(&self.release_marked(), file, &sources)
     }
@@ -322,7 +342,7 @@ impl Project {
         let sources: Vec<Source> = self
             .modules
             .iter()
-            .map(|module| Source { name: module.out.with_extension("py").to_string_lossy().replace('\\', "/"), text: &module.source })
+            .map(|module| Source { name: module.file(), text: &module.source })
             .collect();
         let (main, pages) = self.release_split_marked(main_file)?;
         let main = sourcemap::extract(&main, main_file, &sources);
