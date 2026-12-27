@@ -86,23 +86,21 @@ def state(initial: T) -> tuple[T, Callable[[T], None]]:
     a compiled link to the one text node, class or attribute it writes. Calling
     ``set_count`` writes along those wires and nothing re-runs. The compiler
     finds the wires itself, so there are no dependency lists; run
-    ``spidderc explain app.py`` to see them.
+    ``spidder explain app.py`` to see them.
 
     At the top of a file it is shared state: one value every component that
     imports it shows and sets, kept while pages change::
 
         cart, set_cart = state([])   # store.py
     """
-    raise RuntimeError(
-        "spidder.state() is a compile-time declaration and cannot be called at run time. "
-        "Compile this file with `spidderc` instead of running it with Python."
-    )
+    raise _declaration_only("state")
 
 
 def _declaration_only(name: str) -> RuntimeError:
     return RuntimeError(
         f"spidder.{name}() is a compile-time declaration and cannot be called at run time. "
-        "Compile this file with `spidder` instead of running it with Python."
+        "Run the app with `spidder dev`, or build it with `spidder build`, instead of "
+        "running it with Python."
     )
 
 
