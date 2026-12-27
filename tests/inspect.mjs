@@ -12,7 +12,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { chromium, firefox, webkit } from "playwright";
+import { open } from "./browsers.mjs";
 
 const which = process.argv[2] ?? "chrome";
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -54,15 +54,7 @@ async function serve(cwd) {
   });
 }
 const [url, log] = await serve(folder);
-const browser =
-  which === "firefox"
-    ? await firefox.launch()
-    : which === "webkit"
-      ? await webkit.launch()
-      : await chromium.launch({
-          channel: process.env.BREAKPOINTS_CHROME_PATH ? undefined : "chrome",
-          executablePath: process.env.BREAKPOINTS_CHROME_PATH,
-        });
+const browser = await open(which);
 
 try {
   const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });

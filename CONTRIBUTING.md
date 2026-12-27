@@ -102,6 +102,7 @@ cargo clippy --all-targets -- -D warnings      # any warning fails
 cargo test                                     # the Rust tests
 ./tests/run-browser.sh                         # every page in tests/browser, in Chrome, dev and release builds
 ./tests/run-browser.sh firefox                 # the same pages in Firefox; `webkit` for Safari's engine
+OLDER=1 ./tests/run-browser.sh firefox         # the same in the Firefox of a few months ago; `chrome` and `webkit` too (tests/browsers.mjs)
 node tests/surgical-dom.mjs                    # one DOM write per update (after run-browser.sh)
 node tests/leaks.mjs                           # nothing stays in memory after components go (after run-browser.sh)
 node tests/leaks.mjs --plant                   # a planted leak is caught, so the check above can fail
