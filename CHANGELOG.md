@@ -8,9 +8,8 @@ What changed in each release of spidder on
 
 Text that Python shows and spidder left out is back: a plain string written
 next to an f-string was missing from the page, without a word from
-`spidder check`. One thing can need a change in your app: a number given where
-a component takes text, as in `Stat(value=count)`, is now an error. See
-Changed.
+`spidder check`. No working code needs to change. A number or a date given
+where a component takes text now gets a warning.
 
 ### Added
 
@@ -18,16 +17,15 @@ Changed.
   `"auto"`, also after a reload. `theme()` is still what the page shows, so
   only `theme_choice()` can tick a picker's Device option:
   `checked=theme_choice() == "auto"`.
+- **A warning for a number or a date where a component takes text**, as in
+  `Badge(count)` or `Stat(label="Orders", value=count)`. It says how to give it
+  as text: `str(count)`, or `day.isoformat()` for a date. Most components show
+  the value anyway, but `DatePicker(value=date(2027, 1, 5))` stops the page. A
+  value spidder isn't sure of is left alone, and a component of your own can
+  take both: `label: str | int`.
 
 ### Changed
 
-- **A `str` prop refuses what is surely not text**: a number, `True` or
-  `False`, a date or time, or an object of one of your classes. The error says
-  how to give it as text. So `Stat(label="Orders", value=count)` and
-  `Badge(count)`, with a number in `count`, worked in 0.24.0 and now need
-  `value=str(count)` or an f-string. Type checkers already marked them. A value
-  spidder isn't sure of is left alone, and a component of your own can take
-  both: `label: str | int`.
 - **`repr(e)` of a caught error names its class**, as in Python:
   `KeyError('price')`, where it was `'price'`. So does `f"{e!r}"`. `str(e)` and
   `f"{e}"` are as they were.
