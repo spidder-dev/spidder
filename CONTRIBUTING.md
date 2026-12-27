@@ -110,7 +110,8 @@ node tests/split-pages.mjs                     # spidder build --split: each pag
 node tests/keep-state.mjs                      # state() keeps its value over a save in spidder dev (after cargo build)
 node tests/places.mjs                          # every element in spidder dev knows its line of Python (after cargo build)
 node tests/inspect.mjs                         # Alt+X in spidder dev says which Python makes a part of the page (after cargo build)
-pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
+node tests/older-apps.mjs                      # apps written for older releases still work (after cargo build)
+pipx run ruff==0.17.7 check --isolated --select F,E9 --exclude tests/older-apps python tools tests examples
 python -m pytest tests/python                  # spidder.server, in CPython (after pip install pandas pytest fastapi)
 ```
 

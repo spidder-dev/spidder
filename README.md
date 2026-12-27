@@ -3238,6 +3238,8 @@ node tests/keep-state.mjs                         # state() keeps its value over
 node tests/places.mjs                             # every element in spidder dev knows its line of Python
 node tests/inspect.mjs                            # Alt+X in spidder dev says which Python makes a part of the page (or `inspect.mjs firefox`, `inspect.mjs webkit`)
 node tests/split-pages.mjs                        # spidder build --split loads each page from its own file
+node tests/older-apps.mjs                         # apps written for older releases still work: tests/older-apps/README.md
+node tests/older-apps.mjs --plant                 # and one that stopped working is caught
 cargo run --bin spidder -- examples/tasks.py      # compile an example
 cargo run --bin spidder -- dev examples/tasks.py  # serve it with live reload
 cargo run --bin spidder -- explain examples/tasks.py   # print its wires
