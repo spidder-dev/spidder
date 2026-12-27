@@ -112,6 +112,7 @@ node tests/places.mjs                          # every element in spidder dev kn
 node tests/inspect.mjs                         # Alt+X in spidder dev says which Python makes a part of the page (after cargo build)
 pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
 python -m pytest tests/python                  # spidder.server, in CPython (after pip install pandas pytest fastapi)
+python3 tools/public-names.py --check          # docs/PUBLIC.md lists every name, command, setting and code (without --check, writes it)
 ```
 
 CI also builds the wheel, installs it, and makes and builds a new app with it.

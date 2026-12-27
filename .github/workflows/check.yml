@@ -81,6 +81,10 @@ jobs:
           for doc in $(grep -l '<!-- snippet' docs/*.md); do
             python3 tools/sync-doc-snippets.py "$doc" --check
           done
+      # Every name, option, setting and problem code people can use is in
+      # docs/PUBLIC.md, so taking one away is seen. STABILITY.md says when it
+      # is allowed. After adding one: python3 tools/public-names.py
+      - run: python3 tools/public-names.py --check
 
   # The same pages in Firefox and in WebKit, Safari's engine, through
   # Playwright. WebKit on Linux is not Safari on a Mac, but it is the engine
