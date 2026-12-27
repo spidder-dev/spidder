@@ -82,6 +82,25 @@ jobs:
             python3 tools/sync-doc-snippets.py "$doc" --check
           done
 
+  # Apps written for older releases still build and still pass their own
+  # tests, and the check still catches one that stopped working. If it fails:
+  # tests/older-apps/README.md.
+  older-apps:
+    name: older apps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: cargo build --locked --bin spidder
+      - run: node tests/older-apps.mjs
+      - run: node tests/older-apps.mjs --plant
+
   # The same pages in Firefox and in WebKit, Safari's engine, through
   # Playwright. WebKit on Linux is not Safari on a Mac, but it is the engine
   # Safari runs, so it catches what Safari would do differently.
@@ -114,7 +133,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: pipx run ruff==0.17.7 check --isolated --select F,E9 python tools tests examples
+      - run: pipx run ruff==0.17.7 check --isolated --select F,E9 --exclude tests/older-apps python tools tests examples
       # What an editor says of right and wrong uses of `fetch`, the senders
       # and `key=`.
       - run: pipx run pyright==1.1.414 -p tests/types
