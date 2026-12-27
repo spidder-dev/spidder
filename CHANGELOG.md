@@ -4,6 +4,42 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.0
+
+Click a part of your page and see which line of your Python makes it. On the
+page `spidder dev` serves, press Alt+X and click: a box says what changes that
+part, and opens the line in your editor. spidder's docs are now in the program
+too, for you and for an AI tool that writes your app. No working code needs to
+change.
+
+### Added
+
+- **From the page to your Python.** In `spidder dev`, press Alt+X (Option+X on
+  a Mac), then click any part of the app. A box names the line that makes it
+  and says, for example, "Greyed out because `count` is `0`". **More** shows
+  the values it uses, what they are now and which buttons change them. **Open
+  in editor** opens the line in VS Code. The page looks as usual until you
+  press the shortcut, and a built app holds none of it.
+- **`inspect` and `editor` settings** under `[tool.spidder]`:
+  `inspect = "alt+i"` for another shortcut or `false` for none, and
+  `editor = "cursor"` for another editor: Windsurf, Zed, PyCharm and others by
+  name, any other by its own link. `SPIDDER_EDITOR` is each developer's own
+  choice and comes before the project's.
+- **`spidder docs`** prints the docs of the version you have, without a
+  network. `spidder docs forms` is a page, `spidder docs Select` a component's
+  parameters, and any other word finds the pages that mention it.
+- **A guide for AI tools.** `spidder new` also writes `AGENTS.md`, a short
+  guide that Claude Code, Cursor and others read, and a `CLAUDE.md` that points
+  to it. `spidder agents` adds them to a project you already have, and brings
+  spidder's part up to date after an upgrade. What you wrote in them stays.
+
+### Fixed
+
+- **A comment after a setting** under `[tool.spidder]` is no longer read as
+  part of it. `inline = false  # why` was ignored without a word, and
+  `base = "/docs/"  # why` stopped the build. If you have such a line, it takes
+  effect now.
+
 ## 0.23.9
 
 Pages for a FastAPI backend, with its own names and types. `spidder api` reads
