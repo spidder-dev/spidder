@@ -4,6 +4,44 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.2
+
+A test that is right no longer fails now and then: `spidder test` had three
+ways to look at the page at the wrong moment, most often on a busy machine. And
+before a later version removes something, spidder now warns at each line that
+uses it. No working code needs to change.
+
+### Added
+
+- **A warning before anything is removed.** When a name, an argument, a setting,
+  a command or an option is on its way out, `spidder check`, `dev`, `build` and
+  `test` say so wherever your app uses it, with what to write instead. An editor
+  strikes it through and offers the new name, and `spidder check --json` gives
+  it the code `deprecated`. Nothing is on its way out today.
+
+### Fixed
+
+- **A `mock_fetch(delay=)` answer comes only when the test waits for it**, in a
+  `find` or a `wait`. The delay ran on real time, so on a busy machine the
+  answer could arrive before the test had seen the page loading. With
+  `delay=0.3`, `wait(0.2)` now never brings it and `wait(0.1)` after it always
+  does.
+- **A test waits until an answer or a picked file has been read**, however long
+  the browser takes. A test of `read_text()`, or of an app that fetches, could
+  look at the page too early, most often in Firefox.
+- **A photo, a video or a sound that really loads during a test isn't heard.**
+  Only `fire()` says what they did, so a test of `on_load=` no longer depends on
+  whether the file loads before the test ends.
+
+### Docs
+
+- [STABILITY.md](https://github.com/spidder-dev/spidder/blob/main/STABILITY.md)
+  has a promise for the time before 1.0 too: a release warns, and a later minor
+  release makes the change, at least 30 days after. It says what is exempt.
+- [docs/PUBLIC.md](https://github.com/spidder-dev/spidder/blob/main/docs/PUBLIC.md)
+  lists every name, argument, command, option, setting and problem code that
+  apps, scripts and editors use.
+
 ## 0.24.1
 
 Text that Python shows and spidder left out is back: a plain string written
