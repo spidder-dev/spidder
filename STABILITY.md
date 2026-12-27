@@ -97,5 +97,6 @@ existing class names mean waits for a spidder major version.
 
 ## What 1.0 waits for
 
-No breaking change planned. The known gaps in the README's
-[Status](README.md#status) are all additions, not changes to what exists.
+Everything this page promises is in place, and no breaking change is
+planned: the known gaps in the README's [Status](README.md#status) are all
+additions, not changes to what exists.
