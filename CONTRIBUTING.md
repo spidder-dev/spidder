@@ -16,7 +16,8 @@ These exist so that no one spends a weekend on work that can't be merged, and so
 6. **One issue per pull request, and nothing else in it.** No unrelated fixes, renames or reformatting. They make a change hard to review and are asked to be removed.
 7. **Ready means ready.** Before you ask for review, the checks in [Checking a change](#checking-a-change) pass and the pull request's checklist is done. Until then, keep the pull request a draft.
 8. **Design is decided on the issue.** New syntax, new functions, new commands and changes to what the compiler accepts are agreed on the issue before any code. The maintainers have the final say on what goes into spidder.
-9. **Be patient with reviews.** Maintainers review as soon as they can. If a week passes with no reply, one polite reminder on the pull request is fine.
+9. **An app that works today keeps working.** A change that would stop one, or make it show something else, gives a warning first: [STABILITY.md](STABILITY.md#warn-first) says how, for how long, and what is exempt. If your change needs this, say so on the issue.
+10. **Be patient with reviews.** Maintainers review as soon as they can. If a week passes with no reply, one polite reminder on the pull request is fine.
 
 The maintainers are listed in [CODEOWNERS](.github/CODEOWNERS). Questions that aren't bugs or proposals go to [Discussions](https://github.com/spidder-dev/components/discussions) or the [Discord server](https://discord.gg/Gth6aVUfzR), and security problems are reported privately, as [SECURITY.md](SECURITY.md) explains.
 
