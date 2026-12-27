@@ -1174,14 +1174,21 @@ fn prop_types_are_checked_at_the_call() {
 }
 
 #[test]
-fn a_str_prop_refuses_a_value_that_is_surely_not_text() {
-    // #191: a number, a bool, a date or an object, where a `str` goes.
+fn a_str_prop_warns_of_a_value_that_is_surely_not_text() {
+    // #191: a number, a bool, a date or an object, where a `str` goes. It
+    // compiles: a component that only shows the value shows it right.
+    let warnings = |source: &str| -> Vec<(usize, String)> {
+        compile(source).expect("a warning doesn't stop the build");
+        let analysis = analyse::analyse_module(source, &[]).unwrap_or_else(|err| panic!("{err}"));
+        assert!(analysis.warnings.iter().all(|warning| warning.code == "prop-not-text"));
+        analysis.warnings.iter().map(|warning| (source[..warning.at as usize].lines().count(), warning.message.clone())).collect()
+    };
     let call = |setup: &str, arg: &str| {
         format!(
             "from datetime import date, datetime\nfrom dataclasses import dataclass\n\n@dataclass\nclass Todo:\n    text: str\n\n{BADGE}\n@component\ndef App():\n    n, set_n = state(0)\n    {setup}\n    return Badge({arg})\n"
         )
     };
-    let refused = [
+    let marked = [
         ("x = 1", "5", "found an int: give it as text, `str(5)` or an f-string"),
         ("x = 1", "label=2.5 * 2", "found a float: give it as text, with `str()` or an f-string"),
         ("x = 1", "True", "found a bool"),
@@ -1191,21 +1198,27 @@ fn a_str_prop_refuses_a_value_that_is_surely_not_text() {
         ("x = 1", "datetime.now()", "found a datetime: give it as text, its `.isoformat()`"),
         ("x = 1", "Todo(\"milk\")", "found a `Todo`: give it as text, one of its fields, or an f-string"),
     ];
-    for (setup, arg, expected) in refused {
-        let source = call(setup, arg);
-        let err = compile(&source).expect_err(&format!("Badge({arg}) should be refused"));
-        assert!(err.to_string().contains("`Badge()` expects `label: str`, "), "{err}");
-        assert!(err.to_string().contains(expected), "Badge({arg}): {err}");
+    for (setup, arg, expected) in marked {
+        let found = warnings(&call(setup, arg));
+        assert_eq!(found.len(), 1, "Badge({arg}): {found:?}");
+        assert!(found[0].1.starts_with("`Badge()` expects `label: str`, "), "{found:?}");
+        assert!(found[0].1.contains(expected), "Badge({arg}): {found:?}");
     }
     // Text, or a value that may be text, is fine.
     for arg in ["f\"{n}\"", "str(n)", "\"a\" * 3", "date(2027, 1, 5).isoformat()", "\"x\" if n else \"y\""] {
-        compile(&call("x = 1", arg)).unwrap_or_else(|err| panic!("Badge({arg}): {err}"));
+        assert_eq!(warnings(&call("x = 1", arg)), [], "Badge({arg})");
     }
     // A hint that takes more than text takes the number.
     let wider = "@component\ndef Tag(label: str | int):\n    return span(label)\n\n@component\ndef App():\n    return Tag(3)\n";
-    compile(wider).expect("`str | int` takes an int");
+    assert_eq!(warnings(wider), []);
     let optional = "from typing import Optional\n\n@component\ndef Tag(label: Optional[str] = None):\n    return span(label)\n\n@component\ndef App():\n    return Tag(3)\n";
-    rejects(optional, "`Tag()` expects `label: Optional[str]`, found an int", 9);
+    assert_eq!(warnings(optional), [(9, "`Tag()` expects `label: Optional[str]`, found an int: give it as text, `str(3)` or an f-string".to_string())]);
+    // Each once, in the order of the file, wherever the call is: in a loop,
+    // in a branch, in `children=`, and two in one call.
+    let many = "@component\ndef Tag(label: str, note: str = \"\"):\n    return span(label, note)\n\n@component\ndef App():\n    n, set_n = state(0)\n    return div(\n        Tag(1) if n else Tag(\"none\"),\n        [Tag(2) for i in range(3)],\n        div(children=[Tag(3, note=4)]),\n    )\n";
+    let found: Vec<(usize, String)> = warnings(many).into_iter().map(|(line, message)| (line, message.split('`').nth(5).unwrap_or("").to_string())).collect();
+    let expected = [(9, "str(1)"), (10, "str(2)"), (11, "str(3)"), (11, "str(4)")].map(|(line, fix)| (line, fix.to_string()));
+    assert_eq!(found, expected);
 }
 
 #[test]
