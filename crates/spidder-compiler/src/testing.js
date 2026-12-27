@@ -74,6 +74,7 @@ async function settle() {
   for (let round = 0; round < 100; round++) {
     const before = ACTIVITY;
     await nextTask();
+    if (READING.size > 0) await readings();
     if (ACTIVITY !== before || ANSWERING > 0) {
       moved = true;
       quiet = 0;
@@ -88,6 +89,21 @@ async function settle() {
     throw error;
   }
 }
+
+/** Until every body being read has been. Tasks can't be counted for this:
+ * Firefox reads one on another thread, which on a busy machine takes longer
+ * than a hundred tasks. A body that never ends, which only an app's own
+ * JavaScript can make, is given up on after five seconds. */
+async function readings() {
+  let timer;
+  const enough = new Promise((resolve) => (timer = LATER(resolve, 5000)));
+  await Promise.race([Promise.allSettled([...READING]), enough.then(() => READING.clear())]);
+  NEVER_MIND(timer);
+}
+
+// The browser's own clock, before `standIn` puts the test's in its place.
+const LATER = window.setTimeout.bind(window);
+const NEVER_MIND = window.clearTimeout.bind(window);
 
 // --- What `render` gives, and what is found on it ---------------------------
 
@@ -766,6 +782,20 @@ const MOCKS = [];
 let ACTIVITY = 0;
 let ANSWERING = 0;
 
+/** The bodies the browser is reading now, an answer's or a picked file's. */
+const READING = new Set();
+
+/** `body`, a promise the browser gives for one, as `settle` waits for it. */
+function reading(body) {
+  READING.add(body);
+  const done = () => {
+    READING.delete(body);
+    ACTIVITY++;
+  };
+  body.then(done, done);
+  return body;
+}
+
 /** `todos = mock_fetch("/api/todos", json=[...])`: an answer, and what the
  * app sent. */
 class FetchMock {
@@ -925,9 +955,8 @@ class CountedResponse extends Response {
   blob() {
     return this.counted(super.blob());
   }
-  counted(reading) {
-    return reading.finally(() => {
-      ACTIVITY++;
+  counted(body) {
+    return reading(body).finally(() => {
       if (this[UNREAD]) {
         this[UNREAD] = false;
         ANSWERING--;
@@ -1315,6 +1344,11 @@ function standIn() {
   window.fetch = mockedFetch;
   window.XMLHttpRequest = MockedRequest;
   window.Response = CountedResponse;
+  // `read_text()` reads a picked file this way.
+  const { arrayBuffer } = Blob.prototype;
+  Blob.prototype.arrayBuffer = function () {
+    return reading(arrayBuffer.call(this));
+  };
   // A test saves no files: `download()` clicks a link that is on no page.
   const click = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {

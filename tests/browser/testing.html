@@ -33,6 +33,10 @@
       const asked = new URLSearchParams({ testing: dir + "testing.js", module: new URL(file + ".js", dir).href, name });
       frame.src = `../../crates/spidder-compiler/src/cli/test-frame.html?${asked}`;
       document.body.appendChild(frame);
+      // About once in 3,000 frames WebKit never starts to load one: ask again.
+      const unloaded = () => frame.contentDocument?.URL === "about:blank";
+      const again = setInterval(() => unloaded() && frame.contentWindow.location.replace(frame.src), 5000);
+      frame.addEventListener("load", () => unloaded() || clearInterval(again));
     });
   }
 
@@ -46,10 +50,23 @@
     // Every test in test_widgets.py passes, in a page of its own.
     const widgets = await import(dir + "test_widgets.js");
     const names = Object.keys(widgets).filter((name) => name.startsWith("test_"));
-    check(names.length === 44, `test_widgets.py has its 44 tests (${names.length})`);
+    check(names.length === 45, `test_widgets.py has its 45 tests (${names.length})`);
     for (const name of names) {
       const result = await runInFrame("test_widgets", name);
       check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
+    }
+
+    // A browser may take its time to read an answer, or a picked file: a
+    // test waits for it. Here each reading takes 300 ms.
+    for (const name of [
+      "test_shows_what_the_server_sends",
+      "test_sends_what_was_typed",
+      "test_picks_and_uploads_files",
+      "test_reads_a_picked_file",
+      "test_a_data_table_asks_for_a_page_at_a_time",
+    ]) {
+      const result = await runInFrame("../../tests/fixtures/testing/slow_reading", name);
+      check(result.passed, `${name} passes when reading is slow${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
     }
 
     // And every test in test_files.py, which saves files.
