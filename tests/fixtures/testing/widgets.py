@@ -3,7 +3,7 @@
 from typing import Callable
 
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
-from spidder import a, fetch, location, nav, navigate, page_title, post, Router, set_theme, theme, theme_choice
+from spidder import a, fetch, location, nav, navigate, page_title, post, read_text, Router, set_theme, theme, theme_choice
 from spidder import audio, img, video
 from looks import theme_word
 from spidder.ui import BarChart, DataChart, DataTable, Switch, ThemeToggle, VirtualList
@@ -119,6 +119,17 @@ def Photos():
         ul([li(f"{f['name']} {f['type']}", key=f["name"]) for f in files]),
         button("Upload", disabled=not files, on_click=lambda: upload({"album": "trip", "photo": files[0]})),
         p(f"{progress}% {answer['saved'] if answer else ''}", class_name="progress"),
+    )
+
+
+@component
+def Import():
+    # What is in a picked file, read here in the browser.
+    file, set_file = state(None)
+    text, reading, problem = read_text(file)
+    return div(
+        label("Notes", input(type="file", on_change=lambda files: set_file(files[0]))),
+        p(problem or ("Reading" if reading else text or "Nothing"), className="text"),
     )
 
 

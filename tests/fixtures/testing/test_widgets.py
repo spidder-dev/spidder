@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemedByHelpers, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, Import, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemedByHelpers, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers
 
 
 def money(cents):
@@ -273,6 +273,13 @@ def test_picks_and_uploads_files():
     assert screen.find(css=".progress").text == "100% 1"
     assert sent.requests[0].form == {"album": "trip", "photo": "beach.png"}
     assert sent.requests[0].files == ["beach.png"]
+
+
+def test_reads_a_picked_file():
+    screen = render(Import())
+    assert screen.find(css=".text").text == "Nothing"
+    pick(screen.find(label="Notes"), "notes.txt")
+    assert screen.find(css=".text").text == "notes.txt"
 
 
 def test_records_what_a_component_calls_back():
