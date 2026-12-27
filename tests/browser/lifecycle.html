@@ -11,7 +11,7 @@
   const dir = release ? "../../dist/release/" : "../../dist/";
   const module = await import(dir + "lifecycle.js");
   const { mount } = release ? module : await import("../../dist/runtime.js");
-  const { Lifecycle } = module;
+  const { Lifecycle, Family } = module;
 
   const lines = [];
   let failed = 0;
@@ -115,6 +115,28 @@
     check(["gone ticker", "gone a", "gone c"].every((e) => gone.includes(e)),
       `unmounting runs every remaining on_cleanup (${gone.join(", ")})`);
     check(live.size === 0, "and no timer is left running");
+
+    // The order, as the README's lifetime section says: the parent's
+    // on_mount first, then its children's in page order, with the whole
+    // tree on the page by then; on_cleanup in the same order.
+    const order = [];
+    let kidsOnPage = null;
+    const home = document.createElement("div");
+    document.body.appendChild(home);
+    const unmountFamily = mount(Family, home, {
+      on_event: (event) => {
+        if (event === "mount parent") kidsOnPage = home.querySelectorAll(".kid").length;
+        order.push(event);
+      },
+    });
+    await wait(0);
+    check(order.join() === "mount parent,mount a,mount b", `a parent's on_mount runs before its children's (${order.join()})`);
+    check(kidsOnPage === 2, `and its children are on the page when it does (${kidsOnPage})`);
+    order.length = 0;
+    unmountFamily();
+    await wait(0);
+    check(order.join() === "cleanup parent,cleanup a,cleanup b", `on_cleanup runs in the same order (${order.join()})`);
+    home.remove();
   } catch (error) {
     failed++;
     lines.push(`FAIL  threw: ${error.stack ?? error}`);

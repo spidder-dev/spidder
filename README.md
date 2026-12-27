@@ -1375,6 +1375,13 @@ def Team():
 | `every(seconds, fn)` | repeatedly while it is on the page |
 | `after(seconds, fn)` | once, unless it leaves first |
 
+**In what order:** a parent's `on_mount` runs before its children's, and
+theirs run in the order they are on the page. By then the whole tree is on
+the page. `on_cleanup` goes the same way, the parent's first. React runs a
+child's effects before its parent's, so code that waits for a child to set
+something up in its own `on_mount` should have the child say when it's
+done, through a callback prop called from that `on_mount`.
+
 Each goes on a line of its own in the component's body, outside any `if`:
 the component's lifetime starts and stops it. To start a timer later, such
 as an undo bar that goes 5 seconds after a click, have the handler show a
