@@ -8337,6 +8337,20 @@ export function pyMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * `repr(e)` in `except KeyError as e`, `e` being `value`: the error's class
+ * and its message, `KeyError('price')`, as Python writes it. A KeyError's
+ * message is its key's `repr()` already. `repr()` of `value` alone if `e`
+ * was set to something else since.
+ */
+export function pyErrorRepr(value, error) {
+  if (!(error instanceof Error) || value !== error.message) return repr(value);
+  let key = false;
+  for (let name = error.name; name; name = PARENT_ERRORS[name]) key ||= name === "KeyError";
+  const shown = error.message === "" ? "" : key ? error.message : repr(error.message);
+  return `${error.name}(${shown})`;
+}
+
 function sequence(value, what) {
   if (typeof value === "string" || Array.isArray(value)) return value;
   throw pyError("TypeError", `'${typeOf(value)}' object is not ${what}`);

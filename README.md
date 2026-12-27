@@ -643,7 +643,8 @@ it was given belongs to the caller, perhaps a component's live value, so
 changing it is a compile error that says to change a copy:
 `mine = list(items)`. Errors are Python's: `except LookupError` catches a
 `KeyError`, reading a local before it is set raises `UnboundLocalError`, and
-`except ValueError as e` gives the message as `e`. Calls to a helper are
+`except ValueError as e` gives the message as `e`, while `repr(e)` names
+the class too, `ValueError('bad value')`, as Python's does. Calls to a helper are
 checked like component calls, and a live value passed to it stays live:
 `p(money(price))` updates when `price` changes.
 
