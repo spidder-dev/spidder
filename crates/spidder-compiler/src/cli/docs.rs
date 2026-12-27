@@ -75,6 +75,18 @@ pub fn command(args: &[String]) -> ExitCode {
     if unknown { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
+/// Whether `spidder docs NAME` prints something, for the test of `agents.md`.
+#[cfg(test)]
+pub fn has(name: &str) -> bool {
+    find(&pages(README), &Library::built_in(), name).is_some()
+}
+
+/// Whether `name` is a page.
+#[cfg(test)]
+pub fn has_page(name: &str) -> bool {
+    pages(README).iter().any(|page| page.name == name)
+}
+
 /// A page by its name, a component by its name, or else where `asked` is
 /// mentioned.
 fn find(pages: &[Page], library: &Library, asked: &str) -> Option<String> {

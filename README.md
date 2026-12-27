@@ -82,10 +82,12 @@ spidder preview                # http://127.0.0.1:8080: dist/ as visitors get it
 spidder deploy                 # build, then put it online (GitHub Pages by default)
 spidder api openapi.json       # api.py: the types and addresses of your FastAPI backend
 spidder docs                   # these docs, a page at a time: for your version, offline
+spidder agents                 # AGENTS.md, so that an AI tool can write spidder
 ```
 
 `spidder new` makes a small project (`app.py`, `components/`, `tests/`,
-`public/`, `pyproject.toml`), with no `node_modules` and no config to learn. Its `app.py`
+`public/`, `pyproject.toml`, and a guide for AI tools), with no
+`node_modules` and no config to learn. Its `app.py`
 is a welcome page in spidder's colours, written in spidder: a counter
 component of your own (`components/counter.py`) running beside its code, and
 links to the docs. Change it, or replace it with your app. `spidder dev`
@@ -138,6 +140,26 @@ import { Counter } from "./counter.js";
 
 const unmount = mount(Counter, document.getElementById("app"));
 ```
+
+### With an AI tool
+
+Most AI coding tools have seen little spidder: it is newer than what they
+learned from. So a new project has a guide for them, `AGENTS.md`. It is short
+on purpose: it says what is different in spidder, sends the tool to
+`spidder docs` for the rest, and asks it to run `spidder check`,
+`spidder test` and `spidder build` before it says the app is done.
+`CLAUDE.md` has one line, which reads the guide in for Claude Code.
+
+For a project you already have, run this in its folder:
+
+```sh
+spidder agents
+```
+
+It writes both files, or adds to the ones you have. What you wrote stays:
+spidder's part of `AGENTS.md` is between two comments, and only that part is
+ever replaced. Run it again after you upgrade spidder, to bring the guide up
+to date. Commit both files, so everyone's tool reads them.
 
 ## How it works
 

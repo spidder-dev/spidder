@@ -17,6 +17,7 @@
 //! `[tool.spidder]` in `pyproject.toml`, else `app.py`, unless given one.
 //! `spidder app.py [--release]`, the original form, still compiles one file.
 
+mod agents;
 mod api;
 mod browser;
 mod build;
@@ -111,6 +112,9 @@ const USAGE: &str = "usage:
   spidder docs [NAME ...]                       the docs of this version: every page and
                                                 component by name, or print these; any
                                                 other word finds the pages with it
+  spidder agents                                write AGENTS.md, the guide AI tools read
+                                                (new projects have it), or bring it up
+                                                to date; what you wrote in it stays
   spidder <app.py> [--out-dir DIR] [--release]  compile one file (the original form)
   spidder runtime [--out-dir DIR] [--release]   write the runtime alone
   spidder --version";
@@ -145,6 +149,7 @@ pub fn main() -> ExitCode {
         Some("test") => test::command(&args[1..]),
         Some("api") => api::command(&args[1..]),
         Some("docs") => docs::command(&args[1..]),
+        Some("agents") => agents::command(&args[1..]),
         Some("runtime") => runtime_command(&args[1..]),
         Some(_) => build_command(&args),
     }

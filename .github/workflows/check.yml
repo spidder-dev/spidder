@@ -182,3 +182,6 @@ jobs:
           cd smoke && spidder check && spidder build --no-css && test -f dist/index.html
           # The new project's tests, in the runner's Chrome.
           spidder test
+          # The guide for AI tools, and the docs it sends them to.
+          spidder agents | grep "AGENTS.md is up to date"
+          spidder docs forms Select | grep "^def Select"
