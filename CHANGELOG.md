@@ -4,6 +4,55 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.1
+
+Text that Python shows and spidder left out is back: a plain string written
+next to an f-string was missing from the page, without a word from
+`spidder check`. One thing can need a change in your app: a number given where
+a component takes text, as in `Stat(value=count)`, is now an error. See
+Changed.
+
+### Added
+
+- **`theme_choice()`** is what the visitor chose, `"light"`, `"dark"` or
+  `"auto"`, also after a reload. `theme()` is still what the page shows, so
+  only `theme_choice()` can tick a picker's Device option:
+  `checked=theme_choice() == "auto"`.
+
+### Changed
+
+- **A `str` prop refuses what is surely not text**: a number, `True` or
+  `False`, a date or time, or an object of one of your classes. The error says
+  how to give it as text. So `Stat(label="Orders", value=count)` and
+  `Badge(count)`, with a number in `count`, worked in 0.24.0 and now need
+  `value=str(count)` or an f-string. Type checkers already marked them. A value
+  spidder isn't sure of is left alone, and a component of your own can take
+  both: `label: str | int`.
+- **`repr(e)` of a caught error names its class**, as in Python:
+  `KeyError('price')`, where it was `'price'`. So does `f"{e!r}"`. `str(e)` and
+  `f"{e}"` are as they were.
+
+### Fixed
+
+- **A plain string next to an f-string is part of the text.**
+  `p("Total: " f"{n}")` showed only the number, and
+  `className="grid " f"{color}"` lost `grid`. The same went for constants,
+  functions and handlers.
+- **`f"{n=}"` shows its `n=`**: `n=2`, where it showed `2`.
+- **A function that reads `theme()` follows it.** A view that shows
+  `caption()`, a function at the top of a file that reads `theme()` or
+  `theme_choice()`, now updates when the visitor changes the theme.
+- **A string over several lines is the same on Windows.** In a file saved with
+  Windows line endings, each line break in it was two characters. It is `\n`
+  now, as in Python.
+- **Several first builds can run at once.** Each downloads Tailwind to its own
+  file. They shared one before, and most of them failed.
+
+### Docs
+
+- The README says which `on_mount` runs first: a parent's, then its
+  children's in the order of the page. `on_cleanup` goes the same way.
+
 ## 0.24.0
 
 Click a part of your page and see which line of your Python makes it. On the
