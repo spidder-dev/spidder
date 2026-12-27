@@ -4,6 +4,35 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.3
+
+Clearer errors: when code changes a value in place or calls a builtin wrongly,
+what the error says to write is now right for that value. No working code needs
+to change.
+
+### Added
+
+- **`list()` with nothing in it** is a new, empty list, as in Python.
+
+### Changed
+
+- **A builtin called wrongly says what it takes**: "`len()` takes 1 argument(s),
+  found 2". `len`, `list`, `reversed` and `sorted` said they weren't supported.
+- **A component run with plain Python names the commands to use**:
+  `spidder dev` and `spidder build`. The error named `spidderc`, spidder's old
+  name.
+
+### Fixed
+
+- **What an error suggests fits the value.** For a change such as `.pop()`,
+  `.clear()` or `.update()`, a dict stays a dict and a set stays a set.
+  `totals.clear()` on a dict suggested `[]`; it is `{}` now. In a function, a
+  parameter's type counts too: with `prices: dict`, the copy to make is
+  `{**prices}`.
+- **`.pop()` suggests leaving out an item by its place**, as `pop` does:
+  `items[:-1]` for `items.pop()` and `items.pop(-1)`, and `items[1:]` for
+  `items.pop(0)`. It suggested leaving out an item by its value.
+
 ## 0.24.2
 
 A test that is right no longer fails now and then: `spidder test` had three
