@@ -30,7 +30,7 @@
       addEventListener("message", onMessage);
       // At a real address, as `spidder test` runs it: the command's own
       // frame page, from the source tree.
-      const asked = new URLSearchParams({ testing: dir + "testing.js", module: dir + file + ".js", name });
+      const asked = new URLSearchParams({ testing: dir + "testing.js", module: new URL(file + ".js", dir).href, name });
       frame.src = `../../crates/spidder-compiler/src/cli/test-frame.html?${asked}`;
       document.body.appendChild(frame);
     });
@@ -58,6 +58,13 @@
     check(saving.length === 3, `test_files.py has its 3 tests (${saving.length})`);
     for (const name of saving) {
       const result = await runInFrame("test_files", name);
+      check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
+    }
+
+    // What the browser says of an image by itself is not heard. These wait
+    // for it in real time, which a test written in Python can't.
+    for (const name of ["test_an_image_that_really_loads_is_not_heard", "test_an_image_that_really_fails_is_not_heard"]) {
+      const result = await runInFrame("../../tests/fixtures/testing/real_image", name);
       check(result.passed, `${name} passes${result.passed ? "" : `: ${result.error}: ${result.message}`}`);
     }
 

@@ -1222,9 +1222,10 @@ function standInMedia() {
     return SIZES.get(this)?.height ?? 0;
   });
   // What the browser's own loading says is not heard: only `fire()` says
-  // what happened. A listener on the window, capturing, hears it first.
+  // what happened. A listener on the document, capturing, hears it first. Not
+  // on the window: a `load` never gets there from what is on the page.
   for (const type of new Set([...MEDIA_EVENTS, ...IMAGE_EVENTS])) {
-    addEventListener(
+    document.addEventListener(
       type,
       (event) => {
         const target = event.target;
