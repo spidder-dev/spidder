@@ -421,6 +421,12 @@ error: `Badge()` has no parameter `color` (it takes: label, tone)
    |                         ^
 ```
 
+So are the values, where the compiler knows them: a list given for
+`label: str` is refused, and so is a number, a bool, a date or an object of
+one of the app's classes, with how to give it as text (`str(count)`,
+`day.isoformat()`). A value it can't be sure of, such as a loop variable,
+is left to the page.
+
 ## Forms
 
 A handler can take one parameter, which receives the event's **value**, not

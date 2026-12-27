@@ -1174,6 +1174,41 @@ fn prop_types_are_checked_at_the_call() {
 }
 
 #[test]
+fn a_str_prop_refuses_a_value_that_is_surely_not_text() {
+    // #191: a number, a bool, a date or an object, where a `str` goes.
+    let call = |setup: &str, arg: &str| {
+        format!(
+            "from datetime import date, datetime\nfrom dataclasses import dataclass\n\n@dataclass\nclass Todo:\n    text: str\n\n{BADGE}\n@component\ndef App():\n    n, set_n = state(0)\n    {setup}\n    return Badge({arg})\n"
+        )
+    };
+    let refused = [
+        ("x = 1", "5", "found an int: give it as text, `str(5)` or an f-string"),
+        ("x = 1", "label=2.5 * 2", "found a float: give it as text, with `str()` or an f-string"),
+        ("x = 1", "True", "found a bool"),
+        ("x = 1", "n", "found an int: give it as text, `str(n)` or an f-string"),
+        ("x = 1", "len([1])", "found an int"),
+        ("start = date(2027, 1, 5)", "start", "found a date: give it as text, `start.isoformat()` gives it as \"2027-01-05\""),
+        ("x = 1", "datetime.now()", "found a datetime: give it as text, its `.isoformat()`"),
+        ("x = 1", "Todo(\"milk\")", "found a `Todo`: give it as text, one of its fields, or an f-string"),
+    ];
+    for (setup, arg, expected) in refused {
+        let source = call(setup, arg);
+        let err = compile(&source).expect_err(&format!("Badge({arg}) should be refused"));
+        assert!(err.to_string().contains("`Badge()` expects `label: str`, "), "{err}");
+        assert!(err.to_string().contains(expected), "Badge({arg}): {err}");
+    }
+    // Text, or a value that may be text, is fine.
+    for arg in ["f\"{n}\"", "str(n)", "\"a\" * 3", "date(2027, 1, 5).isoformat()", "\"x\" if n else \"y\""] {
+        compile(&call("x = 1", arg)).unwrap_or_else(|err| panic!("Badge({arg}): {err}"));
+    }
+    // A hint that takes more than text takes the number.
+    let wider = "@component\ndef Tag(label: str | int):\n    return span(label)\n\n@component\ndef App():\n    return Tag(3)\n";
+    compile(wider).expect("`str | int` takes an int");
+    let optional = "from typing import Optional\n\n@component\ndef Tag(label: Optional[str] = None):\n    return span(label)\n\n@component\ndef App():\n    return Tag(3)\n";
+    rejects(optional, "`Tag()` expects `label: Optional[str]`, found an int", 9);
+}
+
+#[test]
 fn only_children_can_hold_elements() {
     let source = format!("{BADGE}\n@component\ndef App():\n    return Badge(b(\"x\"))\n");
     let source = source.replace("b(\"x\")", "span(\"x\")");
