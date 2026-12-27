@@ -352,8 +352,12 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 let python = value;
                 let value = analyser.expr(value).map_err(above)?;
                 // Worked out once, as the page loads: it would never follow the theme.
-                if let Some(at) = theme_read(python).filter(|_| !analyser.builtin_yields("theme")) {
-                    return Err(CompileError::new(ErrorKind::ThemeAtTop { name: name.to_string() }, at));
+                if let Some((at, function)) = theme_read(python).filter(|(_, function)| !analyser.builtin_yields(function)) {
+                    let (when, example) = match function {
+                        "theme" => ("the page turns light or dark", "dark = theme() == \"dark\""),
+                        _ => ("the visitor chooses", "picked = theme_choice()"),
+                    };
+                    return Err(CompileError::new(ErrorKind::ThemeAtTop { name: name.to_string(), function, when, example }, at));
                 }
                 // A helper may set it to a value of another kind.
                 let changes = globals.iter().any(|(global, _)| global == name);
@@ -954,7 +958,7 @@ impl<'a> Analyser<'a> {
                 || self.current.is_some_and(|current| current.param(name).is_some())
                 // `theme, set_theme = state("light")`, an app's own from before
                 // spidder had them.
-                || (matches!(name, "theme" | "set_theme")
+                || (matches!(name, "theme" | "theme_choice" | "set_theme")
                     && self.signals.iter().any(|signal| signal.name == name || signal.setter == name)))
     }
 
@@ -1015,17 +1019,24 @@ impl<'a> Analyser<'a> {
 
 }
 
-/// Where `value` calls `theme()`, outside a lambda, which runs later.
-fn theme_read(value: &PyExpr) -> Option<TextSize> {
+/// Where `value` calls `theme()` or `theme_choice()`, outside a lambda,
+/// which runs later, and which of the two.
+fn theme_read(value: &PyExpr) -> Option<(TextSize, &'static str)> {
     use ruff_python_ast::visitor::{self, Visitor};
-    struct Find(Option<TextSize>);
+    struct Find(Option<(TextSize, &'static str)>);
     impl<'a> Visitor<'a> for Find {
         fn visit_expr(&mut self, expr: &'a PyExpr) {
+            let called = |name: &str| match name {
+                "theme" => Some("theme"),
+                "theme_choice" => Some("theme_choice"),
+                _ => None,
+            };
             match expr {
                 _ if self.0.is_some() => {}
                 PyExpr::Lambda(_) => {}
-                PyExpr::Call(call) if matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "theme") => {
-                    self.0 = Some(call.range().start());
+                PyExpr::Call(call) if matches!(call.func.as_ref(), PyExpr::Name(name) if called(name.id.as_str()).is_some()) => {
+                    let PyExpr::Name(name) = call.func.as_ref() else { unreachable!("checked") };
+                    self.0 = called(name.id.as_str()).map(|function| (call.range().start(), function));
                 }
                 _ => visitor::walk_expr(self, expr),
             }

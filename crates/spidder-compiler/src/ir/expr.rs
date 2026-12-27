@@ -343,8 +343,9 @@ impl Expr {
             }
             Expr::Neg(inner) | Expr::Format { value: inner, .. } => inner.collect_deps(found),
             Expr::Call { function, args } => {
-                // `theme()` changes when the page turns light or dark.
-                if function == "theme" && !found.iter().any(|existing| existing == "theme") {
+                // `theme()` changes when the page turns light or dark, and
+                // `theme_choice()` when the visitor chooses.
+                if matches!(function.as_str(), "theme" | "themeChoice") && !found.iter().any(|existing| existing == "theme") {
                     found.push("theme".into());
                 }
                 for arg in args {

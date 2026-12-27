@@ -63,6 +63,11 @@ const showing = (tab, theme) =>
   tab
     .waitForFunction((text) => document.querySelector("#shown")?.textContent === text, `Showing ${theme}`, { timeout: 5000 })
     .then(() => true, () => false);
+const choosing = (tab, choice) =>
+  tab
+    .waitForFunction((text) => document.querySelector("#choice")?.textContent === text, `Chose ${choice}`, { timeout: 5000 })
+    .then(() => true, () => false);
+const chose = (tab) => tab.textContent("#choice");
 const background = (tab) => tab.evaluate(() => getComputedStyle(document.querySelector("#app > div")).backgroundColor);
 const white = "rgb(255, 255, 255)";
 
@@ -76,6 +81,7 @@ try {
   check((await tab.evaluate(() => window.__first)) === "dark/dark", `a dark device: dark before the first paint (${await tab.evaluate(() => window.__first)})`);
   check(await showing(tab, "dark"), `theme() is "dark" (${await shown(tab)})`);
   check((await background(tab)) !== white, `dark: classes apply (${await background(tab)})`);
+  check(await choosing(tab, "auto"), `before a choice, theme_choice() is the setting, "auto" (${await chose(tab)})`);
 
   await tab.emulateMedia({ colorScheme: "light" });
   check(await showing(tab, "light"), `"auto" follows the device to light (${await shown(tab)})`);
@@ -90,6 +96,8 @@ try {
   check(await showing(tab, "light"), `set_theme("light") shows light at once (${await shown(tab)})`);
   check((await tab.textContent("#flip")) === "Dark", "what reads theme() follows it");
   check(await showing(other, "light"), `the app's other tab follows (${await shown(other)})`);
+  check(await choosing(tab, "light"), `theme_choice() is "light" (${await chose(tab)})`);
+  check(await choosing(other, "light"), `and in the other tab (${await chose(other)})`);
 
   await tab.reload();
   check((await tab.evaluate(() => window.__first)) === "light/light", `after a reload, the choice before the first paint (${await tab.evaluate(() => window.__first)})`);
@@ -97,6 +105,10 @@ try {
 
   await tab.click("#device");
   check(await showing(tab, "dark"), `set_theme("auto") in a def follows the device again (${await shown(tab)})`);
+  check(await choosing(tab, "auto"), `theme_choice() is "auto", while theme() is "dark" (${await chose(tab)})`);
+  await tab.reload();
+  check(await choosing(tab, "auto"), `after a reload, theme_choice() is still "auto" (${await chose(tab)})`);
+  check(await showing(tab, "dark"), `and the page shows the device's (${await shown(tab)})`);
   check(errors.length === 0, `no errors (${errors.join("; ")})`);
   await context.close();
 

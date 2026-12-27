@@ -253,12 +253,14 @@ pub enum ErrorKind {
     )]
     HelperAsAction { name: String },
 
+    /// `function` is `theme` or `theme_choice`; `when` says when it changes,
+    /// and `example` reads it in a component.
     #[error(
         "`{name}` is worked out once, as the page loads, so it would not follow \
-         `theme()` when the page turns light or dark. Read `theme()` in the \
-         component: `dark = theme() == \"dark\"` in its body updates"
+         `{function}()` when {when}. Read `{function}()` in the \
+         component: `{example}` in its body updates"
     )]
-    ThemeAtTop { name: String },
+    ThemeAtTop { name: String, function: &'static str, when: &'static str, example: &'static str },
 
     #[error("`{function}()` {problem}")]
     FunctionArgument { function: &'static str, problem: &'static str },

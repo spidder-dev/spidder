@@ -3,7 +3,7 @@
 from typing import Callable
 
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
-from spidder import a, fetch, location, nav, navigate, page_title, post, Router, set_theme, theme
+from spidder import a, fetch, location, nav, navigate, page_title, post, Router, set_theme, theme, theme_choice
 from spidder import audio, img, video
 from spidder.ui import BarChart, DataChart, DataTable, Switch, ThemeToggle, VirtualList
 
@@ -290,7 +290,9 @@ def Themed():
     dark = theme() == "dark"
     return div(
         p(f"Showing {theme()}", className="shown"),
+        p(f"Chose {theme_choice()}", className="chose"),
         button("Light" if dark else "Dark", on_click=lambda: set_theme("light" if dark else "dark")),
+        button("Device", on_click=lambda: set_theme("auto")),
     )
 
 

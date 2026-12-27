@@ -207,14 +207,20 @@ def test_opens_at_the_root():
 def test_starts_light_unless_told():
     screen = render(Themed())
     assert screen.find(css=".shown").text == "Showing light"
+    assert screen.find(css=".chose").text == "Chose light"
     click(screen.find(text="Dark"))
     assert screen.find(css=".shown").text == "Showing dark"
+    assert screen.find(css=".chose").text == "Chose dark"
     assert screen.has(text="Light")
+    # "auto" is the choice; what shows is the device's.
+    click(screen.find(text="Device"))
+    assert screen.find(css=".chose").text == "Chose auto"
 
 
 def test_starts_dark_when_told():
     screen = render(Themed(), theme="dark")
     assert screen.find(css=".shown").text == "Showing dark"
+    assert screen.find(css=".chose").text == "Chose dark"
     click(screen.find(text="Light"))
     assert screen.find(css=".shown").text == "Showing light"
 

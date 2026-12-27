@@ -674,8 +674,8 @@ impl<'a> Analyser<'a> {
                     ));
                 }
                 // `str()`, `int()`, `float()`, `bool()`, `tuple()` with nothing are
-                // constants. `theme()` is read each time.
-                if given == 0 && python != "theme" {
+                // constants. `theme()` and `theme_choice()` are read each time.
+                if given == 0 && !matches!(python, "theme" | "theme_choice") {
                     return Ok(match python {
                         "str" => Expr::Str(String::new()),
                         "int" => Expr::Num("0".into()),
