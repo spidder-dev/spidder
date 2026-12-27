@@ -25,8 +25,8 @@ use crate::project::{Module, Project};
 /// Every place in the project's own files, as one line of JSON:
 ///
 /// ```text
-/// {"version":1,"editor","files":{"app.py":{
-///   "path",                                in full, for the editor
+/// {"version":1,"files":{"app.py":{
+///   "link",                                opens {line} and {column} in the editor
 ///   "places":{"250":{"line","column","component",
 ///     "element":"div"                      or, for a component that is called,
 ///     "calls":{"name","file"}              its file null in spidder.ui, or
@@ -52,8 +52,9 @@ use crate::project::{Module, Project};
 /// `cleanup`. What a request sets once it is answered counts as set by what
 /// sends it.
 ///
-/// `editor` begins a link that opens a file in the developer's editor: the
-/// file's `path` and `:line:column` follow it.
+/// `editor` is a link that opens a line in the developer's editor, as
+/// `vscode://file{file}:{line}:{column}`. A file's `link` is that with the
+/// file filled in.
 pub fn inspect(project: &Project, editor: &str) -> String {
     let mut causes = Causes::default();
     let lines: Vec<Lines> = project.modules.iter().map(|module| Lines::new(&module.source)).collect();
@@ -67,8 +68,8 @@ pub fn inspect(project: &Project, editor: &str) -> String {
             places.extend(walk.places.into_iter().map(|(at, place)| (at.to_string(), place.json())));
         }
         let mut file = Map::new();
-        let path = std::path::absolute(&module.path).unwrap_or_else(|_| module.path.clone());
-        file.insert("path".into(), json!(path.display().to_string()));
+        let path = std::path::absolute(&module.path).unwrap_or_else(|_| module.path.clone()).display().to_string();
+        file.insert("link".into(), json!(link(editor, &if cfg!(windows) { path.replace('\\', "/") } else { path })));
         file.insert("places".into(), Value::Object(places));
         files.push((index, file));
     }
@@ -93,7 +94,31 @@ pub fn inspect(project: &Project, editor: &str) -> String {
         file.insert("shared".into(), Value::Object(shared.collect()));
         out.insert(module.file(), Value::Object(file));
     }
-    json!({"version": 1, "editor": editor, "files": out}).to_string()
+    json!({"version": 1, "files": out}).to_string()
+}
+
+/// `editor` with the file at `path`, `/home/ada/app.py` or `C:/app.py`,
+/// filled in as a URL has it.
+fn link(editor: &str, path: &str) -> String {
+    let mut file = String::new();
+    for (at, byte) in path.bytes().enumerate() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => file.push(byte.into()),
+            // `C:` stays as it is written.
+            b':' if at == 1 && !path.starts_with('/') => file.push(':'),
+            _ => file.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    let before = editor.split("{file}").next().unwrap_or_default();
+    // In a URL's path a file starts with a slash, `C:` too. One is written
+    // before it in `vscode://file/{file}`, but not in `file://{file}`.
+    let bare = file.strip_prefix('/').unwrap_or(&file);
+    let file = match before {
+        query if query.ends_with('=') => file,
+        path if path.ends_with('/') && !path.ends_with("//") => bare.to_string(),
+        _ => format!("/{bare}"),
+    };
+    editor.replace("{file}", &file)
 }
 
 /// Something an event changes or calls: a component's value or callback
@@ -666,7 +691,7 @@ fn imported<'m>(module: &'m Module, name: &str) -> Option<(usize, &'m str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::Lines;
+    use super::{Lines, link};
 
     #[test]
     fn a_place_is_the_one_an_error_would_name() {
@@ -675,5 +700,24 @@ mod tests {
         for at in (0..=source.len()).filter(|at| source.is_char_boundary(*at)) {
             assert_eq!(lines.place(at as u32), crate::error::line_col(source, at), "at {at}");
         }
+    }
+
+    #[test]
+    fn a_link_has_the_file_as_its_editor_wants_it() {
+        for (editor, unix, windows) in [
+            ("vscode://file{file}:{line}", "vscode://file/a/b.py:{line}", "vscode://file/C:/a/b.py:{line}"),
+            ("vscode://file/{file}:{line}", "vscode://file/a/b.py:{line}", "vscode://file/C:/a/b.py:{line}"),
+            ("idea://open?file={file}&line={line}", "idea://open?file=/a/b.py&line={line}", "idea://open?file=C:/a/b.py&line={line}"),
+            ("emacs://open?url=file://{file}", "emacs://open?url=file:///a/b.py", "emacs://open?url=file:///C:/a/b.py"),
+        ] {
+            assert_eq!(link(editor, "/a/b.py"), unix);
+            assert_eq!(link(editor, "C:/a/b.py"), windows);
+        }
+        assert_eq!(link("vscode://vscode-remote/ssh-remote+box{file}", "/a/b.py"), "vscode://vscode-remote/ssh-remote+box/a/b.py");
+    }
+
+    #[test]
+    fn a_file_s_name_is_only_ever_a_name_in_the_link() {
+        assert_eq!(link("x://{file}", "/a b/é&line=9#{line}:1?.py"), "x:///a%20b/%C3%A9%26line%3D9%23%7Bline%7D%3A1%3F.py");
     }
 }

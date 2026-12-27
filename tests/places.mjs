@@ -77,7 +77,7 @@ function wrong({ tag, place }, places, folder) {
   const file = places.files[own.file];
   const known = file.places[own.at];
   if (!known) return `<${tag}> at ${own.at} of ${own.file} is not described`;
-  const source = readFileSync(path.resolve(folder, file.path));
+  const source = readFileSync(path.resolve(folder, own.file));
   const before = source.subarray(0, own.at).toString();
   const line = before.split("\n").length;
   const column = [...before.slice(before.lastIndexOf("\n") + 1)].length + 1;

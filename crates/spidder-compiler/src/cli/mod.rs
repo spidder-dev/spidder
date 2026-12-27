@@ -28,6 +28,7 @@ mod dev;
 mod docs;
 mod head;
 mod inline;
+mod inspect;
 mod lsp;
 mod new;
 mod prerender;
@@ -55,7 +56,9 @@ const USAGE: &str = "usage:
                                                 serve with live reload; --api forwards
                                                 /api/ requests to your backend;
                                                 --allow-host answers a forwarded
-                                                address besides localhost
+                                                address besides localhost;
+                                                Alt+X on the page, then a click,
+                                                shows the Python of that part
   spidder build [app.py] [--out-dir DIR] [--component NAME] [--no-css]
                 [--base /FOLDER/] [--host HOST] [--source-map] [--split]
                 [--prerender | --no-prerender] [--precompress] [--no-inline]
@@ -351,7 +354,8 @@ fn dev_command(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match dev::serve(dev::Options { input, port, component, api, api_path, allow_hosts }) {
+    let inspect = inspect::settings();
+    match dev::serve(dev::Options { input, port, component, api, api_path, allow_hosts, inspect }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");

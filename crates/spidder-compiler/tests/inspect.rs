@@ -14,7 +14,7 @@ fn app() -> PathBuf {
 
 fn places() -> Value {
     let project = Project::load(&app()).unwrap_or_else(|report| panic!("{report}"));
-    serde_json::from_str(&inspect(&project, "vscode://file")).expect("JSON")
+    serde_json::from_str(&inspect(&project, "vscode://file{file}:{line}:{column}")).expect("JSON")
 }
 
 /// The line of `file` that has the comment `# @mark`.

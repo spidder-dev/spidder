@@ -184,7 +184,7 @@ pub fn theme_in(pyproject: &Path) -> Result<Theme, String> {
 /// with TOML's escapes read: `title = "Say \"hi\""` is `Say "hi"`. None
 /// when the file or the setting is not there; an error when the setting is
 /// not a string on one line.
-fn string_in(pyproject: &Path, section: &str, key: &str) -> Result<Option<String>, String> {
+pub(super) fn string_in(pyproject: &Path, section: &str, key: &str) -> Result<Option<String>, String> {
     let Ok(text) = std::fs::read_to_string(pyproject) else { return Ok(None) };
     let header = format!("[{section}]");
     let mut in_section = false;
