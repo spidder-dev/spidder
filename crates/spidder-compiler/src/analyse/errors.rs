@@ -1,6 +1,7 @@
 //! Error messages that need to look at what was written, to say what is
 //! wrong and what to write instead.
 
+use super::statements::Made;
 use super::*;
 
 pub(super) fn stmt_label(stmt: &Stmt) -> &'static str {
@@ -81,20 +82,9 @@ impl<'a> Analyser<'a> {
             return None;
         }
         let mine = if name.to_lowercase() != name { name.to_lowercase() } else { format!("my_{name}") };
-        let fix = match method {
-            "sort" => format!("`{mine} = sorted({name})`"),
-            "reverse" => format!("`{mine} = list(reversed({name}))`"),
-            "append" => format!("`{mine} = {name} + [item]`"),
-            "extend" => format!("`{mine} = {name} + more`"),
-            "pop" => {
-                let is_dict = self.definition(name).is_some_and(|definition| matches!(definition.defines, Defines::Constant(Kind::Dict, _)));
-                format!("`{mine} = {}`", without_popped(name, call, is_dict))
-            }
-            "remove" | "discard" => format!("`{mine} = [x for x in {name} if x != item]`"),
-            "add" => format!("`{mine} = {name} | {{item}}`"),
-            "update" => format!("`{mine} = {{**{name}, \"key\": value}}`"),
-            "clear" => format!("`{mine} = []`"),
-            _ => format!("`{mine} = ...`, made from `{name}`"),
+        let fix = match changed(name, method, call, self.what_holds(name)) {
+            Some(new) => format!("`{mine} = {new}`"),
+            None => format!("`{mine} = ...`, made from `{name}`"),
         };
         Some(CompileError::new(
             ErrorKind::ConstantChanged { what: format!("{name}.{method}()"), name: name.to_string(), fix },
@@ -126,15 +116,7 @@ impl<'a> Analyser<'a> {
         // In a helper there is no setter: a value it did not make is the
         // caller's. A component's own function has the component's setters.
         if self.in_helper && self.own_function.is_none() {
-            let copy = match method {
-                "add" | "discard" => format!("mine = set({target})"),
-                "update" | "setdefault" | "popitem" | "subtract" => format!("mine = {{**{target}}}"),
-                _ => format!("mine = list({target})"),
-            };
-            return Some(CompileError::new(
-                ErrorKind::ChangeOutside { what: format!("{target}.{method}()"), target, copy },
-                call.range().start(),
-            ));
+            return Some(self.changed_outside(&target, call));
         }
         // Shared state's setter is a signal of its own, so a value without
         // one here falls back to the usual name.
@@ -146,31 +128,65 @@ impl<'a> Analyser<'a> {
             .map(|signal| signal.setter.clone())
             .filter(|setter| !setter.is_empty())
             .unwrap_or_else(|| format!("set_{target}"));
-        // A set's changes have set operators; a dict's, a dict written out.
-        let kind = self.signals.iter().rev().find(|signal| signal.name == target).map(|signal| self.kind(&signal.initial));
-        let is_set = kind == Some(Kind::Set);
-        let hint = match method {
-            "add" => format!("`{setter}({target} | {{item}})`"),
-            "update" if is_set => format!("`{setter}({target} | more)`"),
-            "discard" | "remove" if is_set => format!("`{setter}({target} - {{item}})`"),
-            "clear" if is_set => format!("`{setter}(set())`"),
-            "append" => format!("`{setter}({target} + [item])`"),
-            "extend" => format!("`{setter}({target} + more)`"),
-            "pop" => format!("`{setter}({})`", without_popped(&target, call, kind == Some(Kind::Dict))),
-            "remove" | "discard" => {
-                format!("`{setter}([x for x in {target} if x != item])`")
-            }
-            "sort" => format!("`{setter}(sorted({target}))`"),
-            "reverse" => format!("`{setter}(list(reversed({target})))`"),
-            "update" => format!("`{setter}({{**{target}, \"key\": value}})`"),
-            "setdefault" => format!("`{setter}({{\"key\": value, **{target}}})`"),
-            "clear" => format!("`{setter}([])`"),
-            _ => format!("`{setter}(new_value)`"),
-        };
+        let new = changed(&target, method, call, self.what_holds(&target)).unwrap_or_else(|| "new_value".to_string());
+        let hint = format!("`{setter}({new})`");
         Some(CompileError::new(
             ErrorKind::Mutation { target, method: method.to_string(), hint },
             call.range().start(),
         ))
+    }
+
+    /// The error for `rows.pop()` in a function that did not make `rows`:
+    /// change a copy, made as what `rows` is.
+    pub(super) fn changed_outside(&self, target: &str, call: &ast::ExprCall) -> CompileError {
+        let method = match call.func.as_ref() {
+            PyExpr::Attribute(attribute) => attribute.attr.as_str(),
+            _ => "",
+        };
+        // Without a type, the method says what it can be.
+        let made = self.made_like(target).or(match method {
+            "add" | "discard" => Some(Made::Set),
+            "update" | "setdefault" | "popitem" | "subtract" => Some(Made::Dict),
+            "appendleft" | "popleft" | "extendleft" | "rotate" => Some(Made::Deque),
+            "pop" if takes_key(call) => Some(Made::Dict),
+            // `rows.pop(x)`: a list's place, or a dict's key.
+            "pop" if call.arguments.args.first().is_some_and(|given| whole_number(given).is_none()) => None,
+            _ => Some(Made::List),
+        });
+        CompileError::new(
+            ErrorKind::ChangeOutside { what: format!("{target}.{method}()"), target: target.to_string(), copy: copy_of(target, made) },
+            call.range().start(),
+        )
+    }
+
+    /// What `name` holds, as far as it is known: the type a function's
+    /// parameter is given, a state's first value, a prop's type or a
+    /// constant's value. Only for what an error suggests: a type hint and a
+    /// first value promise nothing.
+    fn what_holds(&self, name: &str) -> Kind {
+        if let Some((_, kind)) = self.hinted.iter().rev().find(|(hinted, _)| hinted == name) {
+            return *kind;
+        }
+        if self.signals.iter().any(|signal| signal.name == name) {
+            return self.kind(&Expr::SignalRead(name.to_string()));
+        }
+        if let Some(prop) = self.prop(name) {
+            return prop.kind;
+        }
+        match self.definition(name).map(|definition| definition.defines) {
+            Some(Defines::Constant(kind, _) | Defines::SharedValue(kind)) if self.local(name).is_none() => kind,
+            _ => Kind::Unknown,
+        }
+    }
+
+    /// What `what_holds` says, when it is a list, a dict or a set.
+    pub(super) fn made_like(&self, name: &str) -> Option<Made> {
+        match self.what_holds(name) {
+            Kind::List => Some(Made::List),
+            Kind::Dict => Some(Made::Dict),
+            Kind::Set => Some(Made::Set),
+            Kind::Scalar | Kind::Tuple | Kind::Unknown => None,
+        }
     }
 
     /// The error for `fetch()`, `read_text()` or a sender called anywhere but
@@ -319,18 +335,66 @@ impl<'a> Analyser<'a> {
     }
 }
 
-/// What `target.pop(...)` leaves, as a new value: a list without its last
-/// item, its first or the one at an index, or a dict without a key.
-fn without_popped(target: &str, call: &ast::ExprCall, is_dict: bool) -> String {
-    let first = call.arguments.args.first();
-    if is_dict || matches!(first, Some(PyExpr::StringLiteral(_))) {
-        return format!("{{k: v for k, v in {target}.items() if k != key}}");
+/// How a function makes its own copy of `target`, to change that.
+pub(super) fn copy_of(target: &str, made: Option<Made>) -> String {
+    match made {
+        Some(Made::List) => format!("mine = list({target})"),
+        Some(Made::Dict) => format!("mine = {{**{target}}}"),
+        Some(Made::Set) => format!("mine = set({target})"),
+        Some(Made::Deque) => format!("mine = deque({target})"),
+        Some(Made::Object) | None => format!("mine = list({target})` or `mine = {{**{target}}}"),
     }
-    match first {
-        None => format!("{target}[:-1]"),
-        Some(PyExpr::NumberLiteral(number)) if matches!(&number.value, ast::Number::Int(int) if *int == 0) => {
-            format!("{target}[1:]")
+}
+
+/// What `target.method(...)` leaves, written as a new value of the same
+/// kind; `None` where there is no short way to write it.
+fn changed(target: &str, method: &str, call: &ast::ExprCall, kind: Kind) -> Option<String> {
+    let first = call.arguments.args.first();
+    Some(match method {
+        "append" => format!("{target} + [item]"),
+        "extend" => format!("{target} + more"),
+        "sort" => format!("sorted({target})"),
+        "reverse" => format!("list(reversed({target}))"),
+        "add" => format!("{target} | {{item}}"),
+        // Only a set has `discard`.
+        "discard" => format!("{target} - {{item}}"),
+        "remove" | "pop" if kind == Kind::Set => format!("{target} - {{item}}"),
+        "remove" => format!("[x for x in {target} if x != item]"),
+        "update" if kind == Kind::Set => format!("{target} | more"),
+        "update" => format!("{{**{target}, \"key\": value}}"),
+        "setdefault" => format!("{{\"key\": value, **{target}}}"),
+        "clear" => match kind {
+            Kind::Set => "set()".to_string(),
+            Kind::Dict => "{}".to_string(),
+            _ => "[]".to_string(),
+        },
+        "pop" if kind == Kind::Dict || (kind != Kind::List && takes_key(call)) => {
+            format!("{{k: v for k, v in {target}.items() if k != key}}")
         }
-        Some(_) => format!("[x for i, x in enumerate({target}) if i != index]"),
+        "pop" => match first.map(whole_number) {
+            None | Some(Some(-1)) => format!("{target}[:-1]"),
+            Some(Some(0)) => format!("{target}[1:]"),
+            // `enumerate` counts from the start.
+            Some(Some(back)) if back < 0 => format!("[x for i, x in enumerate({target}) if i != len({target}) - {}]", -back),
+            Some(_) => format!("[x for i, x in enumerate({target}) if i != index]"),
+        },
+        _ => return None,
+    })
+}
+
+/// Whether `prices.pop(...)` is a dict's: `pop("a")`, or `pop(key, None)`.
+fn takes_key(call: &ast::ExprCall) -> bool {
+    call.arguments.args.len() > 1 || matches!(call.arguments.args.first(), Some(PyExpr::StringLiteral(_)))
+}
+
+/// A whole number written out, `2` or `-1`.
+fn whole_number(expr: &PyExpr) -> Option<i64> {
+    match expr {
+        PyExpr::NumberLiteral(number) => match &number.value {
+            ast::Number::Int(int) => int.as_i64(),
+            _ => None,
+        },
+        PyExpr::UnaryOp(unary) if matches!(unary.op, ast::UnaryOp::USub) => whole_number(&unary.operand).map(|number| -number),
+        _ => None,
     }
 }

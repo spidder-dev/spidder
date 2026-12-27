@@ -793,6 +793,10 @@ struct Analyser<'a> {
     /// helper's `parts = text.split()`, a drop's files. `xs[0]` on one needs
     /// no check of what it is.
     kinds_here: Vec<(String, Kind)>,
+    /// A function's parameters, and what the types written for them say they
+    /// hold, innermost last. For what an error suggests, not for what is
+    /// compiled: Python doesn't check a type.
+    hinted: Vec<(String, Kind)>,
     /// A helper's locals that hold a float wherever they are read, so a
     /// whole one is shown as `2.0`.
     floats_here: Vec<String>,
@@ -864,6 +868,7 @@ impl<'a> Analyser<'a> {
             in_helper: false,
             owned: Vec::new(),
             kinds_here: Vec::new(),
+            hinted: Vec::new(),
             floats_here: Vec::new(),
             this_class: None,
             this: None,
