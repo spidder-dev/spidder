@@ -20,6 +20,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+use super::inspect::Inspect;
+
 /// How often the source file is checked for changes.
 const POLL: Duration = Duration::from_millis(150);
 
@@ -41,8 +43,9 @@ struct Compiled {
     /// Whether the app shows pages with a `Router`, so a path such as
     /// `/users/42` is one of its pages.
     router: bool,
-    /// What each element on the page is: see `crate::inspect`.
-    places: String,
+    /// What each element on the page is: see `crate::inspect`. None when
+    /// the page isn't to say.
+    places: Option<String>,
 }
 
 /// The latest build, and a signal for waiting until it changes.
@@ -58,6 +61,8 @@ struct Shared {
     api_path: Option<String>,
     /// Host names answered besides localhost's (`--allow-host`).
     allow_hosts: Vec<String>,
+    /// See `Options`.
+    inspect: Option<Inspect>,
 }
 
 pub struct Options {
@@ -76,6 +81,9 @@ pub struct Options {
     /// More host names to answer, for a forwarded address (a Codespace, a
     /// tunnel). Localhost's are always answered.
     pub allow_hosts: Vec<String>,
+    /// How the page is asked which Python makes a part of it, None for not
+    /// at all.
+    pub inspect: Option<Inspect>,
 }
 
 /// Run the server until the process is stopped.
@@ -85,7 +93,8 @@ pub fn serve(options: Options) -> Result<(), String> {
     let address = listener.local_addr().map_err(|err| err.to_string())?;
 
     let entry = std::slice::from_ref(&options.input);
-    let (first, sources, seen) = compile_watched(&options.input, options.component.as_deref(), entry);
+    let editor = options.inspect.as_ref().map(|inspect| inspect.editor.as_str());
+    let (first, sources, seen) = compile_watched(&options.input, options.component.as_deref(), editor, entry);
     report(&first, &options.input);
     let shared = Arc::new(Shared {
         build: Mutex::new(Build { version: 1, outcome: first }),
@@ -94,13 +103,15 @@ pub fn serve(options: Options) -> Result<(), String> {
         api: options.api.clone(),
         api_path: options.api_path.clone(),
         allow_hosts: options.allow_hosts.clone(),
+        inspect: options.inspect,
     });
 
     // Printed before serving, so a test or a script can read the port.
     println!("serving {} at http://{address}/", options.input.display());
     println!("watching for changes; press Ctrl+C to stop");
-    let alt = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
-    println!("press {alt}+X on the page, then click a part of it to see its Python");
+    if let Some(inspect) = &shared.inspect {
+        println!("press {} on the page, then click a part of it to see its Python", inspect.shortcut.shown());
+    }
     let _ = std::io::stdout().flush();
 
     {
@@ -136,7 +147,8 @@ fn watch(
         if stamps(&sources) == seen {
             continue;
         }
-        let (outcome, now_sources, now_seen) = compile_watched(input, component, &sources);
+        let editor = shared.inspect.as_ref().map(|inspect| inspect.editor.as_str());
+        let (outcome, now_sources, now_seen) = compile_watched(input, component, editor, &sources);
         report(&outcome, input);
         (sources, seen) = (now_sources, now_seen);
         let mut build = shared.build.lock().expect("build lock");
@@ -155,10 +167,11 @@ fn watch(
 fn compile_watched(
     input: &Path,
     component: Option<&str>,
+    editor: Option<&str>,
     known: &[PathBuf],
 ) -> (Result<Compiled, String>, Vec<PathBuf>, Vec<Option<SystemTime>>) {
     let mut seen = stamps(known);
-    let (outcome, found) = compile(input, component);
+    let (outcome, found) = compile(input, component, editor);
     let mut sources = known.to_vec();
     for source in found {
         if !sources.contains(&source) {
@@ -178,12 +191,16 @@ fn modified(path: &Path) -> Option<SystemTime> {
 }
 
 /// Compile the project, returning the build and the source files it read.
-fn compile(input: &Path, component: Option<&str>) -> (Result<Compiled, String>, Vec<PathBuf>) {
+fn compile(
+    input: &Path,
+    component: Option<&str>,
+    editor: Option<&str>,
+) -> (Result<Compiled, String>, Vec<PathBuf>) {
     match crate::project::Project::load_with(input, super::library()) {
         Ok(project) => {
             let sources = project.sources();
             super::build::print_warnings(&project);
-            (build(&project, input, component), sources)
+            (build(&project, input, component, editor), sources)
         }
         Err(report) => (Err(report), vec![input.to_path_buf()]),
     }
@@ -193,21 +210,14 @@ fn build(
     project: &crate::project::Project,
     input: &Path,
     component: Option<&str>,
+    editor: Option<&str>,
 ) -> Result<Compiled, String> {
     let component = super::mounted_component(&project.entry().analysis.ir, component, input)?;
     let url = |path: &Path| path.to_string_lossy().replace('\\', "/");
-    let modules = project.emit_inspected().into_iter().map(|(path, js)| (url(&path), js)).collect();
-    let places = crate::inspect::inspect(project, &editor());
+    let emitted = if editor.is_some() { project.emit_inspected() } else { project.emit() };
+    let modules = emitted.into_iter().map(|(path, js)| (url(&path), js)).collect();
+    let places = editor.map(|editor| crate::inspect::inspect(project, editor));
     Ok(Compiled { modules, entry: url(&project.entry().out), component, router: project.has_router(), places })
-}
-
-/// How a link that opens a file in the developer's editor begins. In WSL the
-/// editor is Windows's own, which finds the file in the distribution.
-fn editor() -> String {
-    match std::env::var("WSL_DISTRO_NAME") {
-        Ok(name) if !name.is_empty() => format!("vscode://vscode-remote/wsl+{name}"),
-        _ => "vscode://file".to_string(),
-    }
 }
 
 fn report(outcome: &Result<Compiled, String>, input: &Path) {
@@ -272,7 +282,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     match path {
         "/" | "/index.html" => {
             let build = shared.build.lock().expect("build lock");
-            let page = page(&build);
+            let page = page(&build, shared.inspect.as_ref());
             respond(&mut stream, "200 OK", "text/html; charset=utf-8", &page)
         }
         "/runtime.js" => respond(&mut stream, "200 OK", JS, crate::RUNTIME_JS),
@@ -289,12 +299,12 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         }
         // Click to code: the box that says which Python made a part of the
         // page.
-        "/__spidder/inspect.js" => respond(&mut stream, "200 OK", JS, INSPECT_JS),
+        "/__spidder/inspect.js" if shared.inspect.is_some() => respond(&mut stream, "200 OK", JS, super::inspect::JS),
         // What the elements on the page are, and what changes them.
-        "/__spidder/places.json" => {
+        "/__spidder/places.json" if shared.inspect.is_some() => {
             let build = shared.build.lock().expect("build lock");
             match &build.outcome {
-                Ok(compiled) => respond(&mut stream, "200 OK", "application/json", &compiled.places),
+                Ok(compiled) => respond(&mut stream, "200 OK", "application/json", compiled.places.as_deref().unwrap_or("{}")),
                 Err(_) => respond(&mut stream, "503 Service Unavailable", "application/json", "{}"),
             }
         }
@@ -326,7 +336,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             None if !other.rsplit('/').next().unwrap_or("").contains('.') => {
                 let build = shared.build.lock().expect("build lock");
                 if build.outcome.as_ref().map_or(true, |compiled| compiled.router) {
-                    let page = page(&build);
+                    let page = page(&build, shared.inspect.as_ref());
                     respond(&mut stream, "200 OK", "text/html; charset=utf-8", &page)
                 } else {
                     respond(&mut stream, "404 Not Found", "text/plain", "not found")
@@ -716,12 +726,13 @@ const RUNTIME_ERRORS: &str = r#"
       })();
     "#;
 
-/// Click to code. It shows nothing until its shortcut is pressed.
-const INSPECT_JS: &str = include_str!("inspect.js");
-
 /// The page: the app, or the compile error, plus the reload hook.
-fn page(build: &Build) -> String {
+fn page(build: &Build, inspect: Option<&Inspect>) -> String {
     let head = dev_head(build);
+    let inspect = inspect.map_or(String::new(), |inspect| {
+        let keys = inspect.shortcut.attribute();
+        format!("\n    <script type=\"module\" src=\"/__spidder/inspect.js\" data-shortcut=\"{keys}\"></script>")
+    });
     let body = match &build.outcome {
         Ok(compiled) => format!(
             r#"<div id="app"></div>
@@ -732,8 +743,7 @@ fn page(build: &Build) -> String {
       mount({name}, document.getElementById("app"));
       // Each state() keeps its value over the reload after a save.
       window.__spidderKeep = saveDevState;
-    </script>
-    <script type="module" src="/__spidder/inspect.js"></script>"#,
+    </script>{inspect}"#,
             name = compiled.component,
             entry = compiled.entry,
         ),
@@ -833,9 +843,9 @@ mod tests {
     fn the_dev_page_shows_errors_the_app_raises() {
         let ok = Build {
             version: 1,
-            outcome: Ok(Compiled { modules: Vec::new(), component: "App".into(), entry: "app.js".into(), router: false, places: "{}".into() }),
+            outcome: Ok(Compiled { modules: Vec::new(), component: "App".into(), entry: "app.js".into(), router: false, places: None }),
         };
-        let html = page(&ok);
+        let html = page(&ok, None);
         let panel = html.find("spidder-runtime-error").expect("the error panel");
         // Before the app, so errors while it is first built are seen.
         assert!(panel < html.find("mount(App").unwrap(), "{html}");
@@ -845,7 +855,7 @@ mod tests {
 
     #[test]
     fn the_dev_page_uses_the_tailwind_production_builds_use() {
-        let html = page(&Build { version: 1, outcome: Err("broken".into()) });
+        let html = page(&Build { version: 1, outcome: Err("broken".into()) }, None);
         // Tailwind from the dev server itself: nothing from the network.
         assert!(html.contains("<script src=\"/__spidder/tailwind.js\"></script>"), "{html}");
         assert!(!html.contains("https://"), "{html}");

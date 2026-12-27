@@ -8,7 +8,7 @@
 //     node tests/inspect.mjs [chrome|firefox|webkit]   (after `cargo build` and `npm ci --prefix tests`)
 
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -34,18 +34,26 @@ for (const file of ["app.py", "parts/row.py"]) {
   });
 }
 
-const env = { ...process.env };
-delete env.WSL_DISTRO_NAME;
-const server = spawn(spidder, ["dev", "app.py", "--port", "0"], { cwd: folder, env, stdio: ["ignore", "pipe", "inherit"] });
-const [url, log] = await new Promise((resolve, reject) => {
-  let log = "";
-  server.stdout.on("data", (chunk) => {
-    log += chunk;
-    const address = /at (http:\/\/\S+?)\/?\s/.exec(log);
-    if (address && log.includes("+X")) resolve([address[1], log]);
+/** `spidder dev` in `cwd`, its address, and what it printed as it began. */
+const servers = [];
+async function serve(cwd) {
+  const env = { ...process.env };
+  delete env.WSL_DISTRO_NAME;
+  delete env.SPIDDER_EDITOR;
+  const server = spawn(spidder, ["dev", "app.py", "--port", "0"], { cwd, env, stdio: ["ignore", "pipe", "inherit"] });
+  servers.push(server);
+  return new Promise((resolve, reject) => {
+    let log = "";
+    server.stdout.on("data", (chunk) => {
+      log += chunk;
+      const address = /at (http:\/\/\S+?)\/?\s/.exec(log);
+      // All it says, it says at once.
+      if (address && log.includes("Ctrl+C")) setTimeout(() => resolve([address[1], log]), 100);
+    });
+    server.on("exit", () => reject(new Error(`spidder dev did not start:\n${log}`)));
   });
-  server.on("exit", () => reject(new Error(`spidder dev did not start:\n${log}`)));
-});
+}
+const [url, log] = await serve(folder);
 const browser =
   which === "firefox"
     ? await firefox.launch()
@@ -178,6 +186,37 @@ try {
 
   check(errors.length === 0, `nothing goes wrong on the page${errors.length ? `: ${errors[0]}` : ""}`);
 
+  // The settings: other keys, another editor, or none of it. The folder's
+  // name is one a link has to escape.
+  const settings = mkdtempSync(path.join(tmpdir(), "spidder é & {line} "));
+  cpSync(folder, settings, { recursive: true });
+  const started = async (lines) => {
+    writeFileSync(path.join(settings, "pyproject.toml"), `[tool.spidder]\n${lines}\n`);
+    const [address, log] = await serve(settings);
+    await page.goto(address);
+    await page.waitForSelector("#app-root");
+    return log;
+  };
+  const said = await started('inspect = "ctrl+shift+1"  # Alt+X is taken\neditor = "cursor"');
+  check(said.includes("press Ctrl+Shift+1 on the page"), "the terminal names the shortcut that is set");
+  await page.keyboard.press("Alt+x");
+  await page.keyboard.press("Control+1");
+  check((await page.locator("spidder-inspect").count()) === 0, "Alt+X is the app's then");
+  await page.keyboard.press("Control+Shift+Digit1");
+  await page.waitForSelector("spidder-inspect[data-picking]");
+  await page.mouse.click(...(await middle("#total")));
+  const other = await box.getByText("Open in editor").getAttribute("href");
+  const copy = pathToFileURL(path.join(settings, "app.py")).pathname;
+  check(other.startsWith("cursor://file/") && new URL(other).pathname.replace(/:\d+:\d+$/, "") === copy.replaceAll("&", "%26"), `the link opens the editor that is set: ${other}`);
+
+  const off = await started("inspect = false");
+  await page.keyboard.press("Alt+x");
+  const answers = await page.evaluate(() => Promise.all(["inspect.js", "places.json"].map(async (name) => (await fetch(`/__spidder/${name}`)).status)));
+  const module = await page.evaluate(async () => (await fetch("/app.js")).text());
+  check(!off.includes("see its Python") && (await page.locator("spidder-inspect").count()) === 0 && answers.join() === "404,404" && !module.includes("$from"), "inspect = false takes all of it away");
+  for (const server of servers.splice(1)) server.kill();
+  rmSync(settings, { recursive: true });
+
   if (which === "chrome") {
     const out = mkdtempSync(path.join(tmpdir(), "spidder-inspect-"));
     execFileSync(spidder, ["build", "app.py", "--out-dir", out], { cwd: folder });
@@ -188,7 +227,7 @@ try {
   }
 } finally {
   await browser.close();
-  server.kill();
+  for (const server of servers) server.kill();
 }
 console.log(failed === 0 ? `\nall inspect checks passed (${which})` : `\n${failed} inspect check(s) failed (${which})`);
 process.exit(failed === 0 ? 0 : 1);

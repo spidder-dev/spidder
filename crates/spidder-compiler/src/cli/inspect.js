@@ -1,5 +1,5 @@
-// Click to code: the page `spidder dev` serves answers for itself. Alt+X,
-// then a click on any part of it, and a box says which line of Python makes
+// Click to code: the page `spidder dev` serves answers for itself. Alt+X
+// (or the `inspect` setting's keys), then a click on any part of it, and a box says which line of Python makes
 // that part, what changes it, and what it changes; with a link that opens
 // the line in the editor.
 //
@@ -236,10 +236,8 @@ const listed = (items, word = "and") =>
 
 /** A link that opens a line in the editor. */
 function line(file, at, text) {
-  const path = info.files[file].path.replaceAll("\\", "/");
-  // `C:` stays as it is written.
-  const full = (path.startsWith("/") ? path : `/${path}`).split("/").map((part) => (/^[a-z]:$/i.test(part) ? part : encodeURIComponent(part))).join("/");
-  return h("a", { href: `${info.editor}${full}:${at.line}:${at.column}`, title: `Open ${file}:${at.line} in the editor` }, text);
+  const href = info.files[file].link.replaceAll("{line}", at.line).replaceAll("{column}", at.column);
+  return h("a", { href, title: `Open ${file}:${at.line} in the editor` }, text);
 }
 const lineOf = (file, at) => line(file, at, file === chosen.place.file ? `line ${at.line}` : `${file} line ${at.line}`);
 
@@ -608,15 +606,23 @@ function close() {
   for (const type of EVENTS) removeEventListener(type, ours, true);
 }
 
+/** Whether these are the keys of the `inspect` setting, `alt+x`. */
+const held = new Set(document.querySelector("script[data-shortcut]").dataset.shortcut.split("+"));
+const key = [...held].at(-1);
+held.delete(key);
+function pressed(event) {
+  // The key that types this letter: on a Mac, Option+X types ≈, and a
+  // keyboard of other letters has none. Shift+1 types another sign too.
+  const same = /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() === key : event.code === (/\d/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`);
+  return same && event.altKey === held.has("alt") && event.ctrlKey === held.has("ctrl") && event.metaKey === held.has("cmd") && event.shiftKey === held.has("shift");
+}
+
 addEventListener("pointermove", (event) => (pointer = { x: event.clientX, y: event.clientY }), { capture: true, passive: true });
 addEventListener(
   "keydown",
   (event) => {
     const open = picking || chosen;
-    // The key that types an x: on a Mac, Option+X types ≈, and a keyboard
-    // of other letters has none.
-    const x = /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() === "x" : event.code === "KeyX";
-    if (x && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    if (pressed(event)) {
       if (picking) close();
       else start();
     } else if (open && event.key === "Escape") close();

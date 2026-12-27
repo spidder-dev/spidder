@@ -189,6 +189,25 @@ fn the_places_on_the_page_are_those_of_the_last_save() {
     assert!(status.contains("503"), "{status}");
 }
 
+/// `inspect = false`: the page is as it would be without click to code, and
+/// the server says nothing about its Python.
+#[test]
+fn the_page_says_nothing_of_its_python_when_told_not_to() {
+    let folder = std::env::temp_dir().join(format!("spidder-dev-inspect-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("app.py"), APP).unwrap();
+    for (setting, status) in [("inspect = \"alt+i\"", "200"), ("inspect = false", "404")] {
+        std::fs::write(folder.join("pyproject.toml"), format!("[tool.spidder]\n{setting}\n")).unwrap();
+        let server = start_in(&folder, Path::new("app.py"), &[]);
+        for path in ["/__spidder/inspect.js", "/__spidder/places.json"] {
+            assert!(get(&server, path).0.contains(status), "{path} with {setting}");
+        }
+        let page = get(&server, "/").1;
+        assert_eq!(page.contains("data-shortcut=\"alt+i\""), status == "200", "{page}");
+        assert_eq!(get(&server, "/app.js").1.contains("$from"), status == "200", "{setting}");
+    }
+}
+
 #[test]
 fn component_can_be_chosen() {
     let file = temp_file("choose", APP);

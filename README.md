@@ -94,7 +94,10 @@ links to the docs. Change it, or replace it with your app. `spidder dev`
 recompiles on save and shows compile errors in the page with their Python
 line. The page reloads with each `state()` as it was, so a form half filled
 in or a counter at 7 stays that way while you change how it looks (see
-[Keeping state when you save](#keeping-state-when-you-save)). It works
+[Keeping state when you save](#keeping-state-when-you-save)). Press Alt+X
+on it and click any part of the app to see which line of your Python makes
+it, and why it shows what it shows (see
+[From the page to your Python](#from-the-page-to-your-python)). It works
 offline: Tailwind's in-browser compiler comes with spidder,
 so the page loads nothing from the internet. `spidder build` writes a folder
 ready for any static host, and removes what its last build wrote there that
@@ -2778,6 +2781,56 @@ are carried over.
 - A save that does not compile keeps them until the save that fixes it.
 - Reloading the page yourself starts afresh, as does `spidder build`: none
   of this is in a release bundle.
+
+## From the page to your Python
+
+On the page `spidder dev` serves, press Alt+X (Option+X on a Mac), then
+click any part of the app. A small box shows which line of your Python
+makes that part, and what you would otherwise search the code for:
+
+> **Button** from **app.py line 17**
+>
+> Greyed out because `count` is `0`.
+> Clicking it sets `count`.
+> Changes when `count` changes.
+
+- **Open in editor** opens the line in VS Code, as does each line number in
+  the box.
+- **More** shows each value the part uses: what it is now, what it is worked
+  out from, and what on the page changes it. For a button, it shows what a
+  click updates.
+- **Parent** goes to the element the part is in.
+- Esc, or the cross, closes the box. The app works as usual beside it, and
+  the values in it follow the app.
+
+It names your code: a `Button` from `spidder.ui` leads to the line where you
+call it, not into the library.
+
+Two settings change it, under `[tool.spidder]` in `pyproject.toml`. Start
+`spidder dev` again after you change them:
+
+```toml
+[tool.spidder]
+inspect = "alt+i"              # another shortcut, or false to turn it off
+editor = "cursor"              # which editor the links open
+```
+
+- `inspect` is one letter or digit with `ctrl`, `alt` (Option) or `cmd`, and
+  `shift` if you like. A browser keeps some shortcuts for itself, such as
+  Ctrl+T, and a page never gets those.
+- `editor` is `"vscode"` (the default), `"vscode-insiders"`, `"vscodium"`,
+  `"cursor"`, `"windsurf"`, `"antigravity"`, `"kiro"`, `"trae"`, `"zed"`,
+  `"pycharm"` or `"idea"`. For another one, write the link it opens files
+  with, with `{file}`, `{line}` and `{column}` in it:
+  `"emacs://open?url=file://{file}&line={line}"`. If the code is on another
+  machine, name it in the link:
+  `"vscode://vscode-remote/ssh-remote+myserver{file}:{line}:{column}"`.
+- `SPIDDER_EDITOR` in your own environment comes before the project's
+  `editor`, so each person on a team can use their own.
+
+"Open in editor" is a link that your browser hands to the editor: the
+server opens nothing, so no other website can make it open a file. All of
+this is only in `spidder dev`. A built app holds none of it.
 
 ## Errors and breakpoints point at your Python
 
