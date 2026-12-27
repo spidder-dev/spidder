@@ -1380,7 +1380,7 @@ component with the timer in its body. It starts when that component appears:
 ```python
 @component
 def UndoBar(on_done: Callable[[], None]):
-    after(5, lambda: on_done())                          # starts as the bar appears
+    after(5, on_done)                                    # starts as the bar appears
     return p("Deleted", role="status")
 
 
