@@ -32,7 +32,7 @@ fi
 $compiler > /dev/null
 started=$(date +%s)
 pip install --quiet --no-binary spidder /spidder/dist/spidder-*.tar.gz
-echo "::notice title=Tailwind: from source ($IMAGE, $TAILWIND)::$needs, and takes $(($(date +%s) - started)) seconds to install"
+echo "::notice title=Tailwind: from source ($IMAGE $TAILWIND)::$needs, and takes $(($(date +%s) - started)) seconds to install"
 
 # Tailwind's own program, which the build without the feature downloads.
 spidder new app && cd app

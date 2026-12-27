@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -92,7 +92,10 @@ jobs:
       - run: node tests/tailwind.mjs --site target/site
       - run: node tests/tailwind.mjs --speed
 
-  # The packages, built as release.yml builds them, without the feature and with.
+  # The packages, built as release.yml builds them, without the feature and
+  # with it. One difference: Linux ARM is built on an ARM machine here. The
+  # image that release.yml builds it in, on an Intel one, has GCC 4.8, which is
+  # too old to compile QuickJS. Both make a package for the same old Linux.
   size:
     name: package (${{ matrix.os }}, ${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -101,7 +104,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, target: x86_64, test: true }
-          - { os: ubuntu-latest, target: aarch64, test: false }
+          - { os: ubuntu-24.04-arm, target: aarch64, test: true }
           - { os: macos-15-intel, target: x86_64, test: true }
           - { os: macos-15-intel, target: aarch64, test: false }
           - { os: windows-latest, target: x64, test: true }
@@ -132,7 +135,7 @@ jobs:
           assert any(name.endswith("licenses/LICENSE-THIRD-PARTY") for name in zipfile.ZipFile(after).namelist())
           sizes = [os.path.getsize(wheel) for wheel in (before, after)]
           grown = sizes[1] - sizes[0]
-          print(f"::notice title=Tailwind: package (${{ matrix.os }}, ${{ matrix.target }})::{sizes[0] / 1e6:.2f} MB without Tailwind inside, {sizes[1] / 1e6:.2f} MB with it: {grown / 1e6:.2f} MB more")
+          print(f"::notice title=Tailwind: package (${{ matrix.os }} ${{ matrix.target }})::{sizes[0] / 1e6:.2f} MB without Tailwind inside, {sizes[1] / 1e6:.2f} MB with it: {grown / 1e6:.2f} MB more")
           sys.exit(f"it grows by more than {os.environ['LIMIT']} bytes" if grown > int(os.environ["LIMIT"]) else 0)
       # A new app builds, with its CSS, where nothing can be downloaded.
       - if: matrix.test
