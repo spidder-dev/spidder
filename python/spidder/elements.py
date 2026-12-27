@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .reactive import _declaration_only
+
 __all__ = [
     "Element",
     "div",
@@ -164,7 +166,7 @@ component's own: `cell=lambda row, key: Button("Edit") if key == "edit" else Non
 
 
 class _Element:
-    """An element declaration: `spidderc` compiles calls to it, and Python never runs them.
+    """An element declaration: `spidder` compiles calls to it, and Python never runs them.
     `div("text", className="...")` takes its children first; `div["flex gap-3"](...)` puts
     the classes first."""
 
@@ -177,10 +179,7 @@ class _Element:
         )
 
     def __call__(self, *children: Any, **props: Any) -> Any:
-        raise RuntimeError(
-            f"spidder.{self.__name__}() is a compile-time declaration and cannot be called at "
-            "run time. Compile this file with `spidderc` instead of running it."
-        )
+        raise _declaration_only(self.__name__)
 
     def __getitem__(self, classes: Any) -> "_Element":
         # `div["flex gap-3"]` is still the declaration; calling it raises as above.
