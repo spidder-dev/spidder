@@ -179,7 +179,7 @@ pub(super) fn js(expr: &Expr) -> String {
         }
         // A left-out argument in the middle is `undefined`, so JavaScript
         // uses the parameter's default, as Python would.
-        Expr::Helper { name, args } | Expr::Own { name, args } => {
+        Expr::Helper { name, args, .. } | Expr::Own { name, args } => {
             let args: Vec<String> =
                 args.iter().map(|arg| arg.as_ref().map_or("undefined".into(), js)).collect();
             format!("{}({})", js_ident(name), args.join(", "))

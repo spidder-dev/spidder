@@ -5,6 +5,7 @@ from typing import Callable
 from spidder import component, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
 from spidder import a, fetch, location, nav, navigate, page_title, post, Router, set_theme, theme
 from spidder import audio, img, video
+from looks import theme_word
 from spidder.ui import BarChart, DataChart, DataTable, Switch, ThemeToggle, VirtualList
 
 # Shared state: each test must start with it fresh.
@@ -291,6 +292,27 @@ def Themed():
     return div(
         p(f"Showing {theme()}", className="shown"),
         button("Light" if dark else "Dark", on_click=lambda: set_theme("light" if dark else "dark")),
+    )
+
+
+def theme_line() -> str:
+    # Reads theme() only through a helper of another file.
+    return "It is " + theme_word()
+
+
+def is_dark() -> bool:
+    return theme() == "dark"
+
+
+@component
+def ThemedByHelpers():
+    # Helpers at the top of a file that read theme(): what they return follows it.
+    return div(
+        p(theme_word(), className="word"),
+        p(theme_line(), className="line"),
+        p(f"dark={'on' if is_dark() else 'off'}", className="dark"),
+        button("Dark", on_click=lambda: set_theme("dark")),
+        button("Light", on_click=lambda: set_theme("light")),
     )
 
 

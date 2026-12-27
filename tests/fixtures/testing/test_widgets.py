@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemedByHelpers, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers
 
 
 def money(cents):
@@ -217,6 +217,17 @@ def test_starts_dark_when_told():
     assert screen.find(css=".shown").text == "Showing dark"
     click(screen.find(text="Light"))
     assert screen.find(css=".shown").text == "Showing light"
+
+
+def test_helpers_that_read_the_theme_follow_it():
+    screen = render(ThemedByHelpers())
+    assert screen.find(css=".word").text == "Day"
+    click(screen.find(text="Dark"))
+    assert screen.find(css=".word").text == "Night"
+    assert screen.find(css=".line").text == "It is Night"
+    assert screen.find(css=".dark").text == "dark=on"
+    click(screen.find(text="Light"))
+    assert screen.find(css=".line").text == "It is Day"
 
 
 def test_theme_toggle_turns_the_page_dark():

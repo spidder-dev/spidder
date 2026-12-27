@@ -2955,7 +2955,10 @@ def App():
 ```
 
 - **`theme()`** is `"light"` or `"dark"`, whichever the page shows. What
-  reads it follows it, as it would a state.
+  reads it follows it, as it would a state, through a function at the top
+  of a file too: `p(shown())` updates when `shown()` reads `theme()`. In a
+  constant at the top of a file it is an error, since that is worked out
+  once.
 - **`set_theme(choice)`**, in a handler, shows `"light"`, `"dark"`, or
   `"auto"`: as the device is set, following it while the page is open. The
   choice is kept in the browser, so the next visit starts in it, and the

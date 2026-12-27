@@ -82,7 +82,8 @@ pub enum Expr {
     Format { value: Box<Expr>, spec: String, repr: bool, float: bool },
     /// A call to a helper function defined at the top of a file:
     /// `money(total)`. `None` is an argument left to its default.
-    Helper { name: String, args: Vec<Option<Expr>> },
+    /// `theme`: the helper reads `theme()`, so what it returns follows it.
+    Helper { name: String, args: Vec<Option<Expr>>, theme: bool },
     /// A call to a function a component defined in its body, `fmt(total)`,
     /// or to one of its blocks. It may read the component's values, so it
     /// counts as reading what it is named: never written only once.
@@ -360,8 +361,12 @@ impl Expr {
                     arg.collect_deps(found);
                 }
             }
-            // A helper cannot read state, so what it depends on is its arguments.
-            Expr::Helper { args, .. } => {
+            // A helper cannot read state, so what it depends on is its
+            // arguments, and `theme()` if it reads it.
+            Expr::Helper { args, theme, .. } => {
+                if *theme && !found.iter().any(|existing| existing == "theme") {
+                    found.push("theme".into());
+                }
                 for arg in args.iter().flatten() {
                     arg.collect_deps(found);
                 }

@@ -338,7 +338,7 @@ impl<'a> Analyser<'a> {
         }
         // `sign_in("Ada")`: a helper of the file's, or one it imports.
         if scope.local(&callee).is_none()
-            && scope.definition(&callee).is_some_and(|definition| matches!(definition.defines, Defines::Function(_)))
+            && scope.definition(&callee).is_some_and(|definition| matches!(definition.defines, Defines::Function(..)))
         {
             return Err(CompileError::new(ErrorKind::HelperAsAction { name: callee }, callee_at));
         }

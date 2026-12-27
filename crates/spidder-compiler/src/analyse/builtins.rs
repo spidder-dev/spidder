@@ -71,7 +71,7 @@ impl<'a> Analyser<'a> {
         let PyExpr::Name(name) = function else { return None };
         let id = name.id.as_str();
         if self.local(id) == Some(LocalKind::Function) {
-            return Some(Ok(Expr::Helper { name: id.to_string(), args: args.into_iter().map(Some).collect() }));
+            return Some(Ok(Expr::Helper { name: id.to_string(), args: args.into_iter().map(Some).collect(), theme: false }));
         }
         if self.local(id).is_some() {
             return None;
@@ -83,7 +83,7 @@ impl<'a> Analyser<'a> {
                 .then(|| Ok(Expr::Call { function: runtime.to_string(), args }));
         }
         let function = self.definition(id)?;
-        if !matches!(function.defines, Defines::Function(_) | Defines::Js(..)) {
+        if !matches!(function.defines, Defines::Function(..) | Defines::Js(..)) {
             return None;
         }
         let positional = function.params.iter().take_while(|param| !param.keyword_only).count();
@@ -97,7 +97,7 @@ impl<'a> Analyser<'a> {
         if matches!(function.defines, Defines::Js(..)) {
             given.extend(function.params.iter().skip(2).map(|param| param.default.clone()));
         }
-        Some(Ok(Expr::Helper { name: id.to_string(), args: given }))
+        Some(Ok(Expr::Helper { name: id.to_string(), args: given, theme: reads_theme(function) }))
     }
 
     /// `function(item)` for a function named as a value: a builtin (`str`,
@@ -118,7 +118,7 @@ impl<'a> Analyser<'a> {
                 let id = name.id.as_str();
                 // A function this helper defined inside itself, given one item.
                 if self.local(id) == Some(LocalKind::Function) {
-                    return Some(Ok(Expr::Helper { name: id.to_string(), args: vec![Some(item)] }));
+                    return Some(Ok(Expr::Helper { name: id.to_string(), args: vec![Some(item)], theme: false }));
                 }
                 if self.local(id).is_some() {
                     return None;
@@ -141,7 +141,7 @@ impl<'a> Analyser<'a> {
                 }
                 let function = self.definition(id)?;
                 match function.defines {
-                    Defines::Function(_) | Defines::Js(..) => {}
+                    Defines::Function(..) | Defines::Js(..) => {}
                     _ => return None,
                 }
                 // A helper that waits for the page is called with `await`,
@@ -169,7 +169,7 @@ impl<'a> Analyser<'a> {
                     // JavaScript cannot see Python's defaults: pass them.
                     args.extend(function.params.iter().skip(1).map(|param| param.default.clone()));
                 }
-                Some(Ok(Expr::Helper { name: id.to_string(), args }))
+                Some(Ok(Expr::Helper { name: id.to_string(), args, theme: reads_theme(function) }))
             }
             _ => None,
         }
