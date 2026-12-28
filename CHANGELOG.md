@@ -4,6 +4,19 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.7
+
+The warning for a misspelled class name, new in 0.24.6, no longer slows a build
+down as much. No working code needs to change.
+
+### Fixed
+
+- **`spidder check`, `dev`, `build` and the editor start Tailwind only for a
+  class name that looks wrong.** 0.24.6 also started it for a name with a value
+  of your own, such as `md:grid-cols-[1fr_20rem]`, only to hear that the name is
+  right. In a Cookbook recipe with such names, `wizard`, a check took 96 ms and
+  takes 49; a build took 246 ms and takes 202. The warnings are the same.
+
 ## 0.24.6
 
 `saved_state()` keeps a value in the browser between visits, and a misspelled
