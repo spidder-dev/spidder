@@ -1,0 +1,17 @@
+[package]
+name = "tailwind-finder"
+description = "Tailwind CSS's own class-name finder, copied from Tailwind's repository."
+version = "4.3.5"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+classification-macros = { path = "../classification-macros" }
+
+# The files are Tailwind's, kept as they are, with parts this copy doesn't use.
+[lints.rust]
+unused = "allow"
+
+[lints.clippy]
+all = "allow"

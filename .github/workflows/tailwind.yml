@@ -1,0 +1,169 @@
+# Tailwind inside spidder: the `tailwind-inside` feature, which the published
+# packages don't have. This builds spidder with it on each system there is a
+# package for, and checks that every app gets the same CSS as from Tailwind's
+# own program, that builds are not slower, and that the package stays small.
+#
+# The numbers are in the run's annotations.
+
+name: tailwind
+
+on:
+  push:
+    branches: [main]
+    paths: &changes
+      - Cargo.lock
+      - Cargo.toml
+      - crates/spidder-compiler/Cargo.toml
+      - crates/spidder-compiler/src/cli/tailwind.rs
+      - crates/spidder-compiler/src/cli/tailwind/**
+      - crates/spidder-compiler/vendor/**
+      - crates/tailwind-finder/**
+      - crates/classification-macros/**
+      - LICENSE-THIRD-PARTY
+      - tests/package-lock.json
+      - tests/tailwind*.mjs
+      - tools/tailwind-finder.py
+      - tools/third-party-licences.py
+      - .github/workflows/tailwind.yml
+  pull_request:
+    paths: *changes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tailwind-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The most the feature may add to a package, in bytes.
+  LIMIT: 5000000
+
+jobs:
+  # The code itself, and that the copied files and the licences are right.
+  code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: python3 tools/tailwind-finder.py --check
+      - run: python3 tools/third-party-licences.py --check
+      - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --all-features --locked
+
+  same-css:
+    name: same CSS (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The Cookbook's apps and the component demos.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          repository: spidder-dev/spidder-info
+          ref: bd219b9073371c961e1633e598e40fb33aa89e3c
+          path: target/site
+          sparse-checkout: |
+            apps/web/spidder/cookbook
+            apps/web/public/live/components
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: npm ci --prefix tests
+      # No cache, and both ways, to see how much longer spidder takes to compile.
+      - name: compile spidder as it is published
+        run: cargo build --release --locked --bin spidder --target-dir target/without
+      - name: compile spidder with Tailwind inside
+        run: cargo build --release --locked --bin spidder --features tailwind-inside
+      - run: node tests/tailwind.mjs --plant
+      - run: node tests/tailwind.mjs --site target/site
+      - run: node tests/tailwind.mjs --speed
+
+  # The packages, built as release.yml builds them, without the feature and
+  # with it. One difference: Linux ARM is built on an ARM machine here. The
+  # image that release.yml builds it in, on an Intel one, has GCC 4.8, which is
+  # too old to compile QuickJS. Both make a package for the same old Linux.
+  size:
+    name: package (${{ matrix.os }}, ${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64, test: true }
+          - { os: ubuntu-24.04-arm, target: aarch64, test: true }
+          - { os: macos-15-intel, target: x86_64, test: true }
+          - { os: macos-15-intel, target: aarch64, test: false }
+          - { os: windows-latest, target: x64, test: true }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out without
+          manylinux: auto
+          rust-toolchain: stable
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        with:
+          target: ${{ matrix.target }}
+          args: --profile tailwind-inside --features tailwind-inside --out with
+          manylinux: auto
+          rust-toolchain: stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: compare the packages
+        shell: python
+        run: |
+          import glob, os, sys, zipfile
+          before, after = (glob.glob(f"{folder}/*.whl")[0] for folder in ("without", "with"))
+          assert any(name.endswith("licenses/LICENSE-THIRD-PARTY") for name in zipfile.ZipFile(after).namelist())
+          sizes = [os.path.getsize(wheel) for wheel in (before, after)]
+          grown = sizes[1] - sizes[0]
+          print(f"::notice title=Tailwind: package (${{ matrix.os }} ${{ matrix.target }})::{sizes[0] / 1e6:.2f} MB without Tailwind inside, {sizes[1] / 1e6:.2f} MB with it: {grown / 1e6:.2f} MB more")
+          sys.exit(f"it grows by more than {os.environ['LIMIT']} bytes" if grown > int(os.environ["LIMIT"]) else 0)
+      # A new app builds, with its CSS, where nothing can be downloaded.
+      - if: matrix.test
+        shell: bash
+        run: |
+          python -m pip install with/*.whl
+          spidder new smoke && cd smoke
+          export HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 SPIDDER_CACHE_DIR="$PWD/no-cache"
+          spidder build --no-prerender --no-inline
+          test -s dist/styles.css && test ! -e no-cache
+
+  # Where there is no package, pip compiles spidder: Alpine, for one.
+  from-source:
+    name: from source (${{ matrix.image }}, ${{ matrix.tailwind }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["python:3.13-alpine", "python:3.13-slim"]
+        tailwind: [without, inside]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        with:
+          command: sdist
+          args: --out dist
+      - run: >
+          docker run --rm --volume "$PWD:/spidder:ro" --env TAILWIND=${{ matrix.tailwind }} --env IMAGE=${{ matrix.image }}
+          ${{ matrix.image }} sh /spidder/tests/from-source.sh
