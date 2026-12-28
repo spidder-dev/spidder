@@ -605,6 +605,7 @@ prop-not-text
 read-after-set
 unknown-class
 unknown-field
+wrong-start
 ```
 
 ## In a release bundle, for JavaScript

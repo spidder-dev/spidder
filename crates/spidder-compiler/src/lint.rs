@@ -17,6 +17,9 @@
 //!   is live, read as it is now. Code that means the old value, such as
 //!   moving the focus by a removed row's index, silently gets the new one.
 //!
+//! Another is about the whole page: one that starts with a component which
+//! was probably not meant (`project::start`).
+//!
 //! Four more need what the IR doesn't hold: a field that a `TypedDict`
 //! doesn't have (`fields`), something a later version will take away
 //! (`deprecated`), a class name that gives no style (`class_names`), and a

@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::check::{json_string, Problem, Severity};
-use crate::project::Project;
+use crate::project::{Project, Role};
 
 pub fn command(args: &[String]) -> ExitCode {
     let mut json = false;
@@ -59,7 +59,12 @@ pub fn command(args: &[String]) -> ExitCode {
     let mut problems: Vec<Problem> = Vec::new();
     for file in &files {
         let (root, entry) = project_of(file);
-        let checked = Project::check(file, &root, super::library(), same_file(file, entry.as_deref()));
+        let role = match &entry {
+            Some(entry) if same_file(file, entry) => Role::Entry,
+            Some(_) => Role::Part,
+            None => Role::Alone,
+        };
+        let checked = Project::check(file, &root, super::library(), role);
         for path in checked.files {
             let key = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
             if !read.iter().any(|(known, _)| *known == key) {
@@ -164,9 +169,9 @@ fn shown(path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.to_path_buf())
 }
 
-fn same_file(a: &Path, b: Option<&Path>) -> bool {
+fn same_file(a: &Path, b: &Path) -> bool {
     let canonical = |path: &Path| std::fs::canonicalize(path).ok();
-    b.is_some_and(|b| canonical(a).is_some() && canonical(a) == canonical(b))
+    canonical(a).is_some() && canonical(a) == canonical(b)
 }
 
 #[cfg(test)]

@@ -199,7 +199,7 @@ fn compile(
     match crate::project::Project::load_with(input, super::library()) {
         Ok(project) => {
             let sources = project.sources();
-            super::build::print_warnings(&project);
+            super::build::print_warnings(&project, component);
             (build(&project, input, component, editor), sources)
         }
         Err(report) => (Err(report), vec![input.to_path_buf()]),

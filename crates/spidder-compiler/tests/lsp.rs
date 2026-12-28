@@ -399,8 +399,12 @@ fn an_unknown_field_is_underlined_with_its_quotes_and_fixed() {
 from api import Product
 
 @component
-def App(product: Product):
+def Stock(product: Product):
     return div(str(product["stock"]))
+
+@component
+def App():
+    return div("Shop")
 "#;
     let dir = app("fields", &[("app.py", source), ("api.py", api)]);
     let file = dir.join("app.py");

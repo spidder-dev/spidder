@@ -25,7 +25,7 @@ use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestI
 use serde_json::{json, Value};
 
 use crate::check::{Problem, Severity};
-use crate::project::{unsaved_key, Project, Unsaved};
+use crate::project::{unsaved_key, Project, Role, Unsaved};
 use text::Encoding;
 
 /// How long after the last edit to check: long enough not to report a
@@ -235,32 +235,32 @@ impl Server<'_> {
         let library = super::library();
 
         // What to check, as `spidder check` would for each open file.
-        let mut plans: Vec<(PathBuf, PathBuf, bool)> = Vec::new();
+        let mut plans: Vec<(PathBuf, PathBuf, Role)> = Vec::new();
         let mut planned: HashSet<PathBuf> = HashSet::new();
-        let mut plan = |file: &Path, root: &Path, mounted: bool| {
+        let mut plan = |file: &Path, root: &Path, role: Role| {
             if planned.insert(key(file)) {
-                plans.push((file.to_path_buf(), root.to_path_buf(), mounted));
+                plans.push((file.to_path_buf(), root.to_path_buf(), role));
             }
         };
         for (file, open) in &self.open {
             match super::check::app_of(file) {
                 Some((root, entry)) => {
                     if entry.is_file() || self.open.contains_key(&key(&entry)) {
-                        plan(&entry, &root, true);
+                        plan(&entry, &root, Role::Entry);
                     }
                     if *file != key(&entry) && imports_spidder(&open.text) {
-                        plan(&open.path, &root, false);
+                        plan(&open.path, &root, Role::Part);
                     }
                 }
                 None => {
                     let importers = self.apps.iter().filter(|(_, (_, read))| read.contains(file));
                     for (entry, (root, _)) in importers {
                         if entry.is_file() || self.open.contains_key(entry) {
-                            plan(entry, root, true);
+                            plan(entry, root, Role::Entry);
                         }
                     }
                     if imports_spidder(&open.text) {
-                        plan(&open.path, open.path.parent().unwrap_or(Path::new("/")), false);
+                        plan(&open.path, open.path.parent().unwrap_or(Path::new("/")), Role::Alone);
                     }
                 }
             }
@@ -268,16 +268,16 @@ impl Server<'_> {
 
         let mut read: HashSet<PathBuf> = HashSet::new();
         let mut found: Vec<(PathBuf, Problem)> = Vec::new();
-        for (file, root, mounted) in &plans {
+        for (file, root, role) in &plans {
             let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                Project::check_unsaved(file, root, library, *mounted, &self.unsaved)
+                Project::check_unsaved(file, root, library, *role, &self.unsaved)
             }));
             let Ok(checked) = checked else {
                 eprintln!("spidder lsp: checking {} failed. Please report it with the file.", file.display());
                 continue;
             };
             read.extend(checked.files.iter().map(|file| key(file)));
-            if *mounted {
+            if *role == Role::Entry {
                 let files = checked.files.iter().map(|file| key(file)).collect();
                 self.apps.insert(key(file), (root.clone(), files));
             }

@@ -506,7 +506,7 @@ mod tests {
             unsaved.set(Path::new(name), text.to_string());
         }
         let entry = Path::new(files.last().unwrap().0);
-        let checked = Project::check_unsaved(entry, Path::new(""), &Library::built_in(), false, &unsaved);
+        let checked = Project::check_unsaved(entry, Path::new(""), &Library::built_in(), crate::project::Role::Part, &unsaved);
         let wrong: Vec<&Problem> = checked.problems.iter().filter(|p| p.severity == crate::check::Severity::Error).collect();
         assert!(wrong.is_empty(), "{wrong:#?}");
         checked.problems
