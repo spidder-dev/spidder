@@ -30,6 +30,9 @@ pub struct Head {
     pub title: String,
     pub description: Option<String>,
     pub theme: Theme,
+    /// What the app's `saved_state()` values are kept under: the project's
+    /// name, which changes less often than a title, else the title.
+    pub app: String,
 }
 
 /// The `theme` setting: what a page shows until its visitor chooses.
@@ -112,6 +115,12 @@ impl Head {
         tags
     }
 
+    /// The `<head>` line that names the app, for `saved_state()`: two apps at
+    /// one address each keep their own values.
+    pub fn app_tag(&self) -> String {
+        format!("\n    <meta name=\"spidder-app\" content=\"{}\" />", attribute(&self.app))
+    }
+
     /// The `<head>` line that shows the page light or dark before it is
     /// drawn (see [`THEME_SCRIPT`]), starting with a newline. The choice is
     /// kept under the app's title, so two apps at one address (every
@@ -149,15 +158,16 @@ pub fn read(component: &str) -> Result<Head, String> {
 /// The head of a page mounting `component`, from the `pyproject` file.
 pub fn read_in(pyproject: &Path, component: &str) -> Result<Head, String> {
     let given = |text: Option<String>| text.map(|text| text.trim().to_string()).filter(|text| !text.is_empty());
-    let title = match given(string_in(pyproject, "tool.spidder", "title")?) {
-        Some(title) => title,
-        // The project's name is the build's to fall back on, not to refuse:
-        // `spidder check` and pip say what is wrong with it.
-        None => given(string_in(pyproject, "project", "name").ok().flatten()).unwrap_or_else(|| component.to_string()),
-    };
+    // The project's name is the build's to fall back on, not to refuse:
+    // `spidder check` and pip say what is wrong with it.
+    let project = given(string_in(pyproject, "project", "name").ok().flatten());
+    let title = given(string_in(pyproject, "tool.spidder", "title")?)
+        .or_else(|| project.clone())
+        .unwrap_or_else(|| component.to_string());
     let description = given(string_in(pyproject, "tool.spidder", "description")?);
     let theme = theme_in(pyproject)?;
-    Ok(Head { title, description, theme })
+    let app = project.unwrap_or_else(|| title.clone());
+    Ok(Head { title, description, theme, app })
 }
 
 /// The `theme` setting in the `pyproject.toml` here: light without one.
@@ -297,15 +307,15 @@ mod tests {
             "[project]\nname = \"team-app\"\n\n[tool.spidder]\nentry = \"app.py\"\ntitle = \"Team directory\"  # the tab\ndescription = \"Find anyone.\"\n",
         );
         let head = read_in(&both, "App").unwrap();
-        assert_eq!(head, Head { title: "Team directory".into(), description: Some("Find anyone.".into()), theme: Theme::Light });
+        assert_eq!(head, Head { title: "Team directory".into(), description: Some("Find anyone.".into()), theme: Theme::Light, app: "team-app".into() });
 
         let project_only = pyproject("project", "[project]\nname = \"team-app\"\n\n[tool.spidder]\ntitle = \"  \"\n");
-        assert_eq!(read_in(&project_only, "App").unwrap(), Head { title: "team-app".into(), description: None, theme: Theme::Light });
+        assert_eq!(read_in(&project_only, "App").unwrap(), Head { title: "team-app".into(), description: None, theme: Theme::Light, app: "team-app".into() });
 
         // A setting of another section, or one whose name only starts the
         // same, is not the title.
         let neither = pyproject("neither", "[tool.other]\ntitle = \"No\"\n\n[tool.spidder]\ntitles = \"No\"\n");
-        assert_eq!(read_in(&neither, "App").unwrap(), Head { title: "App".into(), description: None, theme: Theme::Light });
+        assert_eq!(read_in(&neither, "App").unwrap(), Head { title: "App".into(), description: None, theme: Theme::Light, app: "App".into() });
         assert_eq!(read_in(Path::new("/nowhere/pyproject.toml"), "App").unwrap().title, "App");
 
         let bad = pyproject("bad", "[tool.spidder]\ntitle = Team directory\n");
@@ -319,7 +329,7 @@ mod tests {
 
     #[test]
     fn the_tags_are_escaped() {
-        let head = Head { title: "Tom & Jerry's <Shop>".into(), description: Some("Say \"hi\"".into()), theme: Theme::Light };
+        let head = Head { title: "Tom & Jerry's <Shop>".into(), description: Some("Say \"hi\"".into()), theme: Theme::Light, app: "Shop".into() };
         assert_eq!(
             head.tags(),
             "\n    <title>Tom &amp; Jerry's &lt;Shop&gt;</title>\
@@ -329,7 +339,7 @@ mod tests {
              \n    <meta property=\"og:type\" content=\"website\" />"
         );
         // Without a description, no empty one.
-        let tags = Head { title: "Shop".into(), description: None, theme: Theme::Light }.tags();
+        let tags = Head { title: "Shop".into(), description: None, theme: Theme::Light, app: "Shop".into() }.tags();
         assert!(!tags.contains("description"), "{tags}");
     }
 
@@ -359,7 +369,7 @@ mod tests {
 
     #[test]
     fn the_theme_script_keeps_a_choice_under_the_title() {
-        let head = Head { title: "Tom's </script> \"app\"".into(), description: None, theme: Theme::Auto };
+        let head = Head { title: "Tom's </script> \"app\"".into(), description: None, theme: Theme::Auto, app: "Shop".into() };
         let script = head.theme_script();
         assert!(script.starts_with("\n    <script>"), "{script}");
         assert!(
@@ -368,7 +378,7 @@ mod tests {
         );
         // Nothing in the title ends the script early.
         assert_eq!(script.matches("</script>").count(), 1, "{script}");
-        let light = Head { title: "Shop".into(), description: None, theme: Theme::Light }.theme_script();
+        let light = Head { title: "Shop".into(), description: None, theme: Theme::Light, app: "Shop".into() }.theme_script();
         assert!(light.contains(r#"const key = "spidder-theme:Shop", setting = "light";"#), "{light}");
         // The choice itself, beside what shows, for `theme_choice()`.
         assert!(light.contains("root.dataset.themeChoice = choice;"), "{light}");

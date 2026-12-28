@@ -27,7 +27,11 @@ impl<'a> Analyser<'a> {
             }
             match stmt {
                 // `count, set_count = state(0)` declares a signal.
-                Stmt::Assign(assign) if is_state_call(&assign.value) => {
+                // `name, set_name = saved_state("name", "")`, one the browser keeps.
+                Stmt::Assign(assign)
+                    if is_state_call(&assign.value)
+                        || call_to(&assign.value, "saved_state").is_some() && self.spidders("saved_state") =>
+                {
                     let signal = self.signal(assign)?;
                     for name in [&signal.name, &signal.setter] {
                         if signature.param(name).is_some() {
@@ -302,6 +306,7 @@ impl<'a> Analyser<'a> {
             setter: String::new(),
             origin: Origin::Fetch,
             initial,
+            saved: None,
             at,
         };
         // `loading` starts True: the request is made straight away.
@@ -366,6 +371,7 @@ impl<'a> Analyser<'a> {
             setter: String::new(),
             origin: Origin::Fetch,
             initial,
+            saved: None,
             at,
         };
         self.signals.push(value(&names[0], Expr::None));
@@ -435,6 +441,7 @@ impl<'a> Analyser<'a> {
             setter: String::new(),
             origin: Origin::Send,
             initial,
+            saved: None,
             at,
         };
         // Nothing is pending until the function is called.
@@ -637,20 +644,32 @@ impl<'a> Analyser<'a> {
         Ok(Lifecycle { kind, action, at: offset.to_u32() })
     }
 
-    /// Analyse `value, setter = state(initial)`.
+    /// Analyse `value, setter = state(initial)`, or `saved_state(name, initial)`.
     pub(super) fn signal(&self, assign: &ast::StmtAssign) -> Result<Signal, CompileError> {
         let offset = assign.range().start();
-
-        let [PyExpr::Tuple(target)] = assign.targets.as_slice() else {
-            return Err(CompileError::new(ErrorKind::StateBinding, offset));
-        };
-        let [PyExpr::Name(value), PyExpr::Name(setter)] = target.elts.as_slice() else {
-            return Err(CompileError::new(ErrorKind::StateBinding, offset));
+        let saves = call_to(&assign.value, "saved_state");
+        let binding = || {
+            CompileError::new(if saves.is_some() { ErrorKind::SavedStateBinding } else { ErrorKind::StateBinding }, offset)
         };
 
-        let PyExpr::Call(call) = assign.value.as_ref() else {
-            return Err(CompileError::new(ErrorKind::StateBinding, offset));
+        let [PyExpr::Tuple(target)] = assign.targets.as_slice() else { return Err(binding()) };
+        let [PyExpr::Name(value), PyExpr::Name(setter)] = target.elts.as_slice() else { return Err(binding()) };
+        let made = |initial, saved| Signal {
+            at: offset.to_u32(),
+            origin: Origin::State,
+            name: value.id.to_string(),
+            setter: setter.id.to_string(),
+            initial,
+            saved,
         };
+        if let Some(call) = saves {
+            let (key, start) = saved_parts(call)?;
+            let initial = self.expr(start)?;
+            saved_kind(self.kind(&initial), start)?;
+            return Ok(made(initial, Some(key)));
+        }
+
+        let PyExpr::Call(call) = assign.value.as_ref() else { return Err(binding()) };
         if call.arguments.args.len() != 1 {
             return Err(CompileError::new(
                 ErrorKind::StateArity { found: call.arguments.args.len() },
@@ -658,13 +677,7 @@ impl<'a> Analyser<'a> {
             ));
         }
 
-        Ok(Signal {
-            at: offset.to_u32(),
-            origin: Origin::State,
-            name: value.id.to_string(),
-            setter: setter.id.to_string(),
-            initial: self.expr(&call.arguments.args[0])?,
-        })
+        Ok(made(self.expr(&call.arguments.args[0])?, None))
     }
 
     /// `path, query = location()`: two live values, the URL's path within
@@ -684,6 +697,7 @@ impl<'a> Analyser<'a> {
             setter: String::new(),
             origin,
             initial,
+            saved: None,
             at,
         };
         Ok([

@@ -261,6 +261,15 @@ impl Project {
             .any(|component| has_router(&component.root))
     }
 
+    /// Whether any value is a `saved_state()`, which the browser keeps under
+    /// the app's name.
+    pub fn saves_state(&self) -> bool {
+        self.modules.iter().map(|module| &module.analysis.ir).any(|ir| {
+            ir.components.iter().flat_map(|component| &component.signals).any(|signal| signal.saved.is_some())
+                || ir.definitions.iter().any(|definition| matches!(definition, crate::ir::Definition::SharedValue { saved: Some(_), .. }))
+        })
+    }
+
     /// The paths of the pages `Router`s show that take no `<param>`, each
     /// once, in the order written: `/`, `/about`. An app without a
     /// `Router` has one page, `/`.

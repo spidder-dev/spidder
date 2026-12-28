@@ -2156,6 +2156,55 @@ def Login():
     return button("Sign in", on_click=lambda: sign_in("Ada"))
 ```
 
+## State the browser remembers
+
+`state()` starts again each time the page is opened. `saved_state()` works
+the same way and is still there after a reload, or next week: a name typed
+once, a chosen view, a half-written message, a cart.
+
+```python
+from spidder import component, div, input, p, saved_state
+
+@component
+def Greeting():
+    name, set_name = saved_state("name", "")
+    return div(
+        input(value=name, on_input=set_name, aria_label="Your name"),
+        p(f"Welcome back, {name}") if name else p("What is your name?"),
+    )
+```
+
+`"name"` is what the browser keeps it under, written out in quotes, and `""`
+is the value on a first visit. The setter shows the new value and keeps it,
+in one step. At the top of a file it is [shared state](#shared-state) that is
+kept: `cart, set_cart = saved_state("cart", [])`.
+
+- **One name is one value.** Every component that asks for `"name"` shares
+  it, and the app's other open tabs follow a change at once. So a row of a
+  list does not use one each: keep a dict of them,
+  `done, set_done = saved_state("done", {})`, and set
+  `set_done({**done, task_id: True})`, with ids that are text.
+- **Plain data.** Text, numbers, booleans, `None`, and lists and dicts of
+  them, with text as the dicts' keys. A set, a tuple, a date or a record is
+  an error that says so.
+- **What was kept wins over the starting value**, also when you edit the
+  starting value in your code. A kept value of another kind (text, where the
+  app now starts with a list) is left alone and the app starts afresh. What
+  is *inside* a list or dict is not checked, so when you change its shape,
+  change the name too: `"cart-2"`.
+- **It belongs to the app**, by the `name` under `[project]` in
+  `pyproject.toml` (without one, the page's title), so two apps on
+  `localhost:8000` don't mix. Change that name and visitors start afresh.
+- **This browser, this device, and anyone who uses it.** A visitor can clear
+  it, and a private window forgets it when it closes. Don't keep a password
+  or a token in it, or the only copy of anything: that is a server's job.
+  Where the browser keeps nothing, or has no room, the app still works and
+  the value lasts until the page closes.
+- A [pre-rendered page](#ready-made-html-for-public-pages) shows the
+  starting value until the app runs, as the build can't know the visitor's.
+- In `spidder test` each test starts with nothing kept. To test that
+  something is remembered, `render()` the component twice in one test.
+
 ## Calling JavaScript
 
 You write the app in Python, and most apps never need anything else. But a
@@ -3248,6 +3297,7 @@ node tests/leaks.mjs                              # nothing stays in memory (aft
 node tests/leaks.mjs --plant                      # and a leak planted on purpose is caught
 node tests/breakpoints.mjs                        # breakpoints on Python lines stop where they should
 node tests/keep-state.mjs                         # state() keeps its value over a save in spidder dev
+node tests/saved-state.mjs                        # saved_state() is there after a reload and in other tabs (or `saved-state.mjs firefox`, `saved-state.mjs webkit`)
 node tests/places.mjs                             # every element in spidder dev knows its line of Python
 node tests/inspect.mjs                            # Alt+X in spidder dev says which Python makes a part of the page (or `inspect.mjs firefox`, `inspect.mjs webkit`)
 node tests/split-pages.mjs                        # spidder build --split loads each page from its own file

@@ -140,6 +140,117 @@ function devJson(value) {
   return plain(value) ? JSON.stringify(value) : undefined;
 }
 
+// --- Kept in the browser between visits -----------------------------------
+
+/** Each `saved_state()` on the page, by name: every component that asks for
+ * one name shares one value. */
+const SAVED = new Map();
+/** Whether values go to the browser's storage: not in a test, whose page
+ * starts with nothing kept and leaves nothing behind. */
+let STORED = true;
+/** Whether the console was told that a value could not be kept. */
+let UNSAVED = false;
+
+/** `saved_state(name, initial)`: a signal that writes each value it is set
+ * to in `localStorage`, under the app's name and its own. */
+class SavedSignal extends Signal {
+  constructor(name, initial) {
+    super(initial);
+    this.name = name;
+    this.initial = initial;
+    // Every `spidder dev` is at localhost:8000: the page's head names the
+    // app, so that two at one address don't read each other's values.
+    const app = document.querySelector('meta[name="spidder-app"]')?.content ?? "";
+    this.key = `spidder-saved:${app}:${name}`;
+    this.value = this.kept();
+  }
+
+  /** What the browser holds, or the starting value: when it holds nothing,
+   * or what an older version of the app kept, of another kind. */
+  kept() {
+    if (!STORED) return this.initial;
+    try {
+      const value = JSON.parse(localStorage.getItem(this.key) ?? "");
+      return sameKind(value, this.initial) ? value : this.initial;
+    } catch {
+      return this.initial; // Nothing kept, not ours, or no storage.
+    }
+  }
+
+  set(next) {
+    if (Object.is(this.value, next)) return;
+    checkSaved(this.name, next);
+    super.set(next);
+    if (!STORED) return;
+    try {
+      localStorage.setItem(this.key, JSON.stringify(next));
+    } catch (error) {
+      if (!UNSAVED) console.warn(`saved_state(${repr(this.name)}) works, but this browser did not keep it: ${error.message}`);
+      UNSAVED = true;
+    }
+  }
+
+  /** The app in another tab set it, or the browser's storage was cleared. */
+  follow() {
+    super.set(this.kept());
+  }
+}
+
+/** `saved_state(name, initial)`: the signal called `name`, made the first time. */
+export function savedState(name, initial) {
+  checkSaved(name, initial);
+  let sig = SAVED.get(name);
+  if (!sig) {
+    if (SAVED.size === 0) {
+      addEventListener("storage", (event) => {
+        // A null key: all of it was cleared.
+        for (const sig of SAVED.values()) if (event.key === null || event.key === sig.key) sig.follow();
+      });
+    }
+    SAVED.set(name, (sig = new SavedSignal(name, initial)));
+  } else if (!sameKind(sig.initial, initial)) {
+    const [one, other] = [typeName(sig.initial), typeName(initial)];
+    throw pyError("ValueError", `saved_state(${repr(name)}) starts as ${one} in one place and ${other} in another: give each a name of its own`);
+  }
+  return sig;
+}
+
+/** For `spidder test`: keep values in this page's memory only. */
+export function savedInMemory() {
+  STORED = false;
+}
+
+/** Whether both are text, or both lists, and so on. None goes with anything. */
+function sameKind(a, b) {
+  return a === null || b === null || (typeof a === typeof b && Array.isArray(a) === Array.isArray(b));
+}
+
+/** Refuse a value that JSON would not give back as it was. */
+function checkSaved(name, value) {
+  const wrong = unkept(value);
+  if (wrong) {
+    throw pyError(
+      "TypeError",
+      `saved_state(${repr(name)}) can't keep ${wrong}: a browser keeps text, numbers, True and False, None, and lists and dicts of them`,
+    );
+  }
+}
+
+/** What in `value` is not plain data, in words, or null. */
+function unkept(value) {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? null : `the number ${repr(value)}`;
+  const list = Array.isArray(value) && !isTuple(value);
+  if (!list && Object.getPrototypeOf(Object(value)) !== Object.prototype) return `a value of type ${typeName(value)}`;
+  // Its other keys are in a table that JSON would lose.
+  if (value[KEYS]) return "a dict with a key that is not text";
+  for (const item of Object.values(value)) {
+    const wrong = unkept(item);
+    if (wrong) return wrong;
+  }
+  return null;
+}
+
 // --- Where an element is in the Python (spidder dev) ----------------------
 
 /** The place of each element that a module served by `spidder dev` made:

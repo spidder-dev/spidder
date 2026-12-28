@@ -177,6 +177,7 @@ from .reactive import (
     preview,
     put,
     read_text,
+    saved_state,
     set_theme,
     state,
     theme,
@@ -189,6 +190,7 @@ __version__ = "0.24.6"
 __all__ = [
     "component",
     "state",
+    "saved_state",
     "merge_classes",
     "on_mount",
     "on_cleanup",

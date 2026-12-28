@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, Import, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemedByHelpers, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, Import, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemedByHelpers, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers, Draft
 
 
 def money(cents):
@@ -594,3 +594,14 @@ def test_a_data_table_draws_small_charts():
     # The server can't sort by a list, so its header isn't a button.
     assert not screen.has(role="button", name="Sales")
     assert screen.has(role="button", name="Stock")
+
+
+def test_a_draft_is_remembered():
+    screen = render(Draft())
+    assert screen.has(text="nothing kept")
+    fill(screen.find(label="Draft"), "Dear Ada")
+    assert render(Draft()).find(label="Draft").value == "Dear Ada"
+
+
+def test_a_draft_is_not_remembered_from_another_test():
+    assert render(Draft()).has(text="nothing kept")

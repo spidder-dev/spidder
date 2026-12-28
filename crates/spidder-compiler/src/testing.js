@@ -14,6 +14,10 @@
 
 import * as rt from "./runtime.js";
 
+// Before the test file loads, and with it a `saved_state()` at the top of one
+// of the app's: no test finds what another, or an app at this address, kept.
+rt.savedInMemory();
+
 /** Byte offset in the test file of the statement running: a failure is
  * reported there. Set by `at()`, which the compiled test calls. */
 let AT = 0;

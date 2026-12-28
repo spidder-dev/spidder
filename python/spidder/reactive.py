@@ -96,6 +96,24 @@ def state(initial: T) -> tuple[T, Callable[[T], None]]:
     raise _declaration_only("state")
 
 
+def saved_state(name: str, initial: T) -> tuple[T, Callable[[T], None]]:
+    """``state()`` that the browser remembers, on the next visit too::
+
+        name, set_name = saved_state("name", "")
+
+    ``"name"`` is what it is kept under, written out in quotes, and ``""``
+    what it is on a first visit. Everything that asks for one name shares one
+    value, in the app's other open tabs too. It keeps text, numbers, booleans,
+    ``None``, and lists and dicts of them, on this browser and device only:
+    not a place for a password, or for the one copy of anything.
+
+    At the top of a file it is shared state that is kept::
+
+        cart, set_cart = saved_state("cart", [])   # store.py
+    """
+    raise _declaration_only("saved_state")
+
+
 def _declaration_only(name: str) -> RuntimeError:
     return RuntimeError(
         f"spidder.{name}() is a compile-time declaration and cannot be called at run time. "

@@ -126,8 +126,8 @@ fn emit_definition(definition: &Definition, export: &str, keep: bool, out: &mut 
         }
         // Shared state: one signal for the whole app, made when the file
         // loads, and a setter any component can call.
-        Definition::SharedValue { name, initial, .. } => {
-            let made = state_js(name, &js(initial), keep);
+        Definition::SharedValue { name, initial, saved, .. } => {
+            let made = state_js(name, &js(initial), saved.as_deref(), keep);
             out.push_str(&format!("{export}const {} = {made};\n", js_ident(name)));
         }
         // `@js`: the JavaScript function, imported and bound to its Python
@@ -340,8 +340,13 @@ fn lazy_page(name: &str) -> Option<(String, String)> {
     LAZY.with(|pages| pages.borrow().get(name).cloned())
 }
 
-/// A `state()`'s signal: `__rt.devState`, under `key`, when kept across reloads.
-fn state_js(key: &str, initial: &str, keep: bool) -> String {
+/// A `state()`'s signal: `__rt.devState`, under `key`, when kept across
+/// reloads. A `saved_state()`'s, which the browser keeps under `saved`, is
+/// the same in every build.
+fn state_js(key: &str, initial: &str, saved: Option<&str>, keep: bool) -> String {
+    if let Some(saved) = saved {
+        return format!("__rt.savedState({}, {initial})", js_string(saved));
+    }
     if keep { format!("__rt.devState({}, {initial})", js_string(key)) } else { format!("__rt.signal({initial})") }
 }
 
@@ -464,7 +469,7 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, places: bool, out:
         // Only `state()` is kept: what `fetch` and `send` set, they set again.
         let initial = js(&sig.initial);
         let made = match sig.origin {
-            Origin::State => state_js(&format!("{}.{}", ir.name, sig.name), &initial, keep),
+            Origin::State => state_js(&format!("{}.{}", ir.name, sig.name), &initial, sig.saved.as_deref(), keep),
             _ => format!("__rt.signal({initial})"),
         };
         out.push_str(&format!("  const {name} = {made};\n", name = js_ident(&sig.name)));
