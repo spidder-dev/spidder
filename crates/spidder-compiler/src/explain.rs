@@ -240,6 +240,7 @@ impl<'a> Explainer<'a> {
                 continue;
             }
             let detail = match signal.origin {
+                crate::ir::Origin::State if signal.saved.is_some() => "saved".to_string(),
                 crate::ir::Origin::State => String::new(),
                 crate::ir::Origin::Fetch => "fetched".to_string(),
                 crate::ir::Origin::Send => "sent".to_string(),
@@ -621,6 +622,7 @@ impl Report {
                 Kind::State if live.detail == "fetched" => "fetched".to_string(),
                 Kind::State if live.detail == "sent" => "set by a request".to_string(),
                 Kind::State if live.detail == "computed" => "computed".to_string(),
+                Kind::State if live.detail == "saved" => "saved state".to_string(),
                 Kind::State if live.detail == "from the URL" => "from the URL".to_string(),
                 Kind::State => "state".to_string(),
                 Kind::Prop => "prop".to_string(),

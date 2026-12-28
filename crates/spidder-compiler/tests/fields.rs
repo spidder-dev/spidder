@@ -151,3 +151,13 @@ fn a_file_that_does_not_parse_and_a_library_say_nothing() {
     assert_eq!(check(&[("spidder.ui", typed), ("b", &format!("{typed}def ("))]), [vec![], Vec::<String>::new()]);
     assert_eq!(check(&[("app", typed)])[0].len(), 1);
 }
+
+#[test]
+fn what_a_saved_state_holds_is_followed_as_a_states_is() {
+    for call in ["state(Product(", "saved_state(\"product\", Product("] {
+        let body = format!(
+            "from spidder import saved_state, state\ndef App():\n    p, set_p = {call}id=1, in_stock=2, full_name=\"\"))\n    return p[\"stock\"]"
+        );
+        assert_eq!(say(&body), ["`Product` has no field `stock`, did you mean `in_stock`?"], "{call}");
+    }
+}

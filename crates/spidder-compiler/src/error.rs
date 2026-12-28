@@ -200,6 +200,32 @@ pub enum ErrorKind {
     )]
     StateBinding,
 
+    #[error(
+        "`saved_state()` takes the name to keep the value under, then the value to start \
+         with: `name, set_name = saved_state(\"name\", \"\")`"
+    )]
+    SavedStateArgs,
+
+    #[error(
+        "`saved_state()` must be unpacked into a value and a setter, \
+         e.g. `name, set_name = saved_state(\"name\", \"\")`"
+    )]
+    SavedStateBinding,
+
+    #[error(
+        "the name `saved_state()` keeps a value under is written out, in quotes: \
+         `saved_state(\"notes\", {{}})`. To keep a value for each of several things, keep one \
+         dict of them: `set_notes({{**notes, id: text}})`"
+    )]
+    SavedStateName,
+
+    /// `found` is "a set" or "a tuple".
+    #[error(
+        "`saved_state()` can't keep {found}: a browser keeps text, numbers, True and False, \
+         None, and lists and dicts of them. Keep a list, and make what you need from it"
+    )]
+    SavedStateKind { found: &'static str },
+
     /// `place` is "component", or "function" in a helper or test.
     #[error("`{name}` is not defined in this {place}")]
     UnknownName { name: String, place: &'static str },

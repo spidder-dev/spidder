@@ -204,7 +204,8 @@ pub fn build(options: &Options) -> Result<Vec<String>, String> {
     let base = options.base;
     let from = if router || base != "/" { base } else { "./" };
     let head = super::head::read(&component)?;
-    let page = index_html(&stem, &component, &head, options.css, from, base);
+    let app = if project.saves_state() { head.app_tag() } else { String::new() };
+    let page = index_html(&stem, &component, &head, &app, options.css, from, base);
     write("index.html", &page)?;
     written.push("index.html".to_string());
     // The host must show the app for a path it has no file for, so that its
@@ -410,8 +411,9 @@ pub fn print_warnings(project: &Project) {
 
 /// `from` is where the page loads its files: `./` beside the page, or the
 /// app's folder. `base` is that folder, which the runtime reads from the
-/// page when it is not the site's root. `head` names the page (see `head`).
-fn index_html(stem: &str, component: &str, head: &super::head::Head, css: bool, from: &str, base: &str) -> String {
+/// page when it is not the site's root. `head` names the page (see `head`),
+/// and `app` is its line for `saved_state()`, empty in an app without one.
+fn index_html(stem: &str, component: &str, head: &super::head::Head, app: &str, css: bool, from: &str, base: &str) -> String {
     let stylesheet = if css { format!("\n    <link rel=\"stylesheet\" href=\"{from}styles.css\" />") } else { String::new() };
     let meta = if base == "/" { String::new() } else { format!("\n    <meta name=\"spidder-base\" content=\"{base}\" />") };
     let tags = head.tags();
@@ -422,7 +424,7 @@ fn index_html(stem: &str, component: &str, head: &super::head::Head, css: bool, 
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />{theme}{tags}{meta}{stylesheet}
+    <meta name="viewport" content="width=device-width, initial-scale=1" />{theme}{tags}{app}{meta}{stylesheet}
   </head>
   <body>
     <div id="app"></div>

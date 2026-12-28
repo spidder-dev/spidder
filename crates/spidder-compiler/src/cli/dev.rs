@@ -760,7 +760,7 @@ fn page(build: &Build, inspect: Option<&Inspect>) -> String {
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />{theme_script}
+    <meta name="viewport" content="width=device-width, initial-scale=1" />{theme_script}{app}
     <title>{title}</title>
     <script src="/__spidder/tailwind.js"></script>
     <style type="text/tailwindcss">
@@ -787,13 +787,14 @@ fn page(build: &Build, inspect: Option<&Inspect>) -> String {
         // `spidder build`, as `accent` is.
         title = escape(&head.title),
         theme_script = head.theme_script(),
+        app = head.app_tag(),
     )
 }
 
 /// The head the built page will have, or what stands for it here: the
 /// component's name, or "spidder dev" over a compile error, and light.
 fn dev_head(build: &Build) -> super::head::Head {
-    let fallback = |title: &str| super::head::Head { title: title.to_string(), description: None, theme: Default::default() };
+    let fallback = |title: &str| super::head::Head { title: title.to_string(), description: None, theme: Default::default(), app: title.to_string() };
     match &build.outcome {
         Ok(compiled) => super::head::read(&compiled.component).unwrap_or_else(|_| fallback(&compiled.component)),
         Err(_) => fallback("spidder dev"),

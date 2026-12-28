@@ -701,3 +701,23 @@ fn deploy_runs_each_hosts_own_tool() {
     assert!(!missing.status.success());
     assert!(text(&missing.stderr).contains("`netlify` is not installed. Install it with `npm install -g netlify-cli`"), "{}", text(&missing.stderr));
 }
+
+/// Two apps at one address keep their `saved_state()` values apart by the
+/// name in the page's head, which only an app that has one gets.
+#[test]
+fn a_page_names_its_app_when_it_saves_state() {
+    let dir = folder("saved-state");
+    std::fs::write(dir.join("pyproject.toml"), "[project]\nname = \"tom-&-jerry\"\n\n[tool.spidder]\ntitle = \"Shop\"\n").unwrap();
+    let app = |call: &str| format!("@component\ndef App():\n    name, set_name = {call}\n    return input(value=name, on_input=set_name)\n");
+    let store = "from spidder import saved_state\nname, set_name = saved_state(\"name\", \"\")\n";
+    let shared = "from store import name, set_name\n\n@component\ndef App():\n    return input(value=name, on_input=set_name)\n";
+    std::fs::write(dir.join("store.py"), store).unwrap();
+    for (source, named) in [(app("state(\"\")"), false), (app("saved_state(\"name\", \"\")"), true), (shared.to_string(), true)] {
+        std::fs::write(dir.join("app.py"), &source).unwrap();
+        let built = spidder(&dir, &["build", "--no-prerender", "--no-css"], None);
+        assert!(built.status.success(), "{}", text(&built.stderr));
+        let index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+        assert_eq!(index.contains(r#"<meta name="spidder-app" content="tom-&amp;-jerry" />"#), named, "{source}\n{index}");
+        assert_eq!(index.contains("spidder-app"), named, "{index}");
+    }
+}

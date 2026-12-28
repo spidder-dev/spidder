@@ -1,0 +1,5 @@
+[project]
+name = "saved-fixture"
+
+[tool.spidder]
+title = "Saved fixture"

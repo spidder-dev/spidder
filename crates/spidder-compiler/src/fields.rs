@@ -1211,9 +1211,11 @@ impl<'a> Check<'_, 'a> {
         // the state holds.
         if let ([Expr::Tuple(pair)], Expr::Call(call)) = (line.targets.as_slice(), &*line.value)
             && let [value, setter] = pair.elts.as_slice()
-            && self.is_spidder(&call.func, "state")
+            && let Some(start) = [("state", 0), ("saved_state", 1)]
+                .into_iter()
+                .find_map(|(name, start)| self.is_spidder(&call.func, name).then_some(start))
         {
-            let held = match self.arguments(&call.arguments, &[]).into_iter().next() {
+            let held = match self.arguments(&call.arguments, &[]).into_iter().nth(start) {
                 Some(kind @ (Dict(_) | List(_) | Map(_))) => kind,
                 _ => Unsure,
             };
