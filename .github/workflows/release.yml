@@ -141,9 +141,9 @@ jobs:
       - if: matrix.test
         shell: bash
         run: |
-          # spidder from the wheel just built; spidder-ui, its components, from PyPI.
-          version="$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)"
-          python -m pip install --find-links dist "spidder==$version"
+          # The wheel just built, by its file: by its version, pip could take the
+          # one on PyPI. spidder-ui, its components, comes from PyPI.
+          python -m pip install dist/*.whl
           spidder --version | grep "spidder-ui [0-9]"
           python -c "from spidder.ui import Button"
           spidder new smoke
