@@ -55,7 +55,8 @@ jobs:
       - run: python3 tools/tailwind-finder.py --check
       - run: python3 tools/third-party-licences.py --check
 
-  # The same systems and arguments as in release.yml.
+  # The same systems and arguments as in release.yml. `tag` is the oldest system
+  # the package installs on, which must not become a newer one unnoticed.
   package:
     name: package (${{ matrix.os }}, ${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -63,11 +64,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64, for: ubuntu-latest }
-          - { os: ubuntu-24.04-arm, target: aarch64, for: ubuntu-24.04-arm }
-          - { os: macos-15-intel, target: x86_64, for: macos-15-intel }
-          - { os: macos-15-intel, target: aarch64, for: macos-latest }
-          - { os: windows-latest, target: x64, for: windows-latest }
+          - { os: ubuntu-latest, target: x86_64, for: ubuntu-latest, tag: manylinux_2_17_x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64, for: ubuntu-24.04-arm, tag: manylinux_2_17_aarch64 }
+          - { os: macos-15-intel, target: x86_64, for: macos-15-intel, tag: macosx_10_12_x86_64 }
+          - { os: macos-15-intel, target: aarch64, for: macos-latest, tag: macosx_11_0_arm64 }
+          - { os: windows-latest, target: x64, for: windows-latest, tag: win_amd64 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -78,14 +79,15 @@ jobs:
           args: --profile wheel --out dist
           manylinux: auto
           rust-toolchain: stable
-      - name: weigh it
+      - name: weigh it, and check what it is for
         shell: python
         run: |
           import glob, os, sys, zipfile
           wheel, = glob.glob("dist/*.whl")
+          assert "${{ matrix.tag }}" in wheel, f"{wheel} is not for ${{ matrix.tag }}"
           assert any(name.endswith("licenses/LICENSE-THIRD-PARTY") for name in zipfile.ZipFile(wheel).namelist())
           size, limit = os.path.getsize(wheel), int(os.environ["LIMIT"])
-          print(f"::notice title=Tailwind: package (${{ matrix.os }} ${{ matrix.target }})::{size / 1e6:.2f} MB")
+          print(f"::notice title=Tailwind: package (${{ matrix.os }} ${{ matrix.target }})::{size / 1e6:.2f} MB for ${{ matrix.tag }}")
           sys.exit(f"it weighs {size} bytes, more than {limit}" if size > limit else 0)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
