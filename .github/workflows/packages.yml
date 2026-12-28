@@ -1,0 +1,35 @@
+# No Rust package in spidder has a known security problem, was taken back by
+# its author, or comes from anywhere but crates.io: see deny.toml.
+#
+# Checked when the packages change, and every Monday, because a problem can be
+# found in a package that didn't change. GitHub sends an email if that fails.
+
+name: packages
+
+on:
+  push:
+    branches: [main]
+    paths: &changes
+      - Cargo.lock
+      - "**/Cargo.toml"
+      - deny.toml
+      - .github/workflows/packages.yml
+  pull_request:
+    paths: *changes
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories sources
