@@ -1,9 +1,9 @@
 //! The `spidder` command: new, build, and the old one-file form.
 //!
-//! `spidder build` runs Tailwind. These tests use a stand-in through
-//! `SPIDDER_TAILWIND` (a script that records its input and writes a CSS
-//! file), so they run offline and fast. The real download is checked by
-//! hand and by the checksum unit tests in `cli::tailwind`.
+//! Many of these tests put a stand-in for Tailwind's program in
+//! `SPIDDER_TAILWIND`: a script that records its input and writes a CSS file.
+//! The CSS spidder makes itself is compared with Tailwind's by
+//! tests/tailwind.mjs.
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
@@ -314,6 +314,31 @@ fn a_missing_entry_says_what_to_do() {
     let built = spidder(&dir, &["build"], None);
     assert!(!built.status.success());
     assert!(text(&built.stderr).contains("cannot find app.py"), "{}", text(&built.stderr));
+}
+
+#[test]
+fn a_build_makes_its_css_without_another_program() {
+    let dir = folder("inside");
+    std::fs::write(dir.join("app.py"), "@component\ndef App():\n    return p(\"hi\", className=\"p-4 dark:text-red-500\")\n").unwrap();
+    let cache = dir.join("cache");
+    let built = Command::new(env!("CARGO_BIN_EXE_spidder"))
+        .args(["build", "--no-inline"])
+        .current_dir(&dir)
+        // Nothing to run, and nowhere to keep anything.
+        .env_clear()
+        .env("SPIDDER_BROWSER", NO_BROWSER)
+        .env("SPIDDER_CACHE_DIR", &cache)
+        .output()
+        .expect("run spidder");
+    let said = text(&built.stderr);
+    assert!(built.status.success(), "{said}");
+    let css = std::fs::read_to_string(dir.join("dist/styles.css")).unwrap();
+    assert!(css.contains(".p-4{padding:calc(var(--spacing) * 4)}"), "{css}");
+    assert!(css.contains(".dark\\:text-red-500:where([data-theme=dark]"), "{css}");
+    assert!(!css.contains("text-red-600"), "only the classes in use: {css}");
+    // The setting for the program it used to download has no work left.
+    assert!(!cache.exists());
+    assert!(said.contains("`SPIDDER_CACHE_DIR` will be removed in a later version: leave it out"), "{said}");
 }
 
 #[test]

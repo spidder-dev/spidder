@@ -14,7 +14,6 @@ targets = [
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
 ]
-all-features = true
 
 # Known security problems, from https://rustsec.org.
 [advisories]

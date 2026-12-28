@@ -108,13 +108,14 @@ jobs:
       fail-fast: false
       matrix:
         # `test`: the runner can run the wheel it built, so it smoke-tests it.
-        # Linux ARM is cross-built on an x86-64 runner. Apple Silicon is
+        # Linux ARM is built on an ARM runner: the image for building it on
+        # another has GCC 4.8, too old to compile QuickJS. Apple Silicon is
         # cross-built on the Intel Mac runner, because GitHub's Apple Silicon
         # runners repeatedly could not be had: jobs queued, then were
         # cancelled ("not acquired by Runner"), which blocked publishing.
         include:
           - { os: ubuntu-latest, target: x86_64, test: true }
-          - { os: ubuntu-latest, target: aarch64, test: false }
+          - { os: ubuntu-24.04-arm, target: aarch64, test: true }
           - { os: macos-15-intel, target: x86_64, test: true }
           - { os: macos-15-intel, target: aarch64, test: false }
           - { os: windows-latest, target: x64, test: true }
@@ -126,7 +127,8 @@ jobs:
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           target: ${{ matrix.target }}
-          args: --release --out dist
+          # The same as in tailwind.yml, which tests these wheels' CSS.
+          args: --profile wheel --out dist
           # An old glibc base, so the wheel installs on older Linux too.
           manylinux: auto
           # Cargo.toml needs Rust 1.98 or newer.
@@ -145,7 +147,10 @@ jobs:
           spidder --version | grep "spidder-ui [0-9]"
           python -c "from spidder.ui import Button"
           spidder new smoke
-          cd smoke && spidder build --no-css && test -f dist/index.html
+          cd smoke
+          # Its CSS is made where nothing can be downloaded.
+          HTTPS_PROXY=http://127.0.0.1:9 spidder build --no-prerender --no-inline
+          test -s dist/styles.css && test -f dist/index.html
           # Its tests, in the runner's Chrome: the browser is found on each system.
           spidder test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

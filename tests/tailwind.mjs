@@ -1,8 +1,8 @@
-// The CSS spidder makes itself (the `tailwind-inside` feature) is the CSS
-// Tailwind's own program makes, byte for byte. One spidder builds everything
-// twice: once with that program, once by itself.
+// The CSS spidder makes is the CSS Tailwind's own program makes, byte for
+// byte. spidder builds everything twice: once by itself, once with that
+// program.
 //
-//     cargo build --release --features tailwind-inside
+//     cargo build --release
 //     npm ci --prefix tests
 //     node tests/tailwind.mjs                 this repository's apps, and
 //                                             every class name there is
@@ -41,12 +41,12 @@ function say(title, text) {
   if (process.env.GITHUB_ACTIONS) console.log(`::notice title=${title}::${text}`);
 }
 
-/** Tailwind's own program, of the release spidder pins, checked as spidder checks it. */
+/** Tailwind's own program, of the release spidder pins, checked against Tailwind's checksum. */
 function official() {
   if (process.env.TAILWIND) return process.env.TAILWIND;
   const system = { linux: "linux", darwin: "macos", win32: "windows" }[process.platform];
-  const cpu = { x64: "x86_64", arm64: "aarch64" }[process.arch];
-  const [, name, sha256] = source.match(new RegExp(`\\("${system}", "${cpu}", false, "(.*?)", "(.*?)"\\)`));
+  const name = `tailwindcss-${system}-${process.arch}${exe}`;
+  const [, sha256] = readFileSync(path.join(root, "tests/tailwindcss.sha256"), "utf8").match(new RegExp(`^(.*)  ${name}$`, "m"));
   const cache = path.join(tmpdir(), `spidder-tailwind-${pinned}`);
   const program = path.join(cache, name);
   if (existsSync(program)) return program;

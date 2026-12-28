@@ -6,7 +6,7 @@ together with the version spidder pins.
 
 | File | What | From | Checksum |
 |---|---|---|---|
-| `tailwindcss-browser.js` | Tailwind's in-browser compiler, which `spidder dev` serves so the dev page needs no network, and which the `tailwind-inside` feature runs to make a build's CSS (`src/cli/tailwind/inside.rs`) | `@tailwindcss/browser@4.3.5` on npm, `dist/index.global.js` | the npm tarball matches the registry's `dist.integrity`; this file's SHA-256 is `2d0753619d37bb4452761b874ffc6ae6429e9e051eb26f44c5ac83c7362fc7b1` |
+| `tailwindcss-browser.js` | Tailwind's in-browser compiler, which `spidder dev` serves so the dev page needs no network, and which `spidder build` runs to make the CSS (`src/cli/tailwind/inside.rs`) | `@tailwindcss/browser@4.3.5` on npm, `dist/index.global.js` | the npm tarball matches the registry's `dist.integrity`; this file's SHA-256 is `2d0753619d37bb4452761b874ffc6ae6429e9e051eb26f44c5ac83c7362fc7b1` |
 | `tailwindcss-browser-LICENSE` | its licence (MIT) | the same package | |
 
 To update, with `VERSION` in `src/cli/tailwind.rs` changed to match:
@@ -21,8 +21,8 @@ cp package/LICENSE vendor/tailwindcss-browser-LICENSE
 
 A test fails if the file is for a different version than `VERSION`.
 
-The `tailwind-inside` feature is made of three parts of one Tailwind release,
-so update the other two with it:
+A build's CSS is made by three parts of one Tailwind release, so update the
+other two with it:
 
 - **The class finder:** set the version in `crates/tailwind-finder/Cargo.toml`
   and `crates/classification-macros/Cargo.toml`, then run
@@ -33,6 +33,7 @@ so update the other two with it:
   `Cargo.toml` at the tag of npm's version in Lightning CSS's repository. The
   steps in `inside.rs` follow Tailwind's `optimize.ts`: see if it changed.
 
-Then set `tailwindcss` in `tests/package.json`, run
+Then set `tailwindcss` in `tests/package.json`, put the checksums of the
+release's `sha256sums.txt` in `tests/tailwindcss.sha256`, run
 `python3 tools/third-party-licences.py`, and compare the CSS with Tailwind's
 own program's: `node tests/tailwind.mjs`.

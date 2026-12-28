@@ -5,8 +5,6 @@
 #
 # First with Rust but no C compiler, to show whether spidder needs one: Rust
 # itself does on Linux, to put a program together. Then with one.
-#
-# TAILWIND=inside turns the `tailwind-inside` feature on.
 
 set -eu
 
@@ -19,7 +17,6 @@ else
 fi
 curl --proto '=https' --silent --show-error --fail https://sh.rustup.rs | sh -s -- -y -q --profile minimal
 . "$HOME/.cargo/env"
-[ "$TAILWIND" = inside ] && export MATURIN_PEP517_ARGS="--features tailwind-inside"
 
 if pip install --quiet --no-binary spidder /spidder/dist/spidder-*.tar.gz > without-compiler.log 2>&1; then
   needs="needs no C compiler"
@@ -32,19 +29,16 @@ fi
 $compiler > /dev/null
 started=$(date +%s)
 pip install --quiet --no-binary spidder /spidder/dist/spidder-*.tar.gz
-echo "::notice title=Tailwind: from source ($IMAGE $TAILWIND)::$needs, and takes $(($(date +%s) - started)) seconds to install"
+echo "::notice title=Tailwind: from source ($IMAGE)::$needs, and takes $(($(date +%s) - started)) seconds to install"
 
-# Tailwind's own program, which the build without the feature downloads.
+# The CSS is Tailwind's own program's, and is made where nothing can be downloaded.
 spidder new app && cd app
-if [ "$TAILWIND" = without ]; then
-  spidder build --no-prerender --no-inline
-else
-  HTTPS_PROXY=http://127.0.0.1:9 spidder build --no-prerender --no-inline --out-dir inside
-  [ -s inside/styles.css ]
-  case "$IMAGE" in *alpine) name=tailwindcss-linux-x64-musl ;; *) name=tailwindcss-linux-x64 ;; esac
-  version=$(sed -n 's/^pub const VERSION: &str = "\(.*\)";/\1/p' /spidder/crates/spidder-compiler/src/cli/tailwind.rs)
-  curl --silent --show-error --fail --location --output /tmp/tailwindcss "https://github.com/tailwindlabs/tailwindcss/releases/download/v$version/$name"
-  chmod +x /tmp/tailwindcss
-  SPIDDER_TAILWIND=/tmp/tailwindcss spidder build --no-prerender --no-inline --out-dir official
-  cmp inside/styles.css official/styles.css
-fi
+HTTPS_PROXY=http://127.0.0.1:9 spidder build --no-prerender --no-inline --out-dir ours
+[ -s ours/styles.css ]
+case "$IMAGE" in *alpine) name=tailwindcss-linux-x64-musl ;; *) name=tailwindcss-linux-x64 ;; esac
+version=$(sed -n 's/^pub const VERSION: &str = "\(.*\)";/\1/p' /spidder/crates/spidder-compiler/src/cli/tailwind.rs)
+curl --silent --show-error --fail --location --remote-name "https://github.com/tailwindlabs/tailwindcss/releases/download/v$version/$name"
+grep "  $name\$" /spidder/tests/tailwindcss.sha256 | sha256sum -c
+chmod +x "$name"
+SPIDDER_TAILWIND="$PWD/$name" spidder build --no-prerender --no-inline --out-dir official
+cmp ours/styles.css official/styles.css
