@@ -417,3 +417,27 @@ def App(product: Product):
     let edit = &actions["result"][0]["edit"]["changes"][uri(&file)];
     assert_eq!(*edit, json!([{ "range": shown[0]["range"], "newText": "\"in_stock\"" }]));
 }
+
+#[test]
+fn a_misspelled_class_is_underlined_whole_and_fixed() {
+    let source = r#"from spidder import component, div
+
+@component
+def App():
+    return div["é p-4 md:bg-bleu-500/40 row"]("Hi")
+"#;
+    let dir = app("classes", &[("app.py", source)]);
+    let file = dir.join("app.py");
+    let (mut editor, _) = Editor::start(json!({}));
+    editor.open(&file, source);
+    let shown = editor.diagnostics(&file);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!((&shown[0]["code"], &shown[0]["severity"]), (&json!("unknown-class"), &json!(2)));
+    assert_eq!(shown[0]["data"], json!({ "suggestion": "md:bg-blue-500/40", "word": "md:bg-bleu-500/40" }));
+    let actions = editor.request(
+        "textDocument/codeAction",
+        json!({ "textDocument": { "uri": uri(&file) }, "range": shown[0]["range"], "context": { "diagnostics": [shown[0]] } }),
+    );
+    let edit = &actions["result"][0]["edit"]["changes"][uri(&file)];
+    assert_eq!(*edit, json!([{ "range": shown[0]["range"], "newText": "md:bg-blue-500/40" }]));
+}

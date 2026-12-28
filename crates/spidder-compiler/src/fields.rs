@@ -639,7 +639,7 @@ impl<'a> Check<'_, 'a> {
                 .map(|quote| format!("{quote}{near}{quote}")),
             _ => None,
         };
-        self.found.push(Warning { at: at.start().to_u32(), code: "unknown-field", message, suggestion });
+        self.found.push(Warning { at: at.start().to_u32(), len: None, code: "unknown-field", message, suggestion });
         false
     }
 
@@ -1392,7 +1392,7 @@ fn in_common(a: &str, b: &str) -> f64 {
 }
 
 /// A field's name for a message, which `error::plain` makes safe to print.
-fn shown(name: &str) -> String {
+pub(crate) fn shown(name: &str) -> String {
     const MOST: usize = 60;
     let cut: String = name.chars().take(MOST).collect();
     if cut.len() < name.len() { cut + "..." } else { cut }

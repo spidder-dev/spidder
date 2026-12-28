@@ -151,6 +151,35 @@ def App():
     assert!(String::from_utf8_lossy(&built.stderr).contains(said));
 }
 
+/// The whole name is what the warning is about, dashes and colons too.
+#[test]
+fn a_misspelled_class_is_a_warning_with_the_name_that_was_meant() {
+    let app = r#"from spidder import component, button, div
+from looks import BOX
+
+@component
+def App():
+    return div[f"{BOX} row"](button["p-4 hovr:bg-blue-600 text-white"]("Save"))
+"#;
+    let looks = "BOX = \"flex itms-center\"\n";
+    let dir = project("classes", &[("pyproject.toml", PYPROJECT), ("app.py", app), ("looks.py", looks)]);
+    let output = spidder(&dir, &["check"]);
+    let said = [
+        "warning: app.py:6: Tailwind has no class `hovr:bg-blue-600`, did you mean `hover:bg-blue-600`?",
+        "warning: looks.py:1: Tailwind has no class `itms-center`, did you mean `items-center`?",
+    ];
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stdout(&output), format!("{}\n\n{}\n\nChecked 2 files: 2 warnings.\n", said[0], said[1]));
+
+    let json = stdout(&spidder(&dir, &["check", "--json"]));
+    let at = r#""file":"app.py","line":6,"column":42,"end_line":6,"end_column":58,"code":"unknown-class""#;
+    assert!(json.contains(at) && json.contains(r#""suggestion":"hover:bg-blue-600"}"#), "{json}");
+
+    let built = spidder(&dir, &["build", "--no-prerender", "--no-css"]);
+    assert!(built.status.success());
+    assert!(said.iter().all(|said| String::from_utf8_lossy(&built.stderr).contains(said)), "{built:?}");
+}
+
 /// The names of a type's fields can come from a backend's description, by
 /// `spidder api`, and a message is printed in a terminal.
 #[test]

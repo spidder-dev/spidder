@@ -8,6 +8,7 @@ together with the version spidder pins.
 |---|---|---|---|
 | `tailwindcss-browser.js` | Tailwind's in-browser compiler, which `spidder dev` serves so the dev page needs no network, and which `spidder build` runs to make the CSS (`src/cli/tailwind/inside.rs`) | `@tailwindcss/browser@4.3.5` on npm, `dist/index.global.js` | the npm tarball matches the registry's `dist.integrity`; this file's SHA-256 is `2d0753619d37bb4452761b874ffc6ae6429e9e051eb26f44c5ac83c7362fc7b1` |
 | `tailwindcss-browser-LICENSE` | its licence (MIT) | the same package | |
+| `tailwind-classes.txt` | The names of Tailwind's classes, so that `spidder check` can tell a misspelled one (`src/class_names.rs`) | written by `tools/tailwind-classes.mjs`, from `tailwindcss@4.3.5` on npm and spidder's own theme | `node tools/tailwind-classes.mjs --check` |
 
 To update, with `VERSION` in `src/cli/tailwind.rs` changed to match:
 
@@ -35,5 +36,6 @@ other two with it:
 
 Then set `tailwindcss` in `tests/package.json`, put the checksums of the
 release's `sha256sums.txt` in `tests/tailwindcss.sha256`, run
-`python3 tools/third-party-licences.py`, and compare the CSS with Tailwind's
-own program's: `node tests/tailwind.mjs`.
+`python3 tools/third-party-licences.py`, write the list of class names again
+with `npm ci --prefix tests && node tools/tailwind-classes.mjs`, and compare the
+CSS with Tailwind's own program's: `node tests/tailwind.mjs`.

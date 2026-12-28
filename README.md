@@ -2505,8 +2505,8 @@ online. spidder holds no sign-in of yours:
 file it imports, without building anything. A build stops at the first
 error; a check carries on and reports an error in each component and
 helper function, and goes on to check the files that import one with an
-error. It writes nothing and does not run Tailwind, so it takes a fraction
-of a second: quick enough for a pre-commit hook or CI.
+error. It writes nothing, so it takes a fraction of a second: quick enough
+for a pre-commit hook or CI.
 
 ```text
 $ spidder check
@@ -2538,8 +2538,14 @@ only if you name it.
 
 A warning is code that builds and runs, but probably not as you meant. A
 build prints warnings too, and still builds. Besides the one for state read
-after its setter (in [Forms](#forms)), there are six:
+after its setter (in [Forms](#forms)), there are seven:
 
+- **A misspelled class name**, `bg-bleu-500`: Tailwind has no such class, so it
+  gives no style, and nothing on the page says why. The warning says which one
+  was meant, `bg-blue-500`, and an editor can put it right. A name with a `:`
+  that gives no style, such as `dm:h-12`, gets a warning too, since only
+  Tailwind's names have one. A name of your own, such as `row` or
+  `btn-primary`, gets none.
 - **A class name put together from pieces**, `f"bg-{tone}-100"`: Tailwind
   never sees it whole, so a production build has no CSS for it.
 - **An `img` without `alt=`**: someone who can't see it doesn't know what it

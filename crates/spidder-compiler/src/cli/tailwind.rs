@@ -16,6 +16,8 @@ use std::process::Command;
 
 mod inside;
 
+pub(crate) use inside::with_a_style;
+
 /// The Tailwind version every build uses, so builds are repeatable.
 pub const VERSION: &str = "4.3.5";
 
