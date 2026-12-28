@@ -9,6 +9,8 @@
   // test with its error, its message and its line. Tests run only against
   // the development build, so `?release` runs the same.
   const dir = new URL("../../dist/testing/", location.href).href;
+  // Its testing.js, with readings that take real time.
+  const testing = new URL("../fixtures/testing/real_time.js", location.href).href;
 
   const lines = [];
   let failed = 0;
@@ -30,7 +32,7 @@
       addEventListener("message", onMessage);
       // At a real address, as `spidder test` runs it: the command's own
       // frame page, from the source tree.
-      const asked = new URLSearchParams({ testing: dir + "testing.js", module: new URL(file + ".js", dir).href, name });
+      const asked = new URLSearchParams({ testing, module: new URL(file + ".js", dir).href, name });
       frame.src = `../../crates/spidder-compiler/src/cli/test-frame.html?${asked}`;
       document.body.appendChild(frame);
       // About once in 3,000 frames WebKit never starts to load one: ask again.
