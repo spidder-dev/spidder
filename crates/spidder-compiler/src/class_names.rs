@@ -133,6 +133,37 @@ fn important(base: &str) -> (&str, &str, &str) {
     (before, base, after)
 }
 
+/// Variants with a value of the app's own after them, as in `min-[50rem]:`.
+const TAKE_A_VALUE: [&str; 13] = [
+    "has-", "data-", "aria-", "supports-", "min-", "max-", "@", "@min-", "@max-", "nth-", "nth-last-", "nth-of-type-",
+    "nth-last-of-type-",
+];
+
+/// `98` and `[0.14]`, after the `/` of a colour or a text size.
+fn is_own_modifier(modifier: &str) -> bool {
+    own_value(modifier) == Some("") || (modifier.len() <= 5 && is_number(modifier, true))
+}
+
+/// What is before the brackets a name ends with: `p-` for `p-[3px]`. None
+/// when there are none, or they are empty or not closed.
+fn own_value(name: &str) -> Option<&str> {
+    let at = name.find(['[', '('])?;
+    let mut open = Vec::new();
+    for (i, c) in name[at..].char_indices() {
+        match c {
+            '[' => open.push(']'),
+            '(' => open.push(')'),
+            ']' | ')' if open.pop() != Some(c) => return None,
+            _ => {}
+        }
+        // The first one has to be closed by the last character.
+        if open.is_empty() && at + i + c.len_utf8() < name.len() {
+            return None;
+        }
+    }
+    (open.is_empty() && name.len() > at + 2).then_some(&name[..at])
+}
+
 /// `group` and `peer/email` mark an element for `group-hover:` and
 /// `peer-checked/email:` elsewhere. They give no style, and aren't meant to.
 fn is_marker(base: &str) -> bool {
@@ -200,6 +231,43 @@ impl Table {
                 || base.rsplit_once('/').is_some_and(|(base, modifier)| self.has_class(base, Some(modifier))))
     }
 
+    /// Whether a name is one of Tailwind's but for a value of the app's own:
+    /// `dark:ring-white/[0.14]`, `[&_svg]:size-4`, `group-hover/bar:h-1.5`.
+    /// The list can't have those, and only the value could be wrong. To ask
+    /// about them would start Tailwind once more in most builds.
+    fn has_with_own_value(&self, variants: &[&str], class: &str) -> bool {
+        let takes = |class: &str| match own_value(class) {
+            // `[mask-type:alpha]`, `grid-cols-[1fr_20rem]`
+            Some("") => class.contains(':'),
+            Some(start) => start.strip_suffix('-').is_some_and(|start| self.index.contains_key(start)),
+            None => false,
+        };
+        // `bg-[#0b0b0f]/80`
+        let faded = class.rsplit_once('/').filter(|(_, modifier)| is_own_modifier(modifier));
+        variants.iter().all(|variant| self.has_variant(variant))
+            && (self.has(class) || takes(class) || faded.is_some_and(|(class, _)| takes(class)))
+    }
+
+    fn has_variant(&self, variant: &str) -> bool {
+        if self.variants.iter().any(|name| name.text == variant) {
+            return true;
+        }
+        let plain = |name: &str| !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_');
+        // `group-hover/bar`, where `group/bar` marks the element.
+        if let Some((of, name)) = variant.rsplit_once('/')
+            && ["group-", "peer-", "@"].iter().any(|start| of.starts_with(start))
+            && plain(name)
+        {
+            return self.has_variant(of);
+        }
+        let of = ["group-", "peer-", "not-", "in-"];
+        let variant = of.iter().fold(variant, |variant, of| variant.strip_prefix(of).unwrap_or(variant));
+        // `data-active`, for the app's own `data-active`
+        variant.strip_prefix("data-").is_some_and(plain)
+            // `[&_svg]`, `has-[input:checked]`, `group-data-[state=open]`
+            || own_value(variant).is_some_and(|start| start.is_empty() || TAKE_A_VALUE.contains(&start))
+    }
+
     fn has_class(&self, base: &str, modifier: Option<&str>) -> bool {
         let (start, end) = match base.rfind('-') {
             Some(dash) if dash > 0 => (&base[..dash], &base[dash + 1..]),
@@ -208,7 +276,10 @@ impl Table {
         let Some(place) = self.index.get(start) else { return false };
         self.starts[*place].1.iter().map(|line| &self.lines[*line]).any(|line| match modifier {
             None => line.ends.contains(&end) || (line.whole && is_number(end, line.quarters)),
-            Some(modifier) => line.ends.contains(&end) && line.modifiers.contains(&modifier),
+            Some(modifier) => {
+                let takes = !line.modifiers.is_empty() && is_own_modifier(modifier);
+                line.ends.contains(&end) && (takes || line.modifiers.contains(&modifier))
+            }
         })
     }
 
@@ -217,7 +288,7 @@ impl Table {
     fn doubt(&self, name: &str) -> Option<Doubt> {
         let (variants, whole) = split(name);
         let (before, class, after) = important(whole);
-        if self.has(name) || is_marker(class) {
+        if self.has(name) || is_marker(class) || self.has_with_own_value(&variants, class) {
             return None;
         }
         let guesses = self.guesses(&variants, before, class, after);
@@ -450,7 +521,11 @@ fn distance(a: &str, b: &str, most: usize) -> Option<usize> {
 
 /// Every class name in each file, in order, but those of the library.
 fn words(sources: &[Source]) -> Vec<Vec<Word>> {
-    let parsed: Vec<_> = sources.iter().map(|source| ruff_python_parser::parse_module(source.text).ok()).collect();
+    // spidder-ui is long, and its class names are not the app's to change.
+    let parsed: Vec<_> = sources
+        .iter()
+        .map(|source| (!source.library).then(|| ruff_python_parser::parse_module(source.text).ok()).flatten())
+        .collect();
     let bodies = parsed.iter().map(|parsed| parsed.as_ref().map_or(&[][..], |parsed| parsed.suite()));
     let files: Vec<File> = sources.iter().zip(bodies).map(|(source, body)| File::new(source, body)).collect();
     let mut found: Vec<Vec<Word>> = files.iter().map(|_| Vec::new()).collect();
