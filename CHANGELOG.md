@@ -4,6 +4,21 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.5
+
+The package is half the size. No working code needs to change.
+
+### Changed
+
+- **The package is 5 to 6 MB**, in place of 10 to 11, so installing and
+  upgrading download half as much. It is smaller than 0.24.3's too, from before
+  Tailwind was inside. Installed on Linux, its programs take 13 MB in place of
+  25.
+- **`spidderc`, the old name of `spidder`, is a small program that starts it.**
+  It was a second copy of the whole program. Scripts that use it work as before:
+  the output, the exit codes and the arguments are the same, and stopping it
+  stops `spidder`.
+
 ## 0.24.4
 
 `spidder build` downloads nothing. The first build on a computer used to
