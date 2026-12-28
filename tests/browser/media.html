@@ -11,6 +11,7 @@
   const dir = release ? "../../dist/release/" : "../../dist/";
   const mod = await import(dir + "media.js");
   const { mount } = release ? mod : await import("../../dist/runtime.js");
+  const { inRealTime, pause } = await import("./real-time.js");
 
   const lines = [];
   let failed = 0;
@@ -20,13 +21,12 @@
   };
   /** Wait for `ready()` to be true, up to five seconds. */
   const until = async (ready) => {
-    for (let i = 0; i < 100 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    for (let i = 0; i < 100 && !ready(); i++) await pause(50);
     return ready();
   };
   /**
    * Wait until `el` has heard `event` (on itself or, for an error, a child source), then a turn more
-   * for the app's handler. A file loads in real time, while the runner's virtual clock can run
-   * `until`'s five seconds out before it has: an event can't be missed that way.
+   * for the app's handler.
    */
   const heard = (el, event) =>
     new Promise((resolve) => el.addEventListener(event, () => setTimeout(resolve, 0), { once: true, capture: true }));
@@ -46,7 +46,7 @@
     const text = (selector) => $(selector).textContent;
 
     // ---- How long it is ----------------------------------------------------
-    await length;
+    await inRealTime(length, "the audio's loadedmetadata");
     check(text(".length") !== "None", `on_loadedmetadata gives the length (${text(".length")})`);
     check(Math.abs(Number(text(".length")) - 1) < 0.01, `which is one second (${text(".length")})`);
 
@@ -64,13 +64,13 @@
     check(await until(() => text(".speed") === "1.5"), `on_ratechange gives the speed (${text(".speed")})`);
 
     // ---- What went wrong, once the last source has failed -----------------
-    await broken;
+    await inRealTime(broken, "both of the video's sources to fail");
     check(text(".problem") !== "0: ", `on_error gives a sentence (${text(".problem")})`);
     check(text(".problem").startsWith("1: The video can't be played"),
       `once, for the last source, not for each (${text(".problem")})`);
 
     // ---- A loaded image's size ----------------------------------------------
-    await sized;
+    await inRealTime(sized, "the picture to load");
     check(text(".size") === "3x2", `an image's on_load gives its own size (${text(".size")})`);
 
     // ---- How far a box is scrolled ------------------------------------------

@@ -11,6 +11,7 @@
   const dir = release ? "../../dist/release/" : "../../dist/";
   const mod = await import(dir + "playback.js");
   const { mount } = release ? mod : await import("../../dist/runtime.js");
+  const { inRealTime, pause } = await import("./real-time.js");
 
   const lines = [];
   let failed = 0;
@@ -23,7 +24,7 @@
   const heard = (el, event) => new Promise((resolve) => el.addEventListener(event, () => setTimeout(resolve, 0), { once: true }));
   /** Wait for `ready()` to be true, up to five seconds. */
   const until = async (ready) => {
-    for (let i = 0; i < 100 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    for (let i = 0; i < 100 && !ready(); i++) await pause(50);
     return ready();
   };
 
@@ -47,7 +48,7 @@
     mount(mod.Playback, app, { src: () => src });
     const $ = (selector) => app.querySelector(selector);
     const tone = $(".tone");
-    // The file loads in real time, which the runner's virtual clock doesn't wait for: listen for it.
+    // Listening starts before the file can load.
     const loaded = tone.readyState >= 1 ? Promise.resolve() : heard(tone, "loadedmetadata");
     const click = async (selector) => {
       $(selector).click();
@@ -86,7 +87,7 @@
     delete tone.pause;
 
     // ---- Where it is -----------------------------------------------------------
-    await loaded;
+    await inRealTime(loaded, "the audio's loadedmetadata");
     check(tone.readyState >= 1, `it loads (readyState ${tone.readyState})`);
     await click(".half");
     check(tone.currentTime === 0.5, `current_time seeks (${tone.currentTime})`);

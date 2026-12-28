@@ -68,16 +68,21 @@ for mode in "" "?release"; do
       --virtual-time-budget=600000 \
       --dump-dom "$base/$page$mode" 2>/dev/null || true)"
 
-    # Pull the results block out of the dumped DOM.
-    results="$(printf '%s' "$output" | sed -n '/<pre id="results">/,/<\/pre>/p' \
+    # Pull the results block out of the dumped DOM: up to its own </pre>, not
+    # the page's script after it, which names every result there can be.
+    results="$(printf '%s' "$output" \
+      | awk '!found && sub(/.*<pre id="results">/, "") { found = inside = 1 }
+             inside && sub(/<\/pre>.*/, "") { print; inside = 0 }
+             inside' \
       | sed -e 's/<[^>]*>//g' -e 's/&quot;/"/g' -e 's/&gt;/>/g' -e 's/&lt;/</g' -e 's/&amp;/\&/g')"
 
     echo "== $page$mode"
     printf '%s\n' "$results"
     case "$results" in
-      *"RESULT: ALL PASSED"*) ;;
-      "") echo "FAIL  the page did not finish (timed out or reloaded itself)"; status=1 ;;
-      *) status=1 ;;
+      *"RESULT: ALL PASSED") ;;
+      *"RESULT: "*" FAILED") status=1 ;;
+      # Still RUNNING, or nothing at all.
+      *) echo "FAIL  the page did not finish (timed out or reloaded itself)"; status=1 ;;
     esac
   done
 done
