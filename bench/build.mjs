@@ -101,9 +101,9 @@ writeFileSync(join(await bundle("svelte", join(fw("svelte"), "main.js"), {
 // spidder: this checkout's compiler, a release bundle. It is an ES module
 // that also exports the runtime's `mount`.
 {
-  execFileSync("cargo", ["build", "-q", "--bin", "spidderc"], { cwd: root, stdio: "inherit" });
+  execFileSync("cargo", ["build", "-q", "--bin", "spidder"], { cwd: root, stdio: "inherit" });
   const out = join(dist, "spidder");
-  execFileSync(join(root, "target", "debug", "spidderc"), [join(bench, "spidder", "app.py"), "--out-dir", out, "--release"], {
+  execFileSync(join(root, "target", "debug", "spidder"), [join(bench, "spidder", "app.py"), "--out-dir", out, "--release"], {
     stdio: ["ignore", "ignore", "inherit"],
   });
   execFileSync("mv", [join(out, "app.js"), join(out, "main.js")]);

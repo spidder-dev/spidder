@@ -117,7 +117,7 @@ Everything in `ir/` is re-exported from `ir/mod.rs`, so other code writes
 | `cli/agents.rs`, `cli/agents.md` | `spidder agents`, and `spidder new`: the guide for AI tools in a project's `AGENTS.md`, between two comments so that the rest of the file stays |
 | `openapi/` | `spidder api`: a FastAPI backend's description, turned into a Python file of types and addresses. The description is not trusted: `mod.rs` says how each part keeps its text out of the code, and `verify.rs` reads the finished file back |
 | `../vendor/` | Files from other projects shipped as they are: Tailwind's in-browser compiler, which `spidder dev` serves (see its README for where each comes from) |
-| `bin/` | The two programs, `spidder` and `spidderc`, both one line into `cli/` |
+| `bin/` | The programs: `spidder`, one line into `cli/`, and `spidderc`, its original name, which only starts the `spidder` beside it, so the package holds the compiler once |
 | `runtime.js` | The JavaScript the compiled code calls: signals, effects, lists, Python's rules |
 | `testing.js` | The test runtime a compiled test file imports: `render` (at a `url=`), finding elements as a person sees them, actions that wait for the page, `mock_fetch`, which stands in for `fetch` and `XMLHttpRequest` while a test runs, and `run`, which runs one test and reports where it failed. Written beside `runtime.js` only when a build has tests |
 

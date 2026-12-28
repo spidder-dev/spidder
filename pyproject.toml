@@ -28,10 +28,10 @@ Documentation = "https://spidder.in/docs"
 Changelog = "https://spidder.in/changelog"
 Repository = "https://github.com/spidder-dev/spidder"
 
-# maturin ships the Rust compiler as programs inside the wheel (`spidder`, and
-# `spidderc`, its original name), next to the Python package in python/, so
-# `pip install spidder` gives the whole toolchain and nobody installs Rust.
-# Tailwind is inside those programs (see src/cli/tailwind/inside.rs).
+# maturin ships the Rust compiler as a program inside the wheel (`spidder`; the
+# small `spidderc`, its original name, starts it), next to the Python package in
+# python/, so `pip install spidder` gives the whole toolchain and nobody installs
+# Rust. Tailwind is inside that program (see src/cli/tailwind/inside.rs).
 [tool.maturin]
 manifest-path = "crates/spidder-compiler/Cargo.toml"
 python-source = "python"
