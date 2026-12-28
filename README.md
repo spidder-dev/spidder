@@ -3149,8 +3149,8 @@ Known gaps worth knowing about:
   `urllib.parse`. Other modules aren't compiled.
 - **The CSS of a very large app takes longer to make** than with Tailwind's
   own program: about 0.1 seconds more for 1,000 different class names and 0.3
-  for 3,000, or 0.6 and 2 on an Intel Mac. It is the same CSS. To use that
-  program, download
+  to 0.7 for 3,000, or up to 0.6 and 2 on an Intel Mac. It is the same CSS. To
+  use that program, download
   [Tailwind's standalone program](https://github.com/tailwindlabs/tailwindcss/releases)
   and set `SPIDDER_TAILWIND` to its path: `spidder build` then runs it.
 - **A prop read always costs an effect**, even when the caller passes a

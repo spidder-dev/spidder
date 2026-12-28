@@ -4,6 +4,40 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.4
+
+`spidder build` downloads nothing. The first build on a computer used to
+download Tailwind's program, about 104 MB; now Tailwind is inside spidder. No
+working code needs to change.
+
+### Changed
+
+- **A build makes its Tailwind CSS itself**, from the first one on, offline and
+  behind a firewall too. It is the same CSS, byte for byte: 218 apps and
+  126,193 class names were compared with Tailwind's own program, on Windows,
+  macOS and Linux.
+- **The way back**: if a build's CSS ever looks different, download
+  [Tailwind's standalone program](https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.5)
+  and set `SPIDDER_TAILWIND` to its path. `spidder build` then runs it, as
+  before. Please tell us too, in an issue.
+- **The package is 3 to 4 MB larger**, about 11 MB, in place of the download.
+- **Most builds take as long as before, or a little less.** One of a very large
+  app takes longer: with 3,000 different class names, 0.3 to 0.7 seconds more, or
+  up to 2 on an Intel Mac.
+
+### Deprecated
+
+- **`SPIDDER_CACHE_DIR` has no work left**, as it said where to keep the
+  download. Using it warns, and changes nothing else.
+
+### Good to know
+
+- The downloaded program stays where it was until you delete it: the `spidder`
+  folder in `~/.cache` on Linux, in `~/Library/Caches` on macOS and in
+  `%LOCALAPPDATA%` on Windows, or the folder in `SPIDDER_CACHE_DIR`.
+- Installing spidder from source, as pip does on Alpine, compiles more: 1 to 2
+  minutes longer.
+
 ## 0.24.3
 
 Clearer errors: when code changes a value in place or calls a builtin wrongly,
