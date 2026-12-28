@@ -1,6 +1,5 @@
 //! Tailwind inside spidder: an app's CSS with no download, no other program
-//! and no network. Only built with the `tailwind-inside` feature, which the
-//! packages people install don't have yet.
+//! and no network.
 //!
 //! It takes the steps Tailwind's own program takes, with the same parts:
 //!

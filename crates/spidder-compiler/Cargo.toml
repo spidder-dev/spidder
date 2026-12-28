@@ -10,12 +10,6 @@ description = "Compiles a typed subset of Python UI components to surgical-DOM J
 name = "spidder_compiler"
 crate-type = ["rlib"]
 
-[features]
-# An app's CSS is made inside spidder, with no download: see
-# src/cli/tailwind/inside.rs. Off in the packages people install, until its
-# CSS is shown to be Tailwind's own on every system.
-tailwind-inside = ["dep:lightningcss", "dep:rquickjs", "dep:tailwind-finder"]
-
 [dependencies]
 ruff_python_parser = "0.0.23"
 ruff_python_ast = "0.0.23"
@@ -25,8 +19,8 @@ sha2 = "0.10"
 lsp-server = "0.10.0"
 serde_json = "1"
 flate2 = "1"
-# For `tailwind-inside`. Lightning CSS must be the version Tailwind's own
-# program has: `=1.0.0-alpha.72` is what npm calls 1.33.0.
-lightningcss = { version = "=1.0.0-alpha.72", default-features = false, optional = true }
-rquickjs = { version = "=0.15.0", default-features = false, optional = true }
-tailwind-finder = { path = "../tailwind-finder", optional = true }
+# An app's CSS (src/cli/tailwind/inside.rs). Lightning CSS must be the version
+# Tailwind's own program has: `=1.0.0-alpha.72` is what npm calls 1.33.0.
+lightningcss = { version = "=1.0.0-alpha.72", default-features = false }
+rquickjs = { version = "=0.15.0", default-features = false }
+tailwind-finder = { path = "../tailwind-finder" }

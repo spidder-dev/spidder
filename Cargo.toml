@@ -1,7 +1,6 @@
 [workspace]
 members = ["crates/spidder-compiler", "crates/tailwind-finder", "crates/classification-macros"]
-# The other two are copies of Tailwind's files, used by the `tailwind-inside`
-# feature alone: its repository has their tests.
+# The other two are copies of Tailwind's files: its repository has their tests.
 default-members = ["crates/spidder-compiler"]
 resolver = "3"
 
@@ -11,10 +10,9 @@ edition = "2024"
 license = "MIT"
 rust-version = "1.98"
 
-# How packages with Tailwind inside are built: `maturin build --profile
-# tailwind-inside --features tailwind-inside`. It takes longer to compile, and
-# nearly halves what the feature adds to the size of the package.
-[profile.tailwind-inside]
+# How the packages on PyPI are built: `maturin build --profile wheel`. It takes
+# longer to compile than `release`, and makes a package a fifth smaller.
+[profile.wheel]
 inherits = "release"
 lto = true
 codegen-units = 1

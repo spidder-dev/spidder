@@ -103,9 +103,8 @@ so the page loads nothing from the internet. `spidder build` writes a folder
 ready for any static host, and removes what its last build wrote there that
 this one does not, so a page you deleted doesn't stay online (it lists what
 it wrote in `dist/.spidder-files`, and leaves any other file in the folder
-alone). Its Tailwind CSS is made automatically: the first
-build downloads Tailwind's standalone program once (checksum-verified, then
-cached), so there is nothing to install, and later builds work offline.
+alone). Its Tailwind CSS is made automatically, offline too: Tailwind comes
+with spidder, so there is nothing to install and nothing to download.
 
 In VS Code, install the [spidder extension](https://marketplace.visualstudio.com/items?itemName=spidder.spidder)
 (`code --install-extension spidder.spidder`; for Cursor and VSCodium it is on
@@ -3148,12 +3147,12 @@ Known gaps worth knowing about:
   [`statistics`](#pythons-statistics-and-string) and `string`,
   [`re`](#pythons-re), and `quote`, `quote_plus` and `urlencode` from
   `urllib.parse`. Other modules aren't compiled.
-- **Tailwind for builds is downloaded once:** `spidder build` makes the CSS
-  with Tailwind's standalone program, which the first build downloads (about
-  100 MB, checksum-verified, then cached); later builds work offline. Behind
-  a firewall, or in CI without a cache, set `SPIDDER_TAILWIND` to a copy you
-  have. `spidder dev` needs no network: it ships Tailwind's in-browser
-  compiler itself.
+- **The CSS of a very large app takes longer to make** than with Tailwind's
+  own program: about 0.1 seconds more for 1,000 different class names and 0.3
+  for 3,000, or 0.6 and 2 on an Intel Mac. It is the same CSS. To use that
+  program, download
+  [Tailwind's standalone program](https://github.com/tailwindlabs/tailwindcss/releases)
+  and set `SPIDDER_TAILWIND` to its path: `spidder build` then runs it.
 - **A prop read always costs an effect**, even when the caller passes a
   constant, because the child is compiled once for every caller.
 - **A whole float shows its `.0` only where the compiler can tell it is a

@@ -2,8 +2,7 @@
 
 Tailwind CSS's own class-name finder: it reads an app and lists every name in
 it that could be a class. spidder uses it to make an app's CSS without
-Tailwind's program (`crates/spidder-compiler/src/cli/tailwind/inside.rs`, only
-with the `tailwind-inside` feature).
+Tailwind's program (`crates/spidder-compiler/src/cli/tailwind/inside.rs`).
 
 The files are copies of `crates/oxide/src` in
 [Tailwind's repository](https://github.com/tailwindlabs/tailwindcss), of the

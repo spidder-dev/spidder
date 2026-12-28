@@ -31,7 +31,14 @@ use crate::fields::Source;
 use crate::lint::{self, Warning};
 
 /// Everything that is deprecated now.
-const DEPRECATED: &[Deprecated] = &[];
+const DEPRECATED: &[Deprecated] = &[
+    // Where `spidder build` kept Tailwind's program, when it downloaded one.
+    Deprecated {
+        what: What::Variable("SPIDDER_CACHE_DIR"),
+        since: "0.24.4",
+        instead: Instead::Do("leave it out, spidder downloads nothing now"),
+    },
+];
 
 /// One thing a later version will take away.
 #[derive(Debug, Clone, Copy)]
@@ -102,7 +109,7 @@ impl Deprecated {
 
 /// The rows in use.
 fn table() -> &'static [Deprecated] {
-    // Nothing may be deprecated today, so a test brings its own.
+    // What is deprecated changes, so a test brings its own.
     #[cfg(test)]
     if let Some(planted) = tests::PLANTED.get() {
         return planted;
