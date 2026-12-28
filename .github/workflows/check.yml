@@ -74,6 +74,8 @@ jobs:
       # A dark device's page is dark before it is drawn; set_theme() keeps
       # a choice; theme() follows it.
       - run: node tests/theme.mjs
+      # saved_state() is there after a reload and in the app's other tabs.
+      - run: node tests/saved-state.mjs
       # Code quoted in docs/ is the real output; a change to the output
       # without a resync fails here. Fix: python3 tools/sync-doc-snippets.py <doc>
       - name: Docs quote the code as it is
@@ -128,6 +130,7 @@ jobs:
       - run: npx --prefix tests playwright install --with-deps ${{ matrix.browser }}
       - run: ./tests/run-browser.sh ${{ matrix.browser }}
       - run: node tests/theme.mjs ${{ matrix.browser }}
+      - run: node tests/saved-state.mjs ${{ matrix.browser }}
       - run: node tests/inspect.mjs ${{ matrix.browser }}
 
   # The same pages in the browsers of a few months ago, the Safari before
@@ -155,6 +158,7 @@ jobs:
       - run: npx --prefix tests/older-browsers playwright install --with-deps ${{ matrix.browser == 'chrome' && 'chromium' || matrix.browser }}
       - run: ./tests/run-browser.sh ${{ matrix.browser }}
       - run: node tests/theme.mjs ${{ matrix.browser }}
+      - run: node tests/saved-state.mjs ${{ matrix.browser }}
       - run: node tests/inspect.mjs ${{ matrix.browser }}
 
   # Python: undefined names, unused imports and syntax errors.

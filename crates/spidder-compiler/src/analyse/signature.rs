@@ -386,7 +386,7 @@ pub(super) enum Top<'s> {
     Constant { name: String, value: &'s PyExpr, at: TextSize },
     Function(&'s ast::StmtFunctionDef),
     /// `cart, set_cart = state([])`: shared state, `call` being `state(...)`.
-    Shared { name: String, setter: String, call: &'s ast::ExprCall, at: TextSize },
+    Shared { name: String, setter: String, call: &'s ast::ExprCall, saves: bool, at: TextSize },
     /// `@js("./chart.js") def draw_chart(el, points): ...`.
     Js { func: &'s ast::StmtFunctionDef, module: String, export: String },
     /// A class: `@dataclass class Todo: ...`, `class Stack: ...`.
@@ -450,13 +450,15 @@ pub(super) fn top_definition(stmt: &Stmt) -> Result<Option<Top<'_>>, CompileErro
             super::classes::parse(class).map(|top| Some(Top::Class(top)))
         }
         // `cart, set_cart = state([])`: state every component shares.
-        Stmt::Assign(assign) if is_state_call(&assign.value) => {
+        // `saved_state("cart", [])` too, which the browser keeps.
+        Stmt::Assign(assign) if is_state_call(&assign.value) || call_to(&assign.value, "saved_state").is_some() => {
             let at = assign.range().start();
-            let binding = || CompileError::new(ErrorKind::StateBinding, at);
+            let saves = !is_state_call(&assign.value);
+            let binding = || CompileError::new(if saves { ErrorKind::SavedStateBinding } else { ErrorKind::StateBinding }, at);
             let [PyExpr::Tuple(target)] = assign.targets.as_slice() else { return Err(binding()) };
             let [PyExpr::Name(value), PyExpr::Name(setter)] = target.elts.as_slice() else { return Err(binding()) };
             let PyExpr::Call(call) = assign.value.as_ref() else { return Err(binding()) };
-            Ok(Some(Top::Shared { name: value.id.to_string(), setter: setter.id.to_string(), call, at }))
+            Ok(Some(Top::Shared { name: value.id.to_string(), setter: setter.id.to_string(), call, saves, at }))
         }
         Stmt::Assign(assign) => {
             let [target] = assign.targets.as_slice() else {

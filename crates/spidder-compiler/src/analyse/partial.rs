@@ -77,7 +77,7 @@ fn defined(stmt: &Stmt, out: &mut Scope) {
                 out.push((name.id.to_string(), params));
             }
             ([PyExpr::Tuple(pair)], PyExpr::Call(call))
-                if matches!(call.func.as_ref(), PyExpr::Name(name) if name.id.as_str() == "state") =>
+                if matches!(call.func.as_ref(), PyExpr::Name(name) if matches!(name.id.as_str(), "state" | "saved_state")) =>
             {
                 if let [_, PyExpr::Name(setter)] = pair.elts.as_slice() {
                     out.push((setter.id.to_string(), Some(Params(vec![("value".into(), None)]))));

@@ -11,7 +11,7 @@ a mistake they stop seeing fails here too.
 
 from typing import Any, Callable, Optional
 
-from spidder import Router, button, component, delete, div, download, fetch, p, post, put, read_text, state
+from spidder import Router, button, component, delete, div, download, fetch, p, post, put, read_text, saved_state, state
 
 
 @component
@@ -31,6 +31,7 @@ def App() -> Any:
     get, getting, get_error, got = download("/api/rows.csv")
     text, reading, read_error = read_text(None)
     count, set_count = state(0)
+    draft, set_draft = saved_state("draft", "")
     return div(
         # `key=` is spidder's, and every component takes it.
         [Row(one, key=one["id"]) for one in rows or []],

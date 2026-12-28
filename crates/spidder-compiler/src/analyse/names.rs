@@ -972,6 +972,32 @@ pub(super) fn is_state_call(value: &PyExpr) -> bool {
     )
 }
 
+/// `saved_state("name", "")`: the name it is kept under and the value it
+/// starts at. The name is written out, so that what an app keeps can be read
+/// in its code, and one made from data can't meet another by accident.
+pub(super) fn saved_parts(call: &ast::ExprCall) -> Result<(String, &PyExpr), CompileError> {
+    let at = call.range().start();
+    let ([key, initial], true) = (&*call.arguments.args, call.arguments.keywords.is_empty()) else {
+        return Err(CompileError::new(ErrorKind::SavedStateArgs, at));
+    };
+    match key {
+        PyExpr::Starred(_) => Err(CompileError::new(ErrorKind::SavedStateArgs, at)),
+        PyExpr::StringLiteral(text) if !text.value.is_empty() => Ok((text.value.to_string(), initial)),
+        other => Err(CompileError::new(ErrorKind::SavedStateName, other.range().start())),
+    }
+}
+
+/// Refuse a start the browser can't keep, `saved_state("tags", set())`, where
+/// the kind is plain from the code. The runtime checks what is inside it.
+pub(super) fn saved_kind(kind: Kind, initial: &PyExpr) -> Result<(), CompileError> {
+    match kind {
+        Kind::Set | Kind::Tuple => {
+            Err(CompileError::new(ErrorKind::SavedStateKind { found: kind.describe() }, initial.range().start()))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// The builtin a call refers to, if it is one we support.
 pub(super) fn builtin_name(call: &ast::ExprCall) -> Option<Builtin> {
     let PyExpr::Name(name) = call.func.as_ref() else {

@@ -424,7 +424,17 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 let says = func.returns.is_some();
                 (None, vec![Signature { name, params, returns: None, single: false, defines: Defines::Js(kind, says), class: None }])
             }
-            Top::Shared { name, setter, call, at } => {
+            Top::Shared { name, setter, call, saves: true, .. } => {
+                let (_, start) = saved_parts(call)?;
+                let initial = analyser.expr(start).map_err(above)?;
+                let kind = if initial == Expr::None { Kind::Unknown } else { analyser.kind(&initial) };
+                saved_kind(kind, start)?;
+                (
+                    Some(initial),
+                    vec![signature(name, Defines::SharedValue(kind)), signature(setter, Defines::SharedSetter)],
+                )
+            }
+            Top::Shared { name, setter, call, at, .. } => {
                 if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
                     let found = call.arguments.args.len() + call.arguments.keywords.len();
                     return Err(CompileError::new(ErrorKind::StateArity { found }, *at));
@@ -458,6 +468,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 setter: String::new(),
                 origin: Origin::Shared,
                 initial: stand_in(kind),
+                saved: None,
                 at: 0,
             }),
             Defines::SharedSetter => Some(Signal {
@@ -465,6 +476,7 @@ fn first_pass<'s>(source: &str, imported: &'s [Imported], suite: &'s [Stmt], tes
                 setter: signature.name.clone(),
                 origin: Origin::Shared,
                 initial: Expr::None,
+                saved: None,
                 at: 0,
             }),
             _ => None,
@@ -670,8 +682,10 @@ impl FirstPass<'_> {
                         at: func.range().start().to_u32(),
                     });
                 }
-                (Top::Shared { name, setter, at, .. }, Some(initial)) => {
-                    definitions.push(Definition::SharedValue { name: name.clone(), initial, at: at.to_u32() });
+                (Top::Shared { name, setter, call, saves, at }, Some(initial)) => {
+                    // The first pass refused a call that has no name.
+                    let saved = if *saves { saved_parts(call).ok().map(|(key, _)| key) } else { None };
+                    definitions.push(Definition::SharedValue { name: name.clone(), initial, saved, at: at.to_u32() });
                     definitions.push(Definition::SharedSetter { name: setter.clone(), value: name.clone() });
                 }
                 _ => unreachable!("a constant and shared state always have a value"),

@@ -96,7 +96,7 @@ impl<'a> Analyser<'a> {
 
     /// A computed value of the body, under its JavaScript name.
     fn push_computed(&mut self, name: &str, js: String, initial: Expr, at: TextSize) {
-        self.signals.push(Signal { name: js.clone(), setter: String::new(), origin: Origin::Computed, initial, at: at.to_u32() });
+        self.signals.push(Signal { name: js.clone(), setter: String::new(), origin: Origin::Computed, initial, saved: None, at: at.to_u32() });
         self.bound(name, &js);
     }
 
@@ -122,7 +122,9 @@ impl<'a> Analyser<'a> {
                     .iter()
                     .chain(SENDERS.iter().map(|(name, _)| name))
                     .filter(|name| **name != "download" || self.spidders(name));
-                if is_state_call(&assign.value) || requests.into_iter().any(|name| call_to(&assign.value, name).is_some()) {
+                if is_state_call(&assign.value)
+                    || call_to(&assign.value, "saved_state").is_some() && self.spidders("saved_state")
+                    || requests.into_iter().any(|name| call_to(&assign.value, name).is_some()) {
                     let mut names = Vec::new();
                     for target in &assign.targets {
                         target_names(target, &mut names);
@@ -437,7 +439,7 @@ impl<'a> Analyser<'a> {
             self.push_computed(one, js, run, at);
         } else {
             let all = format!("$values{n}");
-            self.signals.push(Signal { name: all.clone(), setter: String::new(), origin: Origin::Computed, initial: run, at: at.to_u32() });
+            self.signals.push(Signal { name: all.clone(), setter: String::new(), origin: Origin::Computed, initial: run, saved: None, at: at.to_u32() });
             for (position, name) in outputs.iter().enumerate() {
                 let js = self.rebind(name, at)?;
                 let read = Expr::Index { base: Box::new(Expr::SignalRead(all.clone())), index: Index::Part(position as i64) };

@@ -31,6 +31,9 @@ pub struct Signal {
     /// Initial value. Its shape is also how the analyser infers the signal's
     /// kind (a `state([])` holds a list).
     pub initial: Expr,
+    /// `saved_state("name", "")`: the name the browser keeps it under
+    /// between visits. None for every other value.
+    pub saved: Option<String>,
     /// Byte offset of the `state(...)` line in the Python source.
     pub at: u32,
 }
@@ -210,8 +213,9 @@ pub enum Definition {
     },
     /// `cart, set_cart = state([])` at the top of a file: `cart`, one live
     /// value shared by every component that imports it. `at` is the byte
-    /// offset of the line.
-    SharedValue { name: String, initial: Expr, at: u32 },
+    /// offset of the line, and `saved` the name a `saved_state()` is kept
+    /// under.
+    SharedValue { name: String, initial: Expr, saved: Option<String>, at: u32 },
     /// ... and `set_cart`, which sets it.
     SharedSetter { name: String, value: String },
     /// `@js("./chart.js") def draw_chart(el, points): ...`: the JavaScript

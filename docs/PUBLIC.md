@@ -133,6 +133,7 @@ rt
 ruby
 s
 samp
+saved_state(name, initial)
 search
 section
 select
@@ -533,6 +534,10 @@ route-segment
 router-keyword
 router-table
 row-root
+saved-state-args
+saved-state-binding
+saved-state-kind
+saved-state-name
 script-url
 send-arguments
 send-binding

@@ -323,3 +323,10 @@ def App():
     // Each value of an unpacking is read from what the right side reads.
     assert!(app[at("  items  state, line 4")..].iter().any(|line| line.starts_with("    → `rest`, computed")), "{report}");
 }
+
+#[test]
+fn a_saved_state_says_so() {
+    let source = "@component\ndef App():\n    name, set_name = saved_state(\"name\", \"\")\n    return input(value=name, on_input=set_name)\n";
+    let report = explain(source, "app.py").expect("should explain");
+    assert_eq!(section(&report, "App (line 2)")[0], "  name  saved state, line 3", "{report}");
+}
