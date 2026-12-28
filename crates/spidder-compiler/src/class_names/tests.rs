@@ -81,6 +81,26 @@ fn only_tailwinds_names_have_a_colon() {
 
 /// Names of the app's own, for a test or a script to find, and names from
 /// other libraries.
+/// Asking Tailwind starts it, which takes as long as the rest of a small
+/// app's build: only names that could be a mistake are worth that.
+#[test]
+fn a_value_of_the_apps_own_is_not_asked_about() {
+    let doubt = |name: &&str| Table::get().doubt(name).is_some();
+    let right = "dark:ring-white/[0.14] md:grid-cols-[1fr_20rem] sm:aspect-[4/3] dark:bg-[#0b0b0f]/80 \
+                 [&_svg]:size-4 has-[input:focus-visible]:outline-2 group-hover/bar:h-1.5 \
+                 group-data-[size=sm]/tabs:p-2 dark:bg-gray-950/98 data-active:p-4 not-data-[side=left]:p-4 \
+                 forced-colors:bg-[color:CanvasText] md:[mask-type:alpha] hover:-mt-[3px]! \
+                 min-[50rem]:p-(--gap) @md/main:flex";
+    let right: Vec<&str> = right.split_whitespace().collect();
+    assert_eq!(right.iter().filter(|name| doubt(name)).count(), 0);
+    let made = crate::cli::tailwind::with_a_style(right.iter().map(|name| name.to_string()).collect()).unwrap();
+    assert_eq!(made.len(), right.len(), "{made:?}");
+
+    let wrong = "dm:p-[3px] md:p-[] md:p-[3px hover:p-4/50 hover:rign-[3px] md:bg-bleu-500/[0.1] md:[mask] \
+                 hover/bar:p-4";
+    assert_eq!(wrong.split_whitespace().filter(|name| !doubt(name)).collect::<Vec<_>>(), [""; 0]);
+}
+
 #[test]
 fn other_names_are_no_mistakes() {
     let own = "row status card cards title btn btn-primary text-primary bg-light bg-brand animate-in px4 \
