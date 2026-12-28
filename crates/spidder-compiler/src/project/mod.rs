@@ -39,6 +39,7 @@ use crate::library::Library;
 mod class_merging;
 mod loader;
 pub mod scripts;
+mod start;
 
 use class_merging::*;
 use loader::*;
@@ -53,6 +54,18 @@ pub struct Project {
     /// The app's JavaScript files that `@js` functions name, to copy into
     /// the output beside the compiled modules.
     pub scripts: Vec<Script>,
+}
+
+/// What the file given to `Project::check` is to its app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// The file the app starts from, which must have a component.
+    Entry,
+    /// Another of its files. It need not have a component: it can be a file
+    /// of helpers that the app imports.
+    Part,
+    /// A file in no known app: it may be all of one, or a part.
+    Alone,
 }
 
 /// What `Project::check` found.
@@ -207,28 +220,37 @@ impl Project {
     /// Check `file` and what it imports, as `spidder check` does: every
     /// error found, not just the first, and the warnings for every file
     /// that compiled. `root` is the folder imports start from, the folder
-    /// of the app's entry file. Unlike `load_with`, `file` need not have a
-    /// component: it can be a file of helpers that the app imports.
-    /// With `mounted`, `file` is the app's entry and must have a component.
-    pub fn check(file: &Path, root: &Path, library: &Library, mounted: bool) -> Checked {
-        Project::check_unsaved(file, root, library, mounted, &Unsaved::default())
+    /// of the app's entry file, and `role` is what `file` is to that app.
+    pub fn check(file: &Path, root: &Path, library: &Library, role: Role) -> Checked {
+        Project::check_unsaved(file, root, library, role, &Unsaved::default())
     }
 
     /// Check as `check` does, reading the files in `unsaved` from there
     /// rather than from the disk, for an editor checking as you type.
-    pub fn check_unsaved(file: &Path, root: &Path, library: &Library, mounted: bool, unsaved: &Unsaved) -> Checked {
+    pub fn check_unsaved(file: &Path, root: &Path, library: &Library, role: Role, unsaved: &Unsaved) -> Checked {
         let mut loader = Loader::new(root.to_path_buf(), library, unsaved);
+        let is_test = file.file_name().is_some_and(|name| analyse::is_test_file(&name.to_string_lossy()));
         // A test finds what it imports as `spidder test` finds it.
-        if file.file_name().is_some_and(|name| analyse::is_test_file(&name.to_string_lossy())) {
+        if is_test {
             loader.search_beside(file);
         }
         let loaded = loader.load(file);
         let mut problems = std::mem::take(&mut loader.problems);
+        // A component with an error isn't among a file's components, so which
+        // one is last is known only without errors. A file that may be a
+        // part is taken for the app if it has an `App`.
+        let loaded_whole = loaded.as_ref().ok().filter(|_| problems.is_empty()).map(|index| &loader.modules[*index]);
+        let started = loaded_whole.filter(|module| match role {
+            Role::Entry => true,
+            Role::Part => false,
+            Role::Alone => !is_test && module.analysis.ir.components.iter().any(|component| component.name == "App"),
+        });
+        let start = started.and_then(|module| Some((module, start::warning(&module.analysis.ir, None)?)));
         problems.extend(match loaded {
             Ok(_) if !problems.is_empty() => Vec::new(),
             Ok(index) => {
                 let module = &loader.modules[index];
-                let unmountable = (mounted && module.analysis.ir.components.is_empty()).then(|| {
+                let unmountable = (role == Role::Entry && module.analysis.ir.components.is_empty()).then(|| {
                     let error = CompileError::new(ErrorKind::NoComponent, 0.into());
                     Problem::error(&error, &module.source, &file.display().to_string())
                 });
@@ -236,10 +258,19 @@ impl Project {
             }
             Err(stopped) => stopped,
         });
-        for (module, warning) in warnings(&loader.modules) {
+        for (module, warning) in warnings(&loader.modules).into_iter().chain(start) {
             problems.push(Problem::warning(&warning, &module.source, &module.path.display().to_string()));
         }
         Checked { files: loader.read, problems }
+    }
+
+    /// Every warning in the project's own files, and the one for a page that
+    /// starts with `component`, or with the entry's last if none is asked
+    /// for, when that is probably not what was meant.
+    pub fn warnings(&self, component: Option<&str>) -> Vec<(&Module, crate::lint::Warning)> {
+        let entry = self.entry();
+        let start = start::warning(&entry.analysis.ir, component);
+        warnings(&self.modules).into_iter().chain(start.map(|warning| (entry, warning))).collect()
     }
 
     /// The file that was asked for.

@@ -112,7 +112,7 @@ pub fn folder(given: &str) -> Result<String, String> {
 /// Build, printing warnings as they are found. Returns what was written.
 pub fn build(options: &Options) -> Result<Vec<String>, String> {
     let project = Project::load_with(options.entry, super::library())?;
-    print_warnings(&project);
+    print_warnings(&project, options.component);
 
     let entry = project.entry();
     let stem = entry.out.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -402,9 +402,10 @@ fn files_under(out: &Path) -> std::collections::BTreeSet<PathBuf> {
     found
 }
 
-/// Print every warning in the project's own files (not the library's).
-pub fn print_warnings(project: &Project) {
-    for (module, warning) in crate::project::warnings(&project.modules) {
+/// Print every warning in the project's own files (not the library's), for a
+/// page that starts with `component`, or with the entry's last.
+pub fn print_warnings(project: &Project, component: Option<&str>) {
+    for (module, warning) in project.warnings(component) {
         eprintln!("{}", warning.report(&module.source, &module.path.display().to_string()));
     }
 }

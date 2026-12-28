@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use spidder_compiler::check::Problem;
 use spidder_compiler::library::Library;
-use spidder_compiler::project::{Project, Unsaved};
+use spidder_compiler::project::{Project, Role, Unsaved};
 
 /// A throwaway folder holding the given files.
 fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -20,7 +20,7 @@ fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 fn check(dir: &Path, unsaved: &Unsaved) -> Vec<Problem> {
-    Project::check_unsaved(&dir.join("app.py"), dir, &Library::built_in(), true, unsaved).problems
+    Project::check_unsaved(&dir.join("app.py"), dir, &Library::built_in(), Role::Entry, unsaved).problems
 }
 
 fn codes(problems: &[Problem]) -> Vec<&str> {

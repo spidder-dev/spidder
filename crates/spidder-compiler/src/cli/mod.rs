@@ -275,7 +275,8 @@ pub(crate) fn mounted_component(
             entry.display(),
             names.join(", ")
         )),
-        // By convention the app comes last, after the pieces it uses.
+        // By convention the app comes last, after the pieces it uses. With it
+        // elsewhere there is a warning: see `project/start.rs`.
         None => Ok(names.last().expect("analyse requires a component").to_string()),
     }
 }

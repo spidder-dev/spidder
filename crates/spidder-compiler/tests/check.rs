@@ -333,3 +333,127 @@ fn a_misspelling_comes_with_what_it_is_closest_to() {
     assert!(json.contains(r#""line":1,"column":18,"end_line":1,"end_column":22,"code":"no-such-component""#), "{json}");
     assert!(json.contains(r#","suggestion":"Card"}"#), "{json}");
 }
+
+/// Components, each a `def` line and what it returns.
+type Parts<'a> = &'a [(&'a str, &'a str)];
+
+fn components(parts: Parts) -> String {
+    let parts = parts.iter().map(|(def, view)| format!("\n@component\ndef {def}:\n    return {view}\n"));
+    format!("from spidder import component, div, p, Router\n{}", parts.collect::<String>())
+}
+
+/// A page starts with the last component in its file.
+#[test]
+fn a_page_that_starts_with_a_piece_is_a_warning() {
+    let warned: &[(Parts, &str)] = &[
+        // The app is above a piece it uses, whether that needs a value or not.
+        (
+            &[("App()", "div(Field(\"Name\"))"), ("Field(label: str)", "p(label)")],
+            "8: the page starts with `Field`, the last component in this file, not with `App`. Put `App` last",
+        ),
+        (
+            &[("Shop()", "div(Footer())"), ("Footer()", "p(\"2027\")")],
+            "8: the page starts with `Footer`, the last component in this file, not with `Shop`. Put `Shop` last",
+        ),
+        // It uses it as a page, or through another piece.
+        (
+            &[("App()", "Router({\"/\": Home})"), ("Home()", "p(\"home\")")],
+            "8: the page starts with `Home`, the last component in this file, not with `App`. Put `App` last",
+        ),
+        (
+            &[("Shop()", "div(Row())"), ("Row()", "div(Cell())"), ("Cell()", "p(\"1\")")],
+            "12: the page starts with `Cell`, the last component in this file, not with `Shop`. Put `Shop` last",
+        ),
+        // `App` doesn't use the last one.
+        (
+            &[("App()", "p(\"a\")"), ("Old()", "p(\"b\")")],
+            "8: the page starts with `Old`, the last component in this file, not with `App`. Put `App` last",
+        ),
+        // Two could be the app.
+        (
+            &[("Home()", "div(Foot())"), ("About()", "div(Foot())"), ("Foot()", "p(\"2027\")")],
+            "12: the page starts with `Foot`, the last component in this file, which `About` uses. \
+             Put the component to start with last",
+        ),
+        // Nothing uses it, and it needs values.
+        (
+            &[("Tree(depth: int)", "div(Tree(depth - 1) if depth > 0 else None)")],
+            "4: the page starts with `Tree`, the last component in this file, and nothing gives it `depth`. \
+             Put a component that uses it last, or give `depth` a default",
+        ),
+        (
+            &[("Home()", "p(\"a\")"), ("Card(title: str, size: int, tone: str = \"\", *, note)", "p(title, tone, note, str(size))")],
+            "8: the page starts with `Card`, the last component in this file, and nothing gives it `title`, `size` and `note`. \
+             Put a component that uses it last, or give them defaults",
+        ),
+    ];
+    let fine: &[Parts] = &[
+        // The app last, also inside another.
+        &[("Field(label: str)", "p(label)"), ("App()", "div(Field(\"Name\"))")],
+        &[("App()", "p(\"a\")"), ("Frame(children)", "div(children)"), ("Root()", "Frame(children=[App()])")],
+        // It shows without its children and its handler.
+        &[("Pick(children, on_pick, tone: str = \"\")", "div(children, on_click=lambda: on_pick(), className=tone)")],
+        // It shows itself, inside itself.
+        &[("Tree(depth: int = 3)", "div(Tree(depth - 1) if depth > 0 else None)")],
+        // Two that are apart, and no `App`.
+        &[("One()", "p(\"1\")"), ("Two()", "p(\"2\")")],
+    ];
+    let cases = warned.iter().map(|(parts, said)| (*parts, format!("warning: app.py:{said}")));
+    for (parts, said) in cases.chain(fine.iter().map(|parts| (*parts, String::new()))) {
+        let source = components(parts);
+        let dir = project("start", &[("pyproject.toml", PYPROJECT), ("app.py", &source)]);
+        let checked = spidder(&dir, &["check"]);
+        let expected = match said.as_str() {
+            "" => "Checked 1 file: no problems.\n".to_string(),
+            said => format!("{said}\n\nChecked 1 file: 1 warning.\n"),
+        };
+        assert_eq!((stdout(&checked), checked.status.code()), (expected, Some(0)), "{source}");
+        let built = spidder(&dir, &["build", "--no-prerender", "--no-css"]);
+        assert!(built.status.success(), "{source}");
+        assert_eq!(String::from_utf8_lossy(&built.stderr).trim_end(), said, "{source}");
+    }
+}
+
+/// Only the file a page starts from is asked for its last component.
+#[test]
+fn a_file_of_pieces_can_end_with_any_of_them() {
+    let pieces = components(&[("App()", "div(Field(\"Name\"))"), ("Field(label: str)", "p(label)")]);
+    let app = "from spidder import component\nfrom pieces import App\n\n@component\ndef Main():\n    return App()\n";
+    let dir = project("pieces", &[("pyproject.toml", PYPROJECT), ("app.py", app), ("pieces.py", &pieces)]);
+    assert_eq!(stdout(&spidder(&dir, &["check"])), "Checked 2 files: no problems.\n");
+    assert_eq!(stdout(&spidder(&dir, &["check", "pieces.py"])), "Checked 1 file: no problems.\n");
+
+    // In no project, a file with an `App` is taken for the app, and another
+    // for the pieces of one.
+    let named = |app: &str| pieces.replace("App", app);
+    let test = format!("{pieces}\ndef test_name():\n    assert True\n");
+    let dir = project("alone", &[("page.py", &pieces), ("cards.py", &named("Card")), ("test_page.py", &test)]);
+    let json = stdout(&spidder(&dir, &["check", "--json", "page.py", "cards.py", "test_page.py"]));
+    let at = r#""file":"page.py","line":8,"column":5,"end_line":8,"end_column":10,"code":"wrong-start""#;
+    assert!(json.contains(at) && json.matches("wrong-start").count() == 1, "{json}");
+}
+
+/// A component with an error isn't known, and may be the app.
+#[test]
+fn the_last_component_is_not_judged_while_there_is_an_error() {
+    let source = components(&[("Field(label: str)", "p(label)"), ("App()", "div(Field(\"Name\"), p(coutn))")]);
+    let dir = project("error-in-app", &[("pyproject.toml", PYPROJECT), ("app.py", &source)]);
+    let said = stdout(&spidder(&dir, &["check"]));
+    assert!(said.contains("`coutn` is not defined") && said.ends_with("Checked 1 file: 1 error.\n"), "{said}");
+}
+
+/// With `--component`, the page starts with the one that was asked for.
+#[test]
+fn a_component_that_was_asked_for_is_the_one_that_was_meant() {
+    let source = components(&[("App()", "div(Field(\"Name\"), Foot())"), ("Field(label: str)", "p(label)"), ("Foot()", "p(\"2027\")")]);
+    let dir = project("asked", &[("app.py", &source)]);
+    let build = |name: &str| {
+        let built = spidder(&dir, &["build", "app.py", "--component", name, "--no-prerender", "--no-css"]);
+        assert!(built.status.success(), "{built:?}");
+        String::from_utf8_lossy(&built.stderr).trim_end().to_string()
+    };
+    assert_eq!((build("App"), build("Foot")), (String::new(), String::new()));
+    let said = "warning: app.py:8: the page starts with `Field`, and nothing gives it `label`. \
+                Start with a component that uses it, or give `label` a default";
+    assert_eq!(build("Field"), said);
+}

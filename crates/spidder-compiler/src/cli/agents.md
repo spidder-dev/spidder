@@ -44,6 +44,7 @@ def Names():
 ```
 
 - A component's body runs once. Nothing re-runs: each value updates only the places that show it.
+- The page starts with the last component in `app.py`. Put `App` at the end, below the components it uses.
 - Change state only through its setter, with a new value: `set_names(names + [name])`, never `names.append(name)`.
 - `on_input` and `on_change` give the new value itself, not an event.
 - A component ends with one `return`. Choose what shows inside it: `p("Loading") if loading else ul(...)`.

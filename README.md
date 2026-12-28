@@ -297,7 +297,9 @@ return div["flex items-center gap-3 rounded-xl border p-4"](
 ## Components and props
 
 A component is a function, and its props are its parameters. Several
-components can live in one file, in any order.
+components can live in one file. The page starts with the last one, so put
+`App` at the end, below the components it uses; the others can be in any
+order.
 
 ```python
 from typing import Callable
@@ -2316,6 +2318,14 @@ from spidder import component, Router, navigate, div, nav, a, h1, button
 
 
 @component
+def Person(id: str):
+    return div(
+        h1(f"Person {id}"),
+        button("Back to everyone", on_click=lambda: navigate("/people")),
+    )
+
+
+@component
 def App():
     return div(
         nav(a("Home", href="/"), a("People", href="/people")),
@@ -2327,14 +2337,6 @@ def App():
             },
             not_found=NotFound,
         ),
-    )
-
-
-@component
-def Person(id: str):
-    return div(
-        h1(f"Person {id}"),
-        button("Back to everyone", on_click=lambda: navigate("/people")),
     )
 ```
 
@@ -2587,8 +2589,12 @@ only if you name it.
 
 A warning is code that builds and runs, but probably not as you meant. A
 build prints warnings too, and still builds. Besides the one for state read
-after its setter (in [Forms](#forms)), there are seven:
+after its setter (in [Forms](#forms)), there are eight:
 
+- **A page that starts with the wrong component.** A page starts with the last
+  component in the app's file. With `App` first and `Field` below it, the page
+  shows only a `Field`, or nothing at all if that needs a value which only
+  `App` gives it. The warning names the component to put last.
 - **A misspelled class name**, `bg-bleu-500`: Tailwind has no such class, so it
   gives no style, and nothing on the page says why. The warning says which one
   was meant, `bg-blue-500`, and an editor can put it right. A name with a `:`
