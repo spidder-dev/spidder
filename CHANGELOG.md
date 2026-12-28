@@ -4,6 +4,29 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.6
+
+A misspelled class name gets a warning. No working code needs to change.
+
+### Added
+
+- **`spidder check`, `dev`, `build` and the editor warn about a class name that
+  gives no style**, and say which one was meant. Until now `bg-bleu-500` built
+  without a word, and the element had no background:
+
+  ```text
+  warning: app.py:12: Tailwind has no class `bg-bleu-500`, did you mean `bg-blue-500`?
+  ```
+
+  It reports a name that is one slip from one of Tailwind's, and a name with a
+  `:` that Tailwind has no style for, such as `dm:h-12`. Your own names, such as
+  `row` or `btn-primary`, get no warning. In an editor the whole name is
+  underlined, with a quick fix.
+
+  It is only a warning, and every app still builds. Its code in `--json` is
+  `unknown-class`. With `SPIDDER_TAILWIND` set there is no such warning, since
+  that Tailwind may have other classes.
+
 ## 0.24.5
 
 The package is half the size. No working code needs to change.
