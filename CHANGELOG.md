@@ -4,6 +4,49 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.6
+
+`saved_state()` keeps a value in the browser between visits, and a misspelled
+class name gets a warning. No working code needs to change.
+
+### Added
+
+- **`saved_state()`: state the browser remembers.** It works as `state()` does,
+  in a component or at the top of a file, and the value is still there after a
+  reload or on the next visit. The app's other open tabs follow a change:
+
+  ```python
+  name, set_name = saved_state("name", "")
+  ```
+
+  The first argument is the name it is kept under, written out in quotes, and
+  every component that asks for one name shares one value. It keeps text,
+  numbers, booleans, `None`, and lists and dicts of them; anything else is an
+  error that says so. Values belong to the project's `name`, so two apps on
+  `localhost:8000` don't mix. In `spidder test`, each test starts with nothing
+  kept.
+
+  It is one browser on one device, readable by anyone who uses it: not a place
+  for a password or a token. A pre-rendered page shows the starting value until
+  the app runs. More in the README, under "State the browser remembers".
+
+- **`spidder check`, `dev`, `build` and the editor warn about a class name that
+  gives no style**, and say which one was meant. Until now `bg-bleu-500` built
+  without a word, and the element had no background:
+
+  ```text
+  warning: app.py:12: Tailwind has no class `bg-bleu-500`, did you mean `bg-blue-500`?
+  ```
+
+  It reports a name that is one slip from one of Tailwind's, and a name with a
+  `:` that Tailwind has no style for, such as `dm:h-12`. Your own names, such as
+  `row` or `btn-primary`, get no warning. In an editor the whole name is
+  underlined, with a quick fix.
+
+  It is only a warning, and every app still builds. Its code in `--json` is
+  `unknown-class`. With `SPIDDER_TAILWIND` set there is no such warning, since
+  that Tailwind may have other classes.
+
 ## 0.24.5
 
 The package is half the size. No working code needs to change.
