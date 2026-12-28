@@ -151,7 +151,8 @@ jobs:
           # Its CSS is made where nothing can be downloaded.
           HTTPS_PROXY=http://127.0.0.1:9 spidder build --no-prerender --no-inline
           test -s dist/styles.css && test -f dist/index.html
-          # Its tests, in the runner's Chrome: the browser is found on each system.
+          # Its tests, in the runner's Chrome, or Firefox on Linux ARM: the
+          # browser is found on each system.
           spidder test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
