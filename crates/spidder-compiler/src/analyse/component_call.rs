@@ -312,6 +312,7 @@ impl<'a> Analyser<'a> {
                 {
                     warnings.borrow_mut().push(Warning {
                         at: offset.to_u32(),
+                        len: None,
                         code: "prop-not-text",
                         message: format!(
                             "`{component}()` expects `{}: {hint}`, found {found}: give it as text, {fix}",

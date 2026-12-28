@@ -33,7 +33,7 @@ mod lsp;
 mod new;
 mod prerender;
 mod preview;
-mod tailwind;
+pub(crate) mod tailwind;
 mod test;
 
 use std::path::{Path, PathBuf};

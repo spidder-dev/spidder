@@ -3,8 +3,9 @@
 //! With no file, it checks the app's entry file and every file it imports,
 //! as `spidder build` would compile them. Named files are checked the same
 //! way, each with what it imports, so a file of helpers can be checked on
-//! its own. Nothing is written and Tailwind does not run, so it is quick
-//! enough for a pre-commit hook or an editor.
+//! its own. Nothing is written, and Tailwind is asked only about class
+//! names that look wrong, so it is quick enough for a pre-commit hook or an
+//! editor.
 //!
 //! Unlike a build, which stops at the first error, it reports an error in
 //! every component and helper function of a file. What comes before them
@@ -177,7 +178,7 @@ mod tests {
     #[test]
     fn the_summary_counts_both_kinds() {
         let error = Problem::error(&CompileError::new(ErrorKind::NoComponent, 0.into()), "x = 1\n", "app.py");
-        let warning = Problem::warning(&Warning { at: 0, code: "c", message: "m".into(), suggestion: None }, "x = 1\n", "app.py");
+        let warning = Problem::warning(&Warning { at: 0, len: None, code: "c", message: "m".into(), suggestion: None }, "x = 1\n", "app.py");
         assert_eq!(summary(1, &[]), "Checked 1 file: no problems.");
         assert_eq!(summary(2, std::slice::from_ref(&error)), "Checked 2 files: 1 error.");
         assert_eq!(summary(2, &[warning.clone(), warning.clone()]), "Checked 2 files: 2 warnings.");

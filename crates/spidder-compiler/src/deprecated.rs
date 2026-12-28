@@ -103,7 +103,7 @@ impl Deprecated {
             Instead::Rename(name) => Some(name.to_string()),
             Instead::Do(_) => None,
         };
-        Warning { at: at as u32, code: "deprecated", message: self.message(), suggestion }
+        Warning { at: at as u32, len: None, code: "deprecated", message: self.message(), suggestion }
     }
 }
 

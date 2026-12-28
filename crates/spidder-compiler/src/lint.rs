@@ -17,10 +17,11 @@
 //!   is live, read as it is now. Code that means the old value, such as
 //!   moving the focus by a removed row's index, silently gets the new one.
 //!
-//! Three more need what the IR doesn't hold: a field that a `TypedDict`
+//! Four more need what the IR doesn't hold: a field that a `TypedDict`
 //! doesn't have (`fields`), something a later version will take away
-//! (`deprecated`), and a number or a date given for a `str` prop, which the
-//! analyser finds as it checks the call (`analyse::component_call`).
+//! (`deprecated`), a class name that gives no style (`class_names`), and a
+//! number or a date given for a `str` prop, which the analyser finds as it
+//! checks the call (`analyse::component_call`).
 
 use crate::ir::{Action, Arg, Callback, ComponentIR, Definition, Expr, ModuleIR, Node, Statement};
 
@@ -28,6 +29,9 @@ use crate::ir::{Action, Arg, Callback, ComponentIR, Definition, Expr, ModuleIR, 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Warning {
     pub at: u32,
+    /// How many bytes it is about, when that is not just the name or the
+    /// string at `at`.
+    pub len: Option<u32>,
     /// A stable name for the kind of warning, as `CompileError::code`.
     pub code: &'static str,
     pub message: String,
@@ -89,6 +93,7 @@ fn node(component: &ComponentIR, setters: &[(String, String)], node: &Node, foun
             {
                 found.push(Warning {
                     at: *at,
+                    len: None,
                     code: "assembled-class-name",
                     message: format!(
                         "a class name in `{}` is put together from pieces (`{piece}`...), so \
@@ -300,6 +305,7 @@ impl<'a> Late<'a> {
             let called = if via == setter { format!("`{setter}`") } else { format!("`{via}`, which calls `{setter}`") };
             self.found.push(Warning {
                 at: self.at,
+                len: None,
                 code: "read-after-set",
                 message: format!(
                     "{} in `{}` reads `{state}` after calling {called}, so it gets the new value: a state is \
@@ -355,6 +361,7 @@ fn media(component: &ComponentIR, at: u32, tag: &str, attrs: &[(String, Expr)], 
     if tag == "img" && !named("alt") {
         found.push(Warning {
             at,
+            len: None,
             code: "missing-alt",
             message: format!(
                 "an `img` in `{}` has no `alt=`, so someone who can't see it doesn't know what it \
@@ -368,6 +375,7 @@ fn media(component: &ComponentIR, at: u32, tag: &str, attrs: &[(String, Expr)], 
     if tag == "area" && named("href") && !named("alt") {
         found.push(Warning {
             at,
+            len: None,
             code: "missing-alt",
             message: format!(
                 "an `area` in `{}` has no `alt=`, so someone who can't see the image doesn't know \
@@ -381,6 +389,7 @@ fn media(component: &ComponentIR, at: u32, tag: &str, attrs: &[(String, Expr)], 
         let instead = if tag == "video" { "Add `muted=True`, or start it" } else { "Start it" };
         found.push(Warning {
             at,
+            len: None,
             code: "autoplay-with-sound",
             message: format!(
                 "a `{tag}` in `{}` has `autoplay=` and sound, and browsers don't start a {tag} with \

@@ -598,6 +598,7 @@ deprecated
 missing-alt
 prop-not-text
 read-after-set
+unknown-class
 unknown-field
 ```
 

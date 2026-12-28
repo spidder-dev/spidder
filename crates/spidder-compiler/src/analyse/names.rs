@@ -4,7 +4,7 @@
 use super::*;
 
 /// HTML and SVG elements. A call to one of these names builds the element.
-pub(super) const ELEMENTS: &[&str] = &[
+pub(crate) const ELEMENTS: &[&str] = &[
     "div", "span", "p", "h1", "h2", "h3", "h4", "h5", "h6", "button", "input", "textarea", "label",
     "a", "ul", "ol", "li", "section", "header", "footer", "nav", "main", "form", "img", "table",
     "thead", "tbody", "tr", "td", "th", "select", "option", "fieldset", "legend", "strong", "em",

@@ -128,13 +128,17 @@ impl Module {
 /// file it is in, in the order of the files and then of their lines.
 pub fn warnings(modules: &[Module]) -> Vec<(&Module, crate::lint::Warning)> {
     let sources = sources(modules);
-    let read_again = crate::fields::warnings(&sources).into_iter().zip(crate::deprecated::warnings(&sources));
+    let read_again = crate::fields::warnings(&sources)
+        .into_iter()
+        .zip(crate::deprecated::warnings(&sources))
+        .zip(crate::class_names::warnings(&sources));
     let mut found = Vec::new();
-    for (module, (fields, deprecated)) in modules.iter().zip(read_again).filter(|(module, _)| !module.library) {
+    for (module, ((fields, deprecated), classes)) in modules.iter().zip(read_again).filter(|(module, _)| !module.library) {
         let mut all = crate::lint::warnings(&module.analysis.ir);
         all.extend(module.analysis.warnings.iter().cloned());
         all.extend(fields);
         all.extend(deprecated);
+        all.extend(classes);
         all.sort_by_key(|warning| warning.at);
         found.extend(all.into_iter().map(|warning| (module, warning)));
     }

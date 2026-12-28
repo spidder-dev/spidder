@@ -75,7 +75,7 @@ impl Problem {
         Problem {
             severity: Severity::Warning,
             file: Some(file.to_string()),
-            span: Some(span(source, warning.at as usize)),
+            span: Some(warning_span(warning, source)),
             code: warning.code.to_string(),
             message: warning.message.clone(),
             suggestion: warning.suggestion.clone(),
@@ -134,6 +134,16 @@ impl Problem {
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.report)
+    }
+}
+
+/// The span of a warning, which may say how long it is.
+fn warning_span(warning: &Warning, source: &str) -> Span {
+    let start = warning.at as usize;
+    let span = span(source, start);
+    match warning.len.and_then(|len| source.get(start..start + len as usize)) {
+        Some(about) => Span { end_column: span.column + about.chars().count(), ..span },
+        None => span,
     }
 }
 

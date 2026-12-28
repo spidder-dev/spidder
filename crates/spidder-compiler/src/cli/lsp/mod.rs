@@ -465,7 +465,7 @@ mod tests {
     fn a_deprecated_name_is_struck_through() {
         let shown = |code| {
             let line = "from spidder.ui import Stat";
-            let warning = crate::lint::Warning { at: 23, code, message: "m".into(), suggestion: Some("Metric".into()) };
+            let warning = crate::lint::Warning { at: 23, len: None, code, message: "m".into(), suggestion: Some("Metric".into()) };
             diagnostic(&Problem::warning(&warning, line, "app.py"), &[line], Encoding::Utf16)
         };
         let deprecated = shown("deprecated");
