@@ -4,6 +4,23 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.10
+
+Two places where `|` and `&` didn't do what Python does. No working code needs
+to change.
+
+### Fixed
+
+- **`|` joins two dicts**: `style=BASE | {"margin": 8}`. It compiled without a
+  problem, and then stopped the page. It gives a new dict, where the second
+  one's values win, and works with a `Counter` or a `defaultdict` as in Python. A
+  helper can change the dict it made: `mine = {"a": 1} | more`, then
+  `mine["b"] = 2`.
+- **An empty `a & b`, `a | b` or `a ^ b` of two sets is false.** In a helper
+  that is given its sets, `"some" if a & b else "none"` said `some` for two sets
+  that share nothing, with no error. If your app has a helper like this, it gives
+  Python's answer now.
+
 ## 0.24.9
 
 Style an element with a Python dict, for apps without Tailwind classes. No
