@@ -595,6 +595,36 @@ def bits(a, b):
     return [a | b, a & b, a ^ b]
 
 
+def any_left(a, b, as_sets):
+    """What `|`, `&` and `^` give is empty or not, of sets as of numbers."""
+    if as_sets:
+        a, b = set(a), set(b)
+    return ["some" if a | b else "none", "some" if a & b else "none", "some" if a ^ b else "none", not (a & b)]
+
+
+def joined(a, b):
+    """A new dict: `b`'s values win, in `a`'s place, and neither changes."""
+    both = a | b
+    return [both, list(both), a, b, "some" if a | b else "none", len(a | b), [key for key in a | b]]
+
+
+def joined_keys():
+    both = {1: "a", (0, 0): "b"} | {True: "c", "k": "d", None: "e"}
+    return [str(both), len(both), both[1], both[None]]
+
+
+def joined_changed(more):
+    mine = {"a": 1} | more
+    mine["z"] = 0
+    seen = {1} | set(more)
+    seen.discard(1)
+    return [mine, more, sorted(seen)]
+
+
+def not_joined(a, b):
+    return a & b
+
+
 # --- Dataclasses ------------------------------------------------------------
 
 

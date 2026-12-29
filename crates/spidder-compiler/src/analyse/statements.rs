@@ -2103,6 +2103,15 @@ pub(super) fn fresh(value: &PyExpr, makes_dict: &dyn Fn(&ast::ExprCall) -> Optio
                 None
             }
         }
+        // `{"a": 1} | more` is a new dict, and `{1} | more` a new set.
+        PyExpr::BinOp(binop)
+            if matches!(binop.op, ast::Operator::BitOr | ast::Operator::BitAnd | ast::Operator::BitXor) =>
+        {
+            [&binop.left, &binop.right]
+                .into_iter()
+                .filter_map(|side| fresh(side, makes_dict))
+                .find(|made| matches!(made, Made::Dict | Made::Set))
+        }
         _ => None,
     }
 }

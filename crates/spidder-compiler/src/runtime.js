@@ -3247,16 +3247,19 @@ export function pyAdd(a, b) {
 function operate(symbol, a, b) {
   const result = libraryHooks(a)?.operate?.(symbol, a, b, false) ?? libraryHooks(b)?.operate?.(symbol, b, a, true);
   if (result !== undefined) return result;
+  // A Counter and a dict that isn't one: a plain dict, as CPython gives.
+  if (symbol === "|" && isDict(a) && isDict(b)) return mergeDict(mergeDict({}, a), b); // hook for pyBitOr
   if (symbol === "neg" || symbol === "pos" || symbol === "abs") {
     throw pyError("TypeError", `bad operand type for ${symbol === "abs" ? "abs()" : symbol === "neg" ? "unary -" : "unary +"}: '${typeOf(a)}'`);
   }
   throw pyError("TypeError", `unsupported operand type(s) for ${symbol}: '${typeOf(a)}' and '${typeOf(b)}'`);
 }
 
-/** Python `a | b`: the union of two sets, or two integers' bits. */
+/** Python `a | b`: the union of two sets, a new dict of two dicts' keys where `b`'s values win, or two integers' bits. */
 export function pyBitOr(a, b) {
   if (isSet(a) && isSet(b)) return new PySet([...a.values(), ...b.values()]);
   if (hooked(a) || hooked(b)) return operate("|", a, b); // record hook
+  if (isDict(a) && isDict(b)) return mergeDict(mergeDict({}, a), b);
   return bits("|", a, b, (x, y) => x | y);
 }
 
@@ -6399,6 +6402,12 @@ export function pyColDefaultdict(factory = null, initial = null) {
       return value;
     },
     text: (self) => `defaultdict(${factory === null ? "None" : `<class '${factory}'>`}, ${repr({ ...self })})`,
+    operate: (symbol, self, other, reflected) => { // hook for pyBitOr
+      if (symbol !== "|" || !isDict(other)) return undefined;
+      const joined = pyColDefaultdict(factory, reflected ? other : self);
+      pyUpdate(joined, reflected ? self : other);
+      return joined;
+    },
   });
   if (initial !== null) pyUpdate(dict, initial);
   return dict;

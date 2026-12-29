@@ -400,7 +400,7 @@ impl<'a> Analyser<'a> {
                 Ok(Expr::Call { function: "set".into(), args: vec![self.expr(&as_list)?] })
             }
 
-            // `a | b`, `a & b`, `a ^ b`: sets, or integers' bits.
+            // `a | b`, `a & b`, `a ^ b`: sets, dicts (`|` only), or integers' bits.
             PyExpr::BinOp(binop)
                 if matches!(binop.op, ast::Operator::BitOr | ast::Operator::BitAnd | ast::Operator::BitXor) =>
             {
