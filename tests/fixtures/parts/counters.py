@@ -66,6 +66,35 @@ def counter_errors(which):
     return Counter("a") + 1
 
 
+def joined():
+    """`|` with a plain dict: a dict of a Counter's, a defaultdict of a defaultdict's, whichever side it is on."""
+    counts, tally, plain = Counter("aab"), defaultdict(int, {"q": 1}), {"a": 9, "z": 1}
+    return [str(counts | plain), str(plain | counts), str(tally | plain), str(plain | tally), str(counts | tally), str(tally | counts),
+            str(tally | defaultdict(list, {"b": []})), str(counts), str(tally), str(plain)]
+
+
+def joined_default():
+    tally = defaultdict(int, {"a": 1}) | {"b": 2}
+    tally["c"] += 1
+    return [str(tally), tally["d"], (Counter("a") | {"b": 1}).get("z", "none")]
+
+
+def joined_errors(which):
+    if which == 1:
+        return {"a": 1} | [("b", 2)]
+    if which == 2:
+        return {"a": 1} | None
+    if which == 3:
+        return {1} | {"a": 1}
+    if which == 4:
+        return defaultdict(int) | [1]
+    if which == 5:
+        return Counter("a") | 1
+    if which == 6:
+        return Counter("a") & {"a": 1}
+    return {"a": 1} ^ {"a": 1}
+
+
 def as_json_ready(items):
     counts = Counter(items)
     return {**counts}

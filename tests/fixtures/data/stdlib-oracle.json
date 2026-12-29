@@ -6478,6 +6478,87 @@
     "message": "unsupported operand type(s) for +: 'Counter' and 'int'"
    },
    {
+    "call": "joined",
+    "args": [],
+    "ok": [
+     "{'a': 9, 'b': 1, 'z': 1}",
+     "{'a': 2, 'z': 1, 'b': 1}",
+     "defaultdict(<class 'int'>, {'q': 1, 'a': 9, 'z': 1})",
+     "defaultdict(<class 'int'>, {'a': 9, 'z': 1, 'q': 1})",
+     "defaultdict(<class 'int'>, {'a': 2, 'b': 1, 'q': 1})",
+     "defaultdict(<class 'int'>, {'q': 1, 'a': 2, 'b': 1})",
+     "defaultdict(<class 'int'>, {'q': 1, 'b': []})",
+     "Counter({'a': 2, 'b': 1})",
+     "defaultdict(<class 'int'>, {'q': 1})",
+     "{'a': 9, 'z': 1}"
+    ]
+   },
+   {
+    "call": "joined_default",
+    "args": [],
+    "ok": [
+     "defaultdict(<class 'int'>, {'a': 1, 'b': 2, 'c': 1})",
+     0,
+     "none"
+    ]
+   },
+   {
+    "call": "joined_errors",
+    "args": [
+     1
+    ],
+    "error": "TypeError",
+    "message": "unsupported operand type(s) for |: 'dict' and 'list'"
+   },
+   {
+    "call": "joined_errors",
+    "args": [
+     2
+    ],
+    "error": "TypeError",
+    "message": "unsupported operand type(s) for |: 'dict' and 'NoneType'"
+   },
+   {
+    "call": "joined_errors",
+    "args": [
+     3
+    ],
+    "error": "TypeError",
+    "message": "unsupported operand type(s) for |: 'set' and 'dict'"
+   },
+   {
+    "call": "joined_errors",
+    "args": [
+     4
+    ],
+    "error": "TypeError",
+    "message": "unsupported operand type(s) for |: 'collections.defaultdict' and 'list'"
+   },
+   {
+    "call": "joined_errors",
+    "args": [
+     5
+    ],
+    "error": "TypeError",
+    "message": "unsupported operand type(s) for |: 'Counter' and 'int'"
+   },
+   {
+    "call": "joined_errors",
+    "args": [
+     6
+    ],
+    "error": "TypeError",
+    "message": "unsupported operand type(s) for &: 'Counter' and 'dict'"
+   },
+   {
+    "call": "joined_errors",
+    "args": [
+     7
+    ],
+    "error": "TypeError",
+    "message": "unsupported operand type(s) for ^: 'dict' and 'dict'"
+   },
+   {
     "call": "as_json_ready",
     "args": [
      "hello"

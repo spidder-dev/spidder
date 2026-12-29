@@ -37,6 +37,8 @@
     check(text(".text") === "color: blue; margin: 0 2px", "text is written as it is");
     check(css(".spread").paddingTop === "24px" && css(".spread").borderTopLeftRadius === "8px", "**BASE gives its styles, and a later one wins");
     check(css(".named").paddingTop === "16px", "a constant's dict");
+    check(css(".joined").paddingTop === "24px" && css(".joined").borderTopLeftRadius === "8px", "BASE | {...} gives both, and the later one wins");
+    check(css(".joined-props").color === "rgb(0, 128, 0)" && css(".joined-props").paddingTop === "4px", "a helper's two dicts, joined");
     check(css(".variable").marginTop === "4px" && css(".variable").getPropertyValue("--Tone").trim() === "red", "custom properties keep their names, and a number stays plain");
     check($(".important").style.getPropertyPriority("color") === "important" && css(".important").color === RED, "!important");
     check(css(".quotes").fontFamily.includes("Courier New") && css(".quotes").backgroundImage.startsWith('url("data:image/gif;base64,'), "quotes, and a ; inside url()");

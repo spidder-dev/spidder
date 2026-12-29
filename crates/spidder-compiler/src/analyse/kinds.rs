@@ -129,9 +129,12 @@ impl<'a> Analyser<'a> {
             // `sum(items, start)` is of the start's kind: `sum(spans, timedelta())`
             // is a timedelta. Without one it starts at 0, so it is a number.
             Expr::Call { function, args } if function == "pySum" && args.len() == 2 => self.kind(&args[1]),
-            // `a | b`, `a & b`, `a ^ b`: a set of sets, else an integer.
+            // `a | b`, `a & b`, `a ^ b`: a set of sets, a dict of dicts, an
+            // integer of integers. Where neither side says which, it can be
+            // any of them, and an empty set or dict is false.
             Expr::Call { function, args } if matches!(function.as_str(), "pyBitOr" | "pyBitAnd" | "pyBitXor") => {
-                if args.iter().any(|arg| self.kind(arg) == Kind::Set) { Kind::Set } else { Kind::Scalar }
+                let kinds: Vec<Kind> = args.iter().map(|arg| self.kind(arg)).collect();
+                [Kind::Set, Kind::Dict, Kind::Scalar].into_iter().find(|kind| kinds.contains(kind)).unwrap_or(Kind::Unknown)
             }
             // A number or a string when both sides are; otherwise anything:
             // `a + b` of two lists is a list, and `d2 - d1` of two dates a timedelta.

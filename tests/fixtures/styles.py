@@ -9,6 +9,10 @@ def box(color: str) -> dict:
     return {"background_color": color, "width": 120}
 
 
+def joined(look: dict, more: dict) -> dict:
+    return look | more
+
+
 @component
 def Card(text: str, look: dict, plain="color: green"):
     return div(p(text, className="card-text", style=look), p("Plain", className="card-plain", style=plain), className="card")
@@ -30,6 +34,8 @@ def Styles():
         p("Local", className="local", style={"color": dark}),
         p("Spread", className="spread", style={**BASE, "padding": 24}),
         p("Named", className="named", style=BASE),
+        p("Joined", className="joined", style=BASE | {"padding": 24}),
+        p("Joined", className="joined-props", style=joined({"color": "red", "padding": 4}, {"color": "green"})),
         p("Helper", className="helper", style=box(color)),
         p("Either", className="either", style={"color": "red"} if big else "color: blue"),
         p("Off", className="off", style={"color": "red"} if big else None),

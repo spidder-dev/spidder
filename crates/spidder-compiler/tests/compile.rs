@@ -2431,6 +2431,40 @@ fn sets_compile_to_the_runtimes_set() {
     assert!(js.contains("__rt.pyLt(tags, seen)"), "{js}");
 }
 
+/// `|`, `&` and `^` of values the compiler can't tell could be sets or dicts,
+/// and an empty one of those is false in Python and true in JavaScript.
+#[test]
+fn what_an_operator_on_sets_or_dicts_gives_is_not_taken_for_a_number() {
+    for op in ["|", "&", "^"] {
+        let js = compile(&format!(
+            "def f(a, b):\n    return \"some\" if a {op} b else \"none\"\n\n@component\ndef E():\n    return p(f({{1}}, {{2}}))\n"
+        ))
+        .expect("compiles");
+        assert!(js.contains("__rt.truthy(__rt.pyBit"), "{js}");
+    }
+    // A number on either side, and it's a number: tested as it is.
+    let js = compile("def f(n: int):\n    return \"odd\" if n & 1 else \"even\"\n\n@component\ndef E():\n    return p(f(3))\n")
+        .expect("compiles");
+    assert!(js.contains("__rt.pyBitAnd(n, 1) ?"), "{js}");
+}
+
+#[test]
+fn two_dicts_join() {
+    let js = compile(
+        "BASE = {\"padding\": 4}\n\ndef f(more):\n    mine = {\"a\": 1} | more\n    mine[\"b\"] = 2\n    return mine\n\n@component\ndef E():\n    return div(p(str(f({}))), p(\"x\", style=BASE | {\"margin\": 8}))\n",
+    )
+    .expect("compiles");
+    // A new dict, which a helper may change.
+    assert!(js.contains("mine = __rt.pyBitOr(({\"a\": 1}), more);"), "{js}");
+    assert!(js.contains("__rt.styleText(__rt.pyBitOr(BASE, ({\"margin\": 8})))"), "{js}");
+    // Of two values that aren't dicts made here, nothing says it is new.
+    rejects(
+        "def f(a, b):\n    mine = a | b\n    mine[\"c\"] = 1\n    return mine\n\n@component\ndef E():\n    return p(str(f({}, {})))\n",
+        "which this function did not make",
+        3,
+    );
+}
+
 #[test]
 fn set_errors() {
     let with = |body: &str| format!("def f(tags):\n    {body}\n\n@component\ndef E():\n    return p(str(f([1])))\n");

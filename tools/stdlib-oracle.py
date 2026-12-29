@@ -209,6 +209,7 @@ COLLECTIONS = [
     ("counting_by_hand", [["red", "blue", "red", "green", "red"]]), ("counting_by_hand", [[]]),
     ("arithmetic", ["aab", "bcc"]), ("arithmetic", ["aab", "abbc"]), ("arithmetic", ["", "x"]),
     ("equal", []), ("counter_errors", [1]), ("counter_errors", [2]), ("counter_errors", [3]), ("counter_errors", [4]),
+    ("joined", []), ("joined_default", []), *[("joined_errors", [which]) for which in range(1, 8)],
     ("as_json_ready", ["hello"]),
     ("grouped", [["ant", "bee", "asp", "cat", "bat"]]), ("grouped", [[]]), ("tallied", [["a", "b", "a"]]), ("factories", []),
     ("no_factory", ["a"]), ("no_factory", ["z"]), ("missing_reads", ["k"]),

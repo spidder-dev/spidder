@@ -1732,6 +1732,321 @@
    "error": "TypeError"
   },
   {
+   "call": "any_left",
+   "args": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    true
+   ],
+   "ok": [
+    "some",
+    "none",
+    "some",
+    true
+   ]
+  },
+  {
+   "call": "any_left",
+   "args": [
+    [
+     1
+    ],
+    [
+     1
+    ],
+    true
+   ],
+   "ok": [
+    "some",
+    "some",
+    "none",
+    false
+   ]
+  },
+  {
+   "call": "any_left",
+   "args": [
+    [],
+    [],
+    true
+   ],
+   "ok": [
+    "none",
+    "none",
+    "none",
+    true
+   ]
+  },
+  {
+   "call": "any_left",
+   "args": [
+    1,
+    2,
+    false
+   ],
+   "ok": [
+    "some",
+    "none",
+    "some",
+    true
+   ]
+  },
+  {
+   "call": "any_left",
+   "args": [
+    3,
+    2,
+    false
+   ],
+   "ok": [
+    "some",
+    "some",
+    "some",
+    false
+   ]
+  },
+  {
+   "call": "any_left",
+   "args": [
+    0,
+    0,
+    false
+   ],
+   "ok": [
+    "none",
+    "none",
+    "none",
+    true
+   ]
+  },
+  {
+   "call": "joined",
+   "args": [
+    {
+     "a": 1,
+     "b": 2
+    },
+    {
+     "b": 3,
+     "c": 4
+    }
+   ],
+   "ok": [
+    {
+     "a": 1,
+     "b": 3,
+     "c": 4
+    },
+    [
+     "a",
+     "b",
+     "c"
+    ],
+    {
+     "a": 1,
+     "b": 2
+    },
+    {
+     "b": 3,
+     "c": 4
+    },
+    "some",
+    3,
+    [
+     "a",
+     "b",
+     "c"
+    ]
+   ]
+  },
+  {
+   "call": "joined",
+   "args": [
+    {
+     "a": 1
+    },
+    {}
+   ],
+   "ok": [
+    {
+     "a": 1
+    },
+    [
+     "a"
+    ],
+    {
+     "a": 1
+    },
+    {},
+    "some",
+    1,
+    [
+     "a"
+    ]
+   ]
+  },
+  {
+   "call": "joined",
+   "args": [
+    {},
+    {
+     "a": 1
+    }
+   ],
+   "ok": [
+    {
+     "a": 1
+    },
+    [
+     "a"
+    ],
+    {},
+    {
+     "a": 1
+    },
+    "some",
+    1,
+    [
+     "a"
+    ]
+   ]
+  },
+  {
+   "call": "joined",
+   "args": [
+    {},
+    {}
+   ],
+   "ok": [
+    {},
+    [],
+    {},
+    {},
+    "none",
+    0,
+    []
+   ]
+  },
+  {
+   "call": "joined",
+   "args": [
+    {
+     "a": 1
+    },
+    [
+     [
+      "b",
+      2
+     ]
+    ]
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "joined",
+   "args": [
+    {
+     "a": 1
+    },
+    null
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "joined",
+   "args": [
+    null,
+    {
+     "a": 1
+    }
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "joined",
+   "args": [
+    {
+     "a": 1
+    },
+    1
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "joined",
+   "args": [
+    {
+     "a": 1
+    },
+    "b"
+   ],
+   "error": "TypeError"
+  },
+  {
+   "call": "joined_keys",
+   "args": [],
+   "ok": [
+    "{1: 'c', (0, 0): 'b', 'k': 'd', None: 'e'}",
+    4,
+    "c",
+    "e"
+   ]
+  },
+  {
+   "call": "joined_changed",
+   "args": [
+    {
+     "a": 2,
+     "b": 3
+    }
+   ],
+   "ok": [
+    {
+     "a": 2,
+     "b": 3,
+     "z": 0
+    },
+    {
+     "a": 2,
+     "b": 3
+    },
+    [
+     "a",
+     "b"
+    ]
+   ]
+  },
+  {
+   "call": "joined_changed",
+   "args": [
+    {}
+   ],
+   "ok": [
+    {
+     "a": 1,
+     "z": 0
+    },
+    {},
+    []
+   ]
+  },
+  {
+   "call": "not_joined",
+   "args": [
+    {
+     "a": 1
+    },
+    {
+     "a": 1
+    }
+   ],
+   "error": "TypeError"
+  },
+  {
    "call": "record_basics",
    "args": [],
    "ok": [
