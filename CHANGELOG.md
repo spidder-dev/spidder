@@ -4,6 +4,32 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.9
+
+Style an element with a Python dict, for apps without Tailwind classes. No
+working code needs to change.
+
+### Added
+
+- **`style=` takes a dict**: `style={"color": "red", "padding": 16}`. It was
+  written into the page as text, and styled nothing. Names can be spelled
+  `border_radius`, `"border-radius"` or `borderRadius`, and a plain number is in
+  pixels where CSS wants a length. Keep a style in a constant and add to it,
+  `style={**CARD, "background": "white"}`, or make one from state, and it changes
+  with the state. A value from a visitor can only set the property it is given
+  for. A string works as before. The README has a section, "Styling without
+  Tailwind".
+- **`spidder check`, `dev`, `build` and the editor warn about a misspelled name
+  in `style={...}`**, and say which one was meant. A browser leaves out what it
+  doesn't know, and says nothing:
+
+  ```text
+  warning: app.py:6: CSS has no property `colr`, did you mean `color`?
+  ```
+
+  It is only a warning: every app still builds. The editor has a quick fix, and
+  its code in `--json` is `unknown-style`.
+
 ## 0.24.8
 
 A warning for a page that starts with the wrong component. No working code
