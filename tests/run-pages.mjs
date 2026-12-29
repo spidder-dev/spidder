@@ -61,6 +61,7 @@ for (const mode of ["", "?release"]) {
       failed = true;
       if (!results) console.log("FAIL  the page did not finish (timed out or reloaded itself)");
       for (const message of errors) console.log(`      uncaught: ${message}`);
+      for (const line of results.split("\n").filter((line) => line.startsWith("FAIL"))) console.log(`::error::${path}: ${line}`);
     }
   }
 }
