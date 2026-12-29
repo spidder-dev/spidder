@@ -445,3 +445,26 @@ def App():
     let edit = &actions["result"][0]["edit"]["changes"][uri(&file)];
     assert_eq!(*edit, json!([{ "range": shown[0]["range"], "newText": "md:bg-blue-500/40" }]));
 }
+
+#[test]
+fn a_misspelled_style_is_underlined_and_fixed() {
+    let source = r#"from spidder import component, p
+
+@component
+def App():
+    return p("é", style={"color": "red", "font-szie": 20})
+"#;
+    let dir = app("styles", &[("app.py", source)]);
+    let file = dir.join("app.py");
+    let (mut editor, _) = Editor::start(json!({}));
+    editor.open(&file, source);
+    let shown = editor.diagnostics(&file);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!((&shown[0]["code"], &shown[0]["severity"]), (&json!("unknown-style"), &json!(2)));
+    let actions = editor.request(
+        "textDocument/codeAction",
+        json!({ "textDocument": { "uri": uri(&file) }, "range": shown[0]["range"], "context": { "diagnostics": [shown[0]] } }),
+    );
+    let edit = &actions["result"][0]["edit"]["changes"][uri(&file)];
+    assert_eq!(*edit, json!([{ "range": shown[0]["range"], "newText": "font-size" }]));
+}

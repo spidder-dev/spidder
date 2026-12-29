@@ -9,6 +9,7 @@ together with the version spidder pins.
 | `tailwindcss-browser.js` | Tailwind's in-browser compiler, which `spidder dev` serves so the dev page needs no network, and which `spidder build` runs to make the CSS (`src/cli/tailwind/inside.rs`) | `@tailwindcss/browser@4.3.5` on npm, `dist/index.global.js` | the npm tarball matches the registry's `dist.integrity`; this file's SHA-256 is `2d0753619d37bb4452761b874ffc6ae6429e9e051eb26f44c5ac83c7362fc7b1` |
 | `tailwindcss-browser-LICENSE` | its licence (MIT) | the same package | |
 | `tailwind-classes.txt` | The names of Tailwind's classes, so that `spidder check` can tell a misspelled one (`src/class_names.rs`) | written by `tools/tailwind-classes.mjs`, from `tailwindcss@4.3.5` on npm and spidder's own theme | `node tools/tailwind-classes.mjs --check` |
+| `css-properties.txt` | The names of CSS's properties, so that `spidder check` can tell a misspelled one in `style={...}` (`src/style_names.rs`) | written by `tools/css-properties.py`, from `@mdn/browser-compat-data@8.1.14` on npm (CC0) | `tests/browser/styles.html` compares it with Chrome's and Firefox's own |
 
 To update, with `VERSION` in `src/cli/tailwind.rs` changed to match:
 

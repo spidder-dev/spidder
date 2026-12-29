@@ -39,26 +39,32 @@ const DEEPEST: usize = 16;
 /// for code where each name stands for many others.
 const MOST_STEPS: usize = 20_000;
 
-/// The warnings for each file, in the order of `sources`.
+/// The warnings for each file, in the order of `sources`: for its classes,
+/// and for the names in its styles (`style_names`).
 pub fn warnings(sources: &[Source]) -> Vec<Vec<Warning>> {
-    let nothing = || sources.iter().map(|_| Vec::new()).collect();
-    // A Tailwind of the user's own may have other names.
-    if std::env::var_os("SPIDDER_TAILWIND").is_some() {
-        return nothing();
-    }
-    crate::lint::apart("class names", nothing, || judge(words(sources)))
+    let nothing = || sources.iter().map(|_| Vec::new()).collect::<Vec<_>>();
+    crate::lint::apart("class names", nothing, || {
+        let Given { classes, styles } = given(sources);
+        // A Tailwind of the user's own may have other names.
+        let own = std::env::var_os("SPIDDER_TAILWIND").is_some();
+        let mut found = if own { nothing() } else { judge(classes) };
+        for (found, names) in found.iter_mut().zip(styles) {
+            found.extend(names.iter().filter_map(crate::style_names::warning));
+        }
+        found
+    })
 }
 
 // --- Which names give no style ---------------------------------------------
 
-/// A class name in a file.
+/// A class name in a file, or a name in a style's dict.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Word {
-    at: u32,
+pub(crate) struct Word {
+    pub at: u32,
     /// How long it is there. None when it is not written there as it is,
     /// such as one with an escape in it: then `at` is its string.
-    len: Option<u32>,
-    name: String,
+    pub len: Option<u32>,
+    pub name: String,
 }
 
 /// A name that isn't in the list.
@@ -519,8 +525,15 @@ fn distance(a: &str, b: &str, most: usize) -> Option<usize> {
 
 // --- Where the names are ----------------------------------------------------
 
-/// Every class name in each file, in order, but those of the library.
-fn words(sources: &[Source]) -> Vec<Vec<Word>> {
+/// The names that each file's elements are given, in the order of the files.
+struct Given {
+    classes: Vec<Vec<Word>>,
+    /// `font_size`, in `style={"font_size": 20}`.
+    styles: Vec<Vec<Word>>,
+}
+
+/// Every name in each file, in order, but those of the library.
+fn given(sources: &[Source]) -> Given {
     // spidder-ui is long, and its class names are not the app's to change.
     let parsed: Vec<_> = sources
         .iter()
@@ -528,7 +541,8 @@ fn words(sources: &[Source]) -> Vec<Vec<Word>> {
         .collect();
     let bodies = parsed.iter().map(|parsed| parsed.as_ref().map_or(&[][..], |parsed| parsed.suite()));
     let files: Vec<File> = sources.iter().zip(bodies).map(|(source, body)| File::new(source, body)).collect();
-    let mut found: Vec<Vec<Word>> = files.iter().map(|_| Vec::new()).collect();
+    let nothing = || files.iter().map(|_| Vec::new()).collect();
+    let mut found = Given { classes: nothing(), styles: nothing() };
     for (index, file) in files.iter().enumerate().filter(|(_, file)| !file.library) {
         let mut reader = Reader {
             files: &files,
@@ -541,7 +555,8 @@ fn words(sources: &[Source]) -> Vec<Vec<Word>> {
         reader.visit_body(file.body);
     }
     // A string that several elements use is read once for each.
-    for (words, file) in found.iter_mut().zip(&files) {
+    let all = found.classes.iter_mut().zip(&files).chain(found.styles.iter_mut().zip(&files));
+    for (words, file) in all {
         words.sort();
         words.dedup();
         if file.library {
@@ -675,7 +690,7 @@ struct Reader<'a, 'r> {
     files: &'r [File<'a>],
     file: usize,
     frames: Vec<Frame<'a>>,
-    found: &'r mut Vec<Vec<Word>>,
+    found: &'r mut Given,
     /// What was read of the classes at hand. `look = look + " p-4"` names
     /// itself, and need not be read again for it.
     read: HashSet<(*const Expr, Scope, Joined)>,
@@ -702,6 +717,49 @@ impl<'a> Reader<'a, '_> {
         self.read.clear();
         self.steps.set(0);
         self.read(classes, scope, Joined::default(), 0);
+    }
+
+    /// The names in what an element is given as its `style=`.
+    fn styled(&mut self, style: &'a Expr) {
+        let scope = Scope { file: self.file, frames: self.frames.len() };
+        self.steps.set(0);
+        self.style(style, scope, 0);
+    }
+
+    /// The names in a dict, and in the ones it is made of: `BASE`, in
+    /// `{**BASE, "color": "red"}` and in `BASE | {"color": "red"}`.
+    fn style(&mut self, style: &'a Expr, scope: Scope, depth: usize) {
+        for (style, scope) in self.values(style, scope, depth) {
+            match style {
+                Expr::Dict(dict) => {
+                    for item in &dict.items {
+                        match &item.key {
+                            Some(Expr::StringLiteral(key)) => {
+                                let mut parts = key.value.iter().map(|part| self.piece(scope.file, part));
+                                let (Some(first), more) = (parts.next(), parts.next().is_some()) else { continue };
+                                let len = (first.exact && !more).then_some(first.text.len() as u32);
+                                let name = key.value.to_str().to_string();
+                                self.found.styles[scope.file].push(Word { at: first.at as u32, len, name });
+                            }
+                            Some(_) => {}
+                            None => self.style(&item.value, scope, depth + 1),
+                        }
+                    }
+                }
+                Expr::BinOp(ast::ExprBinOp { left, right, op: ast::Operator::BitOr, .. }) => {
+                    self.style(left, scope, depth + 1);
+                    self.style(right, scope, depth + 1);
+                }
+                // `dict(color="red")`
+                Expr::Call(call) if call.func.as_name_expr().is_some_and(|name| name.id == "dict") => {
+                    for name in call.arguments.keywords.iter().filter_map(|keyword| keyword.arg.as_ref()) {
+                        let (at, len) = (name.start().to_u32(), Some(name.as_str().len() as u32));
+                        self.found.styles[scope.file].push(Word { at, len, name: name.to_string() });
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Whether to stop here: too deep, or after too many steps.
@@ -938,7 +996,7 @@ impl<'a> Reader<'a, '_> {
                     let here = piece.exact && end <= before + piece.text.len();
                     let at = if here { piece.at + start - before } else { piece.at };
                     let len = here.then_some(name.len() as u32);
-                    self.found[file].push(Word { at: at as u32, len, name: name.to_string() });
+                    self.found.classes[file].push(Word { at: at as u32, len, name: name.to_string() });
                     break;
                 }
                 before += piece.text.len();
@@ -993,7 +1051,15 @@ impl<'a> Visitor<'a> for Reader<'a, '_> {
                     Expr::Name(name) if name.id == "merge_classes" => self.given(expr),
                     _ => {}
                 }
+                let element = match &*call.func {
+                    Expr::Subscript(classes) => self.is_element(&classes.value),
+                    called => self.is_element(called),
+                };
                 for keyword in &call.arguments.keywords {
+                    // A component's `style=` can be anything.
+                    if element && keyword.arg.as_ref().is_some_and(|name| name == "style") {
+                        self.styled(&keyword.value);
+                    }
                     if keyword.arg.as_ref().is_some_and(|name| gives_classes(name.as_str())) {
                         self.given(&keyword.value);
                     }

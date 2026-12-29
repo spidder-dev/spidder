@@ -316,7 +316,8 @@ def App():
 
 - **Names** are CSS's, with `_` or `-`: `"font_size"` and `"font-size"` are
   the same. React's `"fontSize"` works too, and a custom property,
-  `"--gap"`, keeps its name.
+  `"--gap"`, keeps its name. `spidder check` and your editor warn about a name
+  that is no property, and say which one was meant.
 - **A number is pixels**: `"padding": 24` is `24px`. A property that takes a
   plain number, such as `"opacity"`, `"line_height"` or `"z_index"`, gets one.
 - **`None` or `False` leaves a style out**: `{"color": "red" if late else None}`.
@@ -2625,7 +2626,7 @@ only if you name it.
 
 A warning is code that builds and runs, but probably not as you meant. A
 build prints warnings too, and still builds. Besides the one for state read
-after its setter (in [Forms](#forms)), there are eight:
+after its setter (in [Forms](#forms)), there are nine:
 
 - **A page that starts with the wrong component.** A page starts with the last
   component in the app's file. With `App` first and `Field` below it, the page
@@ -2637,6 +2638,9 @@ after its setter (in [Forms](#forms)), there are eight:
   that gives no style, such as `dm:h-12`, gets a warning too, since only
   Tailwind's names have one. A name of your own, such as `row` or
   `btn-primary`, gets none.
+- **A misspelled name in `style={...}`**, `"colr"`: a browser leaves out what
+  is no CSS property, and says nothing. The warning says which one was meant,
+  `"color"`. A custom property, `"--tone"`, is your own, and gets none.
 - **A class name put together from pieces**, `f"bg-{tone}-100"`: Tailwind
   never sees it whole, so a production build has no CSS for it.
 - **An `img` without `alt=`**: someone who can't see it doesn't know what it

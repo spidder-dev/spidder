@@ -105,10 +105,21 @@
     const plain = [...names].filter((name) => !/^-|^(webkit|moz|ms)-/.test(name) && CSS.supports(name, "inherit"));
     // Chrome alone takes these without a unit, and reads them as pixels.
     const pixels = new Set(["baseline-shift", "cx", "cy", "r", "rx", "ry", "x", "y"]);
+    // A browser newer than the lists may have a few more: that is no reason to fail every pull request.
+    const FEW = 5;
     const missing = plain.filter((name) => takes(name) && !list.has(name) && !pixels.has(name));
     const wrong = [...list].filter((name) => CSS.supports(name, "inherit") && !takes(name));
-    check(list.size > 50 && plain.length > 200 && missing.length === 0, `each property this browser gives a plain number is in the list (${missing.join(" ") || plain.length + " properties"})`);
+    check(list.size > 50 && plain.length > 200 && missing.length <= FEW, `the properties this browser gives a plain number are in the list (not there: ${missing.join(" ") || "none"})`);
     check(wrong.length === 0, `each property in the list takes a plain number here (${wrong.join(" ") || list.size + " in the list"})`);
+
+    // ---- The compiler's list of properties ----------------------------------
+    // `spidder check` warns about a name that isn't in it. Those of `@page` style no element.
+    // The WebKit that tests run on has drafts switched on that no Safari has yet, so it isn't asked.
+    const drafts = navigator.vendor.startsWith("Apple");
+    const file = await (await fetch("../../crates/spidder-compiler/vendor/css-properties.txt")).text();
+    const properties = new Set(file.replace(/^#.*$/gm, "").trim().split(/\s+/));
+    const unknown = plain.filter((name) => !properties.has(name) && !["size", "page-orientation", "page-margin-safety"].includes(name));
+    check(properties.size > 500 && (drafts || unknown.length <= FEW), `this browser's ${plain.length} properties are in the list (not there: ${unknown.join(" ") || "none"})`);
   } catch (error) {
     check(false, `threw ${error.stack ?? error}`);
   }
