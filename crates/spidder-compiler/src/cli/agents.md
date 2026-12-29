@@ -49,4 +49,5 @@ def Names():
 - `on_input` and `on_change` give the new value itself, not an event.
 - A component ends with one `return`. Choose what shows inside it: `p("Loading") if loading else ul(...)`.
 - Write Tailwind classes whole. A class put together from pieces, such as `f"bg-{color}-100"`, gets no CSS in a build.
+- `style` takes a dict: `style={"font_size": 20, "color": color}`. A number is pixels. Use it for a value worked out in Python, or for an app without Tailwind classes.
 - Packages such as pandas can't run in the browser. Keep them on a server, and read its data with `fetch`.

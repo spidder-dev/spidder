@@ -287,3 +287,41 @@ fn a_javascript_address_is_refused_in_the_url_attributes_of_0_20() {
 fn an_area_takes_no_children() {
     rejects(&app(r#"map_(area("North", href="/north"), name="m")"#), "`area` holds no children");
 }
+
+#[test]
+fn a_style_dict_that_never_changes_is_css_text() {
+    let out = js(&app(r#"p("a", style={"color": "red", "font_size": 20, "marginTop": -4, "line-height": 1.5, "top": 0, "left": None, "--gap": 3})"#));
+    assert!(
+        out.contains(r#".setAttribute("style", "color: red; font-size: 20px; margin-top: -4px; line-height: 1.5; top: 0; --gap: 3")"#),
+        "{out}"
+    );
+    assert!(!out.contains("styleText"), "a constant dict needs nothing of the runtime:\n{out}");
+    // Nothing set: no attribute.
+    let out = js(&app(r#"p("a", style={"color": None, "display": False, "margin": ""})"#));
+    assert!(!out.contains("\"style\""), "{out}");
+}
+
+#[test]
+fn a_style_dict_that_can_change_is_read_by_the_runtime() {
+    for (style, wanted) in [
+        (r#"{"color": color}"#, r#"__rt.effect(() => __rt.attr(__el2, "style", __rt.styleText(({"color": color.get()}))));"#),
+        (r#"{"color": "red"} if color else None"#, r#"__rt.styleText("#),
+        (r#"{**BASE, "top": 0}"#, r#"__rt.attr(__el2, "style", __rt.styleText(({...BASE, "top": 0})));"#),
+        ("BASE", r#"__rt.attr(__el2, "style", __rt.styleText(BASE));"#),
+        // It could hold more than one value: the browser says.
+        (r#"{"color": "red; top: 0"}"#, r#"__rt.styleText(({"color": "red; top: 0"}))"#),
+    ] {
+        let out = js(&format!(
+            "BASE = {{\"left\": 0}}\n\n@component\ndef App():\n    color, set_color = state(\"red\")\n    return div(p(\"a\", style={style}))\n"
+        ));
+        assert!(out.contains(wanted), "wanted {wanted} for {style} in:\n{out}");
+    }
+}
+
+#[test]
+fn a_style_that_is_text_is_written_as_before() {
+    let out = js(&app(r#"p("a", style="color: red; ")"#));
+    assert!(out.contains(r#".setAttribute("style", "color: red; ")"#), "{out}");
+    let out = js("@component\ndef App():\n    width, set_width = state(3)\n    return p(\"a\", style=f\"width: {width}%\")\n");
+    assert!(out.contains("\"style\"") && !out.contains("styleText"), "{out}");
+}

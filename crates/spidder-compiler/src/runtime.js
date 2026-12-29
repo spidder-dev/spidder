@@ -1154,6 +1154,52 @@ export function attr(el, name, value) {
   if (el.getAttribute(name) !== next) el.setAttribute(name, next);
 }
 
+/** Never on the page: `styleText` has the browser read each style on it. */
+let styleProbe;
+
+/**
+ * Whether a style's text ends by itself. A browser keeps a `--gap` or a
+ * `var()` as it was typed, so one with an open quote, bracket or comment
+ * would take in the styles after it. One more is put after it, to see.
+ */
+function endsItself(name, text) {
+  const { style } = document.createElement("i");
+  style.cssText = `${name}: ${text}; --end: 1`;
+  return style.getPropertyValue("--end") !== "";
+}
+
+/**
+ * `style={"background_color": "red", "padding": 16}`: a dict as CSS text.
+ * Anything else, such as text that is CSS already, is given back.
+ *
+ * A name can be CSS's, with `_` for `-`, or React's `backgroundColor`. A
+ * number is pixels, unless the property takes a plain one, as `opacity` does.
+ * `None`, `False` and `""` leave a style out.
+ *
+ * The browser reads each value alone, so one that came from a visitor can
+ * give its own property a wrong value, and never set another: `"red; top: 0"`
+ * is no colour, and is left out. `constant_style` in the compiler does the
+ * same for a dict that never changes.
+ */
+export function styleText(value) {
+  if (!isDict(value)) return value;
+  const { style } = (styleProbe ??= document.createElement("i"));
+  style.cssText = "";
+  for (const [key, item] of dictEntries(value)) {
+    if (item === null || item === undefined || typeof item === "boolean") continue;
+    let name = str(key);
+    if (!name.startsWith("--")) name = name.replace(/_/g, "-").replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase());
+    let text = str(item).trim();
+    const important = /\s*!\s*important$/i;
+    const priority = important.test(text) ? "important" : "";
+    text = text.replace(important, "");
+    if (typeof item === "number" && !CSS.supports(name, text)) text += "px";
+    if (/["'\\([{]|\/\*/.test(text) && !endsItself(name, text)) continue;
+    if (text) style.setProperty(name, text, priority);
+  }
+  return style.cssText || null;
+}
+
 // --- Merging classes -------------------------------------------------------
 
 /**
