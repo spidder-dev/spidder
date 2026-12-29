@@ -4,6 +4,34 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.8
+
+A warning for a page that starts with the wrong component. No working code
+needs to change.
+
+### Added
+
+- **`spidder check`, `dev`, `build` and the editor warn when a page starts with
+  a component that was probably not meant.** A page starts with the last
+  component in the app's file. With `App` first and `Field` below it, the page
+  showed only a `Field`, or nothing at all, and nothing said why:
+
+  ```text
+  warning: app.py:11: the page starts with `Field`, the last component in this file, not with `App`. Put `App` last
+  ```
+
+  A last component that needs a value which nothing gives it, such as
+  `Card(title: str)`, gets a warning too. It is only a warning: every app
+  still builds, and starts with the same component as before. Its code in
+  `--json` is `wrong-start`.
+
+### Docs
+
+- The README says that the page starts with the last component in the file. It
+  said that components can be in any order, and its example of a `Router` had
+  `App` first. `AGENTS.md`, the guide for AI tools, says it too: `spidder agents`
+  brings it to a project you already have.
+
 ## 0.24.7
 
 `saved_state()` keeps a value in the browser between visits, and a misspelled
