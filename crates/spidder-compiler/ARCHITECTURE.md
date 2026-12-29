@@ -57,6 +57,7 @@ component's syntax tree. Each file adds the methods for one part of Python:
 |---|---|
 | `mod.rs` | Entry points (`analyse`, `analyse_module`), the `Analyser` struct, local variables in scope, and shared state (`state()` at the top of a file), which every component's analysis starts with |
 | `newlines.rs` | A file saved with `\r\n` line endings: its triple-quoted strings hold `\n`, as in CPython, and every byte offset stays as it is in the file |
+| `styles.rs` | `style={...}`: a dict that never changes as CSS text; any other goes to `styleText` in `runtime.js`, by the same rules |
 | `names.rs` | The names spidder knows: HTML elements, events, supported builtins and methods, `state`/`fetch`/`post` |
 | `imports.rs` | `from x import Y` lines, and which components a file can then call |
 | `signature.rs` | What each component and helper takes, read before any body, so calls can be checked |

@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder styles as a dict</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/styles.py and checks what each `style={...}` gives in a real browser, that a
+  // value can't set another property, and that the compiler and the runtime agree on numbers.
+  // With `?release` it runs against the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const mod = await import(dir + "styles.js");
+  const { mount } = release ? mod : await import("../../dist/runtime.js");
+  const { styleText } = await import(dir + "runtime.js");
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  try {
+    const app = document.getElementById("app");
+    mount(mod.Styles, app);
+    await settle();
+    const $ = (selector) => app.querySelector(selector);
+    const css = (selector) => getComputedStyle($(selector));
+    const text = (selector) => $(selector).getAttribute("style");
+    const RED = "rgb(255, 0, 0)";
+
+    // ---- Dicts that never change -----------------------------------------
+    check(text(".constant") === "color: red; font-size: 20px; font-weight: 700; opacity: 0.5", `a constant dict is CSS text (${text(".constant")})`);
+    check(css(".constant").fontSize === "20px" && css(".constant").fontWeight === "700", "_ and capitals name CSS's properties, and numbers get px where they need it");
+    check(!$(".empty").hasAttribute("style"), "a dict with nothing set writes no attribute");
+    check(text(".text") === "color: blue; margin: 0 2px", "text is written as it is");
+    check(css(".spread").paddingTop === "24px" && css(".spread").borderTopLeftRadius === "8px", "**BASE gives its styles, and a later one wins");
+    check(css(".named").paddingTop === "16px", "a constant's dict");
+    check(css(".variable").marginTop === "4px" && css(".variable").getPropertyValue("--Tone").trim() === "red", "custom properties keep their names, and a number stays plain");
+    check($(".important").style.getPropertyPriority("color") === "important" && css(".important").color === RED, "!important");
+    check(css(".quotes").fontFamily.includes("Courier New") && css(".quotes").backgroundImage.startsWith('url("data:image/gif;base64,'), "quotes, and a ; inside url()");
+
+    // ---- Dicts that change -----------------------------------------------
+    const changing = $(".changing");
+    check(css(".changing").color === RED && css(".changing").fontSize === "16px" && css(".changing").lineHeight === "24px", "a dict that reads state");
+    check(css(".helper").backgroundColor === RED && css(".helper").width === "120px", "a helper's dict");
+    check(css(".dot").fill === RED && css(".dot").strokeWidth.startsWith("3"), "an SVG element");
+    check(css(".card-text").color === RED && css(".card-text").paddingTop === "4px" && css(".card-plain").color === "rgb(0, 128, 0)", "a component's prop, a dict or text");
+    check([...app.querySelectorAll(".sizes li")].map((li) => getComputedStyle(li).fontSize).join() === "10px,20px", "each row of a list has its own");
+    check(css(".either").color === "rgb(0, 0, 255)" && !$(".off").hasAttribute("style"), "text or a dict, and None or a dict");
+    $(".big").click();
+    await settle();
+    check($(".changing") === changing && css(".changing").fontSize === "32px" && css(".changing").lineHeight === "64px", "a click changes the style of the same element");
+    check(css(".local").color === "rgb(0, 0, 128)" && css(".either").color === RED && css(".off").color === RED, "a local's, and either side of an if");
+    $(".look").click();
+    await settle();
+    check(css(".whole").color === "rgb(255, 165, 0)" && css(".whole").paddingTop === "2px", "a whole dict in state");
+
+    // ---- Only what changed is written ------------------------------------
+    let writes = 0;
+    const observer = new MutationObserver((records) => (writes += records.filter((r) => r.attributeName === "style").length));
+    observer.observe(app, { attributes: true, subtree: true });
+    $(".add").click();
+    await settle();
+    check(writes === 0, `a click no style reads writes none (${writes})`);
+    observer.disconnect();
+
+    // ---- A visitor's value sets its own property, or nothing -------------
+    const type = async (value) => {
+      const input = $(".typed");
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await settle();
+    };
+    for (const value of ["red; position: fixed; inset: 0", "red } * { display: none", "red;background:url(//x.test/a)", "red\\", '"']) {
+      await type(value);
+      check(css(".changing").position === "static" && css(".changing").backgroundImage === "none" && $(".changing").style.color === "" && css(".changing").fontSize === "32px", `${value} sets nothing, and the rest of the dict stays`);
+    }
+    await type("green");
+    check(css(".changing").color === "rgb(0, 128, 0)", "a colour typed next works");
+
+    // ---- The runtime alone ------------------------------------------------
+    check(styleText({ margin: 0, "z-index": 3, width: 12.5, left: -4 }) !== null, "numbers");
+    check(styleText({ "WebkitLineClamp": 2 })?.includes("line-clamp: 2"), "a prefixed name in React's spelling");
+    check(styleText({ "color: red; top": "0", color: null, top: false, left: true }) === null, "a key that is no name, None and bools are left out");
+    // A browser keeps custom properties and var() as they were typed, so an open one could take in the next.
+    for (const open of ['"', "'", "red /*", "url(x", "red\\", "(", "{", "["]) {
+      const taken = document.createElement("p");
+      taken.setAttribute("style", styleText({ "--a": open, "--b": `${open} ; position: fixed; x: "`, color: `var(--c) ${open}`, "--d": '"; position: fixed; x: "', top: 4 }));
+      check(taken.style.position === "" && taken.style.top === "4px" && taken.style.getPropertyValue("--d") !== "", `an open ${open} in a value takes in nothing after it`);
+    }
+    check(styleText("color: red") === "color: red" && styleText(null) === null, "anything but a dict is given back");
+
+    // ---- The compiler's list of numbers ------------------------------------
+    // `UNITLESS` in the compiler: a constant dict's numbers get `px` by it, and one that changes by
+    // asking the browser, as here.
+    const source = await (await fetch("../../crates/spidder-compiler/src/analyse/styles.rs")).text();
+    const list = new Set(source.split("const UNITLESS: &[&str] = &[")[1].split("];")[0].match(/[a-z-]+/g));
+    const takes = (name) => ["2", "0.5", "700"].some((number) => CSS.supports(name, number));
+    const names = new Set(getComputedStyle(document.body));
+    for (const key in document.body.style) if (!key.includes("-")) names.add(key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()));
+    const plain = [...names].filter((name) => !/^-|^(webkit|moz|ms)-/.test(name) && CSS.supports(name, "inherit"));
+    const missing = plain.filter((name) => takes(name) && !list.has(name));
+    const wrong = [...list].filter((name) => CSS.supports(name, "inherit") && !takes(name));
+    check(list.size > 50 && plain.length > 200 && missing.length === 0, `each property this browser gives a plain number is in the list (${missing.join(" ") || plain.length + " properties"})`);
+    check(wrong.length === 0, `each property in the list takes a plain number here (${wrong.join(" ") || list.size + " in the list"})`);
+  } catch (error) {
+    check(false, `threw ${error.stack ?? error}`);
+  }
+
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

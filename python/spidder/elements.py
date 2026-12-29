@@ -174,7 +174,7 @@ class _Element:
         self.__name__ = tag
         self.__qualname__ = tag
         self.__doc__ = (
-            f"The <{tag}> element. Children are positional; `className` styles it, "
+            f"The <{tag}> element. Children are positional; `className` or `style={{...}}` styles it, "
             f'or the classes go first: `{tag}["flex gap-3"](...)`.'
         )
 

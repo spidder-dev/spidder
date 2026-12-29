@@ -436,6 +436,8 @@ impl<'a> Analyser<'a> {
                         None => attr.trim_end_matches('_').replace('_', "-"),
                     };
                     let value = self.expr(&keyword.value)?;
+                    // `style={"color": "red"}`.
+                    let value = if attr == "style" { self.style(value) } else { value };
                     // A literal one; one worked out while the app runs is
                     // left off by the runtime's `appUrl`.
                     if (is_url_attr(&tag, attr) || matches!(attr, "href" | "src"))

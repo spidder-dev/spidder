@@ -294,6 +294,42 @@ return div["flex items-center gap-3 rounded-xl border p-4"](
   `div["px-2 " + ("bg-red-50" if error else "")](...)`.
 - **Elements only.** Components take `className=`: `Card(..., className="p-4")`.
 
+## Styling without Tailwind
+
+If you'd rather not write classes, give `style=` a dict:
+
+```python
+from spidder import button, component, div, p, state
+
+CARD = {"padding": 24, "border_radius": 12, "background": "white"}
+
+
+@component
+def App():
+    likes, set_likes = state(0)
+    return div(
+        p("Likes: ", likes, style={"font_size": 20, "color": "crimson" if likes > 9 else "black"}),
+        button("Like", on_click=lambda: set_likes(likes + 1), style={"padding": "8px 16px"}),
+        style={**CARD, "max_width": 320},
+    )
+```
+
+- **Names** are CSS's, with `_` or `-`: `"font_size"` and `"font-size"` are
+  the same. React's `"fontSize"` works too, and a custom property,
+  `"--gap"`, keeps its name.
+- **A number is pixels**: `"padding": 24` is `24px`. A property that takes a
+  plain number, such as `"opacity"`, `"line_height"` or `"z_index"`, gets one.
+- **`None` or `False` leaves a style out**: `{"color": "red" if late else None}`.
+- **A value can come from anywhere**: state, a prop, a helper, another dict.
+  A click that changes one writes that element's `style` and nothing else.
+- **A value sets its own property only.** One that came from a visitor,
+  `"red; position: fixed"`, isn't a colour, so it does nothing. In text you
+  put together yourself, `style=f"color: {color}"`, it would do both.
+
+A `style` can't say what happens on hover, in dark mode or on a small screen:
+that's how CSS works. Use a class for those, such as `hover:bg-zinc-100`. The
+two work side by side on one element, and where they disagree, `style` wins.
+
 ## Components and props
 
 A component is a function, and its props are its parameters. Several
@@ -3143,7 +3179,8 @@ button("Save", disabled=busy, aria_label=None if busy else "Save now")
 ```
 
 `None` and `False` leave an attribute off, and `True` sets it empty, as HTML
-boolean attributes expect.
+boolean attributes expect. `style` also takes a dict: see
+[Styling without Tailwind](#styling-without-tailwind).
 
 ## Status
 
