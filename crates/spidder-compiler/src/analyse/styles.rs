@@ -18,10 +18,11 @@ const UNITLESS: &[&str] = &[
     "border-image-outset", "border-image-slice", "border-image-width", "column-count", "columns", "fill-opacity",
     "flex", "flex-grow", "flex-line-count", "flex-shrink", "flood-opacity", "font-size-adjust", "font-weight",
     "grid-area", "grid-column", "grid-column-end", "grid-column-start", "grid-row", "grid-row-end", "grid-row-start",
-    "hyphenate-limit-chars", "initial-letter", "line-clamp", "line-height", "mask-border", "mask-border-outset",
-    "mask-border-slice", "mask-border-width", "math-depth", "max-lines", "opacity", "order", "orphans",
-    "reading-order", "scale", "shape-image-threshold", "stop-opacity", "stroke-dasharray", "stroke-dashoffset",
-    "stroke-miterlimit", "stroke-opacity", "stroke-width", "tab-size", "widows", "z-index", "zoom",
+    "hyphenate-limit-chars", "hyphenate-limit-lines", "initial-letter", "line-clamp", "line-height", "mask-border",
+    "mask-border-outset", "mask-border-slice", "mask-border-width", "math-depth", "max-lines", "opacity", "order",
+    "orphans", "reading-order", "scale", "shape-image-threshold", "stop-opacity", "stroke-dasharray",
+    "stroke-dashoffset", "stroke-miterlimit", "stroke-opacity", "stroke-width", "tab-size", "widows", "z-index",
+    "zoom",
 ];
 
 impl Analyser<'_> {
