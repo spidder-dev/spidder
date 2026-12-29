@@ -56,6 +56,7 @@ pub use imports::{import_lines, whole_module_imports, ImportLine, ImportedName, 
 pub(crate) use names::ELEMENTS;
 pub use names::{is_library_module, is_url_attr, ENUMERATED_ATTRS, MEDIA_PROPS, MEDIA_VALUE_EVENTS};
 pub use signature::Signature;
+pub(crate) use styles::css_name;
 pub use testing::is_test_file;
 
 use errors::*;

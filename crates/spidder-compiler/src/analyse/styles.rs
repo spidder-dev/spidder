@@ -56,7 +56,7 @@ fn constant_style(entries: &[DictEntry]) -> Option<String> {
     let mut declarations = Vec::new();
     for entry in entries {
         let DictEntry::Pair(key, value) = entry else { return None };
-        let name = property(key)?;
+        let name = css_name(key)?;
         let text = match value {
             Expr::None | Expr::Bool(_) => continue,
             Expr::Str(text) if text.trim().is_empty() => continue,
@@ -72,7 +72,7 @@ fn constant_style(entries: &[DictEntry]) -> Option<String> {
 /// The CSS name of a key: `background_color`, `background-color` and React's
 /// `backgroundColor` are one property. A custom property, `--gap`, is a name
 /// of the app's own, left as it is. `None` if it can't be a name at all.
-fn property(key: &str) -> Option<String> {
+pub(crate) fn css_name(key: &str) -> Option<String> {
     if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')) {
         return None;
     }
@@ -132,12 +132,12 @@ mod tests {
     #[test]
     fn one_property_has_three_spellings() {
         for key in ["background_color", "background-color", "backgroundColor"] {
-            assert_eq!(property(key).as_deref(), Some("background-color"));
+            assert_eq!(css_name(key).as_deref(), Some("background-color"));
         }
-        assert_eq!(property("WebkitLineClamp").as_deref(), Some("-webkit-line-clamp"));
-        assert_eq!(property("--Card_gap").as_deref(), Some("--Card_gap"));
-        assert_eq!(property("color: red; x"), None);
-        assert_eq!(property(""), None);
+        assert_eq!(css_name("WebkitLineClamp").as_deref(), Some("-webkit-line-clamp"));
+        assert_eq!(css_name("--Card_gap").as_deref(), Some("--Card_gap"));
+        assert_eq!(css_name("color: red; x"), None);
+        assert_eq!(css_name(""), None);
     }
 
     #[test]

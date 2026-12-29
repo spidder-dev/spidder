@@ -180,6 +180,52 @@ def App():
     assert!(said.iter().all(|said| String::from_utf8_lossy(&built.stderr).contains(said)), "{built:?}");
 }
 
+/// The name is found where it is written, in another file too.
+#[test]
+fn a_misspelled_style_is_a_warning_with_the_name_that_was_meant() {
+    let app = r#"from spidder import component, button, div, p, state
+from looks import CARD
+
+EXTRA = {"sparkle": 1}
+
+@component
+def Panel(text: str, style: dict):
+    return p(text, style={"color": "red", **style})
+
+@component
+def App():
+    big, set_big = state(False)
+    look = {"fontsize": 20} if big else {"font_size": 14}
+    return div["p-4"](
+        Panel("A component's own", style={"tone": "calm"}),
+        p("Look", style=look | EXTRA),
+        p("Text", style="colr: red"),
+        button("Save", on_click=lambda: set_big(True), style=dict(colr="red")),
+        style={**CARD, "backgroundColour": "white", "--tone": "red"},
+    )
+"#;
+    let looks = "CARD = {\"max-widht\": 320, \"padding\": 8}\n";
+    let dir = project("styles", &[("pyproject.toml", PYPROJECT), ("app.py", app), ("looks.py", looks)]);
+    let output = spidder(&dir, &["check"]);
+    let said = [
+        "warning: app.py:4: CSS has no property `sparkle`, so it gives no style",
+        "warning: app.py:13: CSS has no property `fontsize`, did you mean `font_size`?",
+        "warning: app.py:18: CSS has no property `colr`, did you mean `color`?",
+        "warning: app.py:19: CSS has no property `backgroundColour`, did you mean `backgroundColor`?",
+        "warning: looks.py:1: CSS has no property `max-widht`, did you mean `max-width`?",
+    ];
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stdout(&output), format!("{}\n\nChecked 2 files: 5 warnings.\n", said.join("\n\n")));
+
+    let json = stdout(&spidder(&dir, &["check", "--json"]));
+    let at = r#""file":"app.py","line":18,"column":67,"end_line":18,"end_column":71,"code":"unknown-style""#;
+    assert!(json.contains(at) && json.contains(r#""suggestion":"color"}"#), "{json}");
+
+    let built = spidder(&dir, &["build", "--no-prerender", "--no-css"]);
+    assert!(built.status.success());
+    assert!(said.iter().all(|said| String::from_utf8_lossy(&built.stderr).contains(said)), "{built:?}");
+}
+
 /// The names of a type's fields can come from a backend's description, by
 /// `spidder api`, and a message is printed in a terminal.
 #[test]

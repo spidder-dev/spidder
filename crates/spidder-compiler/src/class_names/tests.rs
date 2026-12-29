@@ -19,7 +19,7 @@ fn check(pairs: &[(&str, &str)]) {
 fn read(files: &[(&str, &[(String, usize)])]) -> Vec<Vec<(usize, String)>> {
     let sources: Vec<Source> = files.iter().map(|(text, deps)| Source { text, deps, library: false }).collect();
     let line = |text: &str, at: u32| text[..at as usize].matches('\n').count() + 1;
-    let found = words(&sources).into_iter().zip(files);
+    let found = given(&sources).classes.into_iter().zip(files);
     found
         .map(|(words, (text, _))| {
             for Word { at, len, name } in &words {
