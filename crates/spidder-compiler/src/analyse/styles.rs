@@ -11,17 +11,17 @@ use super::*;
 /// The CSS properties for which a number says something without a unit:
 /// `"opacity": 0.5`. For any other it is pixels: `"padding": 16`. The runtime
 /// asks the browser instead, and `tests/browser/styles.html` checks that every
-/// browser agrees with this list.
+/// browser agrees with this list. SVG's `cx`, `r` and `x` are not in it: only
+/// Chrome takes `"r": 5`, and `5px` is the same in all of them.
 const UNITLESS: &[&str] = &[
-    "-webkit-line-clamp", "animation", "animation-iteration-count", "aspect-ratio", "baseline-shift", "border-image",
-    "border-image-outset", "border-image-slice", "border-image-width", "column-count", "columns", "cx", "cy",
-    "fill-opacity", "flex", "flex-grow", "flex-line-count", "flex-shrink", "flood-opacity", "font-size-adjust",
-    "font-weight", "grid-area", "grid-column", "grid-column-end", "grid-column-start", "grid-row", "grid-row-end",
-    "grid-row-start", "hyphenate-limit-chars", "initial-letter", "line-clamp", "line-height", "mask-border",
-    "mask-border-outset", "mask-border-slice", "mask-border-width", "math-depth", "max-lines", "opacity", "order",
-    "orphans", "r", "reading-order", "rx", "ry", "scale", "shape-image-threshold", "stop-opacity", "stroke-dasharray",
-    "stroke-dashoffset", "stroke-miterlimit", "stroke-opacity", "stroke-width", "tab-size", "widows", "x", "y",
-    "z-index", "zoom",
+    "-webkit-line-clamp", "animation", "animation-iteration-count", "aspect-ratio", "border-image",
+    "border-image-outset", "border-image-slice", "border-image-width", "column-count", "columns", "fill-opacity",
+    "flex", "flex-grow", "flex-line-count", "flex-shrink", "flood-opacity", "font-size-adjust", "font-weight",
+    "grid-area", "grid-column", "grid-column-end", "grid-column-start", "grid-row", "grid-row-end", "grid-row-start",
+    "hyphenate-limit-chars", "initial-letter", "line-clamp", "line-height", "mask-border", "mask-border-outset",
+    "mask-border-slice", "mask-border-width", "math-depth", "max-lines", "opacity", "order", "orphans",
+    "reading-order", "scale", "shape-image-threshold", "stop-opacity", "stroke-dasharray", "stroke-dashoffset",
+    "stroke-miterlimit", "stroke-opacity", "stroke-width", "tab-size", "widows", "z-index", "zoom",
 ];
 
 impl Analyser<'_> {
@@ -148,6 +148,7 @@ mod tests {
             ("width", "0.0", Some("0")),
             ("opacity", "0.5", Some("0.5")),
             ("z-index", "10", Some("10")),
+            ("r", "5", Some("5px")),
             ("--columns", "3", Some("3")),
             ("-webkit-line-clamp", "2", Some("2")),
             ("-webkit-box-flex", "1", None),

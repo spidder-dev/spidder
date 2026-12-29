@@ -37,7 +37,7 @@ def Styles():
         p("Variable", className="variable", style={"--gap": 4, "--Tone": color, "margin": "calc(var(--gap) * 1px)"}),
         p("Important", className="important", style={"color": f"{color} !important"}),
         p("Quotes", className="quotes", style={"font_family": '"Courier New", monospace', "background": "url(data:image/gif;base64,R0lGODlhAQABAAAAACw=)"}),
-        svg(circle(r=5, className="dot", style={"fill": color, "stroke_width": 3}), className="chart"),
+        svg(circle(r=5, className="dot", style={"fill": color, "stroke_width": 3}), circle(className="ring", style={"r": 7, "cx": 9}), className="chart"),
         ul([li(size, key=size, style={"font_size": size, "color": color}) for size in [10, 20]], className="sizes"),
         Card("Card", look={"color": color, "padding": 4}),
         span(count, className="count", style={"color": "black"}),

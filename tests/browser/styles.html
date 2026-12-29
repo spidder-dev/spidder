@@ -46,6 +46,7 @@
     check(css(".changing").color === RED && css(".changing").fontSize === "16px" && css(".changing").lineHeight === "24px", "a dict that reads state");
     check(css(".helper").backgroundColor === RED && css(".helper").width === "120px", "a helper's dict");
     check(css(".dot").fill === RED && css(".dot").strokeWidth.startsWith("3"), "an SVG element");
+    check(css(".ring").r === "7px" && css(".ring").cx === "9px", `an SVG element's constant numbers (${css(".ring").r})`);
     check(css(".card-text").color === RED && css(".card-text").paddingTop === "4px" && css(".card-plain").color === "rgb(0, 128, 0)", "a component's prop, a dict or text");
     check([...app.querySelectorAll(".sizes li")].map((li) => getComputedStyle(li).fontSize).join() === "10px,20px", "each row of a list has its own");
     check(css(".either").color === "rgb(0, 0, 255)" && !$(".off").hasAttribute("style"), "text or a dict, and None or a dict");
@@ -102,7 +103,9 @@
     const names = new Set(getComputedStyle(document.body));
     for (const key in document.body.style) if (!key.includes("-")) names.add(key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()));
     const plain = [...names].filter((name) => !/^-|^(webkit|moz|ms)-/.test(name) && CSS.supports(name, "inherit"));
-    const missing = plain.filter((name) => takes(name) && !list.has(name));
+    // Chrome alone takes these without a unit, and reads them as pixels.
+    const pixels = new Set(["baseline-shift", "cx", "cy", "r", "rx", "ry", "x", "y"]);
+    const missing = plain.filter((name) => takes(name) && !list.has(name) && !pixels.has(name));
     const wrong = [...list].filter((name) => CSS.supports(name, "inherit") && !takes(name));
     check(list.size > 50 && plain.length > 200 && missing.length === 0, `each property this browser gives a plain number is in the list (${missing.join(" ") || plain.length + " properties"})`);
     check(wrong.length === 0, `each property in the list takes a plain number here (${wrong.join(" ") || list.size + " in the list"})`);
