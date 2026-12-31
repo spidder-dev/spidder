@@ -60,7 +60,7 @@ pub struct Fetch {
     pub at: u32,
 }
 
-/// `headers=` and `credentials=`, given to `fetch` or a sending function.
+/// `headers=`, `credentials=`, `retries=` and `stream=`, given to `fetch` or a sending function.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct RequestOptions {
     /// A dict, read when the request is made. For `fetch` it is read inside
@@ -72,6 +72,24 @@ pub struct RequestOptions {
     /// `retries=`: how many more times to send when the network fails or
     /// the server asks to be tried again later. Read when the request is made.
     pub retries: Option<Expr>,
+    /// `stream=`: the answer is shown as it arrives.
+    pub stream: Option<Stream>,
+}
+
+/// The format of an answer that arrives in pieces, which `stream=` names.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stream {
+    /// `"text"`: a string that grows.
+    Text,
+}
+
+impl Stream {
+    /// The value before the first piece.
+    pub fn empty(self) -> Expr {
+        match self {
+            Stream::Text => Expr::Str(String::new()),
+        }
+    }
 }
 
 /// `create, creating, error = post(url)`, and `put`, `patch`, `delete`:

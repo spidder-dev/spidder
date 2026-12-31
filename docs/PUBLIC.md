@@ -61,7 +61,7 @@ fe_merge_node
 fe_morphology
 fe_offset
 fe_turbulence
-fetch(url, headers=, credentials=, retries=)
+fetch(url, headers=, credentials=, retries=, stream=)
 fieldset
 figcaption
 figure
@@ -112,17 +112,17 @@ option
 output
 p
 page_title(text)
-patch(url, then=, headers=, credentials=, retries=, optimistic=)
+patch(url, then=, headers=, credentials=, retries=, optimistic=, stream=)
 path
 pattern
 picture
 polygon
 polyline
-post(url, then=, headers=, credentials=, retries=, optimistic=)
+post(url, then=, headers=, credentials=, retries=, optimistic=, stream=)
 pre
 preview(file)
 progress
-put(url, then=, headers=, credentials=, retries=, optimistic=)
+put(url, then=, headers=, credentials=, retries=, optimistic=, stream=)
 q
 radial_gradient
 read_text(file, encoding=)
@@ -518,6 +518,7 @@ request-credentials
 request-keyword
 request-misplaced
 request-retries
+request-stream
 reserved-component-name
 reserved-name
 reserved-prop
@@ -554,6 +555,7 @@ state-binding
 state-changed-in-place
 state-made-local
 state-set-in-body
+stream-progress
 syntax
 test-function
 test-waits-inside

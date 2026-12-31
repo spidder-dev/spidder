@@ -488,6 +488,18 @@ pub enum ErrorKind {
     RequestRetries,
 
     #[error(
+        "`stream=` names what the server sends: `stream=\"text\"` for plain text, shown as it arrives, \
+         e.g. `ask, asking, error, answer = post(\"/api/chat\", stream=\"text\")`"
+    )]
+    RequestStream,
+
+    #[error(
+        "`stream=` can't go with a fifth name, the progress of an upload: the browser reports that only for \
+         an answer that comes whole. Leave one of them out"
+    )]
+    StreamProgress,
+
+    #[error(
         "`optimistic=` takes a function that shows the result before the server answers: \
          a setter, a callback prop, or a `def` or lambda with at most one parameter, which \
          receives the body sent, e.g. `optimistic=lambda todo: set_todos(todos + [todo])`"

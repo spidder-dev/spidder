@@ -10,7 +10,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 if TYPE_CHECKING:
     # For editors and type checkers only, which know `typing_extensions`
     # whether or not it is installed. `tests/types` checks these.
-    from typing import ParamSpec, Protocol, TypeAlias, overload
+    from typing import Literal, ParamSpec, Protocol, TypeAlias, overload
 
     from typing_extensions import Unpack
 
@@ -223,6 +223,7 @@ def fetch(
     headers: Optional[dict] = None,
     credentials: Optional[str] = None,
     retries: int = 0,
+    stream: Optional[Literal["text"]] = None,
 ) -> Fetched:
     """Fetch ``url`` and unpack what comes back::
 
@@ -246,6 +247,14 @@ def fetch(
     ``retries`` tries again, up to that many more times, when the network
     fails or the server answers 408, 429, 500, 502, 503 or 504: after 0.5
     seconds, then 1, 2..., or as long as a ``Retry-After`` header asks.
+
+    ``stream="text"`` gives the text as it arrives: ``data`` starts as ``""``
+    and grows, and ``loading`` is True until the last piece::
+
+        log, running, error = fetch(f"/api/deploys/{deploy_id}/log", stream="text")
+
+    If the connection drops part-way, ``error`` says so and the text so far
+    stays. ``retries`` tries again only before the first piece.
     """
     raise _declaration_only("fetch")
 
@@ -294,6 +303,19 @@ _SEND_DOC = """Declare a request that sends data, and unpack what follows it::
         like, liking, error = put("/api/like", optimistic=lambda on: set_liked(on))
     """
 
+_STREAM_DOC = """
+    ``stream="text"`` gives the answer as it arrives, for one that takes long
+    to write, such as an AI's: it starts as ``""`` and grows::
+
+        ask, asking, error, answer = {name}("/api/chat", stream="text")
+        p(answer or "Thinking...") if asking else p(answer)
+        button("Stop", on_click=ask.cancel)
+
+    ``asking`` is True until the last piece, and ``then`` runs once, with the
+    whole text. After ``ask.cancel()``, or a connection that drops part-way,
+    the text so far stays.
+    """
+
 
 class Sending:
     """What ``post``, ``put``, ``patch`` and ``delete`` give first: call it
@@ -317,19 +339,33 @@ def _sender(name: str):
         credentials: Optional[str] = None,
         retries: int = 0,
         optimistic: Optional[Callable[..., Any]] = None,
+        stream: Optional[Literal["text"]] = None,
     ) -> Sent:
         raise _declaration_only(name)
 
     send.__name__ = name
     send.__qualname__ = name
-    send.__doc__ = _SEND_DOC.format(name=name)
+    send.__doc__ = (_SEND_DOC.rstrip() + "\n" + _STREAM_DOC).format(name=name)
     return send
 
 
 post = _sender("post")
 put = _sender("put")
 patch = _sender("patch")
-delete = _sender("delete")
+
+
+def delete(
+    url: str,
+    then: Optional[Callable[..., Any]] = None,
+    headers: Optional[dict] = None,
+    credentials: Optional[str] = None,
+    retries: int = 0,
+    optimistic: Optional[Callable[..., Any]] = None,
+) -> Sent:
+    raise _declaration_only("delete")
+
+
+delete.__doc__ = _SEND_DOC.format(name="delete")
 
 
 def download(

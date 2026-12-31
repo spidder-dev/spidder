@@ -513,6 +513,13 @@ pub(super) fn option_fields(options: &crate::ir::RequestOptions) -> Vec<String> 
     if let Some(retries) = &options.retries {
         fields.push(format!("retries: () => {}, retrying: __rt.retrying", js(retries)));
     }
+    // So does the function that reads as it arrives.
+    if let Some(stream) = options.stream {
+        let reading = match stream {
+            crate::ir::Stream::Text => "__rt.streamText",
+        };
+        fields.push(format!("reading: {reading}, empty: {}", js(&stream.empty())));
+    }
     fields
 }
 

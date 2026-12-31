@@ -27,6 +27,15 @@ would, and a few endpoints the `fetch` tests need:
                                  status (and Retry-After: S, if given), then
                                  {"tries": T}, T counting every request for K
                                  (any method)
+    /api/stream?key=K            a plain-text answer (any method) whose pieces a
+                                 test sends when it is ready, so that nothing
+                                 depends on a clock: POST /api/stream/send?key=K
+                                 sends its body, a list of byte values, then
+                                 POST /api/stream/end?key=K ends it, or
+                                 /api/stream/drop?key=K closes the connection
+                                 with the answer unfinished. Each POST answers
+                                 when it is done; /api/stream/gone?key=K, when
+                                 the page has closed the connection itself
     /api/upload?delay=MS         the parts of a multipart body: each field's
                                  text, each file's name, type and size; or a
                                  raw body's type and size (any method)
@@ -37,6 +46,8 @@ Listens on 127.0.0.1 only, on a free port, which it prints first.
 """
 
 import json
+import queue
+import select
 from http import HTTPStatus
 import sys
 from email.parser import BytesParser
@@ -54,6 +65,7 @@ ROOT = Path(__file__).resolve().parent.parent
 count = 0
 count_lock = threading.Lock()
 tries = {}
+streams = {}
 FIRST_TODOS = [{"id": 1, "text": "milk", "done": False}, {"id": 2, "text": "eggs", "done": False}]
 todos = [dict(todo) for todo in FIRST_TODOS]
 next_id = 3
@@ -80,6 +92,12 @@ def picture():
     )
 
 
+def stream_of(key):
+    """The steps a test sends the stream `key`, and what has been done of them."""
+    with count_lock:
+        return streams.setdefault(key, (queue.Queue(), queue.Queue()))
+
+
 class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
@@ -104,6 +122,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.inspect()
         if url.path == "/api/flaky":
             return self.flaky(query)
+        if url.path.startswith("/api/stream"):
+            return self.stream(url.path, query)
         if url.path == "/api/file" or url.path.startswith("/files/"):
             time.sleep(int(query.get("delay", "0")) / 1000)
             data = f"\ufeffname,sent\nAda,{self.headers.get('Authorization')}\n".encode()
@@ -140,6 +160,39 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(data)
             return None
         return self.send(200, "application/json", json.dumps({"tries": tried}))
+
+    def stream(self, path, query):
+        """An answer in pieces, each sent when the test says so."""
+        steps, done = stream_of(query.get("key", ""))
+        step = path.removeprefix("/api/stream").strip("/")
+        body = self.body()
+        if step:
+            steps.put((step, bytes(json.loads(body or "[]"))))
+            return self.send(200, "text/plain", done.get(timeout=20))
+        # Chunked, as uvicorn sends one: the browser can tell an answer that
+        # ended from one that was cut short.
+        self.protocol_version = "HTTP/1.1"
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        while True:
+            step, data = steps.get(timeout=20)
+            if step == "send":
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+                done.put("sent")
+                continue
+            if step == "end":
+                self.wfile.write(b"0\r\n\r\n")
+            if step == "gone":
+                # Readable, with nothing to read: the page closed it.
+                closed = select.select([self.connection], [], [], 10)[0] and not self.connection.recv(1)
+                done.put("closed" if closed else "still open")
+            else:
+                done.put(step)
+            return None
 
     # --- Requests that send data -------------------------------------------
 
@@ -194,6 +247,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.status(query)
         if url.path == "/api/flaky":
             return self.flaky(query)
+        if url.path.startswith("/api/stream"):
+            return self.stream(url.path, query)
         if url.path == "/api/echo":
             self.body()
             time.sleep(int(query.get("delay", "0")) / 1000)

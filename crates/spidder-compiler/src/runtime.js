@@ -1654,10 +1654,16 @@ export function fetchJson(url, data, loading, error, options) {
     controller = new AbortController();
     loading.set(true);
     error.set(null);
+    // A streamed value starts again from empty.
+    if (options && options.reading) data.set(options.empty);
     const init = requestInit(null, options, controller.signal);
     const attempt = () => fetch(target, init);
     (options && options.retrying ? options.retrying(attempt, options, init.signal) : attempt())
-      .then(readResponse)
+      .then((response) =>
+        ((options && options.reading) || readResponse)(response, (sofar) => {
+          if (request === latest) data.set(sofar);
+        }),
+      )
       .then((value) => {
         if (request !== latest) return;
         data.set(value);
@@ -1705,6 +1711,10 @@ export function fetchJson(url, data, loading, error, options) {
  * back to False and `progress` to 0, with no error, and `then` does not run.
  * A URL that raises sends nothing: a ValueError is the `error`, as `fetch`'s is.
  *
+ * With `stream=`, `options.reading` shows the answer in `result` as it
+ * arrives (see `streamText`), from `options.empty`; for a download it saves
+ * the file.
+ *
  * With a fifth name, `progress` goes from 0 to 100 as the body is sent, and
  * the compiler passes `xhrFetch` as `transport`: `fetch()` can't report
  * upload progress. Only apps that ask for progress ship it.
@@ -1730,6 +1740,8 @@ export function send(method, url, pending, error, result, then, options, progres
     pending.set(true);
     error.set(null);
     if (progress) progress.set(0);
+    // A streamed answer starts again from empty.
+    if (result && options && "empty" in options) result.set(options.empty);
     const failed = (failure) => {
       controller = null;
       if (undo) undo();
@@ -1747,7 +1759,11 @@ export function send(method, url, pending, error, result, then, options, progres
     }
     const attempt = () => (transport ? transport(address, init, progress) : fetch(address, init));
     (options && options.retrying ? options.retrying(attempt, options, init.signal) : attempt())
-      .then((options && options.reading) || readResponse)
+      .then((response) =>
+        ((options && options.reading) || readResponse)(response, (sofar) => {
+          if (result && alive() && request === latest) result.set(sofar);
+        }),
+      )
       .then((value) => {
         if (!alive() || request !== latest) return;
         controller = null;
@@ -1790,6 +1806,46 @@ export function saveResponse(response, name) {
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     return name;
   });
+}
+
+/**
+ * `stream="text"`: read an answer as it arrives, and `show` the text so
+ * far, once a frame at most, however many pieces come between two. Gives
+ * the whole text. If the connection drops part-way, what had come is shown
+ * and it fails; if the request is cancelled, what is shown stays. An error
+ * status fails as `fetch`'s does, with nothing shown.
+ */
+export function streamText(response, show) {
+  if (!response.ok || !response.body) return readResponse(response).then((text) => text ?? "");
+  const reader = response.body.getReader();
+  // It keeps the first bytes of a letter split between two pieces.
+  const decoder = new TextDecoder();
+  let text = "";
+  let frame = 0;
+  const write = () => {
+    frame = 0;
+    show(text);
+  };
+  const read = async () => {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        text += decoder.decode(value, { stream: !done });
+        if (done) return text;
+        // A page in the background draws no frames.
+        if (document.hidden) show(text);
+        else frame ||= requestAnimationFrame(write);
+      }
+    } catch (failure) {
+      if (failure.name === "AbortError") throw failure;
+      show(text);
+      // Each browser has its own words for this, and none says much.
+      throw new Error("The connection was lost before the end of the answer");
+    } finally {
+      cancelAnimationFrame(frame);
+    }
+  };
+  return read();
 }
 
 /** What the server calls the file it sent: `filename*=UTF-8''...` can hold any letter, so it goes first. */

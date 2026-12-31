@@ -1909,7 +1909,7 @@ fn sending_misuse_is_reported() {
     rejects(source, "`post()` takes one URL", 3);
 
     let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", body={})\n    return p(\"x\")\n";
-    rejects(source, "`post()` does not take `body=`; it takes `headers=`, `credentials=`, `retries=`, `then=` and `optimistic=`", 3);
+    rejects(source, "`post()` does not take `body=`; it takes `headers=`, `credentials=`, `retries=`, `stream=`, `then=` and `optimistic=`", 3);
 
     let source = "@component\ndef App():\n    data, loading, error = fetch(\"/x\", then=None)\n    return p(\"x\")\n";
     rejects(source, "`fetch()` does not take `then=`, and needs none", 3);
@@ -1917,7 +1917,7 @@ fn sending_misuse_is_reported() {
     assert!(err.contains("then=reload") && !err.contains("except"), "{err}");
 
     let source = "@component\ndef App():\n    data, loading, error = fetch(\"/x\", timeout=5)\n    return p(\"x\")\n";
-    rejects(source, "`fetch()` does not take `timeout=`; it takes `headers=`, `credentials=` and `retries=`", 3);
+    rejects(source, "`fetch()` does not take `timeout=`; it takes `headers=`, `credentials=`, `retries=` and `stream=`", 3);
 
     let source = "@component\ndef App():\n    save, saving, error = post(\"/x\", credentials=\"all\")\n    return p(\"x\")\n";
     rejects(source, "`credentials=` is \"omit\", \"same-origin\" or \"include\"", 3);

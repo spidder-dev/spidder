@@ -425,3 +425,18 @@ def Draft():
     # Remembered by the browser; in a test, by the test's page.
     text, set_text = saved_state("draft", "")
     return div(input(value=text, on_input=set_text, aria_label="Draft"), p(text or "nothing kept"))
+
+
+@component
+def Chat():
+    messages, set_messages = state([])
+    ask, asking, error, answer = post("/api/chat", stream="text", then=lambda whole: set_messages(messages + [whole]))
+    log, running, log_error = fetch("/api/log", stream="text")
+    return div(
+        [p(message, key=i, className="message") for i, message in enumerate(messages)],
+        p("Thinking...", role="status") if asking else None,
+        p(error, role="alert") if error else None,
+        button("Ask", on_click=lambda: ask({"question": "Why?"})),
+        button("Stop", on_click=ask.cancel),
+        p(f"{'Running' if running else 'Done'}: {log}", className="log"),
+    )
