@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, Import, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemedByHelpers, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers, Draft
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, Import, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemedByHelpers, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers, Draft, Chat
 
 
 def money(cents):
@@ -605,3 +605,30 @@ def test_a_draft_is_remembered():
 
 def test_a_draft_is_not_remembered_from_another_test():
     assert render(Draft()).has(text="nothing kept")
+
+
+def test_reads_a_streamed_answer():
+    mock_fetch("/api/log", text="line 1\nline 2")
+    mock_fetch("/api/chat", method="POST", text="Because.", delay=2)
+    screen = render(Chat())
+    assert screen.find(css=".log").text == "Done: line 1 line 2"
+    click(screen.find(text="Ask"))
+    assert screen.find(role="status").text == "Thinking..."
+    wait(2)
+    assert screen.find(css=".message").text == "Because."
+    assert not screen.has(role="status")
+    # Stopped: no message, and no error.
+    click(screen.find(text="Ask"))
+    click(screen.find(text="Stop"))
+    wait(3)
+    assert len(screen.find_all(css=".message")) == 1
+    assert not screen.has(role="alert")
+
+
+def test_a_streamed_answer_can_be_empty_or_refused():
+    mock_fetch("/api/log")
+    mock_fetch("/api/chat", method="POST", status=429, json={"detail": "Try again in a minute."})
+    screen = render(Chat())
+    assert screen.find(css=".log").text == "Done:"
+    click(screen.find(text="Ask"))
+    assert screen.find(role="alert").text == "429 Too Many Requests: Try again in a minute."

@@ -1,0 +1,166 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>spidder answers shown as they arrive</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/streaming.py against tests/serve.py's /api/stream,
+  // which sends each piece of an answer when this page asks it to. So what
+  // is checked between two pieces doesn't depend on how fast either is.
+  // With `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+  const module = await import(dir + "streaming.js");
+  const runtime = release ? module : await import("../../dist/runtime.js");
+  const { Streaming } = module;
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const applied = () => new Promise((resolve) => queueMicrotask(resolve));
+  // Waits with requests, not timers: headless Chrome's virtual time can stop,
+  // or run ahead, while an answer is still arriving.
+  const until = async (test) => {
+    for (let tries = 0; tries < 300 && !test(); tries++) await fetch("/api/echo?delay=10");
+    return test();
+  };
+  const bytes = (text) => [...new TextEncoder().encode(text)];
+  const step = async (name, key, body = []) =>
+    (await fetch(`/api/stream/${name}?key=${key}`, { method: "POST", body: JSON.stringify(body) })).text();
+  const send = (key, piece) => step("send", key, typeof piece === "string" ? bytes(piece) : piece);
+
+  let errors = 0;
+  window.addEventListener("error", () => errors++);
+  window.addEventListener("unhandledrejection", () => errors++);
+
+  try {
+    const app = document.getElementById("app");
+    const unmount = runtime.mount(Streaming, app);
+    const $ = (selector) => app.querySelector(selector);
+    const text = (selector) => $(selector)?.textContent;
+    const fill = (selector, value) => {
+      $(selector).value = value;
+      $(selector).dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const run = String(Date.now()) + (release ? "r" : "d");
+    fill(".run", run);
+    const ask = `ask${run}`;
+
+    // ---- A sending function ---------------------------------------------------
+    check(text(".answer") === "''" && text(".ask-state") === "False None 0", `before it is sent: an empty string (${text(".answer")} | ${text(".ask-state")})`);
+    $(".ask").click();
+    await applied();
+    check(text(".ask-state") === "True None 0", `asking at once (${text(".ask-state")})`);
+    await send(ask, "Because ");
+    await until(() => text(".answer") !== "''");
+    check(text(".answer") === "'Because '" && text(".ask-state") === "True None 1", `the first piece shows while the rest is to come (${text(".answer")} | ${text(".ask-state")})`);
+    check(text(".whole") === "[]", `then= waits for the end (${text(".whole")})`);
+    // The Hindi letter न is three bytes, and 🕷 four: cut each in two.
+    const cut = bytes("न🕷");
+    await send(ask, cut.slice(0, 2));
+    await send(ask, cut.slice(2, 5));
+    await until(() => text(".answer").includes("न"));
+    check(text(".answer") === "'Because न'", `a letter cut in two waits for its other half (${text(".answer")})`);
+    await send(ask, cut.slice(5));
+    await until(() => text(".answer").includes("🕷"));
+    check(text(".answer") === "'Because न🕷'", `and is whole when it comes (${text(".answer")})`);
+    await step("end", ask);
+    await until(() => text(".ask-state").startsWith("False"));
+    check(text(".ask-state") === "False None 2" && text(".whole") === "['Because न🕷']", `then= runs once, with the whole text (${text(".ask-state")} | ${text(".whole")})`);
+
+    // Many pieces between two frames are one update.
+    let updates = 0;
+    const watcher = new MutationObserver(() => updates++);
+    watcher.observe($(".answer"), { characterData: true, childList: true, subtree: true });
+    let frames = 0;
+    let counting = true;
+    const frame = () => {
+      frames++;
+      if (counting) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    $(".ask").click();
+    await applied();
+    check(text(".answer") === "''", `asking again starts from empty (${text(".answer")})`);
+    for (let n = 0; n < 40; n++) await send(ask, "x");
+    await step("end", ask);
+    await until(() => text(".ask-state").startsWith("False"));
+    counting = false;
+    watcher.disconnect();
+    check(text(".answer") === `'${"x".repeat(40)}'`, `every piece is there (${text(".answer")})`);
+    // One to empty it, one at the end, and at most one a frame.
+    check(updates <= frames + 2, `at most one update a frame (${updates} updates, ${frames} frames)`);
+
+    // ---- Stop -------------------------------------------------------------------
+    $(".ask").click();
+    await send(ask, "Half an");
+    await until(() => text(".answer") === "'Half an'");
+    $(".stop").click();
+    await applied();
+    check(text(".answer") === "'Half an'" && text(".ask-state") === "False None 2", `cancel() keeps the text so far, with no error (${text(".answer")} | ${text(".ask-state")})`);
+    check((await step("gone", ask)) === "closed", "and closes the connection, so the server can stop too");
+    check(!text(".whole").includes("Half"), `and then= does not run (${text(".whole")})`);
+
+    // ---- A connection that drops ----------------------------------------------------
+    $(".ask").click();
+    await send(ask, "Lost ");
+    await until(() => text(".answer") === "'Lost '");
+    await step("drop", ask);
+    await until(() => text(".ask-state").startsWith("False"));
+    check(text(".answer") === "'Lost '" && text(".ask-state") === "False The connection was lost before the end of the answer 1",
+      `an answer cut short is an error, and the text so far stays (${text(".answer")} | ${text(".ask-state")})`);
+    check(!text(".whole").includes("Lost"), "and then= does not run");
+
+    // ---- Refused, empty, tried again, no fourth name -----------------------------------
+    $(".refuse").click();
+    await until(() => text(".refuse-state").includes("422"));
+    check(text(".refuse-state") === "False 422 Unprocessable Entity: Ask something ''" || text(".refuse-state") === "False 422 Unprocessable Content: Ask something ''",
+      `an error status says why, as without stream= (${text(".refuse-state")})`);
+    $(".empty").click();
+    await step("end", `empty${run}`);
+    await until(() => text(".empty-state").startsWith("False"));
+    check(text(".empty-state") === "False None ''", `an empty answer is an empty string (${text(".empty-state")})`);
+    $(".again").click();
+    await until(() => text(".again-state").startsWith("False") && text(".again-state") !== "False None ''");
+    check(text(".again-state") === `False None '{"tries": 2}'`, `retries= tries again before the first piece (${text(".again-state")})`);
+    $(".save").click();
+    await send(`save${run}`, "saved");
+    await step("end", `save${run}`);
+    await until(() => text(".whole").includes("saved"));
+    check(text(".whole").includes("'saved'") && text(".save-state") === "False None", `then= gets the text with no fourth name (${text(".whole")} | ${text(".save-state")})`);
+
+    // ---- fetch ----------------------------------------------------------------------------
+    const one = `one${run}`;
+    const two = `two${run}`;
+    fill(".log-id", one);
+    await send(one, "line 1\n");
+    await until(() => text(".log") !== "''");
+    check(text(".log") === "'line 1\\n'" && text(".log-state") === "True None", `fetch shows the log as it comes (${text(".log")} | ${text(".log-state")})`);
+    fill(".log-id", two);
+    await applied();
+    check(text(".log") === "''" && text(".log-state") === "True None", `a new address starts from empty (${text(".log")} | ${text(".log-state")})`);
+    check((await step("gone", one)) === "closed", "and closes the old connection");
+    await send(two, "other\n");
+    await step("end", two);
+    await until(() => text(".log-state").startsWith("False"));
+    check(text(".log") === "'other\\n'" && text(".log-state") === "False None", `only the new one's text shows (${text(".log")} | ${text(".log-state")})`);
+    $(".reload").click();
+    await applied();
+    check(text(".log") === "''" && text(".log-state") === "True None", `reload starts from empty too (${text(".log")} | ${text(".log-state")})`);
+
+    // Leaving the page while it arrives.
+    await send(two, "bye");
+    await until(() => text(".log") === "'bye'");
+    unmount();
+    check((await step("gone", two)) === "closed", "leaving the page closes the connection");
+    check(errors === 0, `and nothing fails (${errors} errors)`);
+  } catch (error) {
+    check(false, `threw: ${error.stack || error}`);
+  }
+
+  document.getElementById("results").textContent =
+    lines.join("\n") + `\n\nRESULT: ${failed === 0 ? "ALL PASSED" : `${failed} FAILED`}`;
+</script>

@@ -71,7 +71,38 @@ fn retries_go_with_the_function_that_retries() {
     let err = fails(&app("users, loading, error = fetch(\"/api/users\", retries=50)", "p(str(users))"));
     assert!(err.contains("a whole number from 0 to 10"), "{err}");
     let err = fails(&app("users, loading, error = fetch(\"/api/users\", retry=3)", "p(str(users))"));
-    assert!(err.contains("`headers=`, `credentials=` and `retries=`"), "{err}");
+    assert!(err.contains("`headers=`, `credentials=`, `retries=` and `stream=`"), "{err}");
+}
+
+#[test]
+fn a_streamed_answer_starts_empty_and_is_read_as_it_arrives() {
+    let js = compiles(&app(
+        "log, running, error = fetch(\"/api/log\", stream=\"text\")\n    ask, asking, ask_error, answer = post(\"/api/chat\", retries=1, stream=\"text\")",
+        "p(log.upper()), p(answer)",
+    ));
+    assert!(js.contains("log, running, error, { reading: __rt.streamText, empty: \"\" })"), "{js}");
+    assert!(js.contains("retrying: __rt.retrying, reading: __rt.streamText, empty: \"\" }"), "{js}");
+    // A string from the start, never None.
+    assert!(js.contains("const log = __rt.signal(\"\");") && js.contains("const answer = __rt.signal(\"\");"), "{js}");
+    for name in ["put", "patch"] {
+        compiles(&app(&format!("ask, asking, error = {name}(\"/api/x\", stream=\"text\")"), "p(\"\")").replace("fetch, post, put", "fetch, post, put, patch"));
+    }
+}
+
+#[test]
+fn stream_names_a_format_and_goes_where_an_answer_can_be_long() {
+    let names = "`stream=` names what the server sends: `stream=\"text\"`";
+    for value in ["True", "\"json\"", "\"\"", "kind"] {
+        let err = fails(&app(&format!("log, running, error = fetch(\"/api/log\", stream={value})"), "p(log)"));
+        assert!(err.contains(names), "{value}: {err}");
+    }
+    let err = fails(&app("ask, asking, error, answer, progress = post(\"/api/chat\", stream=\"text\")", "p(answer)"));
+    assert!(err.contains("`stream=` can't go with a fifth name"), "{err}");
+    let gone = "from spidder import component, delete, download, p\n\n@component\ndef App():\n    go, going, error = NAME(\"/x\", stream=\"text\")\n    return p(\"\")\n";
+    for name in ["delete", "download"] {
+        let err = fails(&gone.replace("NAME", name));
+        assert!(err.contains(&format!("`{name}()` does not take `stream=`")), "{err}");
+    }
 }
 
 #[test]
@@ -97,16 +128,16 @@ fn an_optimistic_update_is_recorded_so_it_can_be_put_back() {
 #[test]
 fn a_release_ships_each_only_when_asked_for() {
     let plain = release(&app("users, loading, error = fetch(\"/api/users\")\n    add, adding, add_error = post(\"/api/users\")", "p(str(users))"));
-    for name in ["function retrying(", "function recordSets(", "function readText(", "RETRY_STATUSES", "TEXT_ENCODINGS"] {
+    for name in ["function retrying(", "function recordSets(", "function readText(", "function streamText(", "RETRY_STATUSES", "TEXT_ENCODINGS"] {
         assert!(!plain.contains(name), "a plain app ships {name}");
     }
     let asked = release(&app(
         "text, reading, read_error = read_text(files[0] if files else None)\n    \
          users, loading, error = fetch(\"/api/users\", retries=1)\n    \
-         add, adding, add_error = post(\"/api/users\", optimistic=lambda: set_files([]))",
+         add, adding, add_error = post(\"/api/users\", optimistic=lambda: set_files([]), stream=\"text\")",
         "p(str(users)), p(text or \"\")",
     ));
-    for name in ["function retrying(", "function recordSets(", "function readText(", "RETRY_STATUSES=", "TEXT_ENCODINGS="] {
+    for name in ["function retrying(", "function recordSets(", "function readText(", "function streamText(", "RETRY_STATUSES=", "TEXT_ENCODINGS="] {
         assert!(asked.contains(name), "an app that asks ships {name}");
     }
 }

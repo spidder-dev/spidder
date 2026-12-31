@@ -28,6 +28,8 @@ def App() -> Any:
     add, adding, add_error = post("/api/rows", then=reload)
     save, saving, save_error, saved = put("/api/rows/1")
     send, sending, send_error, answer, progress = post("/api/photo")
+    log, running, log_error = fetch("/api/log", stream="text")
+    ask, asking, ask_error, said = post("/api/chat", stream="text")
     get, getting, get_error, got = download("/api/rows.csv")
     text, reading, read_error = read_text(None)
     count, set_count = state(0)

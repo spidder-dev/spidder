@@ -963,13 +963,31 @@ class CountedResponse extends Response {
   blob() {
     return this.counted(super.blob());
   }
+  /** `stream=` reads the body itself, a piece at a time. */
+  get body() {
+    const body = super.body;
+    if (!body) return body;
+    return {
+      getReader: () => {
+        const reader = body.getReader();
+        return {
+          read: () =>
+            reading(reader.read()).then((piece) => {
+              if (piece.done) this.arrived();
+              return piece;
+            }),
+        };
+      },
+    };
+  }
   counted(body) {
-    return reading(body).finally(() => {
-      if (this[UNREAD]) {
-        this[UNREAD] = false;
-        ANSWERING--;
-      }
-    });
+    return reading(body).finally(() => this.arrived());
+  }
+  arrived() {
+    if (this[UNREAD]) {
+      this[UNREAD] = false;
+      ANSWERING--;
+    }
   }
 }
 

@@ -1544,6 +1544,57 @@ A value goes back only while it still holds what `optimistic=` gave it: a
 change made since, such as a reload's answer, is kept. Show `like_error`, so
 a like that did not stick says why.
 
+### Showing an answer as it arrives
+
+An answer that takes long to write, such as an AI's, or the log of a deploy,
+can show while it is still coming. `stream="text"` on `fetch`, `post`, `put`
+or `patch` gives the text so far:
+
+```python
+@component
+def Chat():
+    messages, set_messages = state([])
+    ask, asking, error, answer = post(
+        "/api/chat",
+        stream="text",
+        then=lambda whole: set_messages(messages + [whole]),
+    )
+    return div(
+        [p(message, key=i) for i, message in enumerate(messages)],
+        p(answer or "Thinking...") if asking else p(answer) if error else None,
+        p(error, role="alert") if error else None,
+        button("Ask", on_click=lambda: ask({"question": "Why is the sky blue?"}), disabled=asking),
+        button("Stop", on_click=ask.cancel, disabled=not asking),
+    )
+```
+
+- **The value is text from the start**: `""`, never `None`, and it grows.
+  Pieces that come faster than the page is drawn make one update. Asking
+  again, or a new address for `fetch`, starts from `""`.
+- **`asking` is True until the last piece.** `then=` runs once, at the end,
+  with the whole text.
+- **`ask.cancel()` stops it.** The text so far stays, there is no error, and
+  `then=` does not run. The connection closes, so the server can stop too.
+- **If the connection drops part-way**, `error` says so and the text so far
+  stays. `retries=` tries again only before the first piece: after it, a
+  second try could repeat what is on the page.
+
+The server sends the pieces as it has them. In FastAPI:
+
+```python
+from fastapi.responses import StreamingResponse
+
+@app.post("/api/chat")
+def chat(question: Question):
+    return StreamingResponse(words(question), media_type="text/plain")  # words() yields strings
+```
+
+`spidder dev` passes each piece on as it comes. If online the whole answer
+shows at once, something between the server and the page is holding it back:
+for nginx, send the header `X-Accel-Buffering: no`; and leave compression
+off for this address. An upload's progress, the fifth name, can't go with
+`stream=`.
+
 ### Saving a file from the server
 
 `download` gives you a function that asks for a file and saves it:
@@ -3215,8 +3266,8 @@ with an `__init__.py`, calling
 JavaScript (`@js` functions and `use=` on elements),
 event values and forms, the `spidder.ui` component library, lifetime
 functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, `post`,
-`put`, `patch` and `delete` with retries and optimistic updates, file
-uploads with progress, reading a picked file (`read_text`), pages with `Router` and `navigate`, and `on_*`
+`put`, `patch` and `delete` with retries and optimistic updates, answers
+shown as they arrive (`stream="text"`), file uploads with progress, reading a picked file (`read_text`), pages with `Router` and `navigate`, and `on_*`
 handlers that call setters or callback props.
 
 Anything outside that subset is **rejected with a Python line number**, never

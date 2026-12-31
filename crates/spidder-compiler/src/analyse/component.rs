@@ -299,6 +299,8 @@ impl<'a> Analyser<'a> {
         // The URL is read again whenever what it reads changes.
         let url = self.expr(url)?;
         let options = self.request_keywords("fetch", call, Takes::Loading)?.options;
+        // A streamed value is never None: it starts empty, and grows.
+        let empty = options.stream.map_or(Expr::None, Stream::empty);
 
         let at = offset.to_u32();
         let value = |name: &String, initial: Expr| Signal {
@@ -310,7 +312,7 @@ impl<'a> Analyser<'a> {
             at,
         };
         // `loading` starts True: the request is made straight away.
-        self.signals.push(value(&names[0], Expr::None));
+        self.signals.push(value(&names[0], empty));
         self.signals.push(value(&names[1], Expr::Bool(true)));
         self.signals.push(value(&names[2], Expr::None));
         let reload = names.get(3).cloned();
@@ -434,6 +436,9 @@ impl<'a> Analyser<'a> {
         let takes = if saves { Takes::Saving } else { Takes::Sending };
         let Requested { options, then, optimistic, name: saved } = self.request_keywords(python, call, takes)?;
         let then = then.map(|(then, _)| then);
+        if options.stream.is_some() && names.len() == 5 {
+            return Err(CompileError::new(ErrorKind::StreamProgress, offset));
+        }
 
         let at = offset.to_u32();
         let value = |name: &String, initial: Expr| Signal {
@@ -448,7 +453,7 @@ impl<'a> Analyser<'a> {
         self.signals.push(value(&names[1], Expr::Bool(false)));
         self.signals.push(value(&names[2], Expr::None));
         if let Some(result) = names.get(3) {
-            self.signals.push(value(result, Expr::None));
+            self.signals.push(value(result, options.stream.map_or(Expr::None, Stream::empty)));
         }
         if let Some(progress) = names.get(4) {
             self.signals.push(value(progress, Expr::Num("0".to_string())));
@@ -472,7 +477,7 @@ impl<'a> Analyser<'a> {
     }
 
     /// `headers=`, `credentials=` and `retries=` on `fetch` or a sending
-    /// function, `then=` on a sending function, `optimistic=` on one that
+    /// function, `stream=` on those whose answer can be long, `then=` on a sending function, `optimistic=` on one that
     /// sends something, and `name=` on `download`.
     pub(super) fn request_keywords(
         &self,
@@ -485,9 +490,11 @@ impl<'a> Analyser<'a> {
         let mut optimistic = None;
         let mut saved = None;
         let takes = match kind {
-            Takes::Sending => "`headers=`, `credentials=`, `retries=`, `then=` and `optimistic=`",
+            // The answer to a `delete` is a word or nothing.
+            Takes::Sending if function == "delete" => "`headers=`, `credentials=`, `retries=`, `then=` and `optimistic=`",
+            Takes::Sending => "`headers=`, `credentials=`, `retries=`, `stream=`, `then=` and `optimistic=`",
             Takes::Saving => "`name=`, `headers=`, `credentials=`, `retries=` and `then=`",
-            Takes::Loading => "`headers=`, `credentials=` and `retries=`",
+            Takes::Loading => "`headers=`, `credentials=`, `retries=` and `stream=`",
         };
         for keyword in &call.arguments.keywords {
             let at = keyword.range().start();
@@ -524,6 +531,12 @@ impl<'a> Analyser<'a> {
                     }
                     options.retries = Some(self.expr(&keyword.value)?);
                 }
+                // Read here, not in the browser: it says which function
+                // reads the answer.
+                "stream" if kind != Takes::Saving && function != "delete" => match &keyword.value {
+                    PyExpr::StringLiteral(text) if text.value.to_str() == "text" => options.stream = Some(Stream::Text),
+                    _ => return Err(CompileError::new(ErrorKind::RequestStream, at)),
+                },
                 // `name="sales.csv"`: read as the file is saved.
                 "name" if kind == Takes::Saving => saved = Some(self.expr(&keyword.value)?),
                 "then" | "optimistic" if kind == Takes::Sending || (kind == Takes::Saving && name == "then") => {
