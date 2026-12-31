@@ -160,6 +160,22 @@ fn rejects_unknown_setter() {
 }
 
 #[test]
+fn async_and_await_say_what_to_use_instead() {
+    let instead = "nothing here waits. Load with `data, loading, error = fetch(url)`, send with `send, sending, error = post(url)`";
+    let app = |body: &str| format!("@component\ndef App():\n{body}    return button(\"Load\")\n");
+    for (body, line) in [
+        ("    async def load():\n        pass\n", 3),
+        ("    await load()\n", 3),
+        ("    users = await load()\n", 3),
+        ("    def load():\n        await ask()\n", 4),
+        ("    def load():\n        users = await ask()\n", 4),
+        ("    def load():\n        async def ask():\n            pass\n", 4),
+    ] {
+        rejects(&app(body), instead, line);
+    }
+}
+
+#[test]
 fn a_request_in_a_handler_says_where_it_goes() {
     let in_def = |line: &str| format!("@component\ndef App():\n    def save():\n        {line}\n    return button(\"Save\", on_click=save)\n");
     let body = "goes on a line of the component's body, not in a handler";
@@ -2054,7 +2070,7 @@ fn helper_calls_are_checked() {
 
 #[test]
 fn helper_and_constant_errors() {
-    rejects("def f(x):\n    async def g():\n        return 1\n    return g()\n\n@component\ndef E():\n    return p(f(1))\n", "an `async def` inside a function", 2);
+    rejects("def f(x):\n    async def g():\n        return 1\n    return g()\n\n@component\ndef E():\n    return p(f(1))\n", "cannot contain an `async def`: write a plain `def`", 2);
     rejects("A = B\nB = 1\n\n@component\ndef E():\n    return p(A)\n", "`B` is used before it is defined", 1);
     rejects("a, b = 1, 2\n\n@component\ndef E():\n    return p(a)\n", "unpacking assignment", 1);
     rejects("def span(x):\n    return x\n\n@component\ndef E():\n    return p(\"x\")\n", "cannot be named `span`: that name is an HTML element", 1);

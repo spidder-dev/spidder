@@ -186,6 +186,7 @@ fn errors_say_what_a_test_can_do() {
         ),
         ("def test_x(screen):\n    pass\n", "a test takes no parameters"),
         ("async def test_x():\n    pass\n", "a test is a plain `def`"),
+        ("def test_x():\n    await wait(1)\n", "`await`: a test waits by itself, so call it without"),
         ("from spidder.testing import click\n\ndef test_x():\n    click()\n", "`click()` takes 1 argument, found 0"),
         ("from spidder.testing import check\n\ndef test_x():\n    check(1, True, False)\n", "`check()` takes 1 or 2 arguments, found 3"),
         ("from spidder.testing import click\n\ndef test_x():\n    click(el=1)\n", "`click()` takes no keyword arguments"),
