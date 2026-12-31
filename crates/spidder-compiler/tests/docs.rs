@@ -161,6 +161,25 @@ fn every_example_in_the_readme_compiles() {
     assert!(failed.is_empty(), "{failed}");
 }
 
+/// The README says how small a counter is. The runtime grows from release to
+/// release, so the number is measured again here.
+#[test]
+fn the_size_of_a_counter_in_the_readme_is_still_true() {
+    let kb = |text: &str, before: &str, after: &str| -> f64 {
+        let number = text.split_once(before).and_then(|(_, rest)| rest.split_once(after)).map(|(number, _)| number);
+        number.and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("no size between `{before}` and `{after}` in:\n{text}"))
+    };
+    let said = kb(README, "A counter is about ", " KB gzipped");
+    let dir = folder("counter-size");
+    std::fs::write(dir.join("counter.py"), include_str!("../../../examples/counter.py")).unwrap();
+    let output = spidder(&["build", "counter.py", "--no-prerender", "--no-css"]).current_dir(&dir).output().unwrap();
+    let report = text(&output);
+    let built = report.lines().find(|line| line.contains("counter.js (")).unwrap_or_else(|| panic!("{report}"));
+    let measured = kb(built, " KB, ", " KB gzipped");
+    assert!((said - measured).abs() < 0.25, "README.md says a counter is {said} KB gzipped, and it is {measured} KB: change the README");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The example AI tools copy, in the `AGENTS.md` of every project.
 #[test]
 fn the_example_in_agents_md_compiles() {

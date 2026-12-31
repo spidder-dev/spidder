@@ -3002,10 +3002,11 @@ spidder app.py --release
 ```
 
 writes **one file**: the app, every file it imports, and only the parts of
-the runtime the app uses, minified. A counter is 1.4 KB gzipped, against
-5.9 KB for the development build. The minifier only removes comments and
-indentation and keeps every line break, so it cannot change what the code
-means. Every browser test runs against both builds.
+the runtime the app uses, minified. A counter is about 2.6 KB gzipped. The
+development build is about 100 KB, because it holds the whole runtime. The
+minifier only removes comments and indentation and keeps every line break,
+so it cannot change what the code means. Every browser test runs against
+both builds.
 
 ```js
 import { mount, Counter } from "./counter.js";   // a release bundle
