@@ -330,11 +330,11 @@ impl<'a> Analyser<'a> {
             } else {
                 crate::error::closest(&tag, ELEMENTS.iter().copied())
             };
-            return Err(CompileError::new(
-                ErrorKind::UnknownElement { tag, supported: ELEMENTS.join(", ") },
-                offset,
-            )
-            .suggest(suggestion));
+            let supported = match suggestion {
+                Some(_) => String::new(),
+                None => format!(" (supported: {})", crate::error::a_few(ELEMENTS)),
+            };
+            return Err(CompileError::new(ErrorKind::UnknownElement { tag, supported }, offset).suggest(suggestion));
         }
 
         let mut class_name = None;

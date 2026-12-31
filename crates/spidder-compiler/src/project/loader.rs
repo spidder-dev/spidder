@@ -192,6 +192,8 @@ impl<'a> Loader<'a> {
                         .iter()
                         .map(|signature| signature.name())
                         .chain(dep.imported.iter().map(|import| import.local.as_str()))
+                        // A private name is only for who asks for one.
+                        .filter(|found| name.name.starts_with('_') || !found.starts_with('_'))
                         .collect();
                     let suggestion = crate::error::closest(&name.name, found.iter().copied());
                     return Err(report(
@@ -199,10 +201,14 @@ impl<'a> Loader<'a> {
                             ErrorKind::NoSuchComponent {
                                 module: line.module.clone(),
                                 name: name.name.clone(),
-                                found: if found.is_empty() {
-                                    "it defines nothing".to_string()
+                                found: if suggestion.is_some() {
+                                    String::new()
+                                } else if found.is_empty() && !dep.analysis.signatures.is_empty() {
+                                    " (it defines only private names)".to_string()
+                                } else if found.is_empty() {
+                                    " (it defines nothing)".to_string()
                                 } else {
-                                    format!("it defines: {}", found.join(", "))
+                                    format!(" (it defines: {})", crate::error::a_few(&found))
                                 },
                             },
                             name.at.into(),

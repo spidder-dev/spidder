@@ -141,7 +141,14 @@ fn reports_unknown_name_with_line_number() {
 fn rejects_unknown_element() {
     let source = "@component\ndef Broken():\n    return marquee(\"hi\")\n";
     let err = compile(source).expect_err("should reject");
-    assert!(err.to_string().contains("unsupported element `marquee`"));
+    let err = err.to_string();
+    assert!(err.starts_with("unsupported element `marquee` (supported: div, span, "), "{err}");
+    assert!(err.ends_with(" more)"), "{err}");
+
+    // A misspelled one: the suggestion says it all.
+    let err = compile("@component\ndef Broken():\n    return buton(\"hi\")\n").expect_err("should reject");
+    assert_eq!(err.to_string(), "unsupported element `buton`");
+    assert_eq!(err.suggestion.as_deref(), Some("button"));
 }
 
 #[test]

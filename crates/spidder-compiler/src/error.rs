@@ -112,6 +112,17 @@ pub fn closest<'c>(name: &str, candidates: impl IntoIterator<Item = &'c str>) ->
     best.map(|(_, candidate)| candidate.to_string())
 }
 
+/// The first few of `names`, and how many more there are: `Icon, Card and
+/// 60 more`. The whole of a long list hides the line it belongs to.
+pub fn a_few(names: &[&str]) -> String {
+    const SHOWN: usize = 12;
+    // "and 1 more" would be no shorter than the name.
+    if names.len() <= SHOWN + 1 {
+        return names.join(", ");
+    }
+    format!("{} and {} more", names[..SHOWN].join(", "), names.len() - SHOWN)
+}
+
 /// How many letters to leave out, add, change or swap with the next to
 /// turn `a` into `b` (the optimal string alignment distance).
 fn edits(a: &[char], b: &[char]) -> usize {
@@ -163,7 +174,8 @@ pub enum ErrorKind {
     #[error("component `{name}` must end with a `return`, returning its view")]
     MissingReturn { name: String },
 
-    #[error("unsupported element `{tag}` (supported: {supported})")]
+    #[error("unsupported element `{tag}`{supported}")]
+    /// `supported` is ` (supported: ...)`, or empty beside a suggestion.
     UnknownElement { tag: String, supported: String },
 
     #[error("unsupported expression: {found}")]
@@ -637,7 +649,8 @@ pub enum ErrorKind {
     #[error("`{name}` {problem}")]
     LibraryValue { name: String, problem: String },
 
-    #[error("`{module}` defines no `{name}` ({found})")]
+    #[error("`{module}` defines no `{name}`{found}")]
+    /// `found` is ` (it defines: ...)`, or empty beside a suggestion.
     NoSuchComponent { module: String, name: String, found: String },
 
     #[error("{problem}")]

@@ -100,8 +100,35 @@ fn a_misspelled_import_names_what_exists() {
         ("app.py", "from ui import Badg\n\n@component\ndef App():\n    return p(\"x\")\n"),
     ]);
     let err = load(&dir, "app.py").err().expect("rejects");
-    assert!(err.contains("`ui` defines no `Badg` (it defines: Badge, Maybe)"), "{err}");
+    // Close to one of them: that one, and no list to read past.
+    assert!(err.contains("error: `ui` defines no `Badg`\n"), "{err}");
     assert!(err.contains("app.py:1:16"), "{err}");
+    assert!(err.contains("= help: did you mean `Badge`?"), "{err}");
+    // Close to none of them: what there is.
+    std::fs::write(dir.join("app.py"), "from ui import Zebra\n\n@component\ndef App():\n    return p(\"x\")\n").unwrap();
+    let err = load(&dir, "app.py").err().expect("rejects");
+    assert!(err.contains("error: `ui` defines no `Zebra` (it defines: Badge, Maybe)\n"), "{err}");
+    assert!(!err.contains("help:"), "{err}");
+}
+
+#[test]
+fn private_names_are_not_offered_for_a_misspelled_import() {
+    let ui = "from spidder import component, p\n\n@component\ndef _Badges():\n    return p(\"x\")\n\n@component\ndef Card():\n    return p(\"x\")\n";
+    let app = |name: &str| format!("from ui import {name}\n\n@component\ndef App():\n    return p(\"x\")\n");
+    let dir = folder("private-names", &[("ui.py", ui), ("app.py", &app("Badges"))]);
+    let err = load(&dir, "app.py").err().expect("rejects");
+    assert!(err.contains("`ui` defines no `Badges` (it defines: Card)"), "{err}");
+    assert!(!err.contains("_Badges"), "{err}");
+    // Asked for with its underscore, it is.
+    std::fs::write(dir.join("app.py"), app("_Badgs")).unwrap();
+    let err = load(&dir, "app.py").err().expect("rejects");
+    assert!(err.contains("did you mean `_Badges`?"), "{err}");
+    // A file with nothing else in it is not an empty one.
+    let only = &ui[..ui.find("\n@component\ndef Card").unwrap()];
+    std::fs::write(dir.join("ui.py"), only).unwrap();
+    std::fs::write(dir.join("app.py"), app("Zebra")).unwrap();
+    let err = load(&dir, "app.py").err().expect("rejects");
+    assert!(err.contains("`ui` defines no `Zebra` (it defines only private names)"), "{err}");
 }
 
 #[test]

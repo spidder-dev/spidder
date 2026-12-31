@@ -50,13 +50,21 @@ fn calls_to_the_library_are_checked() {
 }
 
 #[test]
-fn a_misspelled_library_component_lists_what_exists() {
+fn a_misspelled_library_component_says_so_in_a_line() {
     let source = APP.replace("Button, TextField", "Buton");
     let err = Project::load(&app("typo", &source)).err().expect("rejects");
-    // The list is the library's, in order; adding a component must not
-    // break this, so only its start and the name to suggest are checked.
-    assert!(err.contains("`spidder.ui` defines no `Buton` (it defines: "), "{err}");
-    assert!(err.contains(" Button, "), "{err}");
+    assert!(err.contains("error: `spidder.ui` defines no `Buton`\n"), "{err}");
+    assert!(err.contains("= help: did you mean `Button`?"), "{err}");
+
+    // Close to nothing: a few names and a count, whatever the library grows
+    // to, and none of its private ones.
+    let source = APP.replace("Button, TextField", "Zebra");
+    let err = Project::load(&app("unknown", &source)).err().expect("rejects");
+    let line = err.lines().next().unwrap_or_default();
+    assert!(line.starts_with("error: `spidder.ui` defines no `Zebra` (it defines: "), "{line}");
+    assert!(line.ends_with(" more)"), "{line}");
+    assert!(line.len() < 250, "{line}");
+    assert!(!line.contains(" _"), "{line}");
 }
 
 #[test]
