@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::errors::copy_of;
+use super::errors::{copy_of, ASYNC_DEF, AWAIT};
 use super::expr::arith_op;
 use super::*;
 use crate::ir::{Assertion, Change, Except, Raised, Statement};
@@ -395,7 +395,7 @@ impl<'a> Analyser<'a> {
             }
             Stmt::FunctionDef(def) => {
                 if def.is_async {
-                    return bad("an `async def` inside a function");
+                    return bad(ASYNC_DEF);
                 }
                 if !def.decorator_list.is_empty() {
                     return bad("a decorator on a function inside a function");
@@ -710,6 +710,10 @@ impl<'a> Analyser<'a> {
                 at,
             ))
         };
+        if matches!(line, PyExpr::Await(_)) {
+            let found = if body.test { "`await`: a test waits by itself, so call it without" } else { AWAIT };
+            return Err(CompileError::new(ErrorKind::HelperStatement { found }, at));
+        }
         let PyExpr::Call(call) = line else { return drops() };
         // `requests.post(url)`: not in the browser.
         if let Some(error) = self.import_error(&call.func) {

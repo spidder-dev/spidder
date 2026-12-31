@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use ruff_python_ast::visitor::{self, Visitor};
 
+use super::errors::ASYNC_DEF;
 use super::statements::{bound_names, walrus_names, Made};
 use super::*;
 use crate::ir::{OwnFunction, Statement};
@@ -222,7 +223,7 @@ impl<'a> Analyser<'a> {
                 Stmt::FunctionDef(def) => {
                     let at = def.range().start();
                     if def.is_async {
-                        return Err(CompileError::new(ErrorKind::UnsupportedStatement { found: "an `async def`" }, at));
+                        return Err(CompileError::new(ErrorKind::UnsupportedStatement { found: ASYNC_DEF }, at));
                     }
                     if !def.decorator_list.is_empty() {
                         return Err(CompileError::new(

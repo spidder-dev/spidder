@@ -148,7 +148,7 @@ fn functions_inside_functions() {
     assert!(js.contains("bump(undefined);") || js.contains("bump();"), "{js}");
     assert!(js.contains("bump(2);"), "{js}");
     rejects(&helper("", "def g():\n    nonlocal missing\n    return 1\nreturn g()"), "a `nonlocal` name no function around it has", 5);
-    rejects(&helper("", "async def g():\n    return 1\nreturn 1"), "an `async def` inside a function", 4);
+    rejects(&helper("", "async def g():\n    return 1\nreturn 1"), "cannot contain an `async def`: write a plain `def`", 4);
     rejects(&helper("", "@staticmethod\ndef g():\n    return 1\nreturn 1"), "a decorator on a function inside a function", 4);
 }
 

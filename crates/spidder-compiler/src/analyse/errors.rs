@@ -4,10 +4,18 @@
 use super::statements::Made;
 use super::*;
 
+/// Python's way to wait for a server, which a component has no need of: what
+/// to write instead.
+pub(super) const ASYNC_DEF: &str = "an `async def`: write a plain `def`, as nothing here waits. Load with \
+    `data, loading, error = fetch(url)`, send with `send, sending, error = post(url)`, and the values arrive by themselves";
+pub(super) const AWAIT: &str = "`await`, as nothing here waits. Load with `data, loading, error = fetch(url)`, \
+    send with `send, sending, error = post(url)`, and the values arrive by themselves";
+
 pub(super) fn stmt_label(stmt: &Stmt) -> &'static str {
     match stmt {
         Stmt::ClassDef(_) => "a class: define it at the top of the file",
         Stmt::Import(_) | Stmt::ImportFrom(_) => "an import inside a component",
+        Stmt::Expr(line) if matches!(line.value.as_ref(), PyExpr::Await(_)) => AWAIT,
         Stmt::Expr(_) => {
             "a call on a line of its own. A component's body works out values: \
              call this in a handler, or set a name to what it gives"
@@ -59,7 +67,7 @@ pub(super) fn expr_label(expr: &PyExpr) -> &'static str {
         PyExpr::BinOp(_) => "an operator other than `+`",
         PyExpr::BytesLiteral(_) => "a bytes literal: strings here are text, `\"...\"`",
         PyExpr::NumberLiteral(_) => "a complex number",
-        PyExpr::Await(_) => "`await`: a request's value arrives by itself, as `data, loading, error = fetch(url)`",
+        PyExpr::Await(_) => AWAIT,
         PyExpr::Yield(_) | PyExpr::YieldFrom(_) => "`yield`",
         PyExpr::Starred(_) => "`*` here: spread a list inside a list, `[*items, item]`",
         PyExpr::Slice(_) => "a slice outside `[...]`",
