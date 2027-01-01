@@ -14,11 +14,14 @@ requires-python = ">=3.10"
 # `pip install -U spidder` brings them too: pip keeps an older spidder-ui
 # that still meets it.
 dependencies = ["spidder-ui>=0.15.5"]
-keywords = ["ui", "frontend", "web", "wasm", "reactive", "compiler"]
+keywords = ["frontend", "frontend-framework", "web-framework", "python-to-javascript", "fastapi", "ui", "reactive", "compiler"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
+  "Environment :: Web Environment",
+  "Intended Audience :: Developers",
   "Programming Language :: Python :: 3",
   "Programming Language :: Rust",
+  "Topic :: Internet :: WWW/HTTP",
   "Topic :: Software Development :: User Interfaces",
 ]
 
