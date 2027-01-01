@@ -8,6 +8,7 @@ version = "0.24.11"
 description = "A Python frontend framework: build web UIs in pure Python. Compiled, surgical DOM, no virtual DOM."
 readme = "README.md"
 license = "MIT"
+authors = [{ name = "Raj Kumar" }]
 requires-python = ">=3.10"
 # The components; apps import them as spidder.ui (see python/spidder/ui.py).
 # The floor is the components this compiler ships a copy of, so that
@@ -30,6 +31,7 @@ Homepage = "https://spidder.in"
 Documentation = "https://spidder.in/docs"
 Changelog = "https://spidder.in/changelog"
 Repository = "https://github.com/spidder-dev/spidder"
+About = "https://spidder.in/about"
 
 # maturin ships the Rust compiler as a program inside the wheel (`spidder`; the
 # small `spidderc`, its original name, starts it), next to the Python package in
