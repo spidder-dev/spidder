@@ -17,6 +17,7 @@ import * as rt from "./runtime.js";
 // Before the test file loads, and with it a `saved_state()` at the top of one
 // of the app's: no test finds what another, or an app at this address, kept.
 rt.savedInMemory();
+rt.showAtOnce();
 
 /** Byte offset in the test file of the statement running: a failure is
  * reported there. Set by `at()`, which the compiled test calls. */
@@ -830,18 +831,31 @@ const REASONS = {
 };
 
 /** `mock_fetch(url, json=..., text=..., status=200, method="GET", delay=0)`:
- * how the server answers `method` to `url`. A URL without a query string
+ * how the server answers `method` to `url`. `pieces=[...]` answers a part at
+ * a time, `every=` seconds apart, and `cut_off=True` loses the connection
+ * after the last (see `inPieces`). A URL without a query string
  * answers any query. Set it before what fetches: a request no mock answers
  * fails the test. */
 export function mockFetch(url, options = {}) {
   if (typeof url !== "string" || url === "") throw failure("TypeError", `mock_fetch() takes the URL it answers, such as "/api/todos"`);
-  if ("json" in options && "text" in options) throw failure("TypeError", "mock_fetch() answers json= or text=, not both");
+  if (["json", "text", "pieces"].filter((name) => name in options).length > 1) {
+    throw failure("TypeError", "mock_fetch() answers json=, text= or pieces=: give one of them");
+  }
   const status = options.status ?? 200;
   if (!Number.isInteger(status) || status < 200 || status > 599) {
     throw failure("ValueError", `mock_fetch(status=) is an HTTP status from 200 to 599, not ${rt.pyFormat(status, "", true)}`);
   }
   const delay = options.delay ?? 0;
   if (typeof delay !== "number" || delay < 0) throw failure("ValueError", "mock_fetch(delay=) is a number of seconds");
+  const { pieces, every = 0 } = options;
+  if (pieces === undefined) {
+    if ("every" in options || "cut_off" in options) throw failure("TypeError", "mock_fetch(every=, cut_off=) say how pieces= come: give pieces= too");
+  } else if (!Array.isArray(pieces)) {
+    throw failure("TypeError", `mock_fetch(pieces=) is a list, each part of the answer in turn, not ${rt.pyFormat(pieces, "", true)}`);
+  } else if (pieces.some((piece) => typeof piece === "string") && !pieces.every((piece) => typeof piece === "string")) {
+    throw failure("TypeError", 'mock_fetch(pieces=) is all text, for stream="text", or all values, one JSON line each, for stream="jsonl"');
+  }
+  if (typeof every !== "number" || every < 0) throw failure("ValueError", "mock_fetch(every=) is a number of seconds");
   const method = rt.str(options.method ?? "GET").toUpperCase();
   const mock = new FetchMock(method, url, { status, delay, options });
   MOCKS.push(mock);
@@ -930,6 +944,7 @@ async function mockedFetch(input, init = {}) {
   if (delay > 0) await new Promise((resolve) => schedule(resolve, delay * 1000, [], false, true));
   if (waited) ANSWERING--;
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  if (options.pieces) return inPieces(options, { status, statusText: REASONS[status] ?? "" }, url, init.signal);
   const json = "json" in options;
   const body = json ? JSON.stringify(options.json ?? null) : "text" in options ? rt.str(options.text) : null;
   const empty = [204, 205, 304].includes(status);
@@ -937,6 +952,63 @@ async function mockedFetch(input, init = {}) {
   const response = new CountedResponse(empty ? null : body, { status, statusText: REASONS[status] ?? "", headers }, url);
   // One the app stops reading part-way is no longer on its way.
   init.signal?.addEventListener("abort", () => response.arrived());
+  return response;
+}
+
+/** The answer of `mock_fetch(pieces=)`: the first piece has come with it, and
+ * each other comes `every=` seconds after the one before, on the test's
+ * clock, as an answer with `delay=` does. It ends with the last, or is cut
+ * off there. What it does goes on in microtasks, which `settle` lets run, so
+ * a piece still to come is not waited for. */
+function inPieces({ pieces, every = 0, cut_off: cutOff = false }, init, url, signal) {
+  const text = pieces.every((piece) => typeof piece === "string");
+  const type = text ? "text/plain; charset=utf-8" : "application/x-ndjson";
+  const coming = text ? [...pieces] : pieces.map((piece) => `${JSON.stringify(piece ?? null)}\n`);
+  const here = [];
+  let wake = () => {};
+  let timer = 0;
+  const come = () => {
+    do {
+      if (coming.length > 0) here.push(coming.shift());
+    } while (every === 0 && coming.length > 0);
+    if (coming.length > 0) timer = schedule(come, every * 1000, [], false, true);
+    ACTIVITY++;
+    wake();
+  };
+  signal?.addEventListener("abort", () => {
+    clear(timer);
+    wake();
+  });
+  come();
+
+  const next = async () => {
+    for (;;) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      if (here.length > 0) return here.shift();
+      if (coming.length === 0) {
+        if (cutOff) throw new TypeError("network error");
+        return null;
+      }
+      await new Promise((resolve) => (wake = resolve));
+    }
+  };
+  const whole = async () => {
+    let all = "";
+    for (let piece = await next(); piece !== null; piece = await next()) all += piece;
+    return all;
+  };
+  const read = async () => {
+    const piece = await next();
+    return piece === null ? { done: true, value: undefined } : { done: false, value: new TextEncoder().encode(piece) };
+  };
+  const response = new CountedResponse(null, { ...init, headers: { "content-type": type } }, url);
+  const own = {
+    body: { getReader: () => ({ read }) },
+    text: whole,
+    json: async () => JSON.parse(await whole()),
+    blob: async () => new Blob([await whole()], { type }),
+  };
+  for (const [name, value] of Object.entries(own)) Object.defineProperty(response, name, { value });
   return response;
 }
 

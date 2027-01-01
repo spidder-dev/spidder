@@ -178,10 +178,22 @@ def render(view: Any, *, url: str = "/", theme: str = "light") -> Screen:
 
 
 def mock_fetch(url: str, *, json: Any = None, text: str = None, status: int = 200,
-               method: str = "GET", delay: float = 0) -> FetchMock:
+               method: str = "GET", delay: float = 0, pieces: list = None,
+               every: float = 0, cut_off: bool = False) -> FetchMock:
     """How the server answers ``method`` to ``url``: with ``json=``, ``text=``,
     or nothing, and ``status=``. ``delay=`` seconds keeps the app loading,
     until a ``find`` or a ``wait`` has waited that long.
+
+    ``pieces=`` answers a part at a time, for what the app shows as it
+    arrives: strings for ``stream="text"``, other values, one JSON line each,
+    for ``stream="jsonl"``. The first comes after ``delay=`` and each other
+    ``every=`` seconds later; ``cut_off=True`` loses the connection after the
+    last::
+
+        mock_fetch("/api/chat", method="POST", pieces=["Hel", "lo"], delay=1, every=0.5)
+        click(screen.find(text="Ask"))
+        wait(1)      # "Hel"
+        wait(0.5)    # "Hello", and it is done
 
     A URL without a query string answers any query. The newest mock that
     matches answers, so mocking again changes the answer. Set it before the

@@ -76,6 +76,14 @@ def test_mocks_a_status_that_is_not_one():
     mock_fetch("/api/todos", status=99)
 
 
+def test_mocks_pieces_of_two_kinds():
+    mock_fetch("/api/chat", pieces=["Hel", {"done": 1}])
+
+
+def test_cuts_off_what_has_no_pieces():
+    mock_fetch("/api/chat", text="Hello", cut_off=True)
+
+
 def test_renders_at_what_is_not_a_path():
     render(Pages(), url="users/ada")
 

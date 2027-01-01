@@ -295,7 +295,7 @@ FetchRequest.text
 FetchRequest.url
 fill(element, text)
 fire(element, event, *, current_time=, duration=, volume=, muted=, playback_rate=, width=, height=)
-mock_fetch(url, *, json=, text=, status=, method=, delay=)
+mock_fetch(url, *, json=, text=, status=, method=, delay=, pieces=, every=, cut_off=)
 pick(element, *names, type=)
 press(element, key)
 render(view, *, url=, theme=)
