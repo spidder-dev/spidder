@@ -4,6 +4,42 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.11
+
+Show an answer while it is still arriving: an AI's reply, a deploy's log, the
+progress of a long job. No working code needs to change.
+
+### Added
+
+- **`stream="text"`** on `fetch`, `post`, `put` and `patch` gives the text so
+  far. It starts as `""` and grows, and the page follows it:
+
+  ```python
+  ask, asking, error, answer = post("/api/chat", stream="text")
+  ```
+
+  `ask.cancel()` stops it and keeps the text so far. If the connection drops
+  part-way, `error` says so and the text stays. `then=` runs once, at the end,
+  with the whole text. The server needs nothing from spidder: FastAPI's
+  `StreamingResponse` is enough.
+- **`stream="jsonl"`** reads one JSON value on each line, and gives a list that
+  grows. A long job can say how far it is. A line that isn't JSON stops it, and
+  `error` says which line.
+- **`mock_fetch(pieces=[...])`** answers in pieces in `spidder test`. `delay=` is
+  the wait before the first piece, `every=` the wait between two, and
+  `cut_off=True` loses the connection after the last, to test what the app says
+  then.
+
+The README has a section, "Showing an answer as it arrives". An app that
+doesn't use `stream=` doesn't get the code that reads the pieces.
+
+### Changed
+
+- **`async def` and `await` in a component say what to write instead**: `fetch`
+  to load, and `post` to send. The message only said they weren't supported.
+- **The error for a mistyped name is short.** When it can say which name was
+  meant, it no longer lists every other one, and a long list stops after 12.
+
 ## 0.24.10
 
 Two places where `|` and `&` didn't do what Python does. No working code needs
