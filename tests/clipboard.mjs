@@ -39,6 +39,9 @@ const browser = await open(which);
 /** A page of its own, where `setUp` ran before the app. */
 async function visit(setUp) {
   const context = await browser.newContext();
+  // The older Chrome is Playwright's headless shell, with no one to ask: it
+  // refuses the clipboard unless told. Today's needs only the click.
+  if (which === "chrome" && process.env.OLDER) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   if (setUp) await context.addInitScript(setUp);
   const tab = await context.newPage();
   const errors = [];
@@ -67,7 +70,8 @@ try {
   // The browser's own clipboard.
   const real = await visit();
   await real.tab.click("#copy");
-  check(await real.shows("copy", "Copied!"), "a click copies, and `copied` says so");
+  const copied = await real.shows("copy", "Copied!");
+  check(copied, `a click copies, and \`copied\` says so (${await real.tab.textContent("#error")})`);
   await real.tab.click("#paste");
   await real.tab.keyboard.press("ControlOrMeta+V");
   const pasted = await real.tab
