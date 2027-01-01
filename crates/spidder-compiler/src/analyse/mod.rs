@@ -45,6 +45,7 @@ mod own;
 mod partial;
 mod records;
 mod router;
+mod same_name;
 mod signature;
 mod statements;
 mod styles;

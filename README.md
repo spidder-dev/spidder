@@ -1467,6 +1467,10 @@ because of a `ValueError` such as `int(id)`'s, fetches nothing either, and
 `error` holds what it says; so do the functions below. Timers stop with their
 component, so neither can leak. See `examples/team.py`.
 
+Two requests in one component need two names for `loading` and two for
+`error`, such as `users_loading` and `teams_loading`. A value you don't need
+can be `_`, as often as you like: `users, _, _ = fetch("/api/users")`.
+
 Pages that ask for the same data share a function that returns the address,
 not the `fetch` itself, which belongs to the component that shows it:
 
