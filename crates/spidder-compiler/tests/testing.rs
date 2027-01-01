@@ -296,7 +296,7 @@ fn mock_fetch_render_and_pick_say_what_they_take() {
         ("from spidder.testing import mock_fetch\n\ndef test_x():\n    mock_fetch()\n", "`mock_fetch()` takes 1 argument, found 0"),
         (
             "from spidder.testing import mock_fetch\n\ndef test_x():\n    mock_fetch(\"/a\", body=1)\n",
-            "`mock_fetch()` has no `body=`. It takes `json=`, `text=`, `status=`, `method=`, `delay=`",
+            "`mock_fetch()` has no `body=`. It takes `json=`, `text=`, `status=`, `method=`, `delay=`, `pieces=`, `every=`, `cut_off=`",
         ),
         ("from spidder.testing import render\n\ndef test_x():\n    render(1, path=\"/\")\n", "`render()` has no `path=`. It takes `url=`"),
         ("from spidder.testing import pick\n\ndef test_x():\n    pick(1)\n", "`pick()` takes at least 2 arguments, found 1"),

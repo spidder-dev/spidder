@@ -59,7 +59,7 @@ pub(super) const TESTING: &[Testing] = &[
     // an image does by itself, which a test says happens.
     testing("fire", "fire", 2, 2, &["current_time", "duration", "volume", "muted", "playback_rate", "width", "height"], true),
     // Sets up an answer: nothing on the page to wait for.
-    testing("mock_fetch", "mockFetch", 1, 1, &["json", "text", "status", "method", "delay"], false),
+    testing("mock_fetch", "mockFetch", 1, 1, &["json", "text", "status", "method", "delay", "pieces", "every", "cut_off"], false),
     // A callback that keeps what it is called with: `saved = calls()`.
     testing("calls", "calls", 0, 0, &[], false),
     // Moves the page's clock on, firing its `after` and `every` on the way.

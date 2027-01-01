@@ -1851,6 +1851,17 @@ export function streamJsonl(response, show) {
   return readPieces(response, show, add, () => [...items]);
 }
 
+/** Runs what shows a streamed answer when the page is next drawn. */
+let NEXT_FRAME = (write) => requestAnimationFrame(write);
+
+/** In a test each piece shows as it comes: its page may draw no frames. */
+export function showAtOnce() {
+  NEXT_FRAME = (write) => {
+    write();
+    return 0;
+  };
+}
+
 /**
  * Read an answer as it arrives, and `show` what has come of it, once a frame
  * at most, however many pieces come between two. `add(piece, done)` takes
@@ -1882,7 +1893,7 @@ function readPieces(response, show, add, sofar) {
         if (done) return sofar();
         // A page in the background draws no frames.
         if (news && document.hidden) show(sofar());
-        else if (news) frame ||= requestAnimationFrame(write);
+        else if (news) frame ||= NEXT_FRAME(write);
       }
     } catch (failure) {
       if (failure.name !== "AbortError") show(sofar());

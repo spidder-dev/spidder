@@ -2910,6 +2910,23 @@ def test_adds_a_todo():
   see the page while it waits, then `find` what the answer brings, or
   `wait(0.2)` for it. The answer comes only in one of these two, so a slow
   machine doesn't change what the test sees.
+- **Answers in pieces:** for `stream="text"`, `pieces=["Hel", "lo"]`; for
+  `stream="jsonl"`, a list of dicts. The first comes after `delay=`, and each
+  other `every=` seconds later, so `wait` can look at the page between two:
+
+  ```python
+  def test_shows_the_answer_as_it_comes():
+      mock_fetch("/api/chat", method="POST", pieces=["Hel", "lo"], delay=1, every=0.5)
+      screen = render(Chat())
+      click(screen.find(text="Ask"))
+      wait(1)
+      assert screen.has(text="Hel")
+      wait(0.5)
+      assert screen.has(text="Hello")
+  ```
+
+  `cut_off=True` loses the connection after the last piece, to test what the
+  app says then.
 - **Files:** `download` is answered too, and a test saves nothing to the
   disk; `requests` shows that the app asked.
 - **Nothing goes out:** a fetch that no mock answers fails the test, with the

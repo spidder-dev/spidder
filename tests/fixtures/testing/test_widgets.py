@@ -645,3 +645,73 @@ def test_reads_streamed_records():
     click(screen.find(text="Import"))
     assert screen.find(css=".import-error").text == "Line 2 of the answer is not JSON"
     assert screen.find(css=".done").text == "50 of 120"
+
+
+def test_an_answer_comes_in_pieces():
+    mock_fetch("/api/log", pieces=["line 1\n", "line 2"], every=10)
+    mock_fetch("/api/chat", method="POST", pieces=["Hel", "lo ", "there"], delay=1, every=0.5)
+    screen = render(Chat())
+    # The first is there at once, and the rest doesn't come by itself.
+    assert screen.find(css=".log").text == "Running: line 1"
+    click(screen.find(text="Ask"))
+    answer = screen.find(css=".answer")
+    assert answer.text == ""
+    wait(1)
+    assert answer.text == "Hel"
+    wait(0.4)
+    assert answer.text == "Hel"
+    wait(0.1)
+    assert answer.text == "Hello"
+    assert screen.has(role="status") and not screen.has(css=".message")
+    # A find waits for what a later piece brings.
+    assert screen.find(text="Hello there", css=".message")
+    assert not screen.has(role="status")
+    wait(10)
+    assert screen.find(css=".log").text == "Done: line 1 line 2"
+
+
+def test_stops_an_answer_part_way():
+    mock_fetch("/api/log")
+    asked = mock_fetch("/api/chat", method="POST", pieces=["One ", "two ", "three"], every=1)
+    screen = render(Chat())
+    click(screen.find(text="Ask"))
+    wait(1)
+    click(screen.find(text="Stop"))
+    wait(5)
+    assert screen.find(css=".answer").text == "One two"
+    assert not screen.has(css=".message") and not screen.has(role="alert")
+    # Asked again, it comes from the start.
+    click(screen.find(text="Ask"))
+    assert screen.find(css=".answer").text == "One"
+    wait(2)
+    assert screen.find(css=".message").text == "One two three"
+    assert len(asked.requests) == 2
+
+
+def test_loses_the_connection_part_way():
+    mock_fetch("/api/log")
+    mock_fetch("/api/chat", method="POST", pieces=["Half an"], delay=1, cut_off=True)
+    mock_fetch("/api/import", method="POST", pieces=[{"done": 1, "total": 3}, {"done": 2, "total": 3}], every=1, cut_off=True)
+    screen = render(Chat())
+    click(screen.find(text="Ask"))
+    wait(1)
+    assert screen.find(css=".answer").text == "Half an"
+    assert screen.find(role="alert").text == "The connection was lost before the end of the answer"
+    click(screen.find(text="Import"))
+    assert screen.find(css=".done").text == "1 of 3"
+    assert not screen.has(css=".import-error")
+    wait(1)
+    assert screen.find(css=".done").text == "2 of 3"
+    assert screen.has(css=".import-error")
+
+
+def test_reads_pieces_whole_without_stream():
+    mock_fetch("/api/todos", status=503, pieces=["Down ", "for upkeep."], every=1)
+    screen = render(RemoteTodos())
+    assert screen.has(text="Loading...")
+    wait(1)
+    assert screen.find(role="alert").text == "Could not load: 503 Service Unavailable: Down for upkeep."
+    mock_fetch("/api/todos", pieces=[[{"id": 1, "text": "Milk"}]])
+    assert render(RemoteTodos()).find(role="listitem").text == "Milk"
+    mock_fetch("/api/log", pieces=[])
+    assert render(Chat()).find(css=".log").text == "Done:"

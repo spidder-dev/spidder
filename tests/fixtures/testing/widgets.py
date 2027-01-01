@@ -439,6 +439,7 @@ def Chat():
         p(error, role="alert") if error else None,
         button("Ask", on_click=lambda: ask({"question": "Why?"})),
         button("Stop", on_click=ask.cancel),
+        p(answer, className="answer"),
         p(f"{'Running' if running else 'Done'}: {log}", className="log"),
         button("Import", on_click=lambda: start()),
         p(f"{steps[-1]['done']} of {steps[-1]['total']}", className="done") if steps else None,
