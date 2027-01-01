@@ -82,7 +82,10 @@ fn a_streamed_answer_starts_empty_and_is_read_as_it_arrives() {
     ));
     assert!(js.contains("log, running, error, { reading: __rt.streamText, empty: \"\" })"), "{js}");
     assert!(js.contains("retrying: __rt.retrying, reading: __rt.streamText, empty: \"\" }"), "{js}");
-    // A string from the start, never None.
+    // A string from the start, never None; for records, a list.
+    let lines = compiles(&app("steps, running, error = fetch(\"/api/import\", stream=\"jsonl\")", "p(str(len(steps))), [p(str(s[\"done\"])) for s in steps]"));
+    assert!(lines.contains("{ reading: __rt.streamJsonl, empty: [] }"), "{lines}");
+    assert!(lines.contains("const steps = __rt.signal([]);"), "{lines}");
     assert!(js.contains("const log = __rt.signal(\"\");") && js.contains("const answer = __rt.signal(\"\");"), "{js}");
     for name in ["put", "patch"] {
         compiles(&app(&format!("ask, asking, error = {name}(\"/api/x\", stream=\"text\")"), "p(\"\")").replace("fetch, post, put", "fetch, post, put, patch"));
@@ -91,7 +94,7 @@ fn a_streamed_answer_starts_empty_and_is_read_as_it_arrives() {
 
 #[test]
 fn stream_names_a_format_and_goes_where_an_answer_can_be_long() {
-    let names = "`stream=` names what the server sends: `stream=\"text\"`";
+    let names = "`stream=\"text\"` for plain text, or `stream=\"jsonl\"` for one JSON value on each line";
     for value in ["True", "\"json\"", "\"\"", "kind"] {
         let err = fails(&app(&format!("log, running, error = fetch(\"/api/log\", stream={value})"), "p(log)"));
         assert!(err.contains(names), "{value}: {err}");
@@ -128,7 +131,7 @@ fn an_optimistic_update_is_recorded_so_it_can_be_put_back() {
 #[test]
 fn a_release_ships_each_only_when_asked_for() {
     let plain = release(&app("users, loading, error = fetch(\"/api/users\")\n    add, adding, add_error = post(\"/api/users\")", "p(str(users))"));
-    for name in ["function retrying(", "function recordSets(", "function readText(", "function streamText(", "RETRY_STATUSES", "TEXT_ENCODINGS"] {
+    for name in ["function retrying(", "function recordSets(", "function readText(", "function streamText(", "function streamJsonl(", "function readPieces(", "RETRY_STATUSES", "TEXT_ENCODINGS"] {
         assert!(!plain.contains(name), "a plain app ships {name}");
     }
     let asked = release(&app(
@@ -140,4 +143,8 @@ fn a_release_ships_each_only_when_asked_for() {
     for name in ["function retrying(", "function recordSets(", "function readText(", "function streamText(", "RETRY_STATUSES=", "TEXT_ENCODINGS="] {
         assert!(asked.contains(name), "an app that asks ships {name}");
     }
+    // Each format ships on its own.
+    assert!(!asked.contains("function streamJsonl("), "an app that streams text ships the reader of JSON Lines");
+    let lines = release(&app("steps, running, error = fetch(\"/api/import\", stream=\"jsonl\")", "p(str(len(steps)))"));
+    assert!(lines.contains("function streamJsonl(") && !lines.contains("function streamText("));
 }

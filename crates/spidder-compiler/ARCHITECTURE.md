@@ -157,7 +157,7 @@ commented, which is easiest to read in DevTools.
 | Support another statement in helpers | A variant in `ir/statement.rs`, reading it in `analyse/statements.rs`, writing it in `codegen/statement.rs`, and cases in `tests/fixtures/parts/logic.py` (then `python3 tools/helpers-oracle.py`) |
 | Improve an error message | `error.rs`, and `analyse/errors.rs` if it should quote the code |
 | Change how imports are found | `project/loader.rs`: `resolve` (packages' `__init__.py` first), and names a file imports that others import from it |
-| Change how requests are made: `fetch`, `post`, `read_text` | `analyse/component.rs` (`fetch`, `send`, `read_text`, `request_keywords`), `fetchJson`, `send`, `retrying`, `streamText`, `recordSets` and `readText` in `runtime.js`, and `tests/browser/fetching.html`, `sending.html`, `resilient.html`, `streaming.html` |
+| Change how requests are made: `fetch`, `post`, `read_text` | `analyse/component.rs` (`fetch`, `send`, `read_text`, `request_keywords`), `fetchJson`, `send`, `retrying`, `streamText`, `streamJsonl`, `recordSets` and `readText` in `runtime.js`, and `tests/browser/fetching.html`, `sending.html`, `resilient.html`, `streaming.html` |
 | Change what a release build keeps or how it is minified | `bundle.rs`, `minify.rs` |
 | Change `spidder dev`, `build` or `new` | `cli/dev.rs`, `cli/build.rs` (which also removes the last build's files, listed in `.spidder-files`), `cli/new.rs` |
 | Change how `spidder deploy` puts a build online | `cli/deploy.rs`: the `gh-pages` commit made with git, and each other host's own tool |

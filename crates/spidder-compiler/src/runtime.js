@@ -1712,7 +1712,7 @@ export function fetchJson(url, data, loading, error, options) {
  * A URL that raises sends nothing: a ValueError is the `error`, as `fetch`'s is.
  *
  * With `stream=`, `options.reading` shows the answer in `result` as it
- * arrives (see `streamText`), from `options.empty`; for a download it saves
+ * arrives (see `readPieces`), from `options.empty`; for a download it saves
  * the file.
  *
  * With a fifth name, `progress` goes from 0 to 100 as the body is sent, and
@@ -1808,39 +1808,85 @@ export function saveResponse(response, name) {
   });
 }
 
-/**
- * `stream="text"`: read an answer as it arrives, and `show` the text so
- * far, once a frame at most, however many pieces come between two. Gives
- * the whole text. If the connection drops part-way, what had come is shown
- * and it fails; if the request is cancelled, what is shown stays. An error
- * status fails as `fetch`'s does, with nothing shown.
- */
+/** `stream="text"`: the answer as text that grows (see `readPieces`). */
 export function streamText(response, show) {
-  if (!response.ok || !response.body) return readResponse(response).then((text) => text ?? "");
+  let text = "";
+  const add = (piece) => {
+    text += piece;
+    return true;
+  };
+  return readPieces(response, show, add, () => text);
+}
+
+/**
+ * `stream="jsonl"`: the answer as a list that grows, one item for each line,
+ * which is JSON of its own (see `readPieces`). A line that isn't stops the
+ * reading: it is the error, by its number, and the items before it stay.
+ */
+export function streamJsonl(response, show) {
+  const items = [];
+  let rest = "";
+  let number = 0;
+  const add = (piece, done) => {
+    const lines = (rest + piece).split("\n");
+    // The last line may still be on its way; at the end, it needs no break.
+    rest = done ? "" : lines.pop();
+    const before = items.length;
+    for (const line of lines) {
+      number++;
+      if (!line.trim()) continue;
+      try {
+        items.push(JSON.parse(line));
+      } catch {
+        throw new Error(`Line ${number} of the answer is not JSON`);
+      }
+    }
+    return items.length > before;
+  };
+  // A new list each time: a list that is the same one is not a change.
+  return readPieces(response, show, add, () => [...items]);
+}
+
+/**
+ * Read an answer as it arrives, and `show` what has come of it, once a frame
+ * at most, however many pieces come between two. `add(piece, done)` takes
+ * the text of each, and says whether there is something new; `sofar()` is
+ * the value it makes. Gives the whole value. If the connection drops
+ * part-way or `add` fails, what had come is shown and it fails; if the
+ * request is cancelled, what is shown stays. An error status fails as
+ * `fetch`'s does, with nothing shown.
+ */
+function readPieces(response, show, add, sofar) {
+  if (!response.ok || !response.body) return readResponse(response).then(sofar);
   const reader = response.body.getReader();
   // It keeps the first bytes of a letter split between two pieces.
   const decoder = new TextDecoder();
-  let text = "";
   let frame = 0;
   const write = () => {
     frame = 0;
-    show(text);
+    show(sofar());
+  };
+  const lost = (failure) => {
+    // Each browser has its own words for this, and none says much.
+    throw failure.name === "AbortError" ? failure : new Error("The connection was lost before the end of the answer");
   };
   const read = async () => {
     try {
       for (;;) {
-        const { done, value } = await reader.read();
-        text += decoder.decode(value, { stream: !done });
-        if (done) return text;
+        const { done, value } = await reader.read().catch(lost);
+        const news = add(decoder.decode(value, { stream: !done }), done);
+        if (done) return sofar();
         // A page in the background draws no frames.
-        if (document.hidden) show(text);
-        else frame ||= requestAnimationFrame(write);
+        if (news && document.hidden) show(sofar());
+        else if (news) frame ||= requestAnimationFrame(write);
       }
     } catch (failure) {
-      if (failure.name === "AbortError") throw failure;
-      show(text);
-      // Each browser has its own words for this, and none says much.
-      throw new Error("The connection was lost before the end of the answer");
+      if (failure.name !== "AbortError") {
+        show(sofar());
+        // Nothing more is wanted of it. It may have failed already.
+        reader.cancel().catch(() => {});
+      }
+      throw failure;
     } finally {
       cancelAnimationFrame(frame);
     }

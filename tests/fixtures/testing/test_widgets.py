@@ -632,3 +632,16 @@ def test_a_streamed_answer_can_be_empty_or_refused():
     assert screen.find(css=".log").text == "Done:"
     click(screen.find(text="Ask"))
     assert screen.find(role="alert").text == "429 Too Many Requests: Try again in a minute."
+
+
+def test_reads_streamed_records():
+    mock_fetch("/api/log")
+    mock_fetch("/api/import", method="POST", text='{"done": 50, "total": 120}\n{"done": 120, "total": 120}\n')
+    screen = render(Chat())
+    click(screen.find(text="Import"))
+    assert screen.find(css=".done").text == "120 of 120"
+    # A server that fails half-way often says so in words.
+    mock_fetch("/api/import", method="POST", text='{"done": 50, "total": 120}\nInternal Server Error')
+    click(screen.find(text="Import"))
+    assert screen.find(css=".import-error").text == "Line 2 of the answer is not JSON"
+    assert screen.find(css=".done").text == "50 of 120"

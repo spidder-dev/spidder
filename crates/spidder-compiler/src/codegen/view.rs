@@ -517,6 +517,7 @@ pub(super) fn option_fields(options: &crate::ir::RequestOptions) -> Vec<String> 
     if let Some(stream) = options.stream {
         let reading = match stream {
             crate::ir::Stream::Text => "__rt.streamText",
+            crate::ir::Stream::Jsonl => "__rt.streamJsonl",
         };
         fields.push(format!("reading: {reading}, empty: {}", js(&stream.empty())));
     }

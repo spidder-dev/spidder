@@ -976,6 +976,10 @@ class CountedResponse extends Response {
               if (piece.done) this.arrived();
               return piece;
             }),
+          cancel: () => {
+            this.arrived();
+            return reader.cancel();
+          },
         };
       },
     };
