@@ -3515,6 +3515,8 @@ Components are developed in
   explains.
 - Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
+spidder was founded by [Raj Kumar](https://spidder.in/about).
+
 ## License
 
 MIT
