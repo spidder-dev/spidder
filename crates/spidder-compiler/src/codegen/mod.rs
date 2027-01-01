@@ -454,9 +454,10 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, places: bool, out:
         // every component that reads the URL.
         if matches!(sig.origin, Origin::UrlPath | Origin::UrlQuery) {
             // `_, query = location()`: the path isn't used, which says that
-            // the app may have no other pages (see `followLink`).
+            // the app may have no other pages (see `followLink`). Nor is one
+            // whose name nothing reads (see `tell_apart`).
             let source = match sig.origin {
-                Origin::UrlPath if sig.name == "_" => "urlPath(false)",
+                Origin::UrlPath if sig.name == "_" || sig.name.starts_with('$') => "urlPath(false)",
                 Origin::UrlPath => "urlPath()",
                 _ => "urlQuery()",
             };

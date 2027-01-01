@@ -699,6 +699,12 @@ pub enum ErrorKind {
     ComputedRedefined { name: String },
 
     #[error(
+        "`{name}` already names something else in this component, and a name \
+         can hold only one of them: give this one its own{hint}"
+    )]
+    NameTaken { name: String, hint: String },
+
+    #[error(
         "`{name}` is state, and the body works out values from it: change it \
          in a handler, with `{setter}(...)`"
     )]

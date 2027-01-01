@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Names given twice</title>
+<div id="app"></div>
+<pre id="results">RUNNING</pre>
+<script type="module">
+  // Mounts tests/fixtures/names.py, whose body unpacks state, requests and
+  // plain values into `_` again and again: the page must run, and each value
+  // must still be its own. With `?release`, the release bundle instead.
+  const release = location.search.includes("release");
+  const dir = release ? "../../dist/release/" : "../../dist/";
+
+  const lines = [];
+  let failed = 0;
+  const check = (ok, message) => {
+    if (!ok) failed++;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${message}`);
+  };
+  const until = async (test, ms = 3000) => {
+    for (let waited = 0; waited < ms && !test(); waited += 10) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return test();
+  };
+  let counted = 0;
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (url, options) => {
+    if (String(url).startsWith("/api/count")) counted++;
+    return realFetch(url, options);
+  };
+
+  try {
+    // A name declared twice stops the browser here, before anything shows.
+    const module = await import(dir + "names.js");
+    const { mount } = release ? module : await import("../../dist/runtime.js");
+    const app = document.getElementById("app");
+    mount(module.Names, app);
+    const text = (name) => app.querySelector("." + name).textContent;
+    const users = (await (await realFetch("/tests/fixtures/data/users.json")).json()).length;
+
+    check(await until(() => text("users") === `${users} users`), `a request whose other values are \`_\` shows its data (${text("users")})`);
+    check(await until(() => text("missing") === "None 404 Not Found"), `another keeps its own data and error (${text("missing")})`);
+    check(text("state") === "0 fixed", `a state whose setter is \`_\` keeps its value (${text("state")})`);
+    const given = [...new URLSearchParams(window.location.search)].length;
+    check(text("plain") === `3 3 ${given}`, `so do unpacking and \`for _ in\` in the body (${text("plain")})`);
+    check(counted === 1, `a request with only its \`reload\` named is made (${counted})`);
+
+    app.querySelector(".go").click();
+    check(await until(() => text("state") === "3 fixed"), `\`for _ in\` in a handler is the handler's own (${text("state")})`);
+    check(await until(() => text("answer") === '{"steps":3}'), `a send with \`_\` for what follows it sends (${text("answer")})`);
+    check(await until(() => counted === 2), `and \`reload\` asks again (${counted})`);
+  } catch (error) {
+    check(false, `threw ${error.name}: ${error.message}`);
+  }
+  lines.push(failed ? `RESULT: ${failed} FAILED` : "RESULT: ALL PASSED");
+  document.getElementById("results").textContent = lines.join("\n");
+</script>

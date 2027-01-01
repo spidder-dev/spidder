@@ -496,7 +496,7 @@ fn copy_of(value: Expr, made: Option<Made>) -> Expr {
 }
 
 /// The names a target binds: `a`, and each of `a, (b, *c)`.
-fn target_names(target: &PyExpr, out: &mut Vec<String>) {
+pub(super) fn target_names(target: &PyExpr, out: &mut Vec<String>) {
     match target {
         PyExpr::Name(name) => out.push(name.id.to_string()),
         PyExpr::Tuple(ast::ExprTuple { elts, .. }) | PyExpr::List(ast::ExprList { elts, .. }) => {
