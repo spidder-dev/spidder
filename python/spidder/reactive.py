@@ -407,6 +407,25 @@ def download(
     raise _declaration_only("download")
 
 
+def clipboard() -> tuple[Callable[[Any], None], bool, Optional[str]]:
+    """Copy text for the user to paste elsewhere::
+
+        copy, copied, error = clipboard()
+        button("Copied!" if copied else "Copy", on_click=lambda: copy("pip install spidder"))
+
+    The first name is a function: call it with the text, in an event handler.
+    ``copied`` is True for two seconds after it worked, then False again;
+    copying once more starts the two seconds over. ``error`` is a message
+    when the browser refused, as it may when the click was long ago, and on
+    a page that is not ``https://`` or on this machine. Show the text then,
+    for the user to copy by hand.
+
+    Each ``clipboard()`` has a ``copied`` of its own: in a list, give each row
+    its own by making the row a component.
+    """
+    raise _declaration_only("clipboard")
+
+
 def preview(file: Optional[dict]) -> Optional[str]:
     """An address the page can show a picked file from, before it is sent::
 

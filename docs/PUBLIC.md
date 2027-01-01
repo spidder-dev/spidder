@@ -29,6 +29,7 @@ caption
 circle
 cite
 clip_path
+clipboard()
 code
 col
 colgroup
@@ -300,6 +301,7 @@ pick(element, *names, type=)
 press(element, key)
 render(view, *, url=, theme=)
 Screen
+Screen.copied
 Screen.title
 Screen.url
 scroll(element, top)
@@ -434,6 +436,7 @@ class-use
 classes-not-called
 classes-not-one-string
 classes-twice
+clipboard-binding
 component-brackets
 component-in-value
 component-not-function

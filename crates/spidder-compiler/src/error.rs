@@ -470,6 +470,12 @@ pub enum ErrorKind {
     )]
     DownloadArguments,
 
+    #[error(
+        "`clipboard()` takes nothing and gives three values to unpack: the function that copies, whether it \
+         just copied, and the error: `copy, copied, error = clipboard()`, then `copy(\"some text\")` in a handler"
+    )]
+    ClipboardBinding,
+
     #[error("`{function}()` does not take `{name}=`; it takes {takes}")]
     RequestKeyword { function: String, name: String, takes: &'static str },
 
@@ -756,8 +762,8 @@ pub enum ErrorKind {
     ComputedShadowsProp { name: String },
 
     #[error(
-        "`{setter}` needs the new value, and `{event}` gives none: write \
-         `{event}=lambda: {setter}(...)` with the value to set"
+        "`{setter}` needs a value, and `{event}` gives none: write \
+         `{event}=lambda: {setter}(...)` with the value"
     )]
     SetterNeedsValue { setter: String, event: String },
 

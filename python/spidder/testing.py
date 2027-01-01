@@ -127,6 +127,8 @@ class Screen(Element):
     """Where the app is: its path and query, such as ``"/users/42?tab=posts"``."""
     title: str
     """The browser tab's title, as ``page_title()`` set it."""
+    copied: Optional[str]
+    """The text the app last copied with ``clipboard()``; ``None`` before."""
 
 
 class FetchRequest:

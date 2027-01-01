@@ -2639,7 +2639,7 @@ def App():
 
     // A click gives no value, so a setter there would set nothing.
     let click = "@component\ndef C():\n    open, set_open = state(False)\n    return button(\"x\", on_click=set_open)\n";
-    rejects(click, "`set_open` needs the new value, and `on_click` gives none: write `on_click=lambda: set_open(...)`", 4);
+    rejects(click, "`set_open` needs a value, and `on_click` gives none: write `on_click=lambda: set_open(...)`", 4);
     // A callback prop declared to take two values cannot take a setter.
     let two = "from typing import Callable\n\n@component\ndef P(on_pair: Callable[[str, str], None]):\n    return p(\"x\")\n\n@component\ndef C():\n    v, set_v = state(\"\")\n    return P(on_pair=set_v)\n";
     rejects(two, "on_pair", 10);

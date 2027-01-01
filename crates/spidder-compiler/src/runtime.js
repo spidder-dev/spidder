@@ -1794,6 +1794,35 @@ export function send(method, url, pending, error, result, then, options, progres
 }
 
 /**
+ * `copy, copied, error = clipboard()`: the function that copies. `copied` is
+ * True for two seconds after it worked, counted from the last copy. When the
+ * browser refuses, `error` says so until a copy works. A browser gives the
+ * clipboard only to an https:// page, or one on this machine.
+ */
+export function clipboard(copied, error) {
+  let timer = null;
+  // Only the last copy says how it went.
+  let latest = 0;
+  const alive = lifetime(() => clearTimeout(timer));
+  return (text) => {
+    if (!alive()) return;
+    const mine = ++latest;
+    const ended = (problem) => {
+      if (!alive() || mine !== latest) return;
+      clearTimeout(timer);
+      error.set(problem);
+      copied.set(!problem);
+      if (!problem) timer = setTimeout(() => copied.set(false), 2000);
+    };
+    if (!navigator.clipboard) return ended("Copying needs an https:// page");
+    navigator.clipboard.writeText(str(text)).then(
+      () => ended(null),
+      () => ended("The browser didn't allow copying"),
+    );
+  };
+}
+
+/**
  * What `save, saving, error = download(url)` does with the answer: saves it
  * as a file, and gives the file's name. That is `name`, or what the server
  * calls it in `Content-Disposition`, or the end of its address. An error

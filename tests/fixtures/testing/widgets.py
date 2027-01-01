@@ -2,7 +2,7 @@
 
 from typing import Callable
 
-from spidder import component, saved_state, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
+from spidder import clipboard, component, saved_state, state, after, every, div, span, button, input, label, ul, li, h1, select, option, form, p
 from spidder import a, fetch, location, nav, navigate, page_title, post, read_text, Router, set_theme, theme, theme_choice
 from spidder import audio, img, video
 from looks import theme_word
@@ -425,6 +425,12 @@ def Draft():
     # Remembered by the browser; in a test, by the test's page.
     text, set_text = saved_state("draft", "")
     return div(input(value=text, on_input=set_text, aria_label="Draft"), p(text or "nothing kept"))
+
+
+@component
+def Invite():
+    copy, copied, error = clipboard()
+    return div(button("Copied!" if copied else "Copy link", on_click=lambda: copy("https://example.com/join")), p(error))
 
 
 @component

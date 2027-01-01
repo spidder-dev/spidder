@@ -526,6 +526,15 @@ fn emit_component(ir: &ComponentIR, export: &str, keep: bool, places: bool, out:
             options = send_options_js(send).unwrap_or_else(|| "null".to_string()),
         ));
     }
+    for clipboard in &ir.clipboards {
+        out.push_str(&crate::sourcemap::marker(clipboard.at));
+        out.push_str(&format!(
+            "  const {} = __rt.clipboard({}, {});\n",
+            js_ident(&clipboard.function),
+            js_ident(&clipboard.copied),
+            js_ident(&clipboard.error),
+        ));
+    }
     // `def save(): ...`, `inc = lambda: ...` and the body's blocks: declared,
     // so a computed value above one may call it.
     for function in &ir.functions {

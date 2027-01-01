@@ -84,7 +84,7 @@ function sources(refs, place, found = new Map(), seen = new Map()) {
     // A page's own prop is part of the address: `/users/<id>`.
     const address = value.kind === "prop" && place.from && described(place.from)?.router;
     if (address || value.kind === "url") found.set("url", { kind: "url", set_by: [] });
-    else if (["state", "fetched", "sent", "given", "theme"].includes(value.kind)) {
+    else if (["state", "fetched", "sent", "copied", "given", "theme"].includes(value.kind)) {
       found.set(`${value.file}:${value.line}:${value.name}`, value);
     }
     for (const [read, from] of inputs(value, ref, place)) sources([read], from, found, seen);
@@ -289,7 +289,7 @@ function tree(ref, place, seen, depth = 0) {
   const told = seen.has(key);
   seen.add(key);
   const is = now(value);
-  const kind = { fetched: "the answer to a request", sent: "set by a request", url: "from the page's address", theme: "the theme shown", row: "a row", given: ["from ", code(value.by ?? "")] }[value.kind];
+  const kind = { fetched: "the answer to a request", sent: "set by a request", copied: "set by copying", url: "from the page's address", theme: "the theme shown", row: "a row", given: ["from ", code(value.by ?? "")] }[value.kind];
   const about = [is === null ? null : [" is ", code(is)], kind ? [", ", kind] : null, value.line ? [", ", lineOf(value.file, value)] : null];
   return [
     h("div", { style: `padding-left:${depth * 14}px` }, code(value.name), about),

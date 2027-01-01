@@ -515,7 +515,9 @@ export function read(target, name) {
     if (name === "url") return location.pathname + location.search;
     // The tab's title, as page_title() set it.
     if (name === "title") return document.title;
-    throw failure("AttributeError", `the screen has no attribute '${name}'. It has text, url and title; find an element on it with find()`);
+    // What the app last copied, with clipboard().
+    if (name === "copied") return COPIED;
+    throw failure("AttributeError", `the screen has no attribute '${name}'. It has text, url, title and copied; find an element on it with find()`);
   }
   if (target instanceof FetchMock) {
     if (name === "requests") return [...target.requests];
@@ -1477,6 +1479,9 @@ export async function fire(target, type, options = {}) {
   await settle();
 }
 
+/** What the app under test last put on the clipboard, `screen.copied`. */
+let COPIED = null;
+
 /** In the test's page only: no request leaves it, the clock is the
  * test's, for `wait`, and media does only what `fire()` says. */
 function standIn() {
@@ -1493,6 +1498,9 @@ function standIn() {
   HTMLAnchorElement.prototype.click = function () {
     if (this.isConnected || !this.download) click.call(this);
   };
+  // `clipboard()` leaves this machine's clipboard as it was.
+  const writeText = async (text) => void (COPIED = text);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   window.setTimeout = (fn, ms, ...args) => schedule(fn, ms, args, false);
   window.setInterval = (fn, ms, ...args) => schedule(fn, ms, args, true);
   window.clearTimeout = clear;

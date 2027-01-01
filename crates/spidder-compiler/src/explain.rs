@@ -244,6 +244,7 @@ impl<'a> Explainer<'a> {
                 crate::ir::Origin::State => String::new(),
                 crate::ir::Origin::Fetch => "fetched".to_string(),
                 crate::ir::Origin::Send => "sent".to_string(),
+                crate::ir::Origin::Clipboard => "copied".to_string(),
                 crate::ir::Origin::Computed => "computed".to_string(),
                 crate::ir::Origin::UrlPath | crate::ir::Origin::UrlQuery => "from the URL".to_string(),
                 crate::ir::Origin::Shared => "shared".to_string(),
@@ -591,6 +592,7 @@ impl Live {
             Kind::State => match self.detail.as_str() {
                 "fetched" => "fetched",
                 "sent" => "sent",
+                "copied" => "copied",
                 "computed" => "computed",
                 "from the URL" => "url",
                 _ => "state",
@@ -621,6 +623,7 @@ impl Report {
             let kind = match live.kind {
                 Kind::State if live.detail == "fetched" => "fetched".to_string(),
                 Kind::State if live.detail == "sent" => "set by a request".to_string(),
+                Kind::State if live.detail == "copied" => "set by copying".to_string(),
                 Kind::State if live.detail == "computed" => "computed".to_string(),
                 Kind::State if live.detail == "saved" => "saved state".to_string(),
                 Kind::State if live.detail == "from the URL" => "from the URL".to_string(),

@@ -159,6 +159,7 @@ from .elements import (
 from .reactive import (
     Router,
     after,
+    clipboard,
     component,
     delete,
     download,
@@ -189,6 +190,7 @@ __version__ = "0.24.11"
 
 __all__ = [
     "component",
+    "clipboard",
     "state",
     "saved_state",
     "merge_classes",

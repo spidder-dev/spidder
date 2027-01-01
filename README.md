@@ -1647,6 +1647,28 @@ such as a sign-in token's, and saves an error page as if it were the file.
 `download` holds the file in memory until it is saved, so for one of
 hundreds of megabytes use a link.
 
+### Copying text
+
+`clipboard` gives you a function that copies text, for the user to paste
+elsewhere:
+
+```python
+copy, copied, copy_error = clipboard()
+
+button("Copied!" if copied else "Copy", on_click=lambda: copy("pip install spidder"))
+p(copy_error, role="alert") if copy_error else None
+```
+
+`copied` is True for two seconds after it worked, then False again; copying
+once more starts the two seconds over. When the browser refuses, `copy_error`
+says so until a copy works. Call `copy` straight from a click: a browser may
+refuse one that comes long after, such as when a slow request ends. Browsers
+give the clipboard only to `https://` pages and to ones on this machine, so
+a site on plain `http://` always gets the error.
+
+Each `clipboard()` has a `copied` of its own. In a list, make the row a
+component, so that one row's button says "Copied!" and not all of them.
+
 ### Uploading files
 
 A file input's `on_change` receives the picked files, as a list of dicts
@@ -2874,6 +2896,8 @@ AssertionError: assert '1' == '5'
   app with a `Router` at that path. `screen.url` is the path it is at now,
   after a link or `navigate()`, and `screen.title` the tab's title, as
   `page_title()` set it.
+- **Copied text:** `screen.copied` is what the app last copied with
+  `clipboard()`, and `None` before. The machine's own clipboard is left alone.
 - **Dark:** a test starts light, whatever the `theme` setting or the
   machine says, so it passes the same everywhere.
   `render(App(), theme="dark")` starts it dark, as `set_theme("dark")`
@@ -3313,7 +3337,7 @@ JavaScript (`@js` functions and `use=` on elements),
 event values and forms, the `spidder.ui` component library, lifetime
 functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, `post`,
 `put`, `patch` and `delete` with retries and optimistic updates, answers
-shown as they arrive (`stream=`), file uploads with progress, reading a picked file (`read_text`), pages with `Router` and `navigate`, and `on_*`
+shown as they arrive (`stream=`), file uploads with progress, reading a picked file (`read_text`), copying text (`clipboard`), pages with `Router` and `navigate`, and `on_*`
 handlers that call setters or callback props.
 
 Anything outside that subset is **rejected with a Python line number**, never

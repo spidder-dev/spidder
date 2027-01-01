@@ -78,7 +78,7 @@ impl<'a> Analyser<'a> {
                 (Callback::Forward(callee.id.to_string()), gives)
             }
             // `on_input=set_text`: the setter gets the event's value.
-            PyExpr::Name(callee) if self.is_setter(callee.id.as_str()) => {
+            PyExpr::Name(callee) if self.is_setter(callee.id.as_str()) || self.is_copier(callee.id.as_str()) => {
                 if !has_value {
                     return Err(CompileError::new(
                         ErrorKind::SetterNeedsValue { setter: callee.id.to_string(), event: name.to_string() },
@@ -322,7 +322,8 @@ impl<'a> Analyser<'a> {
         }
         // `reload()`, `create({"text": text})`.
         if let Some(arity) = scope.function_arity(&callee) {
-            if args.len() > arity {
+            // `copy()`: of what?
+            if args.len() > arity || args.is_empty() && scope.is_copier(&callee) {
                 return Err(CompileError::new(
                     ErrorKind::CallbackArity { name: callee, expected: arity, found: args.len() },
                     call.range().start(),

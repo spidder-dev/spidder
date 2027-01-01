@@ -545,6 +545,9 @@ impl<'a> Walk<'a> {
             }
         } else if let Some(send) = self.component.sends.iter().find(|send| send.function == name) {
             self.sends(send, effects, seen);
+        } else if let Some(clipboard) = self.component.clipboards.iter().find(|clipboard| clipboard.function == name) {
+            effects.set(self.own(&clipboard.copied));
+            effects.set(self.own(&clipboard.error));
         } else if let Some(fetch) = self.component.fetches.iter().find(|fetch| fetch.reload.as_deref() == Some(name)) {
             for value in [&fetch.data, &fetch.loading, &fetch.error] {
                 effects.set(self.own(value));
@@ -645,6 +648,7 @@ impl<'a> Walk<'a> {
                     "fetched"
                 }
                 Origin::Send => "sent",
+                Origin::Clipboard => "copied",
                 Origin::UrlPath | Origin::UrlQuery => "url",
                 Origin::Shared => continue,
             };
