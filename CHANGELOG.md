@@ -4,6 +4,35 @@ What changed in each release of spidder on
 [PyPI](https://pypi.org/project/spidder/). Install or upgrade with
 `pip install -U spidder`.
 
+## 0.24.12
+
+Copy text with one line, and no JavaScript file. No working code needs to
+change.
+
+### Added
+
+- **`clipboard()`** gives a function that copies text, whether it just copied,
+  and the error:
+
+  ```python
+  copy, copied, error = clipboard()
+
+  button("Copied!" if copied else "Copy", on_click=lambda: copy("pip install spidder"))
+  ```
+
+  `copied` is True for two seconds after it worked. `error` says when the
+  browser refused, or that the page needs `https://`, as browsers give no
+  clipboard to a plain `http://` page. In `spidder test`, `screen.copied` is
+  the text last copied. The README has a section, "Copying text".
+
+### Fixed
+
+- **A name given twice in a component no longer leaves the page blank.** One
+  that nothing reads, such as `_`, can be used as often as you like:
+  `users, _, _ = fetch("/api/users")`, then `teams, _, _ = fetch("/api/teams")`.
+  One that something reads is an error at its line, which suggests another
+  name. `spidder check` used to find nothing wrong.
+
 ## 0.24.11
 
 Show an answer while it is still arriving: an AI's reply, a deploy's log, the
