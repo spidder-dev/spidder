@@ -496,6 +496,7 @@ modal-attr
 module-import
 mutation
 mutation-in-test
+name-taken
 navigate-arity
 navigate-keyword
 no-component

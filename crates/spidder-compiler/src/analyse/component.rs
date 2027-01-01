@@ -16,15 +16,17 @@ impl<'a> Analyser<'a> {
         let mut lifecycle = Vec::new();
         let mut titles = Vec::new();
         let mut ids = Vec::new();
-        self.find_own(&func.body)?;
+        let body = self.tell_apart(&func.body);
+        self.find_own(&body)?;
 
-        for stmt in &func.body {
+        for stmt in body.iter() {
             if root.is_some() {
                 return Err(CompileError::new(
                     ErrorKind::UnreachableStatement,
                     stmt.range().start(),
                 ));
             }
+            self.check_names(stmt, &ids)?;
             match stmt {
                 // `count, set_count = state(0)` declares a signal.
                 // `name, set_name = saved_state("name", "")`, one the browser keeps.
@@ -187,7 +189,7 @@ impl<'a> Analyser<'a> {
             )
         })?;
         let mut functions = std::mem::take(&mut self.own_made);
-        functions.extend(self.own_bodies(&func.body)?);
+        functions.extend(self.own_bodies(&body)?);
 
         Ok(ComponentIR {
             name: func.name.to_string(),

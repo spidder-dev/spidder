@@ -156,3 +156,88 @@ fn title_on_a_body_line_points_at_page_title() {
     rejects(&body("title(f\"{n} unread\")", "p(\"x\")"), "write `page_title(...)`", 7);
     compiles(&body("page_title(\"Inbox\")", "p(\"x\")"));
 }
+
+/// How many times the JavaScript declares `name` at the top of a component.
+fn declared(js: &str, name: &str) -> usize {
+    let starts = [format!("  const {name} ="), format!("  function {name}(")];
+    js.lines().filter(|line| starts.iter().any(|start| line.starts_with(start))).count()
+}
+
+#[test]
+fn a_name_nothing_reads_may_be_given_again() {
+    // Each is Python people write, and gave a page that stayed blank.
+    for lines in [
+        "a, _, _ = fetch(\"/a\")",
+        "a, _, e = fetch(\"/a\")\nb, _, f = fetch(\"/b\")",
+        "_, _, _, reload = fetch(\"/a\")",
+        "send, _, _, _ = post(\"/a\")",
+        "save, _, _ = download(\"/a\")",
+        "text, _, _ = read_text(None)",
+        "a, _ = state(1)\nb, _ = saved_state(\"b\", 2)",
+        "_, set_a = state(1)\n_, set_b = state(2)",
+        "_, query = location()\na, _ = state(1)",
+        "a, _ = state(1)\nb, _ = (3, 4)",
+        "b, _ = (3, 4)\na, _ = state(1)",
+        "a, _ = state(1)\nt = 0\nfor _ in range(3):\n    t += 1",
+        "a, _ = state(1)\ndef go():\n    for _ in range(3):\n        set_n(n + 1)",
+        // Any name, not only `_`.
+        "a, busy, error = fetch(\"/a\")\nb, busy, error = fetch(\"/b\")",
+        "a, __, __ = fetch(\"/a\")",
+        // A lambda's `_` and a comprehension's are their own.
+        "a, _, _ = fetch(\"/a\")\nb = sorted(items, key=lambda _: _)\nc = [_ for _ in items]",
+    ] {
+        let source = body(lines, "p(n)").replace("import component", "import download, fetch, location, post, read_text, saved_state, component");
+        let js = compiles(&source);
+        for name in ["_", "__", "busy", "error"] {
+            assert!(declared(&js, name) <= 1, "`{name}` is declared twice for:\n{lines}\n{js}");
+        }
+    }
+}
+
+#[test]
+fn a_name_given_once_keeps_it() {
+    let source = body("a, _, e = fetch(\"/a\")", "p(f\"{a} {_}\")").replace("import component", "import fetch, component");
+    let js = compiles(&source);
+    assert!(js.contains("const _ = __rt.signal(true);") && !js.contains("$unread"), "{js}");
+    // What a handler or a comprehension calls `_` is another name.
+    let js = compiles(&body("a, _ = state(1)\ndef go():\n    for _ in range(3):\n        set_n(n + 1)\nb = [1 for _ in items]", "p(a)"));
+    assert!(!js.contains("$unread"), "{js}");
+}
+
+#[test]
+fn a_name_that_is_read_is_given_to_one_thing() {
+    let source = |lines: &str, view: &str| body(lines, view).replace("import component", "import fetch, post, unique_id, component");
+    let requests = "a, loading, error = fetch(\"/a\")\nb, loading, error = fetch(\"/b\")";
+    rejects(&source(requests, "p(loading)"), "`loading` already names something else in this component", 8);
+    rejects(&source(requests, "p(loading)"), "such as `b_loading`", 8);
+    // Only `error` is read, so only it is refused.
+    rejects(&source(requests, "p(error)"), "such as `b_error`", 8);
+    rejects(&source("size, set_n = state(2)", "button(\"x\", on_click=lambda: set_n(1))"), "such as `set_size`", 7);
+    for (lines, view, line) in [
+        ("a, _, _ = fetch(\"/a\")", "p(_)", 7),
+        ("n, set_m = state(2)", "p(n)", 7),
+        ("double = n * 2\ndouble, set_double = state(1)", "p(double)", 8),
+        ("double = n\ndouble += 1\ndouble, set_double = state(1)", "p(double)", 9),
+        ("def go():\n    return 1\ngo, set_go = state(1)", "p(go)", 9),
+        ("busy, set_busy = state(1)\nbusy = lambda: 1", "p(busy())", 7),
+        ("send, a, b = post(\"/a\")\nsend, c, d = post(\"/b\")", "button(\"x\", on_click=lambda: send({}))", 8),
+        ("field = unique_id()\nfield, set_field = state(1)", "p(field)", 8),
+        // Nothing reads it, but one of the two is the component's own.
+        ("def go():\n    return 1\ngo, set_go = state(1)", "p(n)", 9),
+        // Read in a handler.
+        ("a, left = state(1)\nb, left = state(2)\ndef go():\n    left(3)", "button(\"x\", on_click=go)", 8),
+    ] {
+        rejects(&source(lines, view), "already names something else in this component", line);
+    }
+    // A mistake with a message of its own, read or not.
+    rejects(&source("set_n = 2", "p(n)"), "`set_n` is already defined in this component", 7);
+}
+
+#[test]
+fn a_name_from_a_loop_or_the_file_can_still_be_a_states() {
+    // These worked before names were checked.
+    for lines in ["t = 0\nfor i in range(3):\n    t += i\ni, set_i = state(5)", "sqrt, set_sqrt = state(1)", "helper, set_helper = state(1)"] {
+        let source = body(lines, "p(n)").replace("\n@component", "from math import sqrt\n\ndef helper():\n    return 1\n\n@component");
+        compiles(&source);
+    }
+}
