@@ -1,4 +1,4 @@
-# stream="text" in a real browser: tests/browser/streaming.html, against
+# stream="text" and stream="jsonl" in a real browser: tests/browser/streaming.html, against
 # tests/serve.py's /api/stream, which sends each piece when the test says so.
 from spidder import component, state, fetch, post, put, div, input, p, button
 
@@ -17,6 +17,9 @@ def Streaming():
     empty, emptying, empty_error, none = post(f"/api/stream?key=empty{run}", stream="text")
     # Fails once before it answers: nothing has been shown, so it is tried again.
     again, trying, again_error, late = post(f"/api/flaky?key=stream{run}&fail=1", stream="text", retries=1)
+
+    # JSON Lines: a list that grows.
+    start, importing, import_error, steps = post(f"/api/stream?key=import{run}", stream="jsonl", then=lambda every: set_whole([len(every)]))
 
     return div(
         input(className="run", on_change=lambda value: set_run(value)),
@@ -38,4 +41,8 @@ def Streaming():
         p(f"{emptying} {empty_error} {repr(none)}", className="empty-state"),
         button("again", className="again", on_click=lambda: again()),
         p(f"{trying} {again_error} {repr(late)}", className="again-state"),
+        button("import", className="import", on_click=lambda: start()),
+        button("stop import", className="stop-import", on_click=start.cancel),
+        p(repr(steps), className="steps"),
+        p(f"{importing} {import_error} {steps[-1]['done'] if steps else 0}", className="import-state"),
     )

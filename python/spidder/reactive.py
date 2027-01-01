@@ -223,7 +223,7 @@ def fetch(
     headers: Optional[dict] = None,
     credentials: Optional[str] = None,
     retries: int = 0,
-    stream: Optional[Literal["text"]] = None,
+    stream: Optional[Literal["text", "jsonl"]] = None,
 ) -> Fetched:
     """Fetch ``url`` and unpack what comes back::
 
@@ -253,6 +253,8 @@ def fetch(
 
         log, running, error = fetch(f"/api/deploys/{deploy_id}/log", stream="text")
 
+    ``stream="jsonl"`` reads JSON Lines, one JSON value on each line:
+    ``data`` starts as ``[]``, and gains an item as each line is complete.
     If the connection drops part-way, ``error`` says so and the text so far
     stays. ``retries`` tries again only before the first piece.
     """
@@ -314,6 +316,13 @@ _STREAM_DOC = """
     ``asking`` is True until the last piece, and ``then`` runs once, with the
     whole text. After ``ask.cancel()``, or a connection that drops part-way,
     the text so far stays.
+
+    ``stream="jsonl"`` reads JSON Lines, one JSON value on each line, such as
+    how far a long job is: the answer starts as ``[]``, and gains an item as
+    each line is complete::
+
+        start, importing, error, steps = {name}("/api/import", stream="jsonl")
+        p(f"{{steps[-1]['done']}} rows done") if steps else None
     """
 
 
@@ -339,7 +348,7 @@ def _sender(name: str):
         credentials: Optional[str] = None,
         retries: int = 0,
         optimistic: Optional[Callable[..., Any]] = None,
-        stream: Optional[Literal["text"]] = None,
+        stream: Optional[Literal["text", "jsonl"]] = None,
     ) -> Sent:
         raise _declaration_only(name)
 

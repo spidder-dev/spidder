@@ -30,6 +30,7 @@ def App() -> Any:
     send, sending, send_error, answer, progress = post("/api/photo")
     log, running, log_error = fetch("/api/log", stream="text")
     ask, asking, ask_error, said = post("/api/chat", stream="text")
+    begin, importing, import_error, steps = put("/api/import", stream="jsonl")
     get, getting, get_error, got = download("/api/rows.csv")
     text, reading, read_error = read_text(None)
     count, set_count = state(0)

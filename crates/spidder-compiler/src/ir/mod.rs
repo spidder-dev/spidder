@@ -81,6 +81,8 @@ pub struct RequestOptions {
 pub enum Stream {
     /// `"text"`: a string that grows.
     Text,
+    /// `"jsonl"`: JSON Lines, one JSON value on each, a list that grows.
+    Jsonl,
 }
 
 impl Stream {
@@ -88,6 +90,7 @@ impl Stream {
     pub fn empty(self) -> Expr {
         match self {
             Stream::Text => Expr::Str(String::new()),
+            Stream::Jsonl => Expr::List(Vec::new()),
         }
     }
 }

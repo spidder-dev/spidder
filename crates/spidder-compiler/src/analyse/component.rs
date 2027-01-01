@@ -535,6 +535,7 @@ impl<'a> Analyser<'a> {
                 // reads the answer.
                 "stream" if kind != Takes::Saving && function != "delete" => match &keyword.value {
                     PyExpr::StringLiteral(text) if text.value.to_str() == "text" => options.stream = Some(Stream::Text),
+                    PyExpr::StringLiteral(text) if text.value.to_str() == "jsonl" => options.stream = Some(Stream::Jsonl),
                     _ => return Err(CompileError::new(ErrorKind::RequestStream, at)),
                 },
                 // `name="sales.csv"`: read as the file is saved.

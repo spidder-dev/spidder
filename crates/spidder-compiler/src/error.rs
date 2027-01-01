@@ -488,8 +488,8 @@ pub enum ErrorKind {
     RequestRetries,
 
     #[error(
-        "`stream=` names what the server sends: `stream=\"text\"` for plain text, shown as it arrives, \
-         e.g. `ask, asking, error, answer = post(\"/api/chat\", stream=\"text\")`"
+        "`stream=` names what the server sends, to show it as it arrives: `stream=\"text\"` for plain text, or \
+         `stream=\"jsonl\"` for one JSON value on each line, e.g. `ask, asking, error, answer = post(\"/api/chat\", stream=\"text\")`"
     )]
     RequestStream,
 

@@ -1589,6 +1589,35 @@ def chat(question: Question):
     return StreamingResponse(words(question), media_type="text/plain")  # words() yields strings
 ```
 
+**Records instead of text.** `stream="jsonl"` reads
+[JSON Lines](https://jsonlines.org), one JSON value on each line, and gives a
+list that grows. A long job can say how far it is:
+
+```python
+start, importing, error, steps = post("/api/customers/import", stream="jsonl")
+
+div(
+    button("Import", on_click=lambda: start(), disabled=importing),
+    p(f"{steps[-1]['done']} of {steps[-1]['total']}") if steps else None,
+)
+```
+
+```python
+@app.post("/api/customers/import")
+def import_customers():
+    def steps():
+        for done, row in enumerate(rows, start=1):
+            save(row)
+            if done % 50 == 0 or done == len(rows):
+                yield json.dumps({"done": done, "total": len(rows)}) + "\n"
+    return StreamingResponse(steps(), media_type="application/x-ndjson")
+```
+
+The list starts as `[]`, and a value joins it once its line is complete. A
+line that isn't JSON stops it: `error` says which line, and what came before
+stays. The rest is as for text. An ordinary JSON answer isn't JSON Lines: for
+that, leave `stream=` out.
+
 `spidder dev` passes each piece on as it comes. If online the whole answer
 shows at once, something between the server and the page is holding it back:
 for nginx, send the header `X-Accel-Buffering: no`; and leave compression
@@ -3267,7 +3296,7 @@ JavaScript (`@js` functions and `use=` on elements),
 event values and forms, the `spidder.ui` component library, lifetime
 functions (`on_mount`, `on_cleanup`, `every`, `after`), `fetch`, `post`,
 `put`, `patch` and `delete` with retries and optimistic updates, answers
-shown as they arrive (`stream="text"`), file uploads with progress, reading a picked file (`read_text`), pages with `Router` and `navigate`, and `on_*`
+shown as they arrive (`stream=`), file uploads with progress, reading a picked file (`read_text`), pages with `Router` and `navigate`, and `on_*`
 handlers that call setters or callback props.
 
 Anything outside that subset is **rejected with a Python line number**, never

@@ -132,6 +132,46 @@
     await until(() => text(".whole").includes("saved"));
     check(text(".whole").includes("'saved'") && text(".save-state") === "False None", `then= gets the text with no fourth name (${text(".whole")} | ${text(".save-state")})`);
 
+    // ---- JSON Lines -----------------------------------------------------------------------
+    const rows = `import${run}`;
+    check(text(".steps") === "[]" && text(".import-state") === "False None 0", `before it is sent: an empty list (${text(".steps")} | ${text(".import-state")})`);
+    $(".import").click();
+    await send(rows, '{"done": 1}\n{"do');
+    await until(() => text(".steps") !== "[]");
+    check(text(".steps") === "[{'done': 1}]" && text(".import-state") === "True None 1", `a line shows once it is complete (${text(".steps")} | ${text(".import-state")})`);
+    // The end of that line, a blank one, Windows' line ends, and a last line with no end.
+    await send(rows, 'ne": 2}\n\n{"done": 3}\r\n{"done": 4}');
+    await until(() => text(".import-state").endsWith("3"));
+    check(text(".steps") === "[{'done': 1}, {'done': 2}, {'done': 3}]", `half a line waits for the rest, and a blank one is nothing (${text(".steps")})`);
+    await step("end", rows);
+    await until(() => text(".import-state").startsWith("False"));
+    check(text(".import-state") === "False None 4" && text(".whole") === "[4]", `the last line needs no line break, and then= gets the whole list (${text(".import-state")} | ${text(".whole")})`);
+
+    $(".import").click();
+    await applied();
+    check(text(".steps") === "[]", `sending again starts from empty (${text(".steps")})`);
+    await send(rows, '{"done": 1}\n\nTraceback\n{"done": 2}\n');
+    await until(() => text(".import-state").startsWith("False"));
+    check(text(".steps") === "[{'done': 1}]" && text(".import-state") === "False Line 3 of the answer is not JSON 1",
+      `a line that is not JSON is the error, and what came before stays (${text(".steps")} | ${text(".import-state")})`);
+    check((await step("gone", rows)) === "closed", "and closes the connection");
+
+    $(".import").click();
+    await send(rows, '{"done": 1}\n{"done": 2}');
+    await until(() => text(".import-state").endsWith("1"));
+    await step("drop", rows);
+    await until(() => text(".import-state").startsWith("False"));
+    check(text(".steps") === "[{'done': 1}]" && text(".import-state") === "False The connection was lost before the end of the answer 1",
+      `a line cut short by a lost connection is not taken for a whole one (${text(".steps")} | ${text(".import-state")})`);
+
+    $(".import").click();
+    await send(rows, '{"done": 1}\n');
+    await until(() => text(".import-state").endsWith("1"));
+    $(".stop-import").click();
+    await applied();
+    check(text(".steps") === "[{'done': 1}]" && text(".import-state") === "False None 1", `cancel() keeps the records so far (${text(".steps")} | ${text(".import-state")})`);
+    check((await step("gone", rows)) === "closed", "and closes the connection too");
+
     // ---- fetch ----------------------------------------------------------------------------
     const one = `one${run}`;
     const two = `two${run}`;

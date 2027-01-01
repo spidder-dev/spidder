@@ -432,6 +432,7 @@ def Chat():
     messages, set_messages = state([])
     ask, asking, error, answer = post("/api/chat", stream="text", then=lambda whole: set_messages(messages + [whole]))
     log, running, log_error = fetch("/api/log", stream="text")
+    start, importing, import_error, steps = post("/api/import", stream="jsonl")
     return div(
         [p(message, key=i, className="message") for i, message in enumerate(messages)],
         p("Thinking...", role="status") if asking else None,
@@ -439,4 +440,7 @@ def Chat():
         button("Ask", on_click=lambda: ask({"question": "Why?"})),
         button("Stop", on_click=ask.cancel),
         p(f"{'Running' if running else 'Done'}: {log}", className="log"),
+        button("Import", on_click=lambda: start()),
+        p(f"{steps[-1]['done']} of {steps[-1]['total']}", className="done") if steps else None,
+        p(import_error, className="import-error") if import_error else None,
     )
