@@ -1671,6 +1671,8 @@ export function fetchJson(url, data, loading, error, options) {
       })
       .catch((failure) => {
         if (request !== latest || failure.name === "AbortError") return;
+        // A streamed answer may still be coming: nothing more of it is wanted.
+        controller.abort();
         error.set(String(failure.message || failure));
         loading.set(false);
       });
@@ -1743,6 +1745,8 @@ export function send(method, url, pending, error, result, then, options, progres
     // A streamed answer starts again from empty.
     if (result && options && "empty" in options) result.set(options.empty);
     const failed = (failure) => {
+      // A streamed answer may still be coming: nothing more of it is wanted.
+      controller.abort();
       controller = null;
       if (undo) undo();
       error.set(String(failure.message || failure));
@@ -1881,11 +1885,7 @@ function readPieces(response, show, add, sofar) {
         else if (news) frame ||= requestAnimationFrame(write);
       }
     } catch (failure) {
-      if (failure.name !== "AbortError") {
-        show(sofar());
-        // Nothing more is wanted of it. It may have failed already.
-        reader.cancel().catch(() => {});
-      }
+      if (failure.name !== "AbortError") show(sofar());
       throw failure;
     } finally {
       cancelAnimationFrame(frame);

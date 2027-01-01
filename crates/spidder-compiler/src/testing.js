@@ -934,7 +934,10 @@ async function mockedFetch(input, init = {}) {
   const body = json ? JSON.stringify(options.json ?? null) : "text" in options ? rt.str(options.text) : null;
   const empty = [204, 205, 304].includes(status);
   const headers = body === null ? {} : { "content-type": json ? "application/json" : "text/plain; charset=utf-8" };
-  return new CountedResponse(empty ? null : body, { status, statusText: REASONS[status] ?? "", headers }, url);
+  const response = new CountedResponse(empty ? null : body, { status, statusText: REASONS[status] ?? "", headers }, url);
+  // One the app stops reading part-way is no longer on its way.
+  init.signal?.addEventListener("abort", () => response.arrived());
+  return response;
 }
 
 /** A response in a test's page: one with a body to read counts as on its
@@ -976,10 +979,6 @@ class CountedResponse extends Response {
               if (piece.done) this.arrived();
               return piece;
             }),
-          cancel: () => {
-            this.arrived();
-            return reader.cancel();
-          },
         };
       },
     };
