@@ -21,7 +21,7 @@ use ruff_text_size::{Ranged, TextSize};
 
 use crate::error::{CompileError, ErrorKind};
 use crate::ir::{
-    Action, Arg, ArithOp, Definition, Builder, Builtin, Callback, Choice, CompareOp, ComponentIR, DictEntry, Expr, Fetch, Handler, Index,
+    Clipboard, Action, Arg, ArithOp, Definition, Builder, Builtin, Callback, Choice, CompareOp, ComponentIR, DictEntry, Expr, Fetch, Handler, Index,
     Lifecycle, LifecycleKind, LogicalOp, ModuleIR, ModuleImport, Node, Origin, PageTitle, Prop, PropRole,
     RequestOptions, Send, Signal, Stream, UniqueId, Use,
 };
@@ -794,6 +794,8 @@ struct Analyser<'a> {
     /// The functions `post`, `put`, `patch` and `delete` gave, which can be
     /// cancelled: `upload.cancel()`.
     senders: Vec<String>,
+    /// The functions `clipboard()` gave, which need the text to copy.
+    copiers: Vec<String>,
     /// Names imported from `spidder.testing`: (local name, name there).
     testing: &'a [(String, String)],
     /// Whether the file is a test file, where `assert` is known.
@@ -879,6 +881,7 @@ impl<'a> Analyser<'a> {
             dataclasses: &[],
             functions: Vec::new(),
             senders: Vec::new(),
+            copiers: Vec::new(),
             testing: &[],
             test_file: false,
             in_test: false,
@@ -931,6 +934,12 @@ impl<'a> Analyser<'a> {
         self.local(name).is_none()
             && !name.is_empty()
             && self.signals.iter().any(|signal| signal.setter == name)
+    }
+
+    /// Whether `name` is the function a `clipboard()` gave. Like a setter, it
+    /// takes one value.
+    fn is_copier(&self, name: &str) -> bool {
+        self.local(name).is_none() && self.copiers.iter().any(|copier| copier == name)
     }
 
     /// The most arguments a function the body defined takes.

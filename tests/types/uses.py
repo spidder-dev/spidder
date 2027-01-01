@@ -11,7 +11,7 @@ a mistake they stop seeing fails here too.
 
 from typing import Any, Callable, Optional
 
-from spidder import Router, button, component, delete, div, download, fetch, p, post, put, read_text, saved_state, state
+from spidder import Router, button, clipboard, component, delete, div, download, fetch, p, post, put, read_text, saved_state, state
 
 
 @component
@@ -35,6 +35,7 @@ def App() -> Any:
     text, reading, read_error = read_text(None)
     count, set_count = state(0)
     draft, set_draft = saved_state("draft", "")
+    copy, copied, copy_error = clipboard()
     return div(
         # `key=` is spidder's, and every component takes it.
         [Row(one, key=one["id"]) for one in rows or []],
@@ -42,6 +43,7 @@ def App() -> Any:
         Row({"id": 1, "name": "Ada"}),
         button("Add", on_click=lambda: add({"name": "Ada"})),
         button("Stop", on_click=send.cancel),
+        button("Copied!" if copied else "Copy", copy_error, on_click=lambda: copy(draft)),
         Router({"/": App}),
     )
 

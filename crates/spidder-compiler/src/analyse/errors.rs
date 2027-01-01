@@ -197,16 +197,29 @@ impl<'a> Analyser<'a> {
         }
     }
 
-    /// The error for `fetch()`, `read_text()` or a sender called anywhere but
+    /// The error for `fetch()`, `read_text()`, `clipboard()` or a sender called anywhere but
     /// on a line of a component's body, where each is declared once: in a
     /// handler, in a function outside the component, under an `if`, or in
     /// the middle of a value.
     pub(super) fn request_misplaced(&self, call: &ast::ExprCall) -> Option<CompileError> {
         let PyExpr::Name(callee) = call.func.as_ref() else { return None };
         let name = callee.id.as_str();
-        let request = name == "fetch" || name == "read_text" || SENDERS.iter().any(|(sender, _)| *sender == name);
+        let request = matches!(name, "fetch" | "read_text" | "clipboard") || SENDERS.iter().any(|(sender, _)| *sender == name);
         if !request || !self.spidders(name) {
             return None;
+        }
+        if name == "clipboard" {
+            let place = if self.own_function.is_some() || self.in_lambda {
+                "not in a handler"
+            } else if self.in_block {
+                "not under an `if` or in a loop"
+            } else if self.in_helper && self.current.is_none() {
+                "not in a function outside it"
+            } else {
+                "with names for what it gives"
+            };
+            let fix = "`copy, copied, error = clipboard()` declares it, and a handler calls `copy(text)`".to_string();
+            return Some(CompileError::new(ErrorKind::RequestMisplaced { name: name.to_string(), place, fix }, call.range().start()));
         }
         let url = match call.arguments.args.first() {
             Some(PyExpr::StringLiteral(url)) => format!("{:?}", url.value.to_str()),

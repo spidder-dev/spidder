@@ -13,6 +13,7 @@ impl<'a> Analyser<'a> {
         let mut root = None;
         let mut fetches = Vec::new();
         let mut sends = Vec::new();
+        let mut clipboards = Vec::new();
         let mut lifecycle = Vec::new();
         let mut titles = Vec::new();
         let mut ids = Vec::new();
@@ -78,6 +79,12 @@ impl<'a> Analyser<'a> {
                 {
                     let send = self.send(assign, signature)?;
                     sends.push(send);
+                }
+                // `copy, copied, error = clipboard()`.
+                Stmt::Assign(assign)
+                    if call_to(&assign.value, "clipboard").is_some() && self.spidders("clipboard") =>
+                {
+                    clipboards.push(self.clipboard(assign, signature)?);
                 }
                 // `field = unique_id("field")`: an id for this copy.
                 Stmt::Assign(assign)
@@ -219,6 +226,7 @@ impl<'a> Analyser<'a> {
             },
             fetches,
             sends,
+            clipboards,
             lifecycle,
             titles,
             functions,
@@ -391,6 +399,40 @@ impl<'a> Analyser<'a> {
             options: RequestOptions::default(),
             at,
         })
+    }
+
+    /// Analyse `copy, copied, error = clipboard()`.
+    fn clipboard(&mut self, assign: &ast::StmtAssign, signature: &Signature) -> Result<Clipboard, CompileError> {
+        let offset = assign.range().start();
+        let wrong = || CompileError::new(ErrorKind::ClipboardBinding, offset);
+        let call = call_to(&assign.value, "clipboard").expect("caller checked");
+        let [PyExpr::Tuple(target)] = assign.targets.as_slice() else { return Err(wrong()) };
+        let [PyExpr::Name(function), PyExpr::Name(copied), PyExpr::Name(error)] = target.elts.as_slice() else {
+            return Err(wrong());
+        };
+        if !call.arguments.args.is_empty() || !call.arguments.keywords.is_empty() {
+            return Err(wrong());
+        }
+        let [function, copied, error] = [function, copied, error].map(|name| name.id.to_string());
+        for name in [&function, &copied, &error] {
+            if signature.param(name).is_some() {
+                return Err(CompileError::new(ErrorKind::PropShadowed { name: name.clone() }, offset));
+            }
+        }
+        let at = offset.to_u32();
+        for (name, initial) in [(&copied, Expr::Bool(false)), (&error, Expr::None)] {
+            self.signals.push(Signal {
+                name: name.clone(),
+                setter: String::new(),
+                origin: Origin::Clipboard,
+                initial,
+                saved: None,
+                at,
+            });
+        }
+        self.functions.push((function.clone(), 1));
+        self.copiers.push(function.clone());
+        Ok(Clipboard { function, copied, error, at })
     }
 
     /// Analyse `create, creating, error = post(url, then=..., headers=...)`,
@@ -636,7 +678,7 @@ impl<'a> Analyser<'a> {
                 } else if let Some(prop) = self.prop(called).filter(|prop| prop.role == PropRole::Callback) {
                     prop.arity.unwrap_or(0)
                 } else if self.is_function(called) {
-                    0
+                    usize::from(self.is_copier(called))
                 } else {
                     return Err(wrong());
                 };

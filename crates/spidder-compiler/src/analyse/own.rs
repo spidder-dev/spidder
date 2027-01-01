@@ -124,7 +124,7 @@ impl<'a> Analyser<'a> {
                     .chain(SENDERS.iter().map(|(name, _)| name))
                     .filter(|name| **name != "download" || self.spidders(name));
                 if is_state_call(&assign.value)
-                    || call_to(&assign.value, "saved_state").is_some() && self.spidders("saved_state")
+                    || ["saved_state", "clipboard"].iter().any(|name| call_to(&assign.value, name).is_some() && self.spidders(name))
                     || requests.into_iter().any(|name| call_to(&assign.value, name).is_some()) {
                     let mut names = Vec::new();
                     for target in &assign.targets {

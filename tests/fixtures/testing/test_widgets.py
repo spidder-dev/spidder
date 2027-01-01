@@ -1,7 +1,7 @@
 """Tests that must pass: tests/browser/testing.html runs them."""
 
 from spidder.testing import render, click, fill, choose, check, press, submit, pick, fire, scroll, mock_fetch, calls, wait, Screen, Element
-from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, Import, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemedByHelpers, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers, Draft, Chat
+from widgets import Counter, Visits, Todos, Settings, Later, RemoteTodos, Pages, Photos, Import, NameForm, Toast, Ticker, Player, Photo, Remote, Jukebox, Scroller, LongList, Revenue, Themed, ThemedByHelpers, ThemeSwitch, Alerts, Formats, Orders, OpenOrders, LinkedOrders, HiddenOrders, ChartedOrders, PickedOrders, Customers, Draft, Chat, Invite
 
 
 def money(cents):
@@ -715,3 +715,13 @@ def test_reads_pieces_whole_without_stream():
     assert render(RemoteTodos()).find(role="listitem").text == "Milk"
     mock_fetch("/api/log", pieces=[])
     assert render(Chat()).find(css=".log").text == "Done:"
+
+
+def test_copies_text():
+    screen = render(Invite())
+    assert screen.copied is None
+    click(screen.find(text="Copy link"))
+    assert screen.copied == "https://example.com/join"
+    assert screen.has(text="Copied!")
+    wait(2)
+    assert screen.has(text="Copy link")

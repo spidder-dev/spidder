@@ -189,8 +189,9 @@ impl<'a> Analyser<'a> {
                         }
                     Ok(Arg::Callback(Callback::Forward(name.id.to_string())))
                 }
-                // `Picker(on_pick=set_size)`: the setter takes one value.
-                PyExpr::Name(name) if self.is_setter(name.id.as_str()) => {
+                // `Picker(on_pick=set_size)`: the setter takes one value, and so
+                // does the `copy` of a `clipboard()`.
+                PyExpr::Name(name) if self.is_setter(name.id.as_str()) || self.is_copier(name.id.as_str()) => {
                     if let Some(expected) = param.arity.filter(|expected| *expected != 1) {
                         return Err(CompileError::new(
                             ErrorKind::CallbackArity { name: param.name.clone(), expected, found: 1 },

@@ -124,6 +124,18 @@ pub struct Send {
     pub at: u32,
 }
 
+/// `copy, copied, error = clipboard()`: a function that copies text, and the
+/// signals that follow it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clipboard {
+    /// The function, called with the text: `copy("pip install spidder")`.
+    pub function: String,
+    /// True for a moment after text was copied.
+    pub copied: String,
+    pub error: String,
+    pub at: u32,
+}
+
 /// Something a component does over its lifetime.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lifecycle {
@@ -179,6 +191,7 @@ pub struct ComponentIR {
     pub signals: Vec<Signal>,
     pub fetches: Vec<Fetch>,
     pub sends: Vec<Send>,
+    pub clipboards: Vec<Clipboard>,
     pub lifecycle: Vec<Lifecycle>,
     /// Its `page_title(...)` calls, in order.
     pub titles: Vec<PageTitle>,

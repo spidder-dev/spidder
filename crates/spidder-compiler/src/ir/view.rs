@@ -364,6 +364,8 @@ pub enum Origin {
     State,
     Fetch,
     Send,
+    /// What `copy, copied, error = clipboard()` says of the last copy.
+    Clipboard,
     /// `total = sum(...)` in a component body: worked out from other values,
     /// and recalculated when they change. Its `initial` is the expression.
     Computed,
